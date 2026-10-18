@@ -1,0 +1,163 @@
+package com.jiakao.ydt.ai;
+
+import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
+import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
+import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.AiRateLimitProperties;
+import com.jiakao.ydt.dto.AiChatRequest;
+import com.jiakao.ydt.dto.AiMessage;
+import com.jiakao.ydt.security.SecurityUser;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
+/**
+ * Applies request-size and per-user rate limits before an AI request reaches
+ * the model or any Agent Tool.
+ */
+@Component
+public class AiRequestGuard {
+
+    private final AiRateLimitProperties properties;
+    private final Clock clock;
+    private final ConcurrentMap<BucketKey, WindowCounter> counters = new ConcurrentHashMap<>();
+
+    @Autowired
+    public AiRequestGuard(AiRateLimitProperties properties) {
+        this(properties, Clock.systemUTC());
+    }
+
+    AiRequestGuard(AiRateLimitProperties properties, Clock clock) {
+        this.properties = Objects.requireNonNull(properties, "properties");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    public void checkChat(SecurityUser user, AiChatRequest request) {
+        checkChat(user, request, null);
+    }
+
+    public void checkChat(SecurityUser user, AiChatRequest request, String clientKey) {
+        rejectMalformedAuthenticatedUser(user);
+        if (user != null && "UNKNOWN".equals(AiRolePolicy.resolve(user).roleCode())) {
+            throw new BusinessException(403, "当前角色未授权使用 AI");
+        }
+        if (request != null) {
+            checkLength(request.getMessage(), properties.getMaxMessageChars(), "消息长度");
+            List<AiMessage> history = request.getHistory();
+            if (history != null) {
+                int maxHistoryMessages = properties.getMaxHistoryMessages();
+                if (maxHistoryMessages > 0 && history.size() > maxHistoryMessages) {
+                    throw new BusinessException("历史消息条数超过限制");
+                }
+                for (AiMessage item : history) {
+                    if (item != null) {
+                        checkLength(item.getContent(), properties.getMaxHistoryItemChars(), "历史消息长度");
+                    }
+                }
+            }
+        }
+        String rateKey = user == null ? "guest:" + safeClientKey(clientKey) : "user:" + user.getId();
+        checkRate("chat", rateKey, properties.getChatRequestsPerWindow());
+    }
+
+    public void checkAgent(SecurityUser user, DrivingAgentRequest request) {
+        requireUser(user);
+        if (request != null) {
+            checkLength(request.goal(), properties.getMaxAgentGoalChars(), "目标长度");
+        }
+        checkRate("agent", "user:" + user.getId(), properties.getAgentRequestsPerWindow());
+    }
+
+    public void checkRoleAgent(SecurityUser user, RoleAgentAnalysisRequest request) {
+        requireUser(user);
+        if (request == null) {
+            throw new BusinessException("请求不能为空");
+        }
+        if (request.analysisType() == null || request.analysisType().isBlank()) {
+            throw new BusinessException("analysisType 不能为空");
+        }
+        Integer periodDays = request.periodDays();
+        // 2026-09-18：periodDays 在 HTTP 边界上是**可选**的（缺省 365 天）。解析器已经把"缺省/ null"
+        // 解析成分析类型的目录缺省值，解析不到的未知分析类型也由 RoleAgentRuntime 的角色目录拒绝，
+        // 因此这里只对越界值报错——null 是合法输入，执行服务还会再兜一次服务端缺省。
+        if (periodDays != null && (periodDays < 1 || periodDays > 365)) {
+            throw new BusinessException("periodDays 必须在 1 到 365 之间");
+        }
+        String focus = request.focus();
+        RoleAgentSensitiveDataPolicy.rejectFocus(focus);
+        if (focus != null && properties.getMaxRoleAgentFocusChars() > 0
+                && focus.codePointCount(0, focus.length()) > properties.getMaxRoleAgentFocusChars()) {
+            throw new BusinessException("关注点不能超过" + properties.getMaxRoleAgentFocusChars() + "个字符");
+        }
+        checkRate("role-agent", "user:" + user.getId(), properties.getRoleAgentRequestsPerWindow());
+    }
+
+    private void rejectMalformedAuthenticatedUser(SecurityUser user) {
+        if (user != null && user.getId() == null) {
+            throw new BusinessException(401, "登录状态无效");
+        }
+    }
+
+    private void requireUser(SecurityUser user) {
+        if (user == null || user.getId() == null) {
+            throw new BusinessException(401, "未登录");
+        }
+    }
+
+    private void checkLength(String value, int maxLength, String label) {
+        if (value != null && maxLength > 0 && value.length() > maxLength) {
+            throw new BusinessException(label + "不能超过" + maxLength + "个字符");
+        }
+    }
+
+    private String safeClientKey(String clientKey) {
+        if (clientKey == null || clientKey.isBlank()) {
+            return "unknown";
+        }
+        String normalized = clientKey.trim().replaceAll("[^A-Za-z0-9:._-]", "_");
+        return normalized.length() <= 128 ? normalized : normalized.substring(0, 128);
+    }
+
+    private void checkRate(String operation, String rateKey, int maxRequests) {
+        if (!properties.isEnabled() || maxRequests <= 0) {
+            return;
+        }
+        int windowSeconds = Math.max(1, properties.getWindowSeconds());
+        Instant now = clock.instant();
+        BucketKey key = new BucketKey(operation, rateKey);
+        boolean[] rejected = {false};
+        counters.compute(key, (ignored, current) -> {
+            WindowCounter bucket = current;
+            if (bucket == null || Duration.between(bucket.startedAt(), now).getSeconds() >= windowSeconds) {
+                bucket = new WindowCounter(now, 0);
+            }
+            if (bucket.count() >= maxRequests) {
+                rejected[0] = true;
+                return bucket;
+            }
+            return new WindowCounter(bucket.startedAt(), bucket.count() + 1);
+        });
+        if (counters.size() > 10000) {
+            Instant cutoff = now.minusSeconds(windowSeconds);
+            counters.entrySet().removeIf(entry -> entry.getValue().startedAt().isBefore(cutoff));
+        }
+        if (rejected[0]) {
+            throw new BusinessException(429, "AI 请求过于频繁，请稍后重试");
+        }
+    }
+
+    private record BucketKey(String operation, String rateKey) {
+    }
+
+    private record WindowCounter(Instant startedAt, int count) {
+    }
+}

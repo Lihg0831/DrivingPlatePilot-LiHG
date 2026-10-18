@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  生产日志配置（Task 9 Important 5；fix round 2 修正了「文件 appender 被静默丢掉」）。
+
+  这里**只在 Spring Boot 的默认日志配置之上加一个 TurboFilter**，不重写任何 appender、
+  级别或 pattern：`base.xml` 会引入 defaults + console + file 三个片段，并接上 CONSOLE / FILE
+  两个 appender 与 root=INFO。Spring Boot 的 LogbackLoggingSystem 随后把 `logging.*` 属性
+  （file.name / file.path、pattern.file、logback.rollingpolicy.*、threshold.console、level.*）
+  作用到这些 appender 上，因此这些配置项全部照常生效。
+
+  为什么必须用 base.xml 而不是只 include defaults.xml：用户提供的 logback-spring.xml 会
+  **整体替换** Boot 的默认配置；只声明 CONSOLE 会让 FILE appender 消失，于是
+  logging.file.*、pattern.file、rollingpolicy.* 全部静默失效（fix round 2 修掉的正是这个）。
+  ProductionLoggingConfigurationTest 与 SensitiveDataLogbackFilterTest 各有一条断言盯着它。
+
+  闸门本身：RC2 的 AgentLlmNode 在自己的 catch 里把 provider 异常原样打成 ERROR，而那发生在
+  ProviderFailureInterceptor 把异常重新抛出之前；provider 异常常把请求体（含模型输入）嵌在
+  message 里。SensitiveDataLogbackFilter 判定该事件是否含敏感形态，含则整体拒写
+  （见该类 javadoc：logback 过滤器只能拒绝，不能改写）。闸门只约束 com.alibaba.cloud.ai.graph。
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/base.xml"/>
+
+    <turboFilter class="com.jiakao.ydt.config.SensitiveDataLogbackFilter">
+        <name>agentGraphSensitiveDataGate</name>
+    </turboFilter>
+</configuration>

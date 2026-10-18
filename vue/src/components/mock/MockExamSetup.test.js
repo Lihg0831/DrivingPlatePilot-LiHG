@@ -1,0 +1,52 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import MockExamSetup from './MockExamSetup.vue'
+
+const stubs = {
+  'el-form': { template: '<form @submit.prevent="$emit(\'submit\')"><slot /></form>', emits: ['submit'] },
+  'el-form-item': { template: '<div><slot /></div>' },
+  'el-select': { template: '<div><slot /></div>' },
+  'el-option': { template: '<option><slot /></option>' },
+  'el-radio-group': { template: '<div><slot /></div>' },
+  'el-radio-button': { template: '<button type="button"><slot /></button>' },
+  'el-input-number': { template: '<input type="number" />' },
+  'el-alert': { template: '<div role="alert"><slot /></div>' },
+  'el-button': { template: '<button type="submit"><slot /></button>' },
+}
+
+describe('MockExamSetup', () => {
+  it('emits the selected setup when the form is submitted', async () => {
+    const wrapper = mount(MockExamSetup, {
+      props: { subject: 4, mode: 'SEQUENTIAL', questionCount: 8, startQuestionNo: 3 },
+      global: { stubs },
+    })
+
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('start')).toEqual([[
+      { subject: 4, mode: 'SEQUENTIAL', questionCount: 8, startQuestionNo: 3 },
+    ]])
+  })
+
+  it.each([1, 4])('hides the duplicated subject field when the container locks the subject to %i', async (subject) => {
+    const wrapper = mount(MockExamSetup, {
+      props: { subject, mode: 'RANDOM', questionCount: 10 },
+      global: { stubs },
+    })
+
+    expect(wrapper.find('[data-testid="setup-subject-field"]').exists()).toBe(false)
+
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('start')[0][0].subject).toBe(subject)
+  })
+
+  it('keeps a subject field when the container does not lock the subject', () => {
+    const wrapper = mount(MockExamSetup, {
+      props: { subject: null, mode: 'RANDOM', questionCount: 10 },
+      global: { stubs },
+    })
+
+    expect(wrapper.find('[data-testid="setup-subject-field"]').exists()).toBe(true)
+  })
+})

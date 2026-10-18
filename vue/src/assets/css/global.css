@@ -1,0 +1,81 @@
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --ydt-ink: #152b42;
+    --ydt-navy: #0b2034;
+    --ydt-navy-soft: #12344e;
+    --ydt-blue: #4f7cf2;
+    --ydt-mint: #45c9a7;
+    --ydt-orange: #f2ad61;
+    --ydt-danger: #d96c6c;
+    --ydt-page: #f4f7fa;
+    --ydt-muted: #7890a4;
+    --ydt-text: #1f2937;
+    --ydt-text-secondary: #6b7280;
+    --ydt-text-muted: #9ca3af;
+    --ydt-border: #dbe5ed;
+    --ydt-surface: #ffffff;
+    --ydt-surface-muted: #f3f4f6;
+    --ydt-page-bg: #f0f2f5;
+    --ydt-sidebar: #0f172a;
+    --ydt-sidebar-accent: #38bdf8;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    color: var(--ydt-ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    background: var(--ydt-page);
+    -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+    outline: 3px solid var(--ydt-blue);
+    outline-offset: 2px;
+}
+
+a {
+    text-decoration: none;
+    color: inherit;
+}
+
+.card {
+    background-color: var(--ydt-surface);
+    border-radius: 8px;
+    padding: 10px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+/* 列表页统一卡片质感 */
+.ydt-card.el-card {
+    border-radius: 12px;
+    border: 1px solid var(--ydt-border);
+}
+
+.ydt-card .el-card__header {
+    border-bottom: 1px solid var(--ydt-border);
+    padding: 16px 20px;
+}
+
+.ydt-card .el-card__body {
+    padding: 20px;
+}
+
+.line1 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.line2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}

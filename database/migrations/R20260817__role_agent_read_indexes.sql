@@ -1,0 +1,10 @@
+DROP INDEX idx_ra_ai_run_started_status ON biz_ai_agent_run;
+DROP INDEX idx_ra_mock_exam_user_created ON biz_mock_exam;
+DROP INDEX idx_ra_enrollment_school_created_status ON biz_enrollment;
+DROP INDEX idx_ra_exam_reg_school_date_status ON biz_exam_registration;
+DROP INDEX idx_ra_exam_reg_school_student_date ON biz_exam_registration;
+DROP INDEX idx_ra_training_school_student_date ON biz_training;
+DROP INDEX idx_ra_training_school_coach_date ON biz_training;
+DROP INDEX idx_ra_appointment_school_time_status ON biz_appointment;
+DROP INDEX idx_ra_appointment_school_coach_time ON biz_appointment;
+DROP INDEX idx_ra_student_school_coach ON sys_student;

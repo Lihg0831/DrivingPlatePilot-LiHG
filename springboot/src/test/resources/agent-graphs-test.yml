@@ -1,0 +1,56 @@
+# 仅测试路径使用的占位图注册表。
+#
+# 它不进入生产 registry（生产只读 classpath:agent-graphs.yml），唯一用途是让 M1 的
+# StateGraph 拓扑、状态合并与轨迹骨架可以完全离线跑通。两张角色卡都显式声明
+# “这是占位角色，仅用于验证编排，不产出业务结论”，因此占位输出不可能被误当成业务结论。
+#
+# 键名与生产注册表完全一致（角色卡用 snake_case），这样同一套严格绑定/校验路径
+# （AgentGraphConfigurationLoader + AgentGraphConfigurationValidator）在这里同样生效：
+# 未知键、缺失 is_final_author、工具未注册、无 FINISH、final author 数量不为 1 都会在
+# 上下文启动时失败。
+#
+# M4（Task 14）：placeholder_fact_expert 声明了一个**真实、已在生产注册表注册的只读工具**
+# MOCK_EXAM_STATS，这样完整的 tool 往返在占位图上真的可达（route -> model -> tool -> model
+# -> route -> model(author) -> FINISH -> finalize），而不是只在生产学生图上可达。
+# 该工具归属 STUDENT_DRIVING，与 placeholder_graph 的 agentType 一致，因此启动期 validator
+# 的“工具已注册”与“工具归属与图身份一致”两条规则都按生产口径通过。占位卡片不因这次声明
+# 改变任何措辞：它依旧只回显固定的占位文本，工具结果只作为编排证据，不产出业务结论。
+graphs:
+  - graphId: placeholder_graph
+    roleCode: STUDENT
+    agentType: STUDENT_DRIVING
+    supervisor:
+      name: placeholder_supervisor
+      system_prompt: |
+        这是占位调度者，仅用于验证编排，不产出业务结论。
+        只依据对话历史判断下一步调用哪个占位节点，或返回 FINISH；
+        不得编造任何学员数据、分数或业务动作。
+      instruction: 基于以上对话历史与当前进度，决定下一步调用哪个占位节点，或返回 FINISH。
+      allowed_targets: [placeholder_fact_expert, placeholder_author, FINISH]
+    experts:
+      - name: placeholder_fact_expert
+        description: 占位事实节点，仅用于验证编排
+        system_prompt: |
+          这是占位角色，仅用于验证编排，不产出业务结论。
+          不得输出任何真实学员数据、分数或建议，只回显一段固定的占位文本。
+          你可以从对话历史中读取其他占位节点的最近输出作为上下文，但不得改写它们的事实。
+        output_key: placeholder_fact_digest
+        tools: [MOCK_EXAM_STATS]
+        is_final_author: false
+
+      - name: placeholder_author
+        description: 占位最终作者，仅用于验证编排
+        system_prompt: |
+          这是占位角色，仅用于验证编排，不产出业务结论。
+          只把前序占位节点的输出拼成一段固定的占位文本，不得新增任何事实或业务动作。
+          必须写明数据覆盖范围与缺失项：因缺少真实业务数据，本占位图不产出任何结论。
+        output_key: placeholder_delivery
+        tools: []
+        is_final_author: true
+    guardrails:
+      maxRounds: 3
+      maxLlmCalls: 8
+      maxTotalTokens: 8000
+      # 占位图不预留 final author 额度：它的预算只有 3 秒，预留在这里没有意义，
+      # 显式写 0 以免给占位图的行为引入第二个变量。
+      finalAuthorReserveMillis: 0

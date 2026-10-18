@@ -1,0 +1,43 @@
+package com.jiakao.ydt.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+
+import java.util.List;
+
+@Data
+public class AiChatResponse {
+    private String reply;
+    private String model;
+    private List<AiSource> sources;
+    private String roleCode;
+    private List<String> capabilities;
+    private String turnId;
+    private boolean retryable;
+    private Long conversationId;
+    private Long userMessageId;
+    private Long assistantMessageId;
+    private String conversationTitle;
+
+    public AiChatResponse(String reply, String model) {
+        this(reply, model, List.of());
+    }
+
+    public AiChatResponse(String reply, String model, List<AiSource> sources) {
+        this(reply, model, sources, null, List.of());
+    }
+
+    public AiChatResponse(
+            String reply,
+            String model,
+            List<AiSource> sources,
+            String roleCode,
+            List<String> capabilities) {
+        this.reply = reply;
+        this.model = model;
+        this.sources = List.copyOf(sources == null ? List.of() : sources);
+        this.roleCode = roleCode;
+        this.capabilities = List.copyOf(capabilities == null ? List.of() : capabilities);
+    }
+}
+

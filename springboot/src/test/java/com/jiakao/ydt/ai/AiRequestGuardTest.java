@@ -1,0 +1,153 @@
+package com.jiakao.ydt.ai;
+
+import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
+import com.jiakao.ydt.config.AiRateLimitProperties;
+import com.jiakao.ydt.dto.AiChatRequest;
+import com.jiakao.ydt.dto.AiMessage;
+import com.jiakao.ydt.security.SecurityUser;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+class AiRequestGuardTest {
+
+    private AiRequestGuard guard;
+    private SecurityUser student;
+
+    @BeforeEach
+    void setUp() {
+        AiRateLimitProperties properties = new AiRateLimitProperties();
+        properties.setEnabled(true);
+        properties.setWindowSeconds(60);
+        properties.setChatRequestsPerWindow(2);
+        properties.setAgentRequestsPerWindow(1);
+        properties.setMaxMessageChars(10);
+        properties.setMaxHistoryMessages(2);
+        properties.setMaxHistoryItemChars(8);
+        properties.setMaxAgentGoalChars(12);
+        properties.setRoleAgentRequestsPerWindow(1);
+        properties.setMaxRoleAgentFocusChars(3);
+        guard = new AiRequestGuard(properties);
+        student = new SecurityUser(503L, "student", "", "STUDENT", null, true);
+    }
+
+    @Test
+    void rejectsChatMessageThatExceedsTheConfiguredSize() {
+        AiChatRequest request = new AiChatRequest();
+        request.setMessage("12345678901");
+
+        assertThatThrownBy(() -> guard.checkChat(student, request))
+                .hasMessageContaining("消息长度");
+    }
+
+    @Test
+    void rejectsHistoryThatExceedsCountOrItemSize() {
+        AiChatRequest request = new AiChatRequest();
+        request.setMessage("hello");
+        AiMessage first = new AiMessage();
+        first.setRole("user");
+        first.setContent("123456789");
+        request.setHistory(List.of(first));
+
+        assertThatThrownBy(() -> guard.checkChat(student, request))
+                .hasMessageContaining("历史消息长度");
+    }
+
+    @Test
+    void appliesChatRateLimitPerAuthenticatedUser() {
+        AiChatRequest request = new AiChatRequest();
+        request.setMessage("hello");
+
+        guard.checkChat(student, request);
+        guard.checkChat(student, request);
+
+        assertThatThrownBy(() -> guard.checkChat(student, request))
+                .hasMessageContaining("过于频繁");
+    }
+
+    @Test
+    void keepsRateLimitBucketsSeparateForDifferentUsers() {
+        AiChatRequest request = new AiChatRequest();
+        request.setMessage("hello");
+        SecurityUser anotherStudent = new SecurityUser(504L, "student2", "", "STUDENT", null, true);
+
+        guard.checkChat(student, request);
+        guard.checkChat(student, request);
+        guard.checkChat(anotherStudent, request);
+    }
+
+    @Test
+    void rejectsAnOversizedAgentGoalBeforeExecution() {
+        DrivingAgentRequest request = new DrivingAgentRequest(1, 30, "1234567890123", 3);
+
+        assertThatThrownBy(() -> guard.checkAgent(student, request))
+                .hasMessageContaining("目标长度");
+    }
+
+    @Test
+    void allowsGuestChatWithoutTreatingTheGuestAsAnAuthenticatedUser() {
+        AiChatRequest request = new AiChatRequest();
+        request.setMessage("科目一交通标志");
+
+        guard.checkChat(null, request);
+    }
+
+    @Test
+    void rejectsRoleAgentRequestsWithoutAuthentication() {
+        assertThatThrownBy(() -> guard.checkRoleAgent(null,
+                        new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, null)))
+                .hasMessageContaining("未登录");
+    }
+
+    @Test
+    void validatesRoleAgentPeriodAndCodePointFocusLength() {
+        assertThatThrownBy(() -> guard.checkRoleAgent(student,
+                        new RoleAgentAnalysisRequest("TEACHING_PLAN", 0, null)))
+                .hasMessageContaining("1 到 365");
+
+        assertThatThrownBy(() -> guard.checkRoleAgent(student,
+                        new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, "😀😀😀😀")))
+                .hasMessageContaining("关注点");
+
+        // 2026-09-18：periodDays 在公开边界上可选，null 是合法输入（解析器已按分析类型补齐缺省 365），
+        // 守卫只拒绝越界值——它不再是"必须给出整数"的那道墙。
+        assertThatCode(() -> guard.checkRoleAgent(student,
+                new RoleAgentAnalysisRequest("TEACHING_PLAN", null, null)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void keepsRoleAgentRateLimitBucketsSeparateForDifferentUsers() {
+        RoleAgentAnalysisRequest request = new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, null);
+        SecurityUser anotherStudent = new SecurityUser(504L, "student2", "", "STUDENT", null, true);
+
+        guard.checkRoleAgent(student, request);
+        assertThatThrownBy(() -> guard.checkRoleAgent(student, request))
+                .hasMessageContaining("过于频繁");
+        guard.checkRoleAgent(anotherStudent, request);
+    }
+
+    @Test
+    void rejectsSensitiveRoleAgentFocusBeforeRateAccounting() {
+        assertThatThrownBy(() -> guard.checkRoleAgent(student,
+                        new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, "password=secret")))
+                .hasMessageContaining("敏感");
+    }
+
+    @Test
+    void sensitiveRoleAgentFocusDoesNotConsumeTheUserQuota() {
+        assertThatThrownBy(() -> guard.checkRoleAgent(student,
+                        new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, "password=secret")))
+                .hasMessageContaining("敏感");
+
+        RoleAgentAnalysisRequest valid = new RoleAgentAnalysisRequest("TEACHING_PLAN", 14, null);
+        assertThatCode(() -> guard.checkRoleAgent(student, valid)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> guard.checkRoleAgent(student, valid))
+                .hasMessageContaining("过于频繁");
+    }
+}

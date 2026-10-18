@@ -1,0 +1,65 @@
+import { clearGuestChat, loadGuestChat, saveGuestChat } from './guestChatStorage'
+
+describe('guestChatStorage', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('restores a valid versioned conversation', () => {
+    saveGuestChat([{ id: 1, role: 'user', content: '科目一怎么复习？' }])
+
+    expect(loadGuestChat()).toHaveLength(1)
+  })
+
+  it('keeps only the newest 50 messages and 64000 characters', () => {
+    const rows = Array.from({ length: 60 }, (_, id) => ({
+      id,
+      role: 'user',
+      content: '题'.repeat(2000),
+    }))
+
+    saveGuestChat(rows)
+    const restored = loadGuestChat()
+
+    expect(restored.length).toBeLessThanOrEqual(50)
+    expect(restored.reduce((sum, row) => sum + row.content.length, 0)).toBeLessThanOrEqual(64000)
+    expect(restored.at(-1).id).toBe(59)
+  })
+
+  it('removes damaged or unknown-version data', () => {
+    localStorage.setItem('ydt.ai.guest.v1', '{bad')
+    expect(loadGuestChat()).toEqual([])
+    expect(localStorage.getItem('ydt.ai.guest.v1')).toBeNull()
+
+    localStorage.setItem('ydt.ai.guest.v1', JSON.stringify({ version: 2, messages: [] }))
+    expect(loadGuestChat()).toEqual([])
+    expect(localStorage.getItem('ydt.ai.guest.v1')).toBeNull()
+  })
+
+  it('drops malformed message rows', () => {
+    saveGuestChat([
+      { id: 1, role: 'system', content: 'ignore' },
+      { id: 2, role: 'assistant', content: '保留' },
+      { id: 3, role: 'user', content: 42 },
+    ])
+
+    expect(loadGuestChat()).toEqual([{ id: 2, role: 'assistant', content: '保留' }])
+  })
+
+  it('clears persisted data containing malformed rows', () => {
+    localStorage.setItem('ydt.ai.guest.v1', JSON.stringify({
+      version: 1,
+      messages: [{ id: 1, role: 'system', content: '非法角色' }],
+      updatedAt: new Date().toISOString(),
+    }))
+
+    expect(loadGuestChat()).toEqual([])
+    expect(localStorage.getItem('ydt.ai.guest.v1')).toBeNull()
+  })
+
+  it('clears the guest key', () => {
+    saveGuestChat([{ id: 1, role: 'user', content: '问题' }])
+
+    clearGuestChat()
+
+    expect(loadGuestChat()).toEqual([])
+  })
+})

@@ -1,0 +1,165 @@
+Task 14 (M4 gate) evidence — collected 2026-09-17, offline (stub ChatModel, no DashScope traffic).
+Environment: Windows, mvn 3.9.15, JDK 17, branch codex/agent-supervisor-graph, base commit 0daedd8.
+
+================================================================================
+1. RED — focused acceptance test before the README and the placeholder tool existed
+================================================================================
+
+Command (from springboot/):
+  mvn -q "-Dtest=PlaceholderGraphAcceptanceTest,AgentGraphTopologyTest" test
+
+Real output (abridged to the failing assertions):
+
+[ERROR] Tests run: 7, Failures: 4, Errors: 1, Skipped: 0 -- in PlaceholderGraphAcceptanceTest
+[ERROR] PlaceholderGraphAcceptanceTest.placeholderGraphReachesTheWholeToolBearingSequence:153
+  [route -> model -> tool -> model -> route -> model(author) -> FINISH -> finalize]
+  Expecting actual:
+    ["route", "model", "route", "model", "route", "finalize"]
+  to contain exactly (and in same order):
+    ["route", "model", "tool", "model", "route", "model", "route", "finalize", "model"]
+  but could not find the following elements: ["tool", "model", "model"]
+[ERROR] PlaceholderGraphAcceptanceTest.theToolStepIsARealRegisteredReadOnlyToolCall:171
+  java.lang.AssertionError: 占位图没有产生 tool 事件
+[ERROR] PlaceholderGraphAcceptanceTest.theReadmeCoversExactlyTheFiveMandatedSectionsInOrder
+  java.lang.AssertionError: M4 要求的 README 尚不存在: docs/agent-supervisor-graph-readme.md
+[ERROR] PlaceholderGraphAcceptanceTest.theReadmeDemonstratesTheConfigOnlyExpertAndKeepsTheCrossStackTableHonest
+  java.lang.AssertionError: M4 要求的 README 尚不存在: docs/agent-supervisor-graph-readme.md
+[ERROR] PlaceholderGraphAcceptanceTest.theCompatibilityFormatterRunsOnTheAssemblyPathAfterFinalize:190
+  java.lang.IllegalArgumentException: 未知图: null（已注册: [placeholder_graph]）
+
+Why each failure was expected at that point:
+  - README did not exist yet (Task 14 Step 1/3 deliverable).
+  - agent-graphs-test.yml had `tools: []` on both placeholder cards, so the placeholder
+    graph only produced route/model/finalize; the `tool` step was structurally unreachable.
+  - The formatter test's request had no graphId yet (AgentGraphRequest.forStudent leaves it null
+    and AgentGraphExecutionService normally fills it; the test must call withGraphId itself).
+
+================================================================================
+2. GREY -> GREEN — an intermediate finding worth recording
+================================================================================
+
+After option (a) was applied (placeholder_fact_expert declares MOCK_EXAM_STATS) the tool step
+still degraded. Root cause captured from the real stack trace, not guessed:
+
+### CAUSE[1] java.lang.IllegalStateException: 专家节点 placeholder_fact_expert 调用失败
+### CAUSE[2] java.lang.NullPointerException: null
+    at com.jiakao.ydt.agent.tool.MockExamStatsTool.requireSubject(MockExamStatsTool.java:124)
+    at com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory.dispatch(GraphToolCallbackFactory.java:420)
+
+MOCK_EXAM_STATS requires a server-side subject. In production that always comes from
+AgentGraphExecutionService (KnowledgeInputs); the test harness was calling registry.run(),
+which passes KnowledgeInputs.NONE. The acceptance test now calls runTraced(...) with
+KnowledgeInputs(1, "") — the same production shape — so the tool executes for real.
+
+A second real finding: the placeholder author's system_prompt does NOT contain the words
+"最终作者" (that phrase only appears in the production cards), so the first script draft sent the
+fact expert's text as the delivery. Verified by reading the trajectory summaries; fixed by
+matching the placeholder author's own wording.
+
+================================================================================
+3. GREEN — M4 targeted set
+================================================================================
+
+Command (from springboot/):
+  mvn -q "-Dtest=PlaceholderGraphAcceptanceTest,AgentGraphTopologyTest,TrajectoryReplayTest,TrajectoryBatchExportTest,NoLegacyOrchestrationOnDegradeTest" test
+
+Real output:
+[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 1 -- NoLegacyOrchestrationOnDegradeTest
+[INFO]    Tests run: 7, Failures: 0, Errors: 0, Skipped: 0 -- PlaceholderGraphAcceptanceTest
+[INFO]    Tests run: 9, Failures: 0, Errors: 0, Skipped: 0 -- TrajectoryBatchExportTest
+[INFO]    Tests run: 8, Failures: 0, Errors: 0, Skipped: 0 -- TrajectoryReplayTest
+[INFO] Results:
+[WARNING] Tests run: 27, Failures: 0, Errors: 0, Skipped: 1
+[INFO] BUILD SUCCESS
+
+(The 1 skip is the pre-existing environmental Assumptions.abort in NoLegacyOrchestrationOnDegradeTest.)
+
+================================================================================
+4. Placeholder graph redacted trajectory (design §11.3 "print the full turn trajectory")
+================================================================================
+
+Produced by PlaceholderGraphAcceptanceTest#placeholderGraphReachesTheWholeToolBearingSequence
+via `new TrajectoryReplayService().render(result.trajectory())` and captured from surefire
+stdout during the first GREEN run. Fix round 1 removed that stdout print (review flagged a
+diagnostic print inside an asserting test): the same rendered text is now carried by the
+assertion message on `renderLines(...)`, so it only appears on failure. The trajectory itself
+did not change and is asserted event-by-event by the test, so this excerpt is still the real
+output of the same run. Every line below is the real, already-redacted trajectory event
+(no prompt text, no raw tool arguments, no credentials — only hashes, char counts, bounded
+summaries).
+
+=== placeholder_graph 脱敏轨迹（第 7 节格式）===
+#1 route -> placeholder_fact_expert runId=0 turn=1 llmCallIndex=0 agent=placeholder_supervisor decision=placeholder_fact_expert outputKey=- tool=placeholder_supervisor duration=7ms tokens=67/8 degraded=false summary=placeholder_fact_expert | {"agent":"placeholder_fact_expert"}
+#2 model placeholder_fact_expert runId=0 turn=1 llmCallIndex=1 agent=placeholder_fact_expert decision=- outputKey=placeholder_fact_digest tool=placeholder_fact_expert duration=1ms tokens=73/1 degraded=false summary=读取占位事实
+#3 tool MOCK_EXAM_STATS runId=0 turn=1 llmCallIndex=2 agent=MOCK_EXAM_STATS decision=- outputKey=MOCK_EXAM_STATS tool=MOCK_EXAM_STATS duration=0ms tokens=0/0 degraded=false summary={"subject":1,"examCount":0,"averageScore":0.0,"latestScore":null,"passRate":0.0,"recentScores":[],"trend":"数据不足","wrongQuestionIds":[],"weakChapters":[],"weakQuestionTypes":[]}
+#4 model placeholder_fact_expert runId=0 turn=1 llmCallIndex=2 agent=placeholder_fact_expert decision=- outputKey=placeholder_fact_digest tool=placeholder_fact_expert duration=0ms tokens=118/5 degraded=false summary=占位事实输出：仅用于验证编排，不产出业务结论。
+#5 route -> placeholder_author runId=0 turn=2 llmCallIndex=3 agent=placeholder_supervisor decision=placeholder_author outputKey=- tool=placeholder_supervisor duration=0ms tokens=92/7 degraded=false summary=placeholder_author | {"agent":"placeholder_author"}
+#6 model placeholder_author runId=0 turn=2 llmCallIndex=4 agent=placeholder_author decision=- outputKey=placeholder_delivery tool=placeholder_author duration=0ms tokens=83/5 degraded=false summary=占位交付物：仅用于验证编排，不产出业务结论。
+#7 route -> FINISH runId=0 turn=3 llmCallIndex=5 agent=placeholder_supervisor decision=FINISH outputKey=- tool=placeholder_supervisor duration=0ms tokens=105/4 degraded=false summary=FINISH | {"agent":"FINISH"}
+#8 finalize runId=0 turn=3 llmCallIndex=6 agent=placeholder_author decision=- outputKey=placeholder_delivery tool=placeholder_author duration=0ms tokens=0/0 degraded=false summary=占位交付物：仅用于验证编排，不产出业务结论。
+=== placeholder_graph 轨迹结束 ===
+
+NOTE on llmCallIndex: `tool` events do not consume a model-call index (AgentTrajectoryRecorder
+.recordTool snapshots the current value, exactly like recordWithUsage/recordDegraded), so #3
+shares index 2 with #4 (the model call that selected it). This is locked by the test:
+seq = [0,1,2,3,4,5,6,7], llmCallIndex = [0,1,2,2,3,4,5,6], llmCallCount = 6 = 3 routes +
+2 expert ReAct rounds + 1 final author. (An earlier acceptance assertion of mine derived the
+wrong expected indices from a mistaken assumption; the real recorder behaviour was verified
+by TrajectoryRecorderTest#toolEventCarriesStructuredToolCallsAndNeverTheRawArguments and by
+LlmParticipationTest asserting orchestration().llmCallCount() == model.callCount().)
+
+The 9th event (the compatibility formatter) only exists on the assembly path, so it is asserted
+separately by theCompatibilityFormatterRunsOnTheAssemblyPathAfterFinalize:
+seq 7 = finalize, seq 8 = model(placeholder_author) with llmCallIndex=6; the formatter adds
+exactly one model call and leaves the run COMPLETED.
+
+================================================================================
+5. Offline dependency gate — no forbidden MCP artifact
+================================================================================
+
+Command (from springboot/):
+  mvn -o dependency:tree "-Dincludes=io.modelcontextprotocol.sdk:*"
+
+Real output:
+[INFO] Building 驾考一点通-后端 1.0.0
+[INFO] BUILD SUCCESS
+
+No io.modelcontextprotocol.sdk artifact appears in the tree.
+
+================================================================================
+6. Full backend gate
+================================================================================
+
+Command (from springboot/):
+  mvn -o test
+
+Real output (aggregated from target/surefire-reports/*.txt):
+  TOTAL=930 FAILURES=0 ERRORS=0 SKIPPED=3
+  [INFO] BUILD SUCCESS
+
+Per-class counts for the files this task touched or that guard it:
+  PlaceholderGraphAcceptanceTest   Tests run: 7,  Failures: 0, Errors: 0, Skipped: 0
+  AgentGraphTopologyTest           Tests run: 10, Failures: 0, Errors: 0, Skipped: 0
+  ContextWindowBudgetTest          Tests run: 11, Failures: 0, Errors: 0, Skipped: 0
+  LlmParticipationTest             Tests run: 7,  Failures: 0, Errors: 0, Skipped: 0
+  TrajectoryRecorderTest           Tests run: 18, Failures: 0, Errors: 0, Skipped: 0
+
+The 3 skips are the pre-existing environmental ones (2 external-MySQL integration tests +
+1 Assumptions.abort in NoLegacyOrchestrationOnDegradeTest).
+
+================================================================================
+7. README §1 evidence — real `git diff --stat` for the config-only expert demo
+================================================================================
+
+The demo change was applied to springboot/src/main/resources/agent-graphs.yml, the command
+below was run from the repository root, and the file was then reverted (git checkout) so the
+committed baseline stays at 4 graphs / 19 cards.
+
+Command (repository root):
+  git diff --stat -- springboot/src/main/resources/agent-graphs.yml
+
+Real output:
+ springboot/src/main/resources/agent-graphs.yml | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+No springboot/src/main/java/** file appears in that diff.

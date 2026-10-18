@@ -1,0 +1,130 @@
+import request from '@/api/request'
+import { useUserStore } from '@/stores/user'
+import { consumeSse } from '@/features/ai/sseClient'
+
+export const DRIVING_AGENT_TIMEOUT_MS = 45_000
+
+export function aiChat(payload) {
+  return request.post('/ai/chat', payload)
+}
+
+export function aiChatStream(payload, { onEvent, signal } = {}) {
+  const store = useUserStore()
+  const headers = {
+    Accept: 'text/event-stream',
+    'Content-Type': 'application/json',
+  }
+  if (store.token) headers.Authorization = `Bearer ${store.token}`
+
+  const handleEvent = (event) => {
+    if (event?.event === 'transport_error' && payload?.turnId) {
+      onEvent?.({
+        ...event,
+        data: { ...(event.data || {}), turnId: event.data?.turnId || payload.turnId },
+      })
+      return
+    }
+    onEvent?.(event)
+  }
+
+  return fetch('/api/ai/chat/stream', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  }).then((response) => consumeSse(response, handleEvent))
+}
+
+export function createAiConversation() {
+  return request.post('/ai/conversations')
+}
+
+export function aiConversations(params = {}) {
+  return request.get('/ai/conversations', { params })
+}
+
+export function aiConversationMessages(id, params = {}) {
+  return request.get(`/ai/conversations/${id}/messages`, { params })
+}
+
+export function deleteAiConversation(id) {
+  return request.delete(`/ai/conversations/${id}`)
+}
+
+export function ragStatus() {
+  return request.get('/ai/rag/status')
+}
+
+export function ragIndex(payload) {
+  return request.post('/ai/rag/index', payload, { timeout: 120000 })
+}
+
+export function drivingAgentAdvice(payload) {
+  return request.post('/ai/driving-agent/advice', payload, { timeout: DRIVING_AGENT_TIMEOUT_MS })
+}
+
+/**
+ * 学生异步入口：只返回已受理的运行句柄（{@code runId}/{@code status}/{@code graphId}），
+ * 结果统一从运行详情读取，因此不需要同步入口的 45 秒预算。
+ */
+export function drivingAgentAdviceAsync(payload) {
+  return request.post('/ai/driving-agent/advice/async', payload)
+}
+
+export function runRoleAgentAnalysis(payload) {
+  return request.post(
+    '/ai/role-agent/analyses',
+    roleAgentAnalysisBody(payload),
+    { timeout: DRIVING_AGENT_TIMEOUT_MS },
+  )
+}
+
+/** 角色异步入口：请求体与同步入口逐字相同（同一份边界规范化），响应只有运行句柄。 */
+export function roleAgentAnalysisAsync(payload) {
+  return request.post('/ai/role-agent/analyses/async', roleAgentAnalysisBody(payload))
+}
+
+export function aiAgentRuns(params) {
+  return request.get('/ai/agent-runs', { params })
+}
+
+export function aiAgentRun(id) {
+  return request.get(`/ai/agent-runs/${id}`)
+}
+
+/**
+ * 删除一条历史运行（设计 §5-W6）。归属身份由服务端从登录主体推导，客户端只传运行 ID；
+ * 不在本人名下、或仍在运行的记录由服务端拒绝，错误消息经统一响应体原样抛出。
+ */
+export function deleteAgentRun(id) {
+  return request.delete(`/ai/agent-runs/${id}`)
+}
+
+/**
+ * 页面恢复用的"最近一条运行"查询：复用运行列表接口的
+ * {@code agentType + status + pageSize} 过滤，默认取最近一条 {@code RUNNING}。
+ * 身份过滤始终由服务端从登录主体推导，客户端不传 ownerId/roleCode。
+ */
+export function aiRecentAgentRun({ agentType, status = 'RUNNING', pageSize = 1 } = {}) {
+  const params = { agentType, pageSize }
+  if (status) params.status = status
+  return request.get('/ai/agent-runs', { params })
+}
+
+/** 角色 Agent 请求体的唯一规范化实现：同步与异步入口共用，字段集固定为三项。 */
+function roleAgentAnalysisBody(payload) {
+  const source = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
+  const body = {
+    analysisType: typeof source.analysisType === 'string' ? source.analysisType : '',
+    periodDays: Number.isInteger(source.periodDays) ? source.periodDays : null,
+  }
+  const focus = boundedFocus(source.focus)
+  if (focus) body.focus = focus
+  return body
+}
+
+function boundedFocus(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  return trimmed ? Array.from(trimmed).slice(0, 200).join('') : ''
+}

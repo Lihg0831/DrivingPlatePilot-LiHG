@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AgentTrajectoryTimeline 浏览器回归宿主</title>
+  </head>
+  <body>
+    <!--
+      Playwright 宿主页：只挂载 AgentTrajectoryTimeline 一个组件，不启动完整应用。
+      Vite dev server 会转换本页里的模块脚本，因此这里可以直接用裸模块名与 .vue 单文件组件。
+      组件需要真实浏览器的 <summary> 默认激活行为，jsdom 覆盖不到（见 e2e/agent-trajectory-timeline.spec.js）。
+    -->
+    <div id="harness"></div>
+    <script type="module">
+      import { createApp, h } from 'vue'
+
+      import AgentTrajectoryTimeline from '/src/components/ai/AgentTrajectoryTimeline.vue'
+
+      const trajectory = [
+        {
+          seq: 0,
+          event: 'route',
+          runId: 91,
+          graphId: 'student_driving_graph',
+          role: 'STUDENT',
+          agent: 'supervisor',
+          model: 'qwen-plus',
+          turn: 1,
+          llmCallIndex: 0,
+          systemPromptHash: '',
+          decision: 'fact_expert',
+          inputChars: 12,
+          inputHash: 'a'.repeat(64),
+          outputChars: 0,
+          outputHash: '',
+          promptTokens: 120,
+          completionTokens: 8,
+          totalTokens: 128,
+          usageSource: 'provider',
+          outputKey: '',
+          durationMs: 12,
+          summary: 'route -> fact_expert',
+          toolCalls: [],
+          degraded: false,
+        },
+        {
+          seq: 1,
+          event: 'finalize',
+          runId: 91,
+          graphId: 'student_driving_graph',
+          role: 'STUDENT',
+          agent: 'final_author',
+          model: 'qwen-plus',
+          turn: 2,
+          llmCallIndex: 1,
+          systemPromptHash: '',
+          decision: 'FINISH',
+          inputChars: 400,
+          inputHash: 'b'.repeat(64),
+          outputChars: 120,
+          outputHash: 'c'.repeat(64),
+          promptTokens: 200,
+          completionTokens: 40,
+          totalTokens: 240,
+          usageSource: 'provider',
+          outputKey: 'final_output',
+          durationMs: 30,
+          summary: '交付物已生成',
+          toolCalls: [],
+          degraded: false,
+        },
+      ]
+
+      createApp({
+        render: () => h(AgentTrajectoryTimeline, { trajectory }),
+      }).mount('#harness')
+    </script>
+  </body>
+</html>

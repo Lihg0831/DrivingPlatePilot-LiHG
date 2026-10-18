@@ -1,0 +1,562 @@
+﻿# M1 RC2 API verification (Task 4 Step 1)
+# generated: 2026-09-17T00:26:52.4069541+08:00
+# graph-core jar : C:\Users\ASUS\.m2\repository\com\alibaba\cloud\ai\spring-ai-alibaba-graph-core\1.1.0.0-RC2\spring-ai-alibaba-graph-core-1.1.0.0-RC2.jar
+# agent-framework jar : C:\Users\ASUS\.m2\repository\com\alibaba\cloud\ai\spring-ai-alibaba-agent-framework\1.1.0.0-RC2\spring-ai-alibaba-agent-framework-1.1.0.0-RC2.jar
+# sources jars are present and were extracted to C:\Users\ASUS\AppData\Local\Temp\rc2src-task4 for line-number checks
+
+## javap -p com.alibaba.cloud.ai.graph.StateGraph
+Compiled from "StateGraph.java"
+public class com.alibaba.cloud.ai.graph.StateGraph {
+  public static final java.lang.String END;
+  public static final java.lang.String START;
+  public static final java.lang.String ERROR;
+  public static final java.lang.String NODE_BEFORE;
+  public static final java.lang.String NODE_AFTER;
+  final com.alibaba.cloud.ai.graph.StateGraph$Nodes nodes;
+  final com.alibaba.cloud.ai.graph.StateGraph$Edges edges;
+  private final com.alibaba.cloud.ai.graph.KeyStrategyFactory keyStrategyFactory;
+  private final java.lang.String name;
+  private final com.alibaba.cloud.ai.graph.serializer.StateSerializer stateSerializer;
+  public static final com.alibaba.cloud.ai.graph.serializer.StateSerializer DEFAULT_JACKSON_SERIALIZER;
+  public com.alibaba.cloud.ai.graph.StateGraph(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.plain_text.PlainTextStateSerializer);
+  public com.alibaba.cloud.ai.graph.StateGraph(com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.plain_text.PlainTextStateSerializer);
+  public com.alibaba.cloud.ai.graph.StateGraph(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.std.SpringAIStateSerializer);
+  public com.alibaba.cloud.ai.graph.StateGraph(com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.std.SpringAIStateSerializer);
+  public com.alibaba.cloud.ai.graph.StateGraph(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategyFactory);
+  public com.alibaba.cloud.ai.graph.StateGraph(com.alibaba.cloud.ai.graph.KeyStrategyFactory);
+  public com.alibaba.cloud.ai.graph.StateGraph();
+  public com.alibaba.cloud.ai.graph.StateGraph(com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.StateSerializer);
+  public com.alibaba.cloud.ai.graph.StateGraph(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategyFactory, com.alibaba.cloud.ai.graph.serializer.StateSerializer);
+  public java.lang.String getName();
+  public com.alibaba.cloud.ai.graph.serializer.StateSerializer getStateSerializer();
+  public final com.alibaba.cloud.ai.graph.state.AgentStateFactory<com.alibaba.cloud.ai.graph.OverAllState> getStateFactory();
+  public final com.alibaba.cloud.ai.graph.KeyStrategyFactory getKeyStrategyFactory();
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.action.AsyncNodeAction) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.internal.node.Node) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.action.AsyncCommandAction, java.util.Map<java.lang.String, java.lang.String>) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.CompiledGraph) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addNode(java.lang.String, com.alibaba.cloud.ai.graph.StateGraph) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addEdge(java.lang.String, java.lang.String) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addConditionalEdges(java.lang.String, com.alibaba.cloud.ai.graph.action.AsyncCommandAction, java.util.Map<java.lang.String, java.lang.String>) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.StateGraph addConditionalEdges(java.lang.String, com.alibaba.cloud.ai.graph.action.AsyncEdgeAction, java.util.Map<java.lang.String, java.lang.String>) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  void validateGraph() throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.CompiledGraph compile(com.alibaba.cloud.ai.graph.CompileConfig) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.CompiledGraph compile() throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type, java.lang.String, boolean);
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type, java.lang.String);
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type);
+  private static com.alibaba.cloud.ai.graph.exception.GraphStateException lambda$validateGraph$2(com.alibaba.cloud.ai.graph.exception.Errors);
+  private static java.util.concurrent.CompletableFuture lambda$addNode$1(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  private static com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig lambda$addNode$0(com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig, com.alibaba.cloud.ai.graph.CompileConfig) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  static {};
+}
+## javap -p com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder
+Compiled from "KeyStrategyFactoryBuilder.java"
+public class com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder {
+  private final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> strategies;
+  private com.alibaba.cloud.ai.graph.KeyStrategy defaultStrategy;
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder();
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addStrategy(java.lang.String);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addStrategies(java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder defaultStrategy(com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addCustomStrategy(java.lang.String, java.util.function.Function<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addPatternStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addPredicateStrategy(java.util.function.Predicate<java.lang.String>, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addSuffixStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addPrefixStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder addContainsStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder removeStrategy(java.lang.String);
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder clearStrategies();
+  public int getStrategyCount();
+  public boolean hasStrategy(java.lang.String);
+  public java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> getStrategies();
+  public com.alibaba.cloud.ai.graph.KeyStrategyFactory build();
+  private java.util.Map lambda$build$5();
+  private static boolean lambda$addContainsStrategy$4(java.lang.String, java.lang.String);
+  private static boolean lambda$addPrefixStrategy$3(java.lang.String, java.lang.String);
+  private static boolean lambda$addSuffixStrategy$2(java.lang.String, java.lang.String);
+  private static com.alibaba.cloud.ai.graph.KeyStrategy lambda$addPredicateStrategy$1(java.util.function.Predicate, com.alibaba.cloud.ai.graph.KeyStrategy, java.lang.String);
+  private static com.alibaba.cloud.ai.graph.KeyStrategy lambda$addPatternStrategy$0(java.util.regex.Pattern, com.alibaba.cloud.ai.graph.KeyStrategy, java.lang.String);
+}
+## javap -p com.alibaba.cloud.ai.graph.KeyStrategyFactory / KeyStrategy
+Compiled from "KeyStrategyFactory.java"
+public interface com.alibaba.cloud.ai.graph.KeyStrategyFactory {
+  public abstract java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> apply();
+}
+Compiled from "KeyStrategy.java"
+public interface com.alibaba.cloud.ai.graph.KeyStrategy extends java.util.function.BiFunction<java.lang.Object, java.lang.Object, java.lang.Object> {
+  public static final com.alibaba.cloud.ai.graph.KeyStrategy REPLACE;
+  public static final com.alibaba.cloud.ai.graph.KeyStrategy APPEND;
+  public static final com.alibaba.cloud.ai.graph.KeyStrategy MERGE;
+  public static com.alibaba.cloud.ai.graph.KeyStrategyFactoryBuilder builder();
+  static {};
+}
+## javap -p graph.action.AsyncNodeAction / NodeAction / AsyncEdgeAction / AsyncCommandAction / Command
+Compiled from "AsyncNodeAction.java"
+public interface com.alibaba.cloud.ai.graph.action.AsyncNodeAction extends java.util.function.Function<com.alibaba.cloud.ai.graph.OverAllState, java.util.concurrent.CompletableFuture<java.util.Map<java.lang.String, java.lang.Object>>> {
+  public abstract java.util.concurrent.CompletableFuture<java.util.Map<java.lang.String, java.lang.Object>> apply(com.alibaba.cloud.ai.graph.OverAllState);
+  public static com.alibaba.cloud.ai.graph.action.AsyncNodeAction node_async(com.alibaba.cloud.ai.graph.action.NodeAction);
+  public default java.lang.Object apply(java.lang.Object);
+  private static java.util.concurrent.CompletableFuture lambda$node_async$0(com.alibaba.cloud.ai.graph.action.NodeAction, com.alibaba.cloud.ai.graph.OverAllState);
+}
+Compiled from "NodeAction.java"
+public interface com.alibaba.cloud.ai.graph.action.NodeAction {
+  public abstract java.util.Map<java.lang.String, java.lang.Object> apply(com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+}
+Compiled from "AsyncEdgeAction.java"
+public interface com.alibaba.cloud.ai.graph.action.AsyncEdgeAction extends java.util.function.Function<com.alibaba.cloud.ai.graph.OverAllState, java.util.concurrent.CompletableFuture<java.lang.String>> {
+  public abstract java.util.concurrent.CompletableFuture<java.lang.String> apply(com.alibaba.cloud.ai.graph.OverAllState);
+  public static com.alibaba.cloud.ai.graph.action.AsyncEdgeAction edge_async(com.alibaba.cloud.ai.graph.action.EdgeAction);
+  public default java.lang.Object apply(java.lang.Object);
+  private static java.util.concurrent.CompletableFuture lambda$edge_async$0(com.alibaba.cloud.ai.graph.action.EdgeAction, com.alibaba.cloud.ai.graph.OverAllState);
+}
+Compiled from "AsyncCommandAction.java"
+public interface com.alibaba.cloud.ai.graph.action.AsyncCommandAction extends java.util.function.BiFunction<com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig, java.util.concurrent.CompletableFuture<com.alibaba.cloud.ai.graph.action.Command>> {
+  public static com.alibaba.cloud.ai.graph.action.AsyncCommandAction node_async(com.alibaba.cloud.ai.graph.action.CommandAction);
+  public static com.alibaba.cloud.ai.graph.action.AsyncCommandAction of(com.alibaba.cloud.ai.graph.action.AsyncEdgeAction);
+  private static java.util.concurrent.CompletableFuture lambda$of$1(com.alibaba.cloud.ai.graph.action.AsyncEdgeAction, com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  private static java.util.concurrent.CompletableFuture lambda$node_async$0(com.alibaba.cloud.ai.graph.action.CommandAction, com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+}
+Compiled from "Command.java"
+public final class com.alibaba.cloud.ai.graph.action.Command extends java.lang.Record {
+  private final java.lang.String gotoNode;
+  private final java.util.Map<java.lang.String, java.lang.Object> update;
+  public com.alibaba.cloud.ai.graph.action.Command(java.lang.String, java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.action.Command(java.lang.String);
+  public final java.lang.String toString();
+  public final int hashCode();
+  public final boolean equals(java.lang.Object);
+  public java.lang.String gotoNode();
+  public java.util.Map<java.lang.String, java.lang.Object> update();
+}
+## javap -p OverAllState / OverAllStateBuilder / CompiledGraph
+Compiled from "OverAllState.java"
+public final class com.alibaba.cloud.ai.graph.OverAllState implements java.io.Serializable {
+  public static final java.lang.Object MARK_FOR_REMOVAL;
+  private final java.util.Map<java.lang.String, java.lang.Object> data;
+  private final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> keyStrategies;
+  private com.alibaba.cloud.ai.graph.store.Store store;
+  public static final java.lang.String DEFAULT_INPUT_KEY;
+  public void reset();
+  public java.util.Optional<com.alibaba.cloud.ai.graph.OverAllState> snapShot();
+  public com.alibaba.cloud.ai.graph.OverAllState(java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.OverAllState(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.store.Store);
+  public com.alibaba.cloud.ai.graph.OverAllState();
+  public com.alibaba.cloud.ai.graph.OverAllState(com.alibaba.cloud.ai.graph.store.Store);
+  protected com.alibaba.cloud.ai.graph.OverAllState(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  protected com.alibaba.cloud.ai.graph.OverAllState(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>, com.alibaba.cloud.ai.graph.store.Store);
+  public void clear();
+  public void cover(com.alibaba.cloud.ai.graph.OverAllState);
+  public com.alibaba.cloud.ai.graph.OverAllState input(java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.OverAllState registerKeyAndStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.OverAllState registerKeyAndStrategy(java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  public boolean containStrategy(java.lang.String);
+  public java.util.Map<java.lang.String, java.lang.Object> updateState(java.util.Map<java.lang.String, java.lang.Object>);
+  public void updateStateWithKeyStrategies(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  public void updateStateBySchema(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  protected boolean keyVerify();
+  private java.util.Map<?, ?> getKeyStrategies();
+  private boolean hasCommonKey(java.util.Map<?, ?>, java.util.Map<?, ?>);
+  public static java.util.Map<java.lang.String, java.lang.Object> updateState(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, java.lang.Object>);
+  public static java.util.Map<java.lang.String, java.lang.Object> updateState(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  private static java.util.Map<java.lang.String, java.lang.Object> updatePartialStateFromSchema(java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, java.lang.Object>, java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  private static <T, K, U> java.util.stream.Collector<T, ?, java.util.Map<K, U>> toMapRemovingNulls(java.util.function.Function<? super T, ? extends K>, java.util.function.Function<? super T, ? extends U>, java.util.function.BinaryOperator<U>);
+  private static <T, K, U> java.util.stream.Collector<T, ?, java.util.Map<K, U>> toMapAllowingNulls(java.util.function.Function<? super T, ? extends K>, java.util.function.Function<? super T, ? extends U>);
+  private static java.lang.Object mergeFunction(java.lang.Object, java.lang.Object);
+  public java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> keyStrategies();
+  public final java.util.Map<java.lang.String, java.lang.Object> data();
+  public final <T> java.util.Optional<T> value(java.lang.String);
+  public final <T> java.util.Optional<T> value(java.lang.String, java.lang.Class<T>);
+  public final <T> T value(java.lang.String, T);
+  public com.alibaba.cloud.ai.graph.store.Store getStore();
+  public java.lang.String toString();
+  private static java.util.Map lambda$toMapAllowingNulls$10(java.util.Map, java.util.Map);
+  private static void lambda$toMapAllowingNulls$9(java.util.function.Function, java.util.function.Function, java.util.Map, java.lang.Object);
+  private static java.util.Map lambda$toMapRemovingNulls$8(java.util.function.BinaryOperator, java.util.Map, java.util.Map);
+  private static void lambda$toMapRemovingNulls$7(java.util.Map, java.util.function.BinaryOperator, java.lang.Object, java.lang.Object);
+  private static void lambda$toMapRemovingNulls$6(java.util.function.Function, java.util.function.Function, java.util.function.BinaryOperator, java.util.Map, java.lang.Object);
+  private static java.util.Map$Entry lambda$updatePartialStateFromSchema$5(java.util.Map, java.util.Map, java.util.Map$Entry);
+  private static java.lang.Object lambda$updateState$4(java.lang.Object, java.lang.Object);
+  private void lambda$updateStateWithKeyStrategies$3(java.util.Map, java.util.Map, java.lang.String);
+  private void lambda$updateState$2(java.util.Map, java.util.Map, java.lang.String);
+  private void lambda$input$1(java.util.Map, java.util.Map, java.lang.String);
+  private static boolean lambda$input$0(java.util.Map, java.lang.String);
+  static {};
+}
+Compiled from "OverAllStateBuilder.java"
+public class com.alibaba.cloud.ai.graph.OverAllStateBuilder {
+  private final java.util.Map<java.lang.String, java.lang.Object> data;
+  private final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> keyStrategies;
+  private java.lang.Boolean resume;
+  private com.alibaba.cloud.ai.graph.store.Store store;
+  public static com.alibaba.cloud.ai.graph.OverAllStateBuilder builder();
+  private com.alibaba.cloud.ai.graph.OverAllStateBuilder();
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder putData(java.lang.String, java.lang.Object);
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder withData(java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder withKeyStrategy(java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder withKeyStrategies(java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy>);
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder setResume(boolean);
+  public com.alibaba.cloud.ai.graph.OverAllStateBuilder withStore(com.alibaba.cloud.ai.graph.store.Store);
+  public com.alibaba.cloud.ai.graph.OverAllState build();
+}
+Compiled from "CompiledGraph.java"
+public class com.alibaba.cloud.ai.graph.CompiledGraph {
+  private static final org.slf4j.Logger log;
+  private static java.lang.String INTERRUPT_AFTER;
+  public final com.alibaba.cloud.ai.graph.StateGraph stateGraph;
+  public final com.alibaba.cloud.ai.graph.CompileConfig compileConfig;
+  final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.internal.node.Node$ActionFactory> nodeFactories;
+  final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.internal.edge.EdgeValue> edges;
+  private final java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> keyStrategyMap;
+  private final com.alibaba.cloud.ai.graph.ProcessedNodesEdgesAndConfig processedData;
+  private int maxIterations;
+  protected com.alibaba.cloud.ai.graph.CompiledGraph(com.alibaba.cloud.ai.graph.StateGraph, com.alibaba.cloud.ai.graph.CompileConfig) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  public java.util.Collection<com.alibaba.cloud.ai.graph.state.StateSnapshot> getStateHistory(com.alibaba.cloud.ai.graph.RunnableConfig);
+  public com.alibaba.cloud.ai.graph.state.StateSnapshot getState(com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.state.StateSnapshot> stateOf(com.alibaba.cloud.ai.graph.RunnableConfig);
+  public com.alibaba.cloud.ai.graph.RunnableConfig updateState(com.alibaba.cloud.ai.graph.RunnableConfig, java.util.Map<java.lang.String, java.lang.Object>, java.lang.String) throws java.lang.Exception;
+  public com.alibaba.cloud.ai.graph.RunnableConfig updateState(com.alibaba.cloud.ai.graph.RunnableConfig, java.util.Map<java.lang.String, java.lang.Object>) throws java.lang.Exception;
+  private com.alibaba.cloud.ai.graph.action.Command nextNodeId(com.alibaba.cloud.ai.graph.internal.edge.EdgeValue, java.util.Map<java.lang.String, java.lang.Object>, java.lang.String, com.alibaba.cloud.ai.graph.RunnableConfig) throws java.lang.Exception;
+  private com.alibaba.cloud.ai.graph.action.Command nextNodeId(java.lang.String, java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig) throws java.lang.Exception;
+  private com.alibaba.cloud.ai.graph.action.Command getEntryPoint(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig) throws java.lang.Exception;
+  private boolean shouldInterruptBefore(java.lang.String, java.lang.String);
+  private boolean shouldInterruptAfter(java.lang.String, java.lang.String);
+  private java.util.Optional<com.alibaba.cloud.ai.graph.checkpoint.Checkpoint> addCheckpoint(com.alibaba.cloud.ai.graph.RunnableConfig, java.lang.String, java.util.Map<java.lang.String, java.lang.Object>, java.lang.String, com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+  public java.util.Map<java.lang.String, java.lang.Object> getInitialState(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  com.alibaba.cloud.ai.graph.OverAllState cloneState(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.OverAllState) throws java.io.IOException, java.lang.ClassNotFoundException;
+  public com.alibaba.cloud.ai.graph.OverAllState cloneState(java.util.Map<java.lang.String, java.lang.Object>) throws java.io.IOException, java.lang.ClassNotFoundException;
+  public com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig getNodeAction(java.lang.String);
+  public com.alibaba.cloud.ai.graph.internal.edge.EdgeValue getEdge(java.lang.String);
+  public java.util.Map<java.lang.String, com.alibaba.cloud.ai.graph.KeyStrategy> getKeyStrategyMap();
+  public int getMaxIterations();
+  public void setMaxIterations(int);
+  public com.alibaba.cloud.ai.graph.GraphResponse<com.alibaba.cloud.ai.graph.NodeOutput> invokeAndGetResponse(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public com.alibaba.cloud.ai.graph.GraphResponse<com.alibaba.cloud.ai.graph.NodeOutput> invokeAndGetResponse(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.GraphResponse<com.alibaba.cloud.ai.graph.NodeOutput>> graphResponseStream(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.GraphResponse<com.alibaba.cloud.ai.graph.NodeOutput>> graphResponseStream(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.NodeOutput> stream(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.NodeOutput> streamFromInitialNode(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.NodeOutput> stream(java.util.Map<java.lang.String, java.lang.Object>);
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.NodeOutput> stream();
+  public reactor.core.publisher.Flux<com.alibaba.cloud.ai.graph.NodeOutput> streamSnapshots(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.OverAllState> invoke(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.OverAllState> invoke(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.OverAllState> invoke(java.util.Map<java.lang.String, java.lang.Object>);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.NodeOutput> invokeAndGetOutput(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.NodeOutput> invokeAndGetOutput(java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.NodeOutput> invokeAndGetOutput(java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.scheduling.ScheduledAgentTask schedule(com.alibaba.cloud.ai.graph.scheduling.ScheduleConfig);
+  private com.alibaba.cloud.ai.graph.OverAllState stateCreate(java.util.Map<java.lang.String, java.lang.Object>);
+  public java.util.Optional<com.alibaba.cloud.ai.graph.state.StateSnapshot> lastStateOf(com.alibaba.cloud.ai.graph.RunnableConfig);
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type, java.lang.String, boolean);
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type, java.lang.String);
+  public com.alibaba.cloud.ai.graph.GraphRepresentation getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation$Type);
+  private static org.reactivestreams.Publisher lambda$streamFromInitialNode$22(com.alibaba.cloud.ai.graph.GraphResponse);
+  private static java.lang.Throwable lambda$streamFromInitialNode$21(java.lang.Throwable);
+  private java.util.Map lambda$getInitialState$20(java.util.Map);
+  private java.util.Map lambda$getInitialState$19(java.util.Map, com.alibaba.cloud.ai.graph.checkpoint.Checkpoint);
+  private static java.util.Optional lambda$getInitialState$18(com.alibaba.cloud.ai.graph.RunnableConfig, com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver);
+  private static java.lang.IllegalStateException lambda$updateState$17();
+  private com.alibaba.cloud.ai.graph.checkpoint.Checkpoint lambda$updateState$16(java.util.Map, com.alibaba.cloud.ai.graph.checkpoint.Checkpoint);
+  private static java.lang.IllegalStateException lambda$updateState$15();
+  private com.alibaba.cloud.ai.graph.state.StateSnapshot lambda$stateOf$14(com.alibaba.cloud.ai.graph.RunnableConfig, com.alibaba.cloud.ai.graph.checkpoint.Checkpoint);
+  private static java.lang.IllegalStateException lambda$stateOf$13();
+  private static java.lang.IllegalStateException lambda$getState$12();
+  private com.alibaba.cloud.ai.graph.state.StateSnapshot lambda$getStateHistory$11(com.alibaba.cloud.ai.graph.RunnableConfig, com.alibaba.cloud.ai.graph.checkpoint.Checkpoint);
+  private static java.lang.IllegalStateException lambda$getStateHistory$10();
+  private com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig lambda$new$9(com.alibaba.cloud.ai.graph.CompileConfig, com.alibaba.cloud.ai.graph.internal.edge.EdgeValue);
+  private static boolean lambda$new$8(com.alibaba.cloud.ai.graph.internal.edge.Edge);
+  private static java.lang.String lambda$new$7(com.alibaba.cloud.ai.graph.internal.edge.Edge);
+  private com.alibaba.cloud.ai.graph.internal.edge.Edge lambda$new$6(java.lang.Integer);
+  private java.lang.Integer lambda$new$5(com.alibaba.cloud.ai.graph.internal.edge.Edge);
+  private boolean lambda$new$4(com.alibaba.cloud.ai.graph.internal.edge.Edge);
+  private static com.alibaba.cloud.ai.graph.internal.edge.Edge lambda$new$3(com.alibaba.cloud.ai.graph.internal.edge.EdgeValue);
+  private java.util.stream.Stream lambda$new$2(java.util.List);
+  private boolean lambda$new$1(com.alibaba.cloud.ai.graph.internal.edge.EdgeValue);
+  private static java.util.Map$Entry lambda$new$0(java.util.Map$Entry);
+  static {};
+}
+## javap -p agent.flow.node.TransparentNode / agent.ReactAgent + ReactAgent.Builder / agent.node.AgentLlmNode
+Compiled from "TransparentNode.java"
+public class com.alibaba.cloud.ai.graph.agent.flow.node.TransparentNode implements com.alibaba.cloud.ai.graph.action.NodeAction {
+  public com.alibaba.cloud.ai.graph.agent.flow.node.TransparentNode();
+  public java.util.Map<java.lang.String, java.lang.Object> apply(com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+}
+Compiled from "ReactAgent.java"
+public class com.alibaba.cloud.ai.graph.agent.ReactAgent extends com.alibaba.cloud.ai.graph.agent.BaseAgent {
+  org.slf4j.Logger logger;
+  private final java.util.concurrent.ConcurrentMap<java.lang.String, java.util.Map<java.lang.String, java.lang.Object>> threadIdStateMap;
+  private final com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode llmNode;
+  private final com.alibaba.cloud.ai.graph.agent.node.AgentToolNode toolNode;
+  private java.util.List<? extends com.alibaba.cloud.ai.graph.agent.hook.Hook> hooks;
+  private java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ModelInterceptor> modelInterceptors;
+  private java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ToolInterceptor> toolInterceptors;
+  private java.lang.String instruction;
+  private com.alibaba.cloud.ai.graph.serializer.StateSerializer stateSerializer;
+  private final java.lang.Boolean hasTools;
+  public com.alibaba.cloud.ai.graph.agent.ReactAgent(com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode, com.alibaba.cloud.ai.graph.agent.node.AgentToolNode, com.alibaba.cloud.ai.graph.CompileConfig, com.alibaba.cloud.ai.graph.agent.Builder);
+  public static com.alibaba.cloud.ai.graph.agent.Builder builder();
+  public static com.alibaba.cloud.ai.graph.agent.Builder builder(com.alibaba.cloud.ai.graph.agent.factory.AgentBuilderFactory);
+  public org.springframework.ai.chat.messages.AssistantMessage call(java.lang.String) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public org.springframework.ai.chat.messages.AssistantMessage call(java.lang.String, com.alibaba.cloud.ai.graph.RunnableConfig) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public org.springframework.ai.chat.messages.AssistantMessage call(org.springframework.ai.chat.messages.UserMessage) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public org.springframework.ai.chat.messages.AssistantMessage call(org.springframework.ai.chat.messages.UserMessage, com.alibaba.cloud.ai.graph.RunnableConfig) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public org.springframework.ai.chat.messages.AssistantMessage call(java.util.List<org.springframework.ai.chat.messages.Message>) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public org.springframework.ai.chat.messages.AssistantMessage call(java.util.List<org.springframework.ai.chat.messages.Message>, com.alibaba.cloud.ai.graph.RunnableConfig) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public void interrupt(com.alibaba.cloud.ai.graph.RunnableConfig);
+  public void interrupt(java.util.List<org.springframework.ai.chat.messages.Message>, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public void interrupt(java.lang.String, com.alibaba.cloud.ai.graph.RunnableConfig);
+  public void updateAgentState(java.lang.Object, com.alibaba.cloud.ai.graph.RunnableConfig);
+  private org.springframework.ai.chat.messages.AssistantMessage doMessageInvoke(java.lang.Object, com.alibaba.cloud.ai.graph.RunnableConfig) throws com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+  public com.alibaba.cloud.ai.graph.StateGraph getStateGraph();
+  public com.alibaba.cloud.ai.graph.CompiledGraph getCompiledGraph();
+  public com.alibaba.cloud.ai.graph.internal.node.Node asNode(boolean, boolean);
+  protected com.alibaba.cloud.ai.graph.StateGraph initGraph() throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private void setupToolsForHooks(java.util.List<? extends com.alibaba.cloud.ai.graph.agent.hook.Hook>, com.alibaba.cloud.ai.graph.agent.node.AgentToolNode);
+  private org.springframework.ai.tool.ToolCallback findToolForHook(com.alibaba.cloud.ai.graph.agent.hook.ToolInjection, java.util.List<org.springframework.ai.tool.ToolCallback>);
+  private static java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook> filterHooksByPosition(java.util.List<? extends com.alibaba.cloud.ai.graph.agent.hook.Hook>, com.alibaba.cloud.ai.graph.agent.hook.HookPosition);
+  private static java.lang.String determineEntryNode(java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  private static java.lang.String determineLoopEntryNode(java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  private static java.lang.String determineLoopExitNode(java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  private static java.lang.String determineExitNode(java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  private static void setupHookEdges(com.alibaba.cloud.ai.graph.StateGraph, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.lang.String, java.lang.String, java.lang.String, java.lang.String, com.alibaba.cloud.ai.graph.agent.ReactAgent) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static void chainModelHookReverse(com.alibaba.cloud.ai.graph.StateGraph, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.lang.String, java.lang.String, java.lang.String, java.lang.String) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static void chainAgentHookReverse(com.alibaba.cloud.ai.graph.StateGraph, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.lang.String, java.lang.String, java.lang.String, java.lang.String) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static void chainHook(com.alibaba.cloud.ai.graph.StateGraph, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook>, java.lang.String, java.lang.String, java.lang.String, java.lang.String) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static void addHookEdge(com.alibaba.cloud.ai.graph.StateGraph, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.util.List<com.alibaba.cloud.ai.graph.agent.hook.JumpTo>) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static void setupToolRouting(com.alibaba.cloud.ai.graph.StateGraph, java.lang.String, java.lang.String, java.lang.String, com.alibaba.cloud.ai.graph.agent.ReactAgent) throws com.alibaba.cloud.ai.graph.exception.GraphStateException;
+  private static java.lang.String resolveJump(com.alibaba.cloud.ai.graph.agent.hook.JumpTo, java.lang.String, java.lang.String, java.lang.String);
+  private com.alibaba.cloud.ai.graph.KeyStrategyFactory buildMessagesKeyStrategyFactory(java.util.List<? extends com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  private com.alibaba.cloud.ai.graph.action.EdgeAction makeModelToTools(java.lang.String, java.lang.String);
+  private com.alibaba.cloud.ai.graph.action.EdgeAction makeToolsToModelEdge(java.lang.String, java.lang.String);
+  private org.springframework.ai.chat.messages.ToolResponseMessage fetchLastToolResponseMessage(com.alibaba.cloud.ai.graph.OverAllState);
+  public java.lang.String instruction();
+  public void setInstruction(java.lang.String);
+  public java.util.Map<java.lang.String, java.lang.Object> getThreadState(java.lang.String);
+  private java.lang.String lambda$makeToolsToModelEdge$18(java.lang.String, java.lang.String, com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+  private static boolean lambda$makeToolsToModelEdge$17(org.springframework.ai.chat.messages.ToolResponseMessage$ToolResponse);
+  private java.lang.String lambda$makeModelToTools$16(java.lang.String, java.lang.String, com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+  private java.util.Map lambda$buildMessagesKeyStrategyFactory$15(java.util.List);
+  private static java.lang.String lambda$addHookEdge$14(java.lang.String, java.lang.String, java.lang.String, com.alibaba.cloud.ai.graph.OverAllState) throws java.lang.Exception;
+  private static int lambda$filterHooksByPosition$13(com.alibaba.cloud.ai.graph.agent.hook.Hook, com.alibaba.cloud.ai.graph.agent.hook.Hook);
+  private static boolean lambda$filterHooksByPosition$12(com.alibaba.cloud.ai.graph.agent.hook.HookPosition, com.alibaba.cloud.ai.graph.agent.hook.Hook);
+  private static com.alibaba.cloud.ai.graph.agent.exception.AgentException lambda$doMessageInvoke$11();
+  private static org.springframework.ai.chat.messages.AssistantMessage lambda$doMessageInvoke$10(org.springframework.ai.chat.messages.AssistantMessage, org.springframework.ai.chat.messages.AssistantMessage);
+  private static java.util.stream.Stream lambda$doMessageInvoke$9(java.lang.Object);
+  private static org.springframework.ai.chat.messages.AssistantMessage lambda$doMessageInvoke$8(java.lang.Object);
+  private static boolean lambda$doMessageInvoke$7(java.lang.Object);
+  private static java.util.Optional lambda$doMessageInvoke$6(com.alibaba.cloud.ai.graph.OverAllState);
+  private java.lang.IllegalStateException lambda$doMessageInvoke$5();
+  private static org.springframework.ai.chat.messages.AssistantMessage lambda$doMessageInvoke$4(java.lang.Object);
+  private java.util.Optional lambda$doMessageInvoke$3(com.alibaba.cloud.ai.graph.OverAllState);
+  private static java.util.Map lambda$updateAgentState$2(java.lang.String);
+  private static java.lang.IllegalArgumentException lambda$updateAgentState$1();
+  private static com.alibaba.cloud.ai.graph.serializer.StateSerializer lambda$new$0();
+}
+javap.exe : 错误: 找不到类: com.alibaba.cloud.ai.graph.agent.ReactAgent$Builder
+At line:25 char:1
++ & $javap -p -classpath "$af;$gc" com.alibaba.cloud.ai.graph.agent.flo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (错误: 找不到类: com.a...ctAgent$Builder:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Compiled from "AgentLlmNode.java"
+public class com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode implements com.alibaba.cloud.ai.graph.action.NodeActionWithConfig {
+  private static final org.slf4j.Logger logger;
+  public static final java.lang.String MODEL_ITERATION_KEY;
+  private java.lang.String agentName;
+  private java.util.List<org.springframework.ai.chat.client.advisor.api.Advisor> advisors;
+  private java.util.List<org.springframework.ai.tool.ToolCallback> toolCallbacks;
+  private java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ModelInterceptor> modelInterceptors;
+  private java.lang.String outputKey;
+  private java.lang.String outputSchema;
+  private org.springframework.ai.chat.client.ChatClient chatClient;
+  private java.lang.String systemPrompt;
+  private java.lang.String instruction;
+  private org.springframework.ai.model.tool.ToolCallingChatOptions chatOptions;
+  private boolean enableReasoningLog;
+  public com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode(com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode$Builder);
+  public static com.alibaba.cloud.ai.graph.agent.node.AgentLlmNode$Builder builder();
+  public void setToolCallbacks(java.util.List<org.springframework.ai.tool.ToolCallback>);
+  public void setModelInterceptors(java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ModelInterceptor>);
+  public void setInstruction(java.lang.String);
+  public java.util.Map<java.lang.String, java.lang.Object> apply(com.alibaba.cloud.ai.graph.OverAllState, com.alibaba.cloud.ai.graph.RunnableConfig) throws java.lang.Exception;
+  public void setAdvisors(java.util.List<org.springframework.ai.chat.client.advisor.api.Advisor>);
+  private java.util.List<org.springframework.ai.chat.messages.Message> appendSystemPromptIfNeeded(com.alibaba.cloud.ai.graph.agent.interceptor.ModelRequest);
+  private org.springframework.ai.model.tool.ToolCallingChatOptions buildChatOptions(org.springframework.ai.chat.prompt.ChatOptions, java.util.List<org.springframework.ai.tool.ToolCallback>);
+  private java.lang.String renderPromptTemplate(java.lang.String, java.util.Map<java.lang.String, java.lang.Object>);
+  public void augmentUserMessage(java.util.List<org.springframework.ai.chat.messages.Message>, java.lang.String);
+  public void renderTemplatedUserMessage(java.util.List<org.springframework.ai.chat.messages.Message>, java.util.Map<java.lang.String, java.lang.Object>);
+  private java.util.List<org.springframework.ai.tool.ToolCallback> filterToolCallbacks(com.alibaba.cloud.ai.graph.agent.interceptor.ModelRequest);
+  private org.springframework.ai.chat.client.ChatClient$ChatClientRequestSpec buildChatClientRequestSpec(com.alibaba.cloud.ai.graph.agent.interceptor.ModelRequest);
+  public java.lang.String getName();
+  private static boolean lambda$filterToolCallbacks$5(java.util.List, org.springframework.ai.tool.ToolCallback);
+  private static boolean lambda$buildChatOptions$4(org.springframework.ai.tool.ToolCallback, org.springframework.ai.tool.ToolCallback);
+  private static boolean lambda$appendSystemPromptIfNeeded$3(org.springframework.ai.chat.messages.Message);
+  private com.alibaba.cloud.ai.graph.agent.interceptor.ModelResponse lambda$apply$2(com.alibaba.cloud.ai.graph.RunnableConfig, java.util.concurrent.atomic.AtomicInteger, com.alibaba.cloud.ai.graph.agent.interceptor.ModelRequest);
+  private com.alibaba.cloud.ai.graph.agent.interceptor.ModelResponse lambda$apply$1(com.alibaba.cloud.ai.graph.RunnableConfig, java.util.concurrent.atomic.AtomicInteger, com.alibaba.cloud.ai.graph.agent.interceptor.ModelRequest);
+  private void lambda$apply$0(com.alibaba.cloud.ai.graph.RunnableConfig, java.util.concurrent.atomic.AtomicInteger, org.springframework.ai.chat.model.ChatResponse);
+  static {};
+}
+## javap -p com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel (brief example command class)
+Compiled from "DashScopeChatModel.java"
+public class com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel implements org.springframework.ai.chat.model.ChatModel {
+  private static final org.slf4j.Logger logger;
+  public static final java.lang.String DEFAULT_MODEL_NAME;
+  private static final org.springframework.ai.chat.observation.ChatModelObservationConvention DEFAULT_OBSERVATION_CONVENTION;
+  private static final org.springframework.ai.model.tool.ToolCallingManager DEFAULT_TOOL_CALLING_MANAGER;
+  private com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions defaultOptions;
+  private final com.alibaba.cloud.ai.dashscope.api.DashScopeApi dashscopeApi;
+  public final org.springframework.retry.support.RetryTemplate retryTemplate;
+  private final io.micrometer.observation.ObservationRegistry observationRegistry;
+  private final org.springframework.ai.model.tool.ToolCallingManager toolCallingManager;
+  private final org.springframework.ai.model.tool.ToolExecutionEligibilityPredicate toolExecutionEligibilityPredicate;
+  private org.springframework.ai.chat.observation.ChatModelObservationConvention observationConvention;
+  public com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel(com.alibaba.cloud.ai.dashscope.api.DashScopeApi, com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions, org.springframework.ai.model.tool.ToolCallingManager, org.springframework.retry.support.RetryTemplate, io.micrometer.observation.ObservationRegistry);
+  public com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel(com.alibaba.cloud.ai.dashscope.api.DashScopeApi, com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions, org.springframework.ai.model.tool.ToolCallingManager, org.springframework.retry.support.RetryTemplate, io.micrometer.observation.ObservationRegistry, org.springframework.ai.model.tool.ToolExecutionEligibilityPredicate);
+  public org.springframework.ai.chat.model.ChatResponse call(org.springframework.ai.chat.prompt.Prompt);
+  public org.springframework.ai.chat.prompt.ChatOptions getDefaultOptions();
+  public org.springframework.ai.chat.model.ChatResponse internalCall(org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse);
+  public reactor.core.publisher.Flux<org.springframework.ai.chat.model.ChatResponse> stream(org.springframework.ai.chat.prompt.Prompt);
+  public reactor.core.publisher.Flux<org.springframework.ai.chat.model.ChatResponse> internalStream(org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse);
+  private static java.lang.String finishReasonToMetadataValue(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionFinishReason);
+  private org.springframework.ai.chat.model.ChatResponse toChatResponse(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion, org.springframework.ai.chat.model.ChatResponse, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, java.util.concurrent.ConcurrentHashMap<java.lang.String, java.lang.String>);
+  public com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions getDashScopeChatOptions();
+  public void setDashScopeChatOptions(com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions);
+  private static org.springframework.ai.chat.model.Generation buildGeneration(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionOutput$Choice, java.util.Map<java.lang.String, java.lang.Object>, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest);
+  private com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion chunkToChatCompletion(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionChunk);
+  private org.springframework.ai.chat.metadata.ChatResponseMetadata from(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion, org.springframework.ai.chat.metadata.Usage);
+  private org.springframework.ai.chat.metadata.DefaultUsage getDefaultUsage(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$TokenUsage);
+  org.springframework.ai.chat.prompt.Prompt buildRequestPrompt(org.springframework.ai.chat.prompt.Prompt);
+  com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest createRequest(org.springframework.ai.chat.prompt.Prompt, boolean);
+  private org.springframework.util.MultiValueMap<java.lang.String, java.lang.String> getAdditionalHttpHeaders(org.springframework.ai.chat.prompt.Prompt);
+  private java.util.List<com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$MediaContent> convertMediaContent(org.springframework.ai.chat.messages.UserMessage);
+  private java.lang.String fromMediaData(org.springframework.util.MimeType, java.lang.Object);
+  private java.util.List<com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$FunctionTool> getFunctionTools(java.util.List<org.springframework.ai.tool.definition.ToolDefinition>);
+  private com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequestParameter toDashScopeRequestParameter(com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions, boolean);
+  public void setObservationConvention(org.springframework.ai.chat.observation.ChatModelObservationConvention);
+  public com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel$Builder mutate();
+  public com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel clone();
+  public static com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel$Builder builder();
+  public java.lang.Object clone() throws java.lang.CloneNotSupportedException;
+  public org.springframework.ai.model.ModelResponse call(org.springframework.ai.model.ModelRequest);
+  public reactor.core.publisher.Flux stream(org.springframework.ai.model.ModelRequest);
+  private static com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$FunctionTool lambda$getFunctionTools$23(org.springframework.ai.tool.definition.ToolDefinition);
+  private com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$MediaContent lambda$convertMediaContent$22(org.springframework.ai.content.Media);
+  private com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$MediaContent lambda$convertMediaContent$21(org.springframework.ai.content.Media);
+  private java.lang.String lambda$convertMediaContent$20(org.springframework.ai.content.Media);
+  private static java.util.List lambda$getAdditionalHttpHeaders$19(java.util.Map$Entry);
+  private java.util.List lambda$createRequest$18(org.springframework.ai.chat.messages.Message);
+  private static com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage lambda$createRequest$17(org.springframework.ai.chat.messages.ToolResponseMessage$ToolResponse);
+  private static void lambda$createRequest$16(org.springframework.ai.chat.messages.ToolResponseMessage$ToolResponse);
+  private static com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$ToolCall lambda$createRequest$15(org.springframework.ai.chat.messages.AssistantMessage$ToolCall);
+  private static org.springframework.ai.chat.messages.AssistantMessage$ToolCall lambda$buildGeneration$14(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$ToolCall);
+  private static boolean lambda$buildGeneration$13(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionMessage$ToolCall);
+  private static org.springframework.ai.chat.model.Generation lambda$toChatResponse$12(java.util.concurrent.ConcurrentHashMap, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$SearchInfo, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionOutput$Choice);
+  private org.reactivestreams.Publisher lambda$internalStream$11(org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse, reactor.util.context.ContextView);
+  private static reactor.util.context.Context lambda$internalStream$10(io.micrometer.observation.Observation, reactor.util.context.Context);
+  private static void lambda$internalStream$9(io.micrometer.observation.Observation, reactor.core.publisher.SignalType);
+  private org.reactivestreams.Publisher lambda$internalStream$8(org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse);
+  private org.reactivestreams.Publisher lambda$internalStream$7(org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse, reactor.util.context.ContextView);
+  private org.reactivestreams.Publisher lambda$internalStream$6(org.springframework.ai.chat.model.ChatResponse, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, java.util.concurrent.ConcurrentHashMap, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion);
+  private org.springframework.ai.chat.model.ChatResponse lambda$internalStream$5(org.springframework.ai.chat.model.ChatResponse, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, java.util.concurrent.ConcurrentHashMap, com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletion);
+  private static org.springframework.ai.chat.observation.ChatModelObservationContext lambda$internalStream$4(org.springframework.ai.chat.observation.ChatModelObservationContext);
+  private reactor.core.publisher.Flux lambda$internalStream$3(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, org.springframework.ai.chat.prompt.Prompt, org.springframework.retry.RetryContext) throws java.lang.RuntimeException;
+  private org.springframework.ai.chat.model.ChatResponse lambda$internalCall$2(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, org.springframework.ai.chat.prompt.Prompt, org.springframework.ai.chat.model.ChatResponse, org.springframework.ai.chat.observation.ChatModelObservationContext);
+  private org.springframework.http.ResponseEntity lambda$internalCall$1(com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec$ChatCompletionRequest, org.springframework.ai.chat.prompt.Prompt, org.springframework.retry.RetryContext) throws java.lang.RuntimeException;
+  private static org.springframework.ai.chat.observation.ChatModelObservationContext lambda$internalCall$0(org.springframework.ai.chat.observation.ChatModelObservationContext);
+  static {};
+}
+## source line numbers (extracted RC2 sources jar)
+graph-core/StateGraph.java:162  public StateGraph(String name, KeyStrategyFactory keyStrategyFactory) {
+graph-core/StateGraph.java:243  public StateGraph addNode(String id, AsyncNodeAction action) throws GraphStateException {
+graph-core/StateGraph.java:334  public StateGraph addNode(String id, StateGraph subGraph) throws GraphStateException {
+graph-core/StateGraph.java:359  public StateGraph addEdge(String sourceId, String targetId) throws GraphStateException {
+graph-core/StateGraph.java:418  public StateGraph addConditionalEdges(String sourceId, AsyncEdgeAction condition, Map<String, String> mappings)
+graph-core/StateGraph.java:461  public CompiledGraph compile() throws GraphStateException {
+graph-core/KeyStrategyFactoryBuilder.java:48  public KeyStrategyFactoryBuilder addStrategy(String key, KeyStrategy strategy) {
+graph-core/KeyStrategyFactoryBuilder.java:198  public KeyStrategyFactory build() {
+graph-core/AsyncNodeAction.java:45  static AsyncNodeAction node_async(NodeAction syncAction) {
+agent-framework/TransparentNode.java:26  public TransparentNode() {
+## javap -p com.alibaba.cloud.ai.graph.agent.Builder (the ReactAgent builder; it is a top-level class in the same package, not ReactAgent\)
+Compiled from "Builder.java"
+public abstract class com.alibaba.cloud.ai.graph.agent.Builder {
+  protected java.lang.String name;
+  protected java.lang.String description;
+  protected java.lang.String instruction;
+  protected java.lang.String systemPrompt;
+  protected org.springframework.ai.chat.model.ChatModel model;
+  protected org.springframework.ai.chat.prompt.ChatOptions chatOptions;
+  protected org.springframework.ai.chat.client.ChatClient chatClient;
+  protected java.util.List<org.springframework.ai.tool.ToolCallback> tools;
+  protected java.util.List<org.springframework.ai.tool.ToolCallbackProvider> toolCallbackProviders;
+  protected java.util.List<java.lang.String> toolNames;
+  protected org.springframework.ai.tool.resolution.ToolCallbackResolver resolver;
+  protected org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor toolExecutionExceptionProcessor;
+  protected java.util.Map<java.lang.String, java.lang.Object> toolContext;
+  protected boolean releaseThread;
+  protected com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver saver;
+  protected com.alibaba.cloud.ai.graph.CompileConfig compileConfig;
+  protected java.util.List<com.alibaba.cloud.ai.graph.agent.hook.Hook> hooks;
+  protected java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.Interceptor> interceptors;
+  protected java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ModelInterceptor> modelInterceptors;
+  protected java.util.List<com.alibaba.cloud.ai.graph.agent.interceptor.ToolInterceptor> toolInterceptors;
+  protected boolean includeContents;
+  protected boolean returnReasoningContents;
+  protected java.lang.String outputKey;
+  protected com.alibaba.cloud.ai.graph.KeyStrategy outputKeyStrategy;
+  protected java.lang.String inputSchema;
+  protected java.lang.reflect.Type inputType;
+  protected java.lang.String outputSchema;
+  protected java.lang.Class<?> outputType;
+  protected io.micrometer.observation.ObservationRegistry observationRegistry;
+  protected org.springframework.ai.chat.client.observation.ChatClientObservationConvention customObservationConvention;
+  protected org.springframework.ai.chat.client.advisor.observation.AdvisorObservationConvention advisorObservationConvention;
+  protected boolean enableLogging;
+  protected com.alibaba.cloud.ai.graph.serializer.StateSerializer stateSerializer;
+  protected java.util.concurrent.Executor executor;
+  public com.alibaba.cloud.ai.graph.agent.Builder();
+  public com.alibaba.cloud.ai.graph.agent.Builder name(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder chatClient(org.springframework.ai.chat.client.ChatClient);
+  public com.alibaba.cloud.ai.graph.agent.Builder model(org.springframework.ai.chat.model.ChatModel);
+  public com.alibaba.cloud.ai.graph.agent.Builder chatOptions(org.springframework.ai.chat.prompt.ChatOptions);
+  public com.alibaba.cloud.ai.graph.agent.Builder tools(java.util.List<org.springframework.ai.tool.ToolCallback>);
+  public com.alibaba.cloud.ai.graph.agent.Builder tools(org.springframework.ai.tool.ToolCallback...);
+  public com.alibaba.cloud.ai.graph.agent.Builder methodTools(java.lang.Object...);
+  public com.alibaba.cloud.ai.graph.agent.Builder toolCallbackProviders(org.springframework.ai.tool.ToolCallbackProvider...);
+  public com.alibaba.cloud.ai.graph.agent.Builder toolNames(java.lang.String...);
+  public com.alibaba.cloud.ai.graph.agent.Builder resolver(org.springframework.ai.tool.resolution.ToolCallbackResolver);
+  public com.alibaba.cloud.ai.graph.agent.Builder toolExecutionExceptionProcessor(org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor);
+  public com.alibaba.cloud.ai.graph.agent.Builder toolContext(java.util.Map<java.lang.String, java.lang.Object>);
+  public com.alibaba.cloud.ai.graph.agent.Builder releaseThread(boolean);
+  public com.alibaba.cloud.ai.graph.agent.Builder saver(com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver);
+  public com.alibaba.cloud.ai.graph.agent.Builder compileConfig(com.alibaba.cloud.ai.graph.CompileConfig);
+  public com.alibaba.cloud.ai.graph.agent.Builder description(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder instruction(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder systemPrompt(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder outputKey(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder outputKeyStrategy(com.alibaba.cloud.ai.graph.KeyStrategy);
+  public com.alibaba.cloud.ai.graph.agent.Builder inputSchema(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder inputType(java.lang.reflect.Type);
+  public com.alibaba.cloud.ai.graph.agent.Builder outputSchema(java.lang.String);
+  public com.alibaba.cloud.ai.graph.agent.Builder outputType(java.lang.Class<?>);
+  public com.alibaba.cloud.ai.graph.agent.Builder includeContents(boolean);
+  public com.alibaba.cloud.ai.graph.agent.Builder returnReasoningContents(boolean);
+  public com.alibaba.cloud.ai.graph.agent.Builder hooks(java.util.List<? extends com.alibaba.cloud.ai.graph.agent.hook.Hook>);
+  public com.alibaba.cloud.ai.graph.agent.Builder hooks(com.alibaba.cloud.ai.graph.agent.hook.Hook...);
+  public com.alibaba.cloud.ai.graph.agent.Builder interceptors(java.util.List<? extends com.alibaba.cloud.ai.graph.agent.interceptor.Interceptor>);
+  public com.alibaba.cloud.ai.graph.agent.Builder interceptors(com.alibaba.cloud.ai.graph.agent.interceptor.Interceptor...);
+  public com.alibaba.cloud.ai.graph.agent.Builder observationRegistry(io.micrometer.observation.ObservationRegistry);
+  public com.alibaba.cloud.ai.graph.agent.Builder customObservationConvention(org.springframework.ai.chat.client.observation.ChatClientObservationConvention);
+  public com.alibaba.cloud.ai.graph.agent.Builder advisorObservationConvention(org.springframework.ai.chat.client.advisor.observation.AdvisorObservationConvention);
+  public com.alibaba.cloud.ai.graph.agent.Builder enableLogging(boolean);
+  public com.alibaba.cloud.ai.graph.agent.Builder stateSerializer(com.alibaba.cloud.ai.graph.serializer.StateSerializer);
+  public com.alibaba.cloud.ai.graph.agent.Builder stateSerializer(com.alibaba.cloud.ai.graph.serializer.std.SpringAIStateSerializer);
+  public com.alibaba.cloud.ai.graph.agent.Builder executor(java.util.concurrent.Executor);
+  protected com.alibaba.cloud.ai.graph.CompileConfig buildConfig();
+  public abstract com.alibaba.cloud.ai.graph.agent.ReactAgent build();
+}
+## note: the brief's line list matches the jar; the only deviation is that 'ReactAgent.Builder' is the top-level class com.alibaba.cloud.ai.graph.agent.Builder.
+## note: KeyStrategyFactoryBuilder.build() returns a map of the EXPLICITLY registered strategies only; defaultStrategy(REPLACE) is not materialised in that map (unregistered keys fall back to REPLACE inside OverAllState.updateState).

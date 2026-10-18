@@ -1,0 +1,884 @@
+{
+  "info": {
+    "name": "驾考一点通——驾考服务管理系统 接口测试集",
+    "description": "本集合由《驾考一点通——驾考服务管理系统的设计与实现》课程设计报告配套提供，共 6 个分组、22 个请求，覆盖认证、授权与越权、SQL 注入、水平越权、业务功能与安全专项六类测试。\n\n使用方法：\n1) 在 Postman 中导入本文件；\n2) 修改集合变量 baseUrl 为实际服务地址（默认 http://127.0.0.1:8080/api）；\n3) 先执行「01 认证 / 管理员登录」，该请求会把返回的 JWT 写入集合变量 token，后续请求自动携带；\n4) 若需测试学员或教练视角，请把对应请求的令牌换成该角色登录后的令牌。\n\n注意：由于缺陷 D-01（JWT 默认密钥可预测），在未设置 JWT_SECRET 的部署上，攻击者可以离线伪造管理员令牌，详见报告 5.6.4 节。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080/api"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 认证",
+      "item": [
+        {
+          "name": "TC-AUTH-01 管理员登录（同时保存 token 到集合变量）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"返回 JWT 令牌\", function () { pm.expect(pm.response.json().data.token).to.be.a(\"string\"); });\npm.collectionVariables.set(\"token\", pm.response.json().data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-AUTH-02 错误口令被拒绝",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 401\", function () { pm.expect(j.code).to.eql(401); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-AUTH-03 不存在的账号被拒绝",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"not-exist-user\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-AUTH-05 读取当前登录者资料",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 授权与越权",
+      "item": [
+        {
+          "name": "TC-AUTHZ-01 未携带令牌访问报表看板（应 401）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 401\", function () { pm.expect(j.code).to.eql(401); });",
+                  "pm.test(\"未登录被拒绝\", function () { pm.expect(pm.response.json().code).to.eql(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "dashboard"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-AUTHZ-04 学员越权访问管理员看板（应 403）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 403\", function () { pm.expect(j.code).to.eql(403); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "dashboard"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 SQL 注入",
+      "item": [
+        {
+          "name": "TC-SQLI-01 登录用户名恒真条件",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin' OR '1'='1' -- \",\n  \"password\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-SQLI-03 登录用户名 UNION 探测",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin' UNION SELECT 1,2,3,4,5,6 -- \",\n  \"password\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-SQLI-04 登录用户名堆叠删表尝试",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin'; DROP TABLE biz_question; -- \",\n  \"password\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-SQLI-05 模糊查询关键字注入（不应返回全表）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"注入未返回全表\", function () { pm.expect(pm.response.json().data.total).to.be.below(5); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/exam-venues?current=1&size=5&keyword=%27%20OR%20%271%27%3D%271",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "exam-venues?current=1&size=5&keyword=%27%20OR%20%271%27%3D%271"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-SQLI-06 整型参数注入（应 400，当前为缺陷 D-02）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/questions?current=1&size=5&subject=1%20OR%201%3D1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "questions?current=1&size=5&subject=1%20OR%201%3D1"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 水平越权",
+      "item": [
+        {
+          "name": "TC-IDOR-01 伪造 userId 读取错题本",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wrong-book?current=1&size=5&userId=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wrong-book?current=1&size=5&userId=1"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-IDOR-02 伪造 userId 读取考试记录",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mock-exams/records?current=1&size=5&userId=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mock-exams",
+                "records?current=1&size=5&userId=1"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-IDOR-03 删除他人错题记录（应被拒绝）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/wrong-book/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "wrong-book",
+                "999999"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 业务功能",
+      "item": [
+        {
+          "name": "TC-BIZ-01 管理员数据看板统计",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "dashboard"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-BIZ-03 教练查询名下学员",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/coaches/my-students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "coaches",
+                "my-students"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-BIZ-04 学员开始科目一模拟考试（不应下发答案）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"试卷不下发答案字段\", function () { const q = pm.response.json().data.questions[0]; pm.expect(q).to.not.have.property(\"answer\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mock-exams/start",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mock-exams",
+                "start"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "TC-BIZ-05 学员查询本人考试记录",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mock-exams/records?current=1&size=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mock-exams",
+                "records?current=1&size=5"
+              ]
+            }
+          }
+        },
+        {
+          "name": "TC-BIZ-07 导出账号 CSV（手机号与邮箱脱敏）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 0\", function () { pm.expect(j.code).to.eql(0); });",
+                  "pm.test(\"手机号已脱敏\", function () { pm.expect(pm.response.text()).to.match(/\\d{3}\\*{4}\\d{4}/); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/export/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "export",
+                "users"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 安全专项",
+      "item": [
+        {
+          "name": "TC-SEC-17 学员调用 RAG 检索（控制器缺少 @PreAuthorize）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 400\", function () { pm.expect(j.code).to.eql(400); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/rag/search",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "rag",
+                "search"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"test\",\n  \"subject\": 1,\n  \"topK\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "IMPORT-04 学员越权调用题库导入（应 403）",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 请求返回成功状态码\", function () { pm.response.to.not.be.error; });",
+                  "const j = pm.response.json();",
+                  "pm.test(\"业务码 code === 403\", function () { pm.expect(j.code).to.eql(403); });",
+                  "pm.test(\"响应包含统一结构字段\", function () { pm.expect(j).to.have.property(\"message\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/questions/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "questions",
+                "import"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

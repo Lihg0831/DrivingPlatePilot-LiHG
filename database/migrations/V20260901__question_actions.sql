@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS biz_question_action (
+ id BIGINT NOT NULL AUTO_INCREMENT,
+ user_id BIGINT NOT NULL,
+ question_id BIGINT NOT NULL,
+ favorite TINYINT NOT NULL DEFAULT 0,
+ marked TINYINT NOT NULL DEFAULT 0,
+ create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (id), UNIQUE KEY uk_user_question (user_id, question_id), KEY idx_question_action_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='学员题目收藏与标记';

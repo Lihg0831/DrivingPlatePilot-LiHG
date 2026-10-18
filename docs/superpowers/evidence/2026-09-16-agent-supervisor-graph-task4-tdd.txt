@@ -1,0 +1,110 @@
+# Task 4 TDD + dependency evidence (2026-09-16 agent-supervisor-graph)
+
+All commands were run from `springboot` in the worktree
+`C:\Users\ASUS\.config\superpowers\worktrees\DrivingTest\agent-supervisor-graph`.
+
+## RED — focused tests before any implementation
+
+Command:
+
+    mvn -q "-Dtest=StateMergeContractTest,AgentGraphTopologyTest,StudentScopeTest" test
+
+Real output (tail):
+
+    [ERROR] COMPILATION ERROR :
+    [ERROR] .../StudentScopeTest.java:[3,34] 程序包com.jiakao.ydt.agent.scope不存在
+    [ERROR] .../StudentScopeTest.java:[22,19] 找不到符号
+      符号:   类 StudentAgentScopeResolver
+    [ERROR] .../AgentGraphTopologyTest.java:[4,40] 程序包com.jiakao.ydt.agent.graph.model不存在
+    [ERROR] .../AgentGraphTopologyTest.java:[6,42] 找不到符号
+      符号:   类 AgentGraphRegistry
+      位置: 程序包 com.jiakao.ydt.agent.graph.runtime
+    [ERROR] .../StateMergeContractTest.java:[5,40] 程序包com.jiakao.ydt.agent.graph.state不存在
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.11.0:testCompile
+    -> [Help 1]
+
+Expected: state keys, registry, student scope and the runnable placeholder did not exist yet.
+
+## GREEN — focused tests after implementation
+
+Command:
+
+    mvn "-Dtest=StateMergeContractTest,AgentGraphTopologyTest,StudentScopeTest" test
+
+Real output:
+
+    [INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0 -- in com.jiakao.ydt.agent.graph.AgentGraphTopologyTest
+    [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 -- in com.jiakao.ydt.agent.graph.StateMergeContractTest
+    [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 -- in com.jiakao.ydt.agent.graph.StudentScopeTest
+    [INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] BUILD SUCCESS
+
+## M1 gate (Step 9) under jackson-bom 2.19.4
+
+    mvn -o -q -DskipTests compile            -> exit 0 (no output)
+    mvn -o dependency:tree "-Dincludes=io.modelcontextprotocol.sdk:*" -> BUILD SUCCESS, no mcp artifact
+    mvn test                                 -> Tests run: 678, Failures: 0, Errors: 0, Skipped: 2
+                                                BUILD SUCCESS
+
+The 2 skips are `RoleAgentFactMapperMySqlIntegrationTest` (external MySQL), unchanged from the
+664/0/2 baseline. 664 + 14 new Task 4 tests = 678. No dashscope/network error appears in the log
+(grep for `dashscope.aliyuncs.com|UnknownHostException|ConnectException|SocketTimeout` = 0 hits),
+and the placeholder graph runs against the scripted offline `ChatModel`.
+
+## Jackson blocker: `NoSuchMethodError: treeToValue(TreeNode, TypeReference)`
+
+Runtime stack (before the pom fix), from `mvn test`:
+
+    java.lang.NoSuchMethodError: 'java.lang.Object
+      com.fasterxml.jackson.databind.ObjectMapper.treeToValue(com.fasterxml.jackson.core.TreeNode,
+      com.fasterxml.jackson.core.type.TypeReference)'
+        at ...jackson.SerializationHelper.deserializeMetadata(SerializationHelper.java:45)
+        at ...jackson.UserMessageHandler$Deserializer.deserialize(UserMessageHandler.java:89)
+        ...
+        at ...jackson.JacksonStateSerializer.readData(JacksonStateSerializer.java:106)
+        at ...serializer.StateSerializer.read(StateSerializer.java:60)
+        at ...serializer.Serializer.cloneObject(Serializer.java:71)
+        at ...CompiledGraph.cloneState(CompiledGraph.java:407)
+        at ...GraphRunnerContext.buildNodeOutput(GraphRunnerContext.java:275)
+        at ...MainGraphExecutor.handleStartNode(MainGraphExecutor.java:130)
+
+javap comparison (`javap -classpath <jar> com.fasterxml.jackson.databind.ObjectMapper`):
+
+    # jackson-databind 2.15.4 (Spring Boot 3.2.5 managed) -> only
+    public <T> T treeToValue(com.fasterxml.jackson.core.TreeNode, java.lang.Class<T>)
+    public <T> T treeToValue(com.fasterxml.jackson.core.TreeNode, com.fasterxml.jackson.databind.JavaType)
+
+    # jackson-databind 2.19.4 (chosen) -> all three
+    public <T> T treeToValue(com.fasterxml.jackson.core.TreeNode, java.lang.Class<T>)
+    public <T> T treeToValue(com.fasterxml.jackson.core.TreeNode, com.fasterxml.jackson.databind.JavaType)
+    public <T> T treeToValue(com.fasterxml.jackson.core.TreeNode, com.fasterxml.jackson.core.type.TypeReference<T>)
+
+Fix: `springboot/pom.xml` `<properties>` gained
+
+    <jackson-bom.version>2.19.4</jackson-bom.version>
+
+Offline resolution check:
+
+    mvn -o dependency:tree "-Dincludes=com.fasterxml.jackson.core:*"
+    -> jackson-core:2.19.4, jackson-databind:2.19.4, jackson-annotations:2.19.4, BUILD SUCCESS
+
+## Framework state-clone limitation: boxed `Long`
+
+Probe (temporary test, deleted afterwards) serialising
+`AgentGraphStateFactory.initialState(...)` through the framework's
+`SpringAIJacksonStateSerializer`:
+
+    PROBE-JSON {"final_author_locked":false,"turn":0,"llm_call_count":0,
+                "total_tokens":["java.lang.Long",0], ...}
+    PROBE-KEY turn -> java.lang.Integer = 0
+    PROBE-KEY llm_call_count -> java.lang.Integer = 0
+    PROBE-KEY total_tokens -> java.util.ArrayList = [java.lang.Long, 0]
+    PROBE-KEY messages -> java.util.ArrayList = []
+    PROBE-KEY decisions -> java.util.ArrayList = []
+
+`DefaultTyping.NON_FINAL` writes a type-wrapper array for boxed `Long` values, and the framework's
+own `GenericMapDeserializer` does not unwrap it, so `Long` state values come back as `ArrayList`.
+`Integer`/`String`/`Boolean`/`List` are unaffected. Therefore all in-state integer counters
+(`turn`, `llm_call_count`, `total_tokens`) are stored as `Integer` and widened to `long` at the
+`AgentOrchestration` boundary; `AgentGraphRegistry.longCounter(...)` fails loudly if a counter is
+ever not a `Number`.

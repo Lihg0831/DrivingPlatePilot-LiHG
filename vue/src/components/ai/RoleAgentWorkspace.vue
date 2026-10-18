@@ -1,0 +1,424 @@
+<template>
+  <section v-if="workspace" :key="identityKey" class="role-agent-workspace">
+    <header class="workspace-header">
+      <div>
+        <h1>智能助手</h1>
+        <p>{{ workspace.scopeLabel }}</p>
+      </div>
+      <el-tag type="info" effect="plain">只读分析</el-tag>
+    </header>
+
+    <section class="analysis-controls" aria-labelledby="analysis-controls-title">
+      <div class="section-heading">
+        <h2 id="analysis-controls-title">分析任务</h2>
+        <span>{{ selectedAnalysis?.title }}</span>
+      </div>
+      <div class="form-grid">
+        <label>
+          <span>任务类型</span>
+          <el-select v-model="analysisType" @change="resetPeriodForAnalysis">
+            <el-option
+              v-for="type in workspace.analyses"
+              :key="type"
+              :label="ANALYSES[type].title"
+              :value="type"
+            />
+          </el-select>
+        </label>
+        <label>
+          <span>分析周期</span>
+          <el-select v-model="periodDays">
+            <el-option v-for="days in ALLOWED_PERIOD_DAYS" :key="days" :label="`${days} 天`" :value="days" />
+          </el-select>
+        </label>
+        <label class="focus-field">
+          <span>关注点</span>
+          <el-input
+            :model-value="focus"
+            type="textarea"
+            :rows="3"
+            @update:model-value="updateFocus"
+            placeholder="可选，补充本次需要优先关注的业务问题"
+          />
+        </label>
+      </div>
+      <div class="actions">
+        <el-button
+          data-testid="run-role-analysis-async"
+          type="primary"
+          :loading="isActive"
+          :disabled="entrancesLocked"
+          @click="submitAsync"
+        >
+          开始分析
+        </el-button>
+      </div>
+    </section>
+
+    <el-alert
+      v-if="errorMessage"
+      class="workspace-alert"
+      type="error"
+      :title="errorMessage"
+      :closable="false"
+      show-icon
+    />
+
+    <!--
+      两栏版式（用户 2026-09-20）：结果在主列、历史在侧栏。历史栏在 DOM 里排在主列**之后**，
+      视觉顺序与读屏顺序一致；<1200px 自动回落单栏。
+    -->
+    <div data-testid="role-agent-layout" class="workspace-layout">
+      <div data-testid="role-agent-main" class="workspace-layout-main">
+        <RoleAgentResult v-if="result" :result="result" />
+      </div>
+      <aside data-testid="role-agent-side" class="workspace-layout-side">
+        <AgentRunHistory
+          :agent-type="workspace.agentType"
+          :refresh-key="historyRefresh"
+          :identity="identityKey"
+          @select="restoreResult"
+          @retry="submitAsync"
+        />
+      </aside>
+    </div>
+  </section>
+
+  <section v-else class="role-agent-workspace-empty">
+    <el-empty description="当前角色无智能助手访问权限" />
+  </section>
+</template>
+
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+
+import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
+import RoleAgentResult from '@/components/ai/RoleAgentResult.vue'
+import {
+  ALLOWED_PERIOD_DAYS,
+  ANALYSES,
+  boundFocus,
+  parseWorkspaceQuery,
+  resolveWorkspace,
+} from '@/features/role-agent/catalog'
+import { useAgentRunSession } from '@/features/agent/useAgentRunSession'
+import { useUserStore } from '@/stores/user'
+
+const route = useRoute()
+const store = useUserStore()
+const analysisType = ref('')
+const periodDays = ref(365)
+const focus = ref('')
+const historyResult = ref(null)
+const historyRefresh = ref(0)
+
+const roleCode = computed(() => store.user?.roleCode || '')
+const workspace = computed(() => resolveWorkspace(roleCode.value))
+const identityKey = computed(() => {
+  const user = store.user || {}
+  const identity = user.id ?? user.userId ?? user.username ?? user.loginName ?? 'anonymous'
+  return `${store.token || 'anonymous'}:${identity}:${roleCode.value || 'anonymous'}`
+})
+const selectedAnalysis = computed(() => ANALYSES[analysisType.value] || null)
+
+// 会话身份：agentType/pageKey 都随登录身份变化（本页面**就地**换角色，不重新挂载组件），
+// 因此以 getter 传入，让恢复查询在"查询那一刻"读到当前角色，而不是构造期快照。
+const agentType = computed(() => workspace.value?.agentType || 'ROLE_AGENT')
+const pageKey = computed(() => `role-agent:${identityKey.value}`)
+
+const session = useAgentRunSession({
+  agentType: () => agentType.value,
+  pageKey: () => pageKey.value,
+  // 终态（成功/降级/失败）都让历史列表重新拉取一次。
+  onHistoryRefresh: () => {
+    historyRefresh.value += 1
+  },
+})
+
+// 唯一入口的活动锁：只要有任务在跑或正在恢复，按钮就禁用。
+const entrancesLocked = computed(() => session.isActive.value || session.recovering.value)
+const isActive = session.isActive
+
+/**
+ * 展示对象与身份世代：
+ * - 会话（提交 / 轮询 / 恢复）每产出一个新的结果就清掉历史覆盖，切回当前运行；
+ * - 历史行被显式选中时临时覆盖为历史载荷（详情已经带上 delivery/orchestration/trajectory）；
+ * - 会话本身不认识登录身份，因此这里用一个世代号把"旧身份在途请求的迟到结果"整段挡掉：
+ *   只有**运行发起的世代**与当前世代一致，结果与失败文案才允许展示。换身份时
+ *   identity watcher 推进世代号并 `stop()` 会话，随后对齐世代并 restore 新角色。
+ * 会话结果本身是只读引用，绝不被就地改写（就地写会静默失效）。
+ */
+const identityEpoch = ref(0)
+const runEpoch = ref(0)
+const shownResult = ref(null)
+watch(
+  () => session.result.value,
+  (payload) => {
+    if (payload === undefined) return
+    if (identityEpoch.value !== runEpoch.value) return
+    historyResult.value = null
+    shownResult.value = payload
+  },
+  { immediate: true },
+)
+const result = computed(() => {
+  if (identityEpoch.value !== runEpoch.value) return null
+  return historyResult.value || shownResult.value
+})
+// 错误文案同样按身份世代过滤：旧身份的失败提示不能出现在新身份的页面上。
+const errorMessage = computed(() => (
+  identityEpoch.value === runEpoch.value ? (session.error.value || '') : ''
+))
+
+/**
+ * 身份变化（含首次挂载）后的动作：
+ * - 首次挂载（oldValue 为 undefined）：只加载表单字段，然后接管本页面最近一条 RUNNING；
+ * - 就地换角色：清掉上一位身份的展示结果与历史选中、推进世代号、停掉旧会话，再接管新角色
+ *   最近一条 RUNNING（这个页面是就地换角色的，不重新挂载，不重新 restore 就永远接管不到）。
+ *
+ * <p>世代号必须**在调用 restore() 之前同步对齐**：恢复查询可能在第一次详情轮询就拿到终态，
+ * `finish()` 写 session.result 后结果投影 watcher 是 pre-flush 作业；若此刻世代还对不上，
+ * 投影被守卫丢掉，之后又没有任何东西会重新触发它——恢复出来的结果就永远不渲染。</p>
+ */
+watch(
+  identityKey,
+  (next, previous) => {
+    const identityChanged = previous !== undefined
+    if (identityChanged) {
+      identityEpoch.value += 1
+      shownResult.value = null
+      historyResult.value = null
+      session.stop()
+    }
+    historyRefresh.value += 1
+
+    const parsed = parseWorkspaceQuery(roleCode.value, route.query)
+    analysisType.value = parsed?.analysisType || ''
+    periodDays.value = parsed?.periodDays || 365
+    focus.value = parsed?.focus || ''
+
+    // 恢复只针对当前身份 + 当前 agentType 的最近一条 RUNNING；终态不会被重新提交。
+    // 对齐与 restore 之间不再有任何 await，所以这次恢复的投影一定发生在同一世代里。
+    runEpoch.value = identityEpoch.value
+    void session.restore()
+  },
+  { immediate: true },
+)
+
+// 路由查询变化只重算表单字段：它不是一次身份切换，不能把当前会话的结果清掉。
+watch(
+  () => route.query,
+  () => {
+    const parsed = parseWorkspaceQuery(roleCode.value, route.query)
+    analysisType.value = parsed?.analysisType || ''
+    periodDays.value = parsed?.periodDays || 365
+    focus.value = parsed?.focus || ''
+  },
+  { deep: true },
+)
+
+function resetPeriodForAnalysis() {
+  const analysis = ANALYSES[analysisType.value]
+  if (analysis) periodDays.value = analysis.defaultPeriodDays
+}
+
+function updateFocus(value) {
+  focus.value = boundFocus(value)
+}
+
+function safeAnalysisType() {
+  if (!workspace.value) return ''
+  return workspace.value.analyses.includes(analysisType.value)
+    ? analysisType.value
+    : workspace.value.defaultAnalysisType
+}
+
+function safePeriodDays(type) {
+  const numericPeriod = Number(periodDays.value)
+  return ALLOWED_PERIOD_DAYS.includes(numericPeriod)
+    ? numericPeriod
+    : ANALYSES[type].defaultPeriodDays
+}
+
+/** 角色请求体的公开字段集固定为 analysisType/periodDays(+focus)：身份与范围由服务端推导。 */
+function buildPayload() {
+  const safeType = safeAnalysisType()
+  const payload = {
+    analysisType: safeType,
+    periodDays: safePeriodDays(safeType),
+  }
+  const safeFocus = boundFocus(focus.value)
+  if (safeFocus) payload.focus = safeFocus
+  return payload
+}
+
+/**
+ * <strong>唯一入口：异步分析</strong>（2026-09-18 切到异步，2026-09-20 去掉同步按钮）。
+ *
+ * <p>为什么走异步：一次完整图运行（3~4 个专家的 ReAct 工具循环 + Supervisor 路由 +
+ * final author + 兼容格式化）实测需要 25~55 秒，而同步道整份预算是 40 秒——实测
+ * run 92 用满 15 轮 / 39 次调用直接撞 {@code maxDeadline}，run 96（学员）在只剩 1607ms 时
+ * 被拒，作者因此拿不到额度、交付物只剩兜底文案（页面上的"优先级项"随之只剩空数组）。
+ * 异步道是 120 秒，也正是设计 §12.1 写的"长链路的主要推荐路径"；验收实测同步道四个角色
+ * 全部降级（61~72 码点），异步道四个角色全部成功（315~980 码点），因此不再向用户暴露同步按钮。
+ * {@code session.submitSync} 仍保留为模块级能力（见 useAgentRunSession）。</p>
+ *
+ * <p>提交只返回运行句柄，结果由每秒轮询落到同一个会话结果上；刷新/换角色时的接管逻辑
+ * 共用（{@code session.restore()}）。</p>
+ */
+async function submitAsync() {
+  if (entrancesLocked.value || !workspace.value) return
+  historyResult.value = null
+  runEpoch.value = identityEpoch.value
+  try {
+    await session.submitAsync(buildPayload())
+  } catch {
+    // 边界错误只落在 session.error 上，由页面统一展示，绝不呈现成一次降级结果。
+  }
+}
+
+/** 历史行选中：直接展示详情载荷（含图字段），不触发任何提交。 */
+function restoreResult(historyPayload) {
+  if (session.isActive.value) return
+  historyResult.value = historyPayload || null
+}
+</script>
+
+<style scoped>
+.role-agent-workspace,
+.role-agent-workspace-empty {
+  min-width: 0;
+}
+
+.workspace-header,
+.section-heading,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.workspace-header {
+  padding: 4px 0 18px;
+  border-bottom: 1px solid var(--ydt-border);
+}
+
+.workspace-header h1,
+.section-heading h2 {
+  margin: 0;
+  color: var(--ydt-text);
+  letter-spacing: 0;
+}
+
+.workspace-header h1 {
+  font-size: 22px;
+}
+
+.workspace-header p,
+.section-heading span {
+  margin: 6px 0 0;
+  color: var(--ydt-text-secondary);
+  font-size: 14px;
+}
+
+.analysis-controls {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--ydt-border);
+}
+
+.section-heading h2 {
+  font-size: 16px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.form-grid label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ydt-text-secondary);
+  font-size: 13px;
+}
+
+.focus-field {
+  grid-column: 1 / -1;
+}
+
+/* 后声明的这条与上面 :287 的 .actions 同特异性，级联上这条胜出：按钮一直是右对齐的
+   （上面那条 space-between 并不生效，唯一按钮也没因此挪位）。别只看 :287 就以为布局变了。 */
+.actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.workspace-alert {
+  margin-top: 16px;
+}
+
+/* 两栏版式：默认单栏；只有 ≥1200px 才让历史进侧栏，窄屏上它仍然只是主列下方的一段。 */
+.workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 16px;
+}
+
+@media (min-width: 1200px) {
+  .workspace-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+
+  /* 侧栏吸附：长报告滚动时历史仍在视野内。 */
+  .workspace-layout-side {
+    position: sticky;
+    top: 16px;
+  }
+
+  /*
+   * 侧栏只有 320px：历史区若维持两列，每张卡片分到 ~143px，扣掉删除按钮、间距、内边距和
+   * 时间/状态那一列之后，nowrap + ellipsis 的标题只剩 ~20px。组件里那条"窄屏回落单列"的媒体
+   * 查询按**视口**判断，在侧栏里永远不会触发，所以由宿主把它压成单列。
+   */
+  .workspace-layout-side :deep(.run-list) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.workspace-layout-main,
+.workspace-layout-side {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .workspace-header,
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .focus-field {
+    grid-column: auto;
+  }
+
+  .actions {
+    justify-content: stretch;
+  }
+
+  .actions :deep(.el-button) {
+    flex: 1;
+  }
+}
+</style>

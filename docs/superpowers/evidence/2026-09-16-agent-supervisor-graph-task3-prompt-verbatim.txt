@@ -1,0 +1,65 @@
+Task 3 — verbatim verification of the 19 role-card `system_prompt` blocks
+=========================================================================
+Source of truth: docs/agent-supervisor-graph-prompt.md §0.5.1 (lines 63-345)
+Target:          springboot/src/main/resources/agent-graphs.yml
+
+Method (PowerShell, run from the worktree root; exact-match comparison with -ceq):
+  - collect every `system_prompt: |` literal block, in file order, from the doc (lines 63-345)
+    and from agent-graphs.yml;
+  - strip each block's own base indentation (so the doc's 2/4-space and the YAML's 6/8-space
+    nesting are equivalent) and join the lines with "`n";
+  - compare pairwise, character by character.
+
+Result (recorded output):
+
+doc blocks: 23; yaml blocks: 23
+[ 1] VERBATIM
+[ 2] VERBATIM
+[ 3] VERBATIM
+[ 4] VERBATIM
+[ 5] VERBATIM
+[ 6] VERBATIM
+[ 7] VERBATIM
+[ 8] APPENDED-ONLY
+[ 9] VERBATIM
+[10] APPENDED-ONLY
+[11] VERBATIM
+[12] VERBATIM
+[13] VERBATIM
+[14] APPENDED-ONLY
+[15] APPENDED-ONLY
+[16] APPENDED-ONLY
+[17] APPENDED-ONLY
+[18] VERBATIM
+[19] VERBATIM
+[20] APPENDED-ONLY
+[21] APPENDED-ONLY
+[22] APPENDED-ONLY
+[23] VERBATIM
+appended-only: 9; mismatch: 0
+
+`APPENDED-ONLY` means: every original line is byte-identical and in the same order, and the only
+addition is the allowed shared-history sentence
+"可以从对话历史中读取前序专家最近输出/反馈，但不得改写其事实" appended as the last line.
+`VERBATIM` means byte-identical, no addition at all.
+
+Index -> card mapping (4 supervisors + 19 experts, file order):
+  1  student_supervisor (supervisor)        13 school_supervisor (supervisor)
+  2  student_profile_expert                 14 school_load_expert        <- appended
+  3  wrongbook_expert                       15 school_review_expert      <- appended
+  4  exam_stats_expert                      16 school_progress_expert    <- appended
+  5  knowledge_expert                       17 school_funnel_expert      <- appended
+  6  study_plan_author (final)              18 operations_author (final)
+  7  coach_supervisor (supervisor)          19 admin_supervisor (supervisor)
+  8  coach_roster_expert    <- appended     20 platform_pulse_expert     <- appended
+  9  theory_weakness_expert                 21 data_quality_expert       <- appended
+ 10  readiness_expert       <- appended     22 ai_governance_expert      <- appended
+ 11  coach_knowledge_expert                 23 governance_author (final)
+ 12  teaching_plan_author (final)
+
+Also verified: all four `instruction` values, all four `allowed_targets` lists and all 19
+`name`/`description`/`output_key`/`tools`/`is_final_author` values match the doc (the loader
+rejects unknown/missing keys, and RoleCardConfigTest asserts the 19 output keys, the four final
+authors and the four final output keys).
+
+Zero mismatches; every difference is an allowed append on a non-final-author card.

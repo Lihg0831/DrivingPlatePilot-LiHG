@@ -1,0 +1,552 @@
+package com.jiakao.ydt.controller;
+
+import com.jiakao.ydt.ai.AiRequestGuard;
+import com.jiakao.ydt.ai.history.AiConversationChatService;
+import com.jiakao.ydt.common.R;
+import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.AiRateLimitProperties;
+import com.jiakao.ydt.dto.AiChatRequest;
+import com.jiakao.ydt.dto.AiChatResponse;
+import com.jiakao.ydt.dto.AiChatStreamResult;
+import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.service.OpenAiChatService;
+import jakarta.annotation.PreDestroy;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
+
+/**
+ * AI 对话（游客可使用公开知识；登录后按角色隔离数据边界）
+ */
+@RestController
+@RequestMapping("/ai")
+public class AiChatController {
+
+    private static final Logger log = LoggerFactory.getLogger(AiChatController.class);
+    private static final long STREAM_TIMEOUT_MILLIS = 120_000L;
+    private static final long STREAM_HEARTBEAT_INTERVAL_SECONDS = 15L;
+    private static final int STREAM_EXECUTOR_POOL_SIZE = 16;
+    private static final int STREAM_EXECUTOR_QUEUE_CAPACITY = 32;
+    private static final int STREAM_ADMISSION_CAPACITY = 16;
+    private static final String GENERIC_STREAM_ERROR = "AI 服务暂时不可用，请稍后重试";
+    private static final Set<String> SAFE_STREAM_BUSINESS_MESSAGES = Set.of(
+            "保存失败",
+            "会话消息保存失败",
+            "会话保存失败",
+            "会话消息幂等状态未完成，请重试",
+            "AI 流式响应未完成",
+            "AI 服务调用被中断，请稍后重试",
+            "AI 服务调用失败，请稍后重试",
+            "AI 服务暂时不可用，请稍后重试",
+            "角色 Agent 执行超时");
+
+    private final OpenAiChatService openAiChatService;
+    private final AiConversationChatService conversationChatService;
+    private final AiRequestGuard requestGuard;
+    private final ScheduledExecutorService heartbeatExecutor;
+    private final ExecutorService streamExecutor;
+    private final boolean ownsHeartbeatExecutor;
+    private final boolean ownsStreamExecutor;
+    private final Semaphore streamAdmission = new Semaphore(STREAM_ADMISSION_CAPACITY);
+
+    @Autowired
+    public AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                newHeartbeatExecutor(), newStreamExecutor(), true, true);
+    }
+
+    AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            ScheduledExecutorService heartbeatExecutor) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                heartbeatExecutor, newStreamExecutor(), false, true);
+    }
+
+    AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            ScheduledExecutorService heartbeatExecutor,
+            ExecutorService streamExecutor) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                heartbeatExecutor, streamExecutor, false, false);
+    }
+
+    private AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            ScheduledExecutorService heartbeatExecutor,
+            ExecutorService streamExecutor,
+            boolean ownsHeartbeatExecutor,
+            boolean ownsStreamExecutor) {
+        this.openAiChatService = openAiChatService;
+        this.conversationChatService = conversationChatService;
+        this.requestGuard = requestGuard;
+        this.heartbeatExecutor = heartbeatExecutor;
+        this.streamExecutor = streamExecutor;
+        this.ownsHeartbeatExecutor = ownsHeartbeatExecutor;
+        this.ownsStreamExecutor = ownsStreamExecutor;
+    }
+
+    public AiChatController(OpenAiChatService openAiChatService, AiRequestGuard requestGuard) {
+        this(openAiChatService, null, requestGuard,
+                newHeartbeatExecutor(), newStreamExecutor(), true, true);
+    }
+
+    /**
+     * Keeps lightweight unit-test construction source-compatible with the old controller contract.
+     */
+    public AiChatController(OpenAiChatService openAiChatService) {
+        this(openAiChatService, new AiRequestGuard(new AiRateLimitProperties()));
+    }
+
+    private static ScheduledExecutorService newHeartbeatExecutor() {
+        return Executors.newScheduledThreadPool(4, runnable -> {
+            Thread thread = new Thread(runnable, "ai-sse-heartbeat");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    private static ExecutorService newStreamExecutor() {
+        return new ThreadPoolExecutor(
+                STREAM_EXECUTOR_POOL_SIZE,
+                STREAM_EXECUTOR_POOL_SIZE,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(STREAM_EXECUTOR_QUEUE_CAPACITY),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "ai-sse-stream");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    @PreDestroy
+    public void destroy() {
+        if (ownsHeartbeatExecutor) {
+            heartbeatExecutor.shutdownNow();
+        }
+        if (ownsStreamExecutor) {
+            streamExecutor.shutdownNow();
+        }
+    }
+
+    @PostMapping("/chat")
+    public R<AiChatResponse> chat(
+            @Valid @RequestBody AiChatRequest req,
+            HttpServletRequest servletRequest) {
+        SecurityUser user = SecurityUtils.currentUser();
+        if (user == null) {
+            requestGuard.checkChat(null, req, servletRequest == null ? null : servletRequest.getRemoteAddr());
+        } else {
+            requestGuard.checkChat(user, req);
+        }
+        AiChatResponse response = user == null || conversationChatService == null
+                ? openAiChatService.chat(user, req)
+                : conversationChatService.chat(user, req);
+        return R.ok(response);
+    }
+
+    /** Keeps direct unit-test callers source-compatible with the controller API. */
+    public R<AiChatResponse> chat(AiChatRequest req) {
+        return chat(req, null);
+    }
+
+    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(
+            @Valid @RequestBody AiChatRequest req,
+            HttpServletRequest servletRequest) {
+        SecurityUser user = SecurityUtils.currentUser();
+        if (user == null) {
+            requestGuard.checkChat(null, req, servletRequest == null ? null : servletRequest.getRemoteAddr());
+        } else {
+            requestGuard.checkChat(user, req);
+        }
+
+        SseEmitter emitter = createEmitter();
+        StreamLifecycle lifecycle = new StreamLifecycle();
+        emitter.onCompletion(lifecycle::onEmitterTerminated);
+        emitter.onTimeout(lifecycle::onEmitterTerminated);
+        emitter.onError(error -> lifecycle.onEmitterTerminated());
+        Map<String, String> requestContext = MDC.getCopyOfContextMap();
+        try {
+            if (!streamAdmission.tryAcquire()) {
+                lifecycle.failStartup(emitter, "AI 服务暂时繁忙，请稍后重试");
+                return emitter;
+            }
+            lifecycle.setAdmission(streamAdmission);
+            ScheduledFuture<?> heartbeat = heartbeatExecutor.scheduleAtFixedRate(
+                    () -> sendHeartbeat(emitter, lifecycle),
+                    STREAM_HEARTBEAT_INTERVAL_SECONDS,
+                    STREAM_HEARTBEAT_INTERVAL_SECONDS,
+                    TimeUnit.SECONDS);
+            lifecycle.setHeartbeat(heartbeat);
+            Future<?> streamFuture = streamExecutor.submit(() -> runStreamTask(
+                    user, req, emitter, lifecycle, requestContext));
+            lifecycle.setFuture(streamFuture);
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_stream_start_failed", error);
+            lifecycle.failStartup(emitter, streamErrorMessage(error));
+        }
+        return emitter;
+    }
+
+    SseEmitter createEmitter() {
+        return new SseEmitter(STREAM_TIMEOUT_MILLIS);
+    }
+
+    private void runStreamTask(
+            SecurityUser user,
+            AiChatRequest req,
+            SseEmitter emitter,
+            StreamLifecycle lifecycle,
+            Map<String, String> requestContext) {
+        lifecycle.markRunning();
+        if (requestContext == null || requestContext.isEmpty()) {
+            MDC.clear();
+        } else {
+            MDC.setContextMap(requestContext);
+        }
+        try {
+            streamAsync(user, req, emitter, lifecycle);
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_stream_uncaught", error);
+            emitFailure(emitter, req, lifecycle, new StreamProgress(), error);
+        } finally {
+            try {
+                lifecycle.finish();
+            } finally {
+                MDC.clear();
+            }
+        }
+    }
+
+    /** Keeps reflection-based unit tests for the original private seam source-compatible. */
+    private void streamAsync(SecurityUser user, AiChatRequest req, SseEmitter emitter) {
+        streamAsync(user, req, emitter, new StreamLifecycle());
+    }
+
+    private void streamAsync(
+            SecurityUser user,
+            AiChatRequest req,
+            SseEmitter emitter,
+            StreamLifecycle lifecycle) {
+        StreamProgress progress = new StreamProgress();
+        try {
+            AiChatStreamResult result;
+            if (user == null || conversationChatService == null) {
+                result = openAiChatService.streamResult(
+                        user,
+                        req,
+                        delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)));
+            } else {
+                result = conversationChatService.streamResult(
+                        user,
+                        req,
+                        conversationId -> lifecycle.sendEvent(
+                                emitter, "start", Map.of("conversationId", conversationId)),
+                        delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)),
+                        response -> sendContentComplete(emitter, lifecycle, progress, response));
+            }
+            if (!result.complete()) {
+                progress.partialResponse = result.response();
+                lifecycle.sendEvent(emitter, "partial", result.response());
+                progress.contentTerminalSent = true;
+            } else if (user == null || conversationChatService == null) {
+                sendContentComplete(emitter, lifecycle, progress, result.response());
+            } else {
+                if (!lifecycle.contentCompleteSent()) {
+                    sendContentComplete(emitter, lifecycle, progress, result.response());
+                }
+                lifecycle.sendEvent(emitter, "persisted", result.response());
+            }
+        } catch (ClientDisconnectedException ignored) {
+            lifecycle.onEmitterTerminated();
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_stream_failed", error);
+            emitFailure(emitter, req, lifecycle, progress, error);
+        } finally {
+            lifecycle.completeEmitter(emitter);
+        }
+    }
+
+    private void sendContentComplete(
+            SseEmitter emitter,
+            StreamLifecycle lifecycle,
+            StreamProgress progress,
+            AiChatResponse response) {
+        progress.completedResponse = response;
+        lifecycle.sendContentComplete(emitter, response);
+        progress.contentTerminalSent = true;
+    }
+
+    private void emitFailure(
+            SseEmitter emitter,
+            AiChatRequest req,
+            StreamLifecycle lifecycle,
+            StreamProgress progress,
+            Throwable error) {
+        try {
+            if (lifecycle.contentCompleteSent()) {
+                AiChatResponse response = progress.completedResponse;
+                lifecycle.sendEvent(emitter, "persist_error", Map.of(
+                        "turnId", response == null ? req.getTurnId() : response.getTurnId(),
+                        "message", streamErrorMessage(error)));
+            } else if (progress.partialResponse != null && !progress.contentTerminalSent) {
+                lifecycle.sendEvent(emitter, "partial", progress.partialResponse);
+                progress.contentTerminalSent = true;
+            } else if (!progress.contentTerminalSent) {
+                lifecycle.sendEvent(emitter, "error", Map.of("message", streamErrorMessage(error)));
+                progress.contentTerminalSent = true;
+            }
+        } catch (ClientDisconnectedException ignored) {
+            lifecycle.onEmitterTerminated();
+        } finally {
+            lifecycle.completeEmitter(emitter);
+        }
+    }
+
+    /**
+     * Compatibility seam for direct unit tests. Production stream writes use the request lifecycle lock.
+     */
+    private void sendEvent(SseEmitter emitter, String name, Object data) {
+        new StreamLifecycle().sendEvent(emitter, name, data);
+    }
+
+    private void sendHeartbeat(SseEmitter emitter, StreamLifecycle lifecycle) {
+        try {
+            lifecycle.sendHeartbeat(emitter);
+        } catch (ClientDisconnectedException ignored) {
+            lifecycle.onEmitterTerminated();
+            lifecycle.completeEmitter(emitter);
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_heartbeat_failed", error);
+            lifecycle.onEmitterTerminated();
+            lifecycle.completeEmitter(emitter);
+        }
+    }
+
+    private String streamErrorMessage(Throwable error) {
+        if (error instanceof BusinessException businessException
+                && SAFE_STREAM_BUSINESS_MESSAGES.contains(businessException.getMessage())) {
+            return businessException.getMessage();
+        }
+        return GENERIC_STREAM_ERROR;
+    }
+
+    private void logStreamFailure(String event, Throwable error) {
+        log.warn("{} errorType={}", event, error == null ? "unknown" : error.getClass().getName());
+    }
+
+    private static final class StreamProgress {
+        private AiChatResponse completedResponse;
+        private AiChatResponse partialResponse;
+        private boolean contentTerminalSent;
+    }
+
+    private static final class ClientDisconnectedException extends RuntimeException {
+        private ClientDisconnectedException(Exception cause) {
+            super(cause);
+        }
+    }
+
+    private static final class StreamLifecycle {
+        private final Object lock = new Object();
+        private ScheduledFuture<?> heartbeat;
+        private Future<?> streamFuture;
+        private Thread runningThread;
+        private boolean contentCompleteSent;
+        private boolean clientTerminated;
+        private boolean emitterCompleted;
+        private boolean cancelProvider;
+        private boolean heartbeatCancelled;
+        private boolean admissionReleased;
+        private Semaphore admission;
+
+        private void setHeartbeat(ScheduledFuture<?> heartbeat) {
+            synchronized (lock) {
+                this.heartbeat = heartbeat;
+                if (clientTerminated || emitterCompleted) {
+                    cancelHeartbeatLocked();
+                }
+            }
+        }
+
+        private void setFuture(Future<?> streamFuture) {
+            synchronized (lock) {
+                this.streamFuture = streamFuture;
+                if (cancelProvider) {
+                    cancelStreamFutureLocked();
+                }
+            }
+        }
+
+        private void setAdmission(Semaphore admission) {
+            synchronized (lock) {
+                this.admission = admission;
+            }
+        }
+
+        private void markRunning() {
+            synchronized (lock) {
+                runningThread = Thread.currentThread();
+            }
+        }
+
+        private void sendEvent(SseEmitter emitter, String name, Object data) {
+            synchronized (lock) {
+                ensureWritableLocked();
+                try {
+                    emitter.send(SseEmitter.event().name(name).data(data));
+                } catch (IOException | IllegalStateException error) {
+                    markClientTerminatedLocked();
+                    throw new ClientDisconnectedException(error);
+                }
+            }
+        }
+
+        private void sendContentComplete(SseEmitter emitter, AiChatResponse response) {
+            synchronized (lock) {
+                ensureWritableLocked();
+                try {
+                    emitter.send(SseEmitter.event().name("complete").data(response));
+                    contentCompleteSent = true;
+                } catch (IOException | IllegalStateException error) {
+                    markClientTerminatedLocked();
+                    throw new ClientDisconnectedException(error);
+                }
+            }
+        }
+
+        private void sendHeartbeat(SseEmitter emitter) {
+            synchronized (lock) {
+                ensureWritableLocked();
+                try {
+                    emitter.send(SseEmitter.event().comment("keep-alive"));
+                } catch (IOException | IllegalStateException error) {
+                    markClientTerminatedLocked();
+                    throw new ClientDisconnectedException(error);
+                }
+            }
+        }
+
+        private boolean contentCompleteSent() {
+            synchronized (lock) {
+                return contentCompleteSent;
+            }
+        }
+
+        private void onEmitterTerminated() {
+            synchronized (lock) {
+                if (emitterCompleted) {
+                    return;
+                }
+                markClientTerminatedLocked();
+            }
+        }
+
+        private void failStartup(SseEmitter emitter, String message) {
+            try {
+                sendEvent(emitter, "error", Map.of("message", message));
+            } catch (ClientDisconnectedException ignored) {
+                onEmitterTerminated();
+            } finally {
+                completeEmitter(emitter);
+                finish();
+            }
+        }
+
+        private void completeEmitter(SseEmitter emitter) {
+            synchronized (lock) {
+                if (emitterCompleted) {
+                    return;
+                }
+                emitterCompleted = true;
+                cancelHeartbeatLocked();
+                try {
+                    emitter.complete();
+                } catch (RuntimeException ignored) {
+                    // The emitter is already terminal. The lifecycle state is still closed exactly once.
+                }
+            }
+        }
+
+        private void finish() {
+            synchronized (lock) {
+                cancelHeartbeatLocked();
+                if (runningThread == Thread.currentThread()) {
+                    runningThread = null;
+                }
+                releaseAdmissionLocked();
+            }
+        }
+
+        private void releaseAdmissionLocked() {
+            if (!admissionReleased && admission != null) {
+                admissionReleased = true;
+                admission.release();
+                admission = null;
+            }
+        }
+
+        private void ensureWritableLocked() {
+            if (clientTerminated || emitterCompleted) {
+                throw new ClientDisconnectedException(new IllegalStateException("SSE emitter is no longer writable"));
+            }
+        }
+
+        private void markClientTerminatedLocked() {
+            clientTerminated = true;
+            cancelHeartbeatLocked();
+            releaseAdmissionLocked();
+            if (!contentCompleteSent) {
+                cancelProvider = true;
+                cancelStreamFutureLocked();
+            }
+        }
+
+        private void cancelHeartbeatLocked() {
+            if (!heartbeatCancelled && heartbeat != null) {
+                heartbeatCancelled = true;
+                heartbeat.cancel(false);
+            }
+        }
+
+        private void cancelStreamFutureLocked() {
+            if (streamFuture != null && runningThread != Thread.currentThread()) {
+                streamFuture.cancel(true);
+            }
+        }
+    }
+}

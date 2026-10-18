@@ -1,0 +1,4 @@
+Source: local asset bg.png in this directory, reused as home-hero.jpg.
+Format: local JPEG derivative of the existing 1537x1023 driving image.
+External URL: none.
+Generated-image claim: none.

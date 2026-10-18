@@ -1,0 +1,505 @@
+package com.jiakao.ydt.agent.graph.model;
+
+import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 一次图运行的轨迹收集器（设计 §11.2 的权威记录点）。
+ *
+ * <p><b>类型权威</b>：事件在产生点（route / model / tool / finalize）即时编号，结果装配直接读取
+ * 这里的有序列表。状态通道 {@code trajectory_events} 同时按 Append 语义累积同一批事件，供图内读取；
+ * 但框架生成 {@code NodeOutput} 时会对状态做 Jackson 克隆，而 record 是 final 类型、不在
+ * {@code DefaultTyping.NON_FINAL} 的类型信息覆盖范围内，克隆回来的元素会退化成 Map，
+ * 因此结果装配与后续落库都不依赖状态通道。</p>
+ *
+ * <p><b>脱敏先于 hash（结构性保证）</b>：所有文本路径——输入、输出、system prompt、工具结果——
+ * 都只经过 {@link #recordModel}/{@link #record} 这一个入口，而入口第一件事就是
+ * {@link RoleAgentSensitiveDataPolicy#redactModelText}；{@link #sha256} 只接受已经脱敏的文本，
+ * 且对本类的调用方不可见（{@code private}）。因此“先 hash 原文再脱敏”在本类里<em>写不出来</em>：
+ * 没有第二个接受原文的方法，也没有可以拿到原文的返回值。</p>
+ *
+ * <p><b>记账维度</b>：{@code seq} 是全局事件序号（无缺口）；{@code llmCallIndex} 是模型调用序号
+ * （只在 route/model 上递增，tool/finalize 复用当前值），因此同一事件流里两者都可以被重放校验
+ * （§11.3 的 {@code TrajectoryReplayTest} 与 Task 9 的重试计数依赖它）。</p>
+ *
+ * <p><b>原子 delta</b>：Task 4 的遗留项是 {@code eventsFrom(cursor)} 与随后的写入不原子；
+ * 现在所有写入都在同一个监视器里完成，{@link #eventsFrom} 也读同一把锁，因此并行相邻的
+ * 记账不会把同一事件算进两个区间（{@code TrajectoryRecorderTest} 用 6×40 并发事件锁定该行为）。</p>
+ */
+public final class AgentTrajectoryRecorder {
+
+    private final String graphId;
+    private final String roleCode;
+    private final AtomicInteger sequence = new AtomicInteger();
+    private final List<AgentTrajectoryEvent> events = Collections.synchronizedList(new ArrayList<>());
+
+    /** 模型调用序号：只在一次真实模型调用上递增。 */
+    private int llmCallIndex;
+
+    /** 当前 Supervisor 轮次；由图的 supervisor 节点通过 {@link #beginTurn} 推进。 */
+    private int turn;
+
+    /** 当前节点的 output key；由节点动作通过 {@link #useOutputKey} 设置。 */
+    private String outputKey = "";
+
+    /** 本次运行的 pinned 图模型名；工具事件用它填充 {@code model}（ToolCallback 只拿得到工具名）。 */
+    private String graphModel = "";
+
+    /**
+     * 本次运行的行 ID（{@code biz_ai_agent_run.id}），由运行记录创建之后立刻绑定。
+     *
+     * <p>0 表示"没有运行行"（嵌入式/单测调用）。{@code biz_ai_agent_run.id} 从 1 开始，
+     * 因此 0 永远不会与真实运行混淆。</p>
+     */
+    private long runId;
+
+    /**
+     * 本次运行的请求 ID（{@code MDC} 的 {@code ai.requestId}），在<strong>入口线程</strong>上捕获。
+     *
+     * <p>它存在的唯一理由是：结构化日志要在产生点发射，而将来的异步入口可能把模型调用搬到别的
+     * 线程上——那时 MDC 已经没有请求上下文了。空串表示"没有捕获到"（嵌入式/单测调用），
+     * 日志层会回落到当前 MDC，再回落到 {@code -}。</p>
+     */
+    private String requestId = "";
+
+    /** 本次运行的 deadline 预算；{@code null} 表示不做 deadline 收缩。 */
+    private AgentGraphRunContext runContext;
+
+    public AgentTrajectoryRecorder(String graphId, String roleCode) {
+        this.graphId = Objects.requireNonNull(graphId, "graphId");
+        this.roleCode = Objects.requireNonNull(roleCode, "roleCode");
+    }
+
+    public String graphId() {
+        return graphId;
+    }
+
+    public String roleCode() {
+        return roleCode;
+    }
+
+    /**
+     * 绑定本次运行的 deadline 预算（§12.1）。
+     *
+     * <p><b>语义</b>：后一次绑定<em>替换</em>前一次（不是“只能绑一次”）；未绑定的 recorder
+     * 不做 deadline 收缩，M1/M2 的纯单元调用行为保持不变。运行期由 {@code AgentGraphBuilder}
+     * 在 {@code build()} 里绑定一次。</p>
+     */
+    public synchronized void useRunContext(AgentGraphRunContext context) {
+        this.runContext = Objects.requireNonNull(context, "context");
+    }
+
+    /** 本次运行的 deadline 预算；未绑定时为 {@code null}。 */
+    public synchronized AgentGraphRunContext runContext() {
+        return runContext;
+    }
+
+    /**
+     * 记录本次运行的 pinned 图模型名，供工具事件填充 {@code model}（§11.2）。
+     *
+     * <p>框架的 {@code ToolCallback.call} 只拿得到工具入参，拿不到模型名，因此由唯一的模型入口
+     * {@code TracedChatModel} 在每次调用时声明。</p>
+     */
+    public synchronized void useGraphModel(String model) {
+        if (model != null && !model.isBlank()) {
+            this.graphModel = model;
+        }
+    }
+
+    /** 本次运行的 pinned 图模型名；未声明时为空串。 */
+    public synchronized String graphModel() {
+        return graphModel;
+    }
+
+    /**
+     * 绑定本次运行的运行记录 ID（§11.2 的 {@code runId}）。
+     *
+     * <p><b>为什么在产生点写</b>：事件一旦离开运行行（JSONL sink、批量导出行）就只剩事件数组，
+     * 行上下文只能由事件本身携带。绑定发生在图开始运行之前（运行记录先创建，再跑图），
+     * 因此不会有"前一半事件没有 runId"的中间态；未绑定的 recorder 写 0（见字段注释）。</p>
+     */
+    public synchronized void useRunId(long newRunId) {
+        this.runId = Math.max(newRunId, 0L);
+    }
+
+    /** 本次运行的运行记录 ID；未绑定时为 0。 */
+    public synchronized long runId() {
+        return runId;
+    }
+
+    /**
+     * 绑定本次运行的请求 ID（在<strong>入口线程</strong>上从 MDC 捕获一次）。
+     *
+     * <p>绑定之后，结构化日志在产生点直接读 {@link #requestId()}，因此即便模型调用被搬到
+     * 别的线程（异步入口），日志里的 {@code requestId} 仍然是发起这次运行的那个请求。</p>
+     */
+    public synchronized void useRequestId(String newRequestId) {
+        this.requestId = newRequestId == null ? "" : newRequestId.trim();
+    }
+
+    /** 本次运行的请求 ID；未绑定时为空串（日志层回落到当前 MDC）。 */
+    public synchronized String requestId() {
+        return requestId;
+    }
+
+    /** 已记录的事件数；事件产生点用它取 delta 起点。 */
+    public int size() {
+        return events.size();
+    }
+
+    /** 已发生的真实模型调用次数（{@code llmCallIndex} 的下一个值）。 */
+    public synchronized int llmCallCount() {
+        return llmCallIndex;
+    }
+
+    /** 当前 Supervisor 轮次。 */
+    public synchronized int turn() {
+        return turn;
+    }
+
+    /** 当前节点的 output key。 */
+    public synchronized String outputKey() {
+        return outputKey;
+    }
+
+    /**
+     * 推进轮次。由 supervisor 节点在进入路由之前调用，因此该轮的 route/model/tool 事件
+     * 都带同一个 {@code turn}。
+     *
+     * @return 新的轮次
+     */
+    public synchronized int beginTurn(int newTurn) {
+        this.turn = Math.max(newTurn, 0);
+        return this.turn;
+    }
+
+    /** 设置当前节点的 output key（专家节点在建 ReactAgent 调用之前调用）。 */
+    public synchronized void useOutputKey(String key) {
+        this.outputKey = key == null ? "" : key;
+    }
+
+    /**
+     * 把最近一条 {@code route} 事件重新标注成带决策的版本（同一个 {@code seq}）：
+     * 模型调用发生在解析之前，决策在解析之后才知道。
+     *
+     * <p>只接受 {@code route} 事件：如果最近一条不是路由事件（说明调用方把解析和记录拆到了
+     * 别的执行点上），这里直接失败，绝不静默改掉别的节点的事件。
+     * <strong>先校验、后写状态</strong>：失败路径不会留下任何被改动的 recorder 状态。</p>
+     *
+     * <p>决策文本只留在事件的 {@code decision}/{@code summary} 字段里；recorder 不额外保存
+     * 一个“当前决策”字段——那是事件本身就有的信息，多一份副本只会成为第二个真相来源。</p>
+     *
+     * @throws IllegalStateException 还没有任何事件，或最近一条不是 {@code route} 事件
+     */
+    public synchronized AgentTrajectoryEvent relabelLastWithDecision(String decisionText) {
+        if (events.isEmpty()) {
+            throw new IllegalStateException("没有可重新标注的轨迹事件");
+        }
+        AgentTrajectoryEvent previous = events.get(events.size() - 1);
+        if (!AgentTrajectoryEvent.ROUTE.equals(previous.event())) {
+            throw new IllegalStateException("只能重新标注 route 事件，最近一条是 " + previous.event());
+        }
+        String safeDecision = RoleAgentSensitiveDataPolicy.redactModelText(decisionText);
+        AgentTrajectoryEvent relabelled = new AgentTrajectoryEvent(
+                previous.seq(), previous.event(), previous.runId(), previous.graphId(), previous.role(),
+                previous.agent(), previous.model(), previous.turn(), previous.llmCallIndex(),
+                previous.systemPromptHash(), safeDecision, previous.inputChars(), previous.inputHash(),
+                previous.outputChars(), previous.outputHash(), previous.promptTokens(),
+                previous.completionTokens(), previous.totalTokens(), previous.usageSource(),
+                previous.outputKey(), previous.durationMs(),
+                summarize(safeDecision + " | " + previous.summary()),
+                previous.toolCalls(), previous.degraded());
+        events.set(events.size() - 1, relabelled);
+        return relabelled;
+    }
+
+    public List<AgentTrajectoryEvent> events() {
+        return eventsFrom(0);
+    }
+
+    /** 最近一条指定类型的事件；没有时返回 {@code null}。 */
+    public AgentTrajectoryEvent last(String event) {
+        synchronized (events) {
+            for (int index = events.size() - 1; index >= 0; index--) {
+                AgentTrajectoryEvent candidate = events.get(index);
+                if (candidate.event().equals(event)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * @param fromIndex 之前的 {@link #size()}
+     * @return 该下标之后新增的事件（不可变）
+     */
+    public List<AgentTrajectoryEvent> eventsFrom(int fromIndex) {
+        synchronized (events) {
+            if (fromIndex < 0 || fromIndex > events.size()) {
+                throw new IllegalArgumentException("fromIndex 越界: " + fromIndex);
+            }
+            return List.copyOf(events.subList(fromIndex, events.size()));
+        }
+    }
+
+    /**
+     * 记录一条真实的模型调用事件（route/model）：递增 {@code llmCallIndex}，
+     * 并把脱敏后的 system prompt、输入、输出与 provider/估算 token 一起落进事件。
+     *
+     * @param event          事件类型：{@link AgentTrajectoryEvent#ROUTE} 或
+     *                       {@link AgentTrajectoryEvent#MODEL}
+     * @param agent          产生事件的节点名
+     * @param model          唯一图模型名
+     * @param systemPrompt   本次调用的 system message 原文（记录前脱敏并 hash）
+     * @param inputText      模型输入原文（记录前脱敏并 hash）
+     * @param outputText     模型输出原文（记录前脱敏并 hash）
+     * @param usage          token 与来源
+     * @param durationMs     耗时毫秒
+     * @param decision       路由决策文本；无决策时 {@code null}
+     * @param eventOutputKey 本次调用对应的专家 output key
+     */
+    public synchronized AgentTrajectoryEvent recordModel(String event, String agent, String model,
+                                                         String systemPrompt, String inputText,
+                                                         String outputText, UsageReport usage,
+                                                         long durationMs, String decision,
+                                                         String eventOutputKey) {
+        int callIndex = llmCallIndex++;
+        return append(event, agent, model, systemPrompt, inputText, outputText,
+                usage, durationMs, decision, eventOutputKey, callIndex);
+    }
+
+    /**
+     * 记录一条自定义类型、带 token 语义的事件（Task 9 的 {@code guardrail} 事件走这里）。
+     */
+    public synchronized AgentTrajectoryEvent recordWithUsage(String event, String agent, String model,
+                                                             String inputText, String outputText,
+                                                             UsageReport usage, long durationMs,
+                                                             String decision) {
+        return append(event, agent, model, "", inputText, outputText, usage, durationMs, decision,
+                outputKey, llmCallIndex, List.of(), false);
+    }
+
+    /**
+     * 记录一条<strong>属于显式降级出口</strong>的事件（Task 10 的交付物事实约束/兼容格式化失败
+     * {@code finalize} 事件走这里）。
+     *
+     * <p>与 {@link #recordWithUsage} 的唯一差别是事件的 {@code degraded=true}：图的 finalize 在
+     * 作者产出时就写过一条，事实门禁与格式化都在它之后才判定失败，因此终态必须另有一条
+     * 带降级标记、且 {@code decision} 写明出口标签的事件——否则轨迹会声称运行成功。</p>
+     *
+     * <p>它不递增 {@code llmCallIndex}（这两个出口都不再发起模型调用；§10.1.6 的重试计在
+     * {@code TracedChatModel} 那次真实调用上），但仍走同一个脱敏后的 {@code append} 入口。</p>
+     */
+    public synchronized AgentTrajectoryEvent recordDegraded(String event, String agent, String model,
+                                                            String inputText, String outputText,
+                                                            String decision) {
+        return append(event, agent, model, "", inputText, outputText, null, 0L, decision,
+                outputKey, llmCallIndex, List.of(), true);
+    }
+
+    /**
+     * 记录一条 {@code tool} 事件（§11.2）：工具事件<strong>不调用模型</strong>，因此
+     * {@code usageSource} 为空串、{@code systemPromptHash} 为空串，token 记为 0；
+     * {@code model} 用本次运行的 pinned 图模型（工具是该模型在该图中选出来的），
+     * 结构化 {@code toolCalls} 只带工具名、脱敏参数的 SHA-256、是否成功与结果字符数——
+     * <strong>绝不保存工具参数原文</strong>。
+     *
+     * @param toolName        工具名
+     * @param argsJson        模型提出的工具参数 JSON 原文；只用于算 hash 与判空，不落盘
+     * @param ok              原工具是否成功返回
+     * @param redactedResult  脱敏后的结果文本（字符数进事件，原文只截断成摘要）
+     */
+    public synchronized AgentTrajectoryEvent recordTool(String toolName, String argsJson, boolean ok,
+                                                        String redactedResult) {
+        String safeArgs = RoleAgentSensitiveDataPolicy.redactModelText(argsJson);
+        AgentTrajectoryEvent.ToolCall toolCall = new AgentTrajectoryEvent.ToolCall(
+                toolName, sha256(safeArgs), ok, redactedResult == null ? 0 : redactedResult.length());
+        // 参数以脱敏文本进 append，因此事件的 inputChars/inputHash 与 toolCalls[].argsHash 同源同口径。
+        return append(AgentTrajectoryEvent.TOOL, toolName, graphModel, "", safeArgs,
+                redactedResult, null, 0L, "", toolCall.name(), llmCallIndex, List.of(toolCall), false);
+    }
+
+    /** 本次运行的 prompt token 合计（只统计标了 {@code provider} 的事件）。 */
+    public synchronized long providerPromptTokens() {
+        return sumProviderTokens(true);
+    }
+
+    /** 本次运行的 completion token 合计（只统计标了 {@code provider} 的事件）。 */
+    public synchronized long providerCompletionTokens() {
+        return sumProviderTokens(false);
+    }
+
+    /**
+     * 本次运行由 {@code TokenCounter} 估算的 token 合计（provider usage 缺失的事件）。
+     * 与 provider 合计<strong>分开</strong>统计，绝不混进同一个口径。
+     *
+     * <p><b>当前调用方</b>：Task 8 只把 provider 合计接进 {@code AgentOrchestration}
+     * （见 {@code AgentGraphRegistry}）。本方法是<b>为 Task 9 的 {@code maxTotalTokens} 护栏准备的</b>：
+     * stub/无 provider usage 的运行时，provider 合计恒为 0，护栏必须同时读这里才可能触发。</p>
+     */
+    public synchronized long estimatedTokens() {
+        synchronized (events) {
+            long total = 0L;
+            for (AgentTrajectoryEvent event : events) {
+                if (AgentTrajectoryEvent.USAGE_ESTIMATE.equals(event.usageSource())) {
+                    total += event.totalTokens();
+                }
+            }
+            return total;
+        }
+    }
+
+    private long sumProviderTokens(boolean promptTokens) {
+        synchronized (events) {
+            long total = 0L;
+            for (AgentTrajectoryEvent event : events) {
+                if (!AgentTrajectoryEvent.USAGE_PROVIDER.equals(event.usageSource())) {
+                    continue;
+                }
+                total += promptTokens ? event.promptTokens() : event.completionTokens();
+            }
+            return total;
+        }
+    }
+
+    /**
+     * 事件入口：先脱敏，再 hash、计数、截断，最后入列。
+     *
+     * <p>这里是全类唯一的“文本 → 事件”路径，因此 redact-before-hash 是结构性保证而不是纪律。
+     * 各 {@code record*} 方法传入的文本即使已经脱敏过也会在这里再脱敏一次：脱敏是幂等的
+     * （替换标记 {@code [已隐藏]} 不匹配任何敏感模式），重复调用只是防御性冗余，不会改变结果。</p>
+     */
+    private AgentTrajectoryEvent append(String event, String agent, String model,
+                                        String systemPrompt, String inputText, String outputText,
+                                        UsageReport usage, long durationMs, String decision,
+                                        String eventOutputKey, int callIndex) {
+        return append(event, agent, model, systemPrompt, inputText, outputText, usage, durationMs,
+                decision, eventOutputKey, callIndex, List.of(), false);
+    }
+
+    /** 同 {@link #append}，额外带上结构化工具摘要（只有 {@code tool} 事件会用到）与降级标记。 */
+    private AgentTrajectoryEvent append(String event, String agent, String model,
+                                        String systemPrompt, String inputText, String outputText,
+                                        UsageReport usage, long durationMs, String decision,
+                                        String eventOutputKey, int callIndex,
+                                        List<AgentTrajectoryEvent.ToolCall> toolCalls,
+                                        boolean degraded) {
+        Objects.requireNonNull(event, "event");
+        Objects.requireNonNull(agent, "agent");
+        String safeSystem = RoleAgentSensitiveDataPolicy.redactModelText(systemPrompt);
+        String safeInput = RoleAgentSensitiveDataPolicy.redactModelText(inputText);
+        String safeOutput = RoleAgentSensitiveDataPolicy.redactModelText(outputText);
+        String safeDecision = RoleAgentSensitiveDataPolicy.redactModelText(decision);
+
+        UsageReport report = usage == null
+                ? new UsageReport(0, 0, AgentTrajectoryEvent.noUsageSource())
+                : usage;
+        String summary = safeDecision.isEmpty() ? summarize(safeOutput)
+                : summarize(safeDecision + " | " + safeOutput);
+
+        AgentTrajectoryEvent recorded = new AgentTrajectoryEvent(
+                sequence.getAndIncrement(),
+                event,
+                runId,
+                graphId,
+                roleCode,
+                agent,
+                model,
+                turn,
+                callIndex,
+                safeSystem.isEmpty() ? "" : sha256(safeSystem),
+                safeDecision,
+                safeInput.length(),
+                sha256(safeInput),
+                safeOutput.length(),
+                sha256(safeOutput),
+                Math.max(report.promptTokens(), 0),
+                Math.max(report.completionTokens(), 0),
+                Math.max(report.promptTokens(), 0) + Math.max(report.completionTokens(), 0),
+                report.source(),
+                eventOutputKey == null ? "" : eventOutputKey,
+                Math.max(durationMs, 0L),
+                summary,
+                toolCalls == null ? List.of() : List.copyOf(toolCalls),
+                degraded);
+        synchronized (events) {
+            events.add(recorded);
+        }
+        return recorded;
+    }
+
+    /** 摘要：脱敏后截断到 {@link AgentTrajectoryEvent#SUMMARY_MAX_CHARS} 字符。 */
+    static String summarize(String redactedText) {
+        if (redactedText == null || redactedText.isEmpty()) {
+            return "";
+        }
+        return redactedText.length() <= AgentTrajectoryEvent.SUMMARY_MAX_CHARS
+                ? redactedText
+                : redactedText.substring(0, AgentTrajectoryEvent.SUMMARY_MAX_CHARS);
+    }
+
+    /**
+     * 脱敏文本的 SHA-256，小写十六进制 64 字符。
+     *
+     * <p>包级可见性只服务于测试对照：{@code TrajectoryRecorderTest} 用它证明事件里的 hash
+     * 等于“对脱敏文本再算一次”，而不等于对原文的 hash。</p>
+     */
+    static String sha256(String redactedText) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(redactedText.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hashed.length * 2);
+            for (byte value : hashed) {
+                hex.append(Character.forDigit((value >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(value & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("JVM 必须提供 SHA-256", ex);
+        }
+    }
+
+    /** 测试对照入口：对给定文本直接算 SHA-256（脱敏由 {@link #append} 在事件入口完成）。 */
+    public static String hashOf(String text) {
+        return sha256(text);
+    }
+
+    /**
+     * 一次模型调用的 token 与来源。
+     *
+     * @param promptTokens     prompt token 数
+     * @param completionTokens completion token 数
+     * @param source           只能是 {@link AgentTrajectoryEvent#USAGE_PROVIDER} 或
+     *                         {@link AgentTrajectoryEvent#USAGE_ESTIMATE}
+     */
+    public record UsageReport(int promptTokens, int completionTokens, String source) {
+
+        public UsageReport {
+            source = source == null ? AgentTrajectoryEvent.noUsageSource() : source;
+            if (!source.isEmpty()
+                    && !AgentTrajectoryEvent.USAGE_PROVIDER.equals(source)
+                    && !AgentTrajectoryEvent.USAGE_ESTIMATE.equals(source)) {
+                throw new IllegalArgumentException("usageSource 只能是 provider/estimate: " + source);
+            }
+        }
+
+        /** provider 明确给出 usage。 */
+        public static UsageReport provider(int promptTokens, int completionTokens) {
+            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_PROVIDER);
+        }
+
+        /** provider 没有 usage，由框架 {@code TokenCounter} 估算。 */
+        public static UsageReport estimate(int promptTokens, int completionTokens) {
+            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_ESTIMATE);
+        }
+    }
+}

@@ -1,0 +1,176 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: jiakao-ydt-server
+  # 2026-09-18：Spring AI 对 dashScopeChatModel 自带重试（SpringAiRetryAutoConfiguration），
+  # 而**每一次超时尝试都会永久吃掉自己那份运行预算**：AgentGraphRunContext.release 只在调用
+  # 成功返回时归还"没用到"的部分，超时/失败的调用按已消耗处理。实测一次 provider 超时加重试
+  # 可吃掉 20~30 秒预算，于是图在 45 秒墙钟时就报"预算不足"（run 99/100/102 都是这个形状）。
+  # 重试已由图的护栏与 final author 汇总重试覆盖，不该在 transport 层反复重打；
+  # 这里收紧为"最多 2 次尝试（= 1 次重试）+ 短退避"，把预算留给真正的推理。
+  retry:
+    max-attempts: 2
+    initial-interval: 250ms
+    multiplier: 1.5
+    max-interval: 1000ms
+  # 2026-09-18：provider 的 HTTP 读超时。Spring AI 的 DashScopeChatAutoConfiguration 通过
+  # ObjectProvider<RestClient.Builder> 取构建器（见 DashScopeChatAutoConfiguration#dashScopeChatModel），
+  # 而 Spring Boot 自动配置的那个 Builder 会应用这里的超时设置——因此这是不用写 Bean 就能调它的seam。
+  # 实测症状：qwen-plus 的每次生成常需 ~10 秒，而默认读超时把调用掐断并触发重试，一轮 24 次调用里
+  # 有 8 次尝试被超时杀死，白白吃掉 30.8 秒运行预算（run 117：墙钟 54.8 秒，其中 model+route 只占
+  # 24 秒），于是图在 120 秒预算里只跑 54 秒就报 maxDeadline。
+  http:
+    client:
+      connect-timeout: 10s
+      read-timeout: 60s
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/jiakao_yidiantong?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3000ms
+  cache:
+    # 本地默认不依赖 Redis，避免 Redis 未启动时核心页面每次请求都等待连接失败；
+    # 生产 Compose 通过 SPRING_CACHE_TYPE=redis 显式启用共享缓存。
+    type: ${SPRING_CACHE_TYPE:simple}
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd H
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: ${AI_CHAT_MODEL:qwen-plus}
+
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: ${MYBATIS_LOG_IMPL:org.apache.ibatis.logging.nologging.NoLoggingImpl}
+  global-config:
+    db-config:
+      id-type: auto
+
+# JWT（生产环境请改为强随机密钥并配合环境变量）
+jwt:
+  secret: ${JWT_SECRET:}
+  expire-minutes: 10080
+
+logging:
+  level:
+    com.jiakao.ydt: ${APP_LOG_LEVEL:info}
+
+# In-process AI foundation. The switches remain off until the RAG and Agent beans are implemented.
+ai:
+  rate-limit:
+    enabled: ${AI_RATE_LIMIT_ENABLED:true}
+    window-seconds: ${AI_RATE_LIMIT_WINDOW_SECONDS:60}
+    chat-requests-per-window: ${AI_CHAT_REQUESTS_PER_WINDOW:30}
+    agent-requests-per-window: ${AI_AGENT_REQUESTS_PER_WINDOW:10}
+    max-message-chars: ${AI_MAX_MESSAGE_CHARS:4000}
+    max-history-messages: ${AI_MAX_HISTORY_MESSAGES:12}
+    max-history-item-chars: ${AI_MAX_HISTORY_ITEM_CHARS:2000}
+    max-agent-goal-chars: ${AI_MAX_AGENT_GOAL_CHARS:200}
+    role-agent-requests-per-window: ${AI_ROLE_AGENT_REQUESTS_PER_WINDOW:10}
+    max-role-agent-focus-chars: ${AI_MAX_ROLE_AGENT_FOCUS_CHARS:200}
+  agent:
+    # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。
+    enabled: ${AI_AGENT_ENABLED:true}
+    max-tool-calls: ${AI_AGENT_MAX_TOOL_CALLS:6}
+    max-replans: ${AI_AGENT_MAX_REPLANS:1}
+    max-execution-millis: ${AI_AGENT_MAX_EXECUTION_MILLIS:15000}
+    role-agents:
+      enabled: ${AI_ROLE_AGENTS_ENABLED:true}
+      coach-enabled: ${AI_ROLE_AGENT_COACH_ENABLED:true}
+      school-enabled: ${AI_ROLE_AGENT_SCHOOL_ENABLED:true}
+      admin-enabled: ${AI_ROLE_AGENT_ADMIN_ENABLED:true}
+    graph:
+      sync-max-execution-millis: 40000
+      async-max-execution-millis: 120000
+      max-rounds: 24
+      max-llm-calls: 40
+      max-total-tokens: 60000
+      max-prompt-tokens: 8000
+      message-window: 8
+      trajectory:
+        database-enabled: true
+        jsonl-enabled: false
+        jsonl-path: logs/agent-trajectory.jsonl
+        # 独立批量模式（profile=trajectory-batch）的确认开关。批量 runner 没有登录上下文，
+        # role/userId 全部来自本地输入 JSONL，而每个场景都会走生产入口并真的写入
+        # biz_ai_agent_run.user_id/role_code。因此必须显式改成 true 才允许运行：
+        # 这条开关是"我知道这会把真实运行记录写成输入文件里的身份"的确认，不是普通性能开关。
+        batch-confirm-persist: false
+        batch-input-path: logs/trajectory-batch-input.jsonl
+        batch-output-path: logs/trajectory-batch-output.jsonl
+      executor:
+        workers: 4
+        queue-capacity: 8
+  rag:
+    # 本地默认开启；可用 AI_RAG_ENABLED=false 显式关闭。
+    enabled: ${AI_RAG_ENABLED:true}
+    vector-dimension: ${AI_RAG_VECTOR_DIMENSION:1024}
+    embedding-batch-size: ${AI_RAG_EMBEDDING_BATCH_SIZE:10}
+    max-top-k: ${AI_RAG_MAX_TOP_K:20}
+    max-query-chars: ${AI_RAG_MAX_QUERY_CHARS:2000}
+    max-context-chars: ${AI_RAG_MAX_CONTEXT_CHARS:12000}
+  model:
+    provider: ${AI_MODEL_PROVIDER:dashscope}
+    chat-model: ${AI_CHAT_MODEL:qwen-plus}
+    embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v4}
+
+dashscope:
+  api:
+    key: ${DASHSCOPE_API_KEY:}
+  chat:
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_CHAT_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    chat-model: ${AI_CHAT_MODEL:qwen-plus}
+    timeout-seconds: ${DASHSCOPE_CHAT_TIMEOUT_SECONDS:25}
+    max-retries: ${DASHSCOPE_CHAT_MAX_RETRIES:2}
+    retry-backoff-millis: ${DASHSCOPE_CHAT_RETRY_BACKOFF_MILLIS:200}
+    max-prompt-chars: ${DASHSCOPE_CHAT_MAX_PROMPT_CHARS:12000}
+    temperature: ${DASHSCOPE_CHAT_TEMPERATURE:0.4}
+    system-prompt: "你是驾考一点通的智能助手，请用简洁、实用的中文回答用户问题。"
+  embedding:
+    model: ${AI_EMBEDDING_MODEL:text-embedding-v4}
+
+milvus:
+  host: ${MILVUS_HOST:localhost}
+  port: ${MILVUS_PORT:19530}
+  username: ${MILVUS_USERNAME:}
+  password: ${MILVUS_PASSWORD:}
+  database: ${MILVUS_DATABASE:default}
+  timeout: ${MILVUS_TIMEOUT_MS:10000}
+
+rag:
+  collection: ${RAG_COLLECTION:ydt_driving_knowledge}
+  top-k: ${RAG_TOP_K:5}
+  model: ${AI_CHAT_MODEL:qwen-plus}
+  min-score: ${RAG_MIN_SCORE:0.25}
+  content-max-length: ${RAG_CONTENT_MAX_LENGTH:8192}
+  index:
+    nlist: ${RAG_INDEX_NLIST:128}
+  document:
+    chunk:
+      max-size: ${RAG_CHUNK_MAX_SIZE:800}
+      overlap: ${RAG_CHUNK_OVERLAP:100}
+
+# 第三方页面与地图（密钥建议生产环境用 YDT_INTEGRATION_AMAP_KEY 等环境变量覆盖）
+ydt:
+  integration:
+    official-exam-schedule-url: "https://hb.122.gov.cn/web/html/?type=1&ticket=NIL&code=E_A_1023#/nView/exam/limitpub"
+    # Web 服务 Key（地理编码等 REST）；若控制台开启数字签名，需同时配置 amap-secret
+    amap-key: ${YDT_INTEGRATION_AMAP_KEY:}
+    amap-secret: ${YDT_INTEGRATION_AMAP_SECRET:}

@@ -1,0 +1,32 @@
+# Vue/前端相关
+node_modules/
+dist/
+.vite/
+target/
+*.class
+*.jar
+*.jar.original
+*.zip
+*.log
+*.local
+.env
+.env.*
+!.env.example
+!deploy/.env.deploy.example
+
+# Deployment artifacts and temporary Git lock backups
+/artifacts/
+/deploy/.env.deploy
+/tmp/git-index.lock.stale-*
+
+# Playwright 运行产物（trace / screenshot / 视频）
+vue/test-results/
+vue/playwright-report/
+
+# IDE/系统文件
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地工具产物/备份/截图（含 token）
+.tools/

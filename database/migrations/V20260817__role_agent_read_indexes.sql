@@ -1,0 +1,10 @@
+CREATE INDEX idx_ra_student_school_coach ON sys_student (school_id, coach_id, id);
+CREATE INDEX idx_ra_appointment_school_coach_time ON biz_appointment (school_id, coach_id, appointment_time);
+CREATE INDEX idx_ra_appointment_school_time_status ON biz_appointment (school_id, appointment_time, status);
+CREATE INDEX idx_ra_training_school_coach_date ON biz_training (school_id, coach_id, training_date);
+CREATE INDEX idx_ra_training_school_student_date ON biz_training (school_id, student_id, training_date);
+CREATE INDEX idx_ra_exam_reg_school_student_date ON biz_exam_registration (school_id, student_id, exam_date);
+CREATE INDEX idx_ra_exam_reg_school_date_status ON biz_exam_registration (school_id, exam_date, status);
+CREATE INDEX idx_ra_enrollment_school_created_status ON biz_enrollment (school_id, create_time, status);
+CREATE INDEX idx_ra_mock_exam_user_created ON biz_mock_exam (user_id, create_time);
+CREATE INDEX idx_ra_ai_run_started_status ON biz_ai_agent_run (started_at, status);
