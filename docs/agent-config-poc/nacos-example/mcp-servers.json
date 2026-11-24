@@ -1,0 +1,6 @@
+{
+  "toolWhitelist": [
+    "COACH_FACTS"
+  ],
+  "_comment": "POC 建议保留 localTools（Java 工具内部读 SecurityUser）；白名单仅做校验，不 MCP 化"
+}

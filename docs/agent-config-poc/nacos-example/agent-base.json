@@ -1,0 +1,7 @@
+{
+  "name": "coach_roster_expert",
+  "description": "读取该教练名下同校学员名单与风险行（学习阶段、最近模拟分、最近考试状态）",
+  "promptKey": "coach-roster-expert-v1",
+  "maxIterations": 4,
+  "_comment": "POC 样例：一个专家 = 一个 ReactAgent 配置；19 张专家卡需 19 组配置"
+}

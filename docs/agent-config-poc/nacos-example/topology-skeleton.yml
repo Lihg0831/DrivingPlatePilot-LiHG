@@ -1,0 +1,26 @@
+# 必须留在 Java / StateGraph 的部分（Agent Config 无法表达）
+graphId: coach_teaching_graph
+roleCode: COACH
+agentType: COACH_TEACHING
+supervisor:
+  allowed_targets: [coach_roster_expert, theory_weakness_expert, readiness_expert, coach_knowledge_expert, teaching_plan_author, FINISH]
+experts:
+  - name: coach_roster_expert
+    output_key: coach_roster_digest
+    is_final_author: false
+  - name: theory_weakness_expert
+    output_key: coach_theory_digest
+    is_final_author: false
+  - name: readiness_expert
+    output_key: coach_readiness_digest
+    is_final_author: false
+  - name: coach_knowledge_expert
+    output_key: coach_knowledge_evidence
+    is_final_author: false
+  - name: teaching_plan_author
+    output_key: coach_teaching_report
+    is_final_author: true
+guardrails: { maxRounds: 16, maxLlmCalls: 45, maxTotalTokens: 60000, finalAuthorReserveMillis: 30000 }
+dataScope: AgentScopeResolver(SecurityUser)   # 进程内身份边界，禁止跨服务
+trajectory: AgentTrajectoryRecorder           # 落库 + 降级出口
+verifier: RoleAgentNarrativeVerifier          # 事实一致性门禁
