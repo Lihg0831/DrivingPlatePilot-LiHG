@@ -3,8 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | SPEC-02A |
-| 版本 | v1.0 |
-| 状态 | 待确认，作为开发基线 |
+| 版本 | v1.1（2026-11-24 文档审阅修订） |
+| 状态 | 已审阅，待阶段 1 合并后开工 |
 | 前置依赖 | SPEC-01 合并且模型配置可回退 |
 | 下游阶段 | 阶段 3 的基线必须在 2A 修复后采集 |
 | 分支 | `fix/agent-correctness-and-security` |
@@ -157,9 +157,13 @@
 
 #### 5.1 现状
 
-- `AgentGraphExecutionService` 用客户端 `periodDays` 预读事实；
-- `AgentGraphRegistry.requireIdentity(definition, user)` 解析 `StudentScope` 时未传窗口；
-- 模型中途工具拿到固定默认窗口，导致事实集与工具输出不一致。
+2026-11-24 按当前代码复核，状态 `confirmed`（行号为审阅时位置，施工前需重新定位）：
+
+- `AgentGraphExecutionService.resolvePeriodDays(...)` 在提交线程解析一次窗口（约 `:471`），预读事实使用 `studentScopeResolver.resolve(user, request.periodDays())`（约 `:565`）；
+- 随后 `registry.runTraced(...)`（约 `:585`）的签名不携带窗口，`AgentGraphRegistry.requireIdentity(definition, user)`（约 `:776`）重新解析 `StudentScope`，只能落到默认窗口；
+- 因此“预读事实”和“模型中途工具”可能拿到不同窗口，导致事实集与工具输出不一致。
+
+注意：这条结论原本来自四角色报告；本 SPEC 要求施工前用当前代码重新确认，不得直接沿用旧报告行号。
 
 #### 5.2 设计
 
@@ -262,29 +266,37 @@ ORDER BY priority_rank, category, metric, value, id
 
 ```yaml
 ai:
-  role-agent:
-    data-quality:
-      stale-enrollment-days: ${AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS:90}
+  agent:
+    role-agents:
+      data-quality:
+        stale-enrollment-days: ${AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS:90}
 ```
+
+规则：
 
 - 只允许 1..3650；
 - 与 `periodDays` 完全解耦；
 - 事实输出附带 `staleThresholdDays`，便于解释。
 
+配置前缀说明：`ai.agent` 是现有 `AiAgentProperties` 的前缀（`role-agents` 已在其中），不要另起 `ai.role-agent` 前缀，否则又多一层配置源。
+
 ### 8. final author 预留
 
 #### 8.1 配置模型
 
-新增：
+预留阈值不是全局键：它写在 `springboot/src/main/resources/agent-graphs.yml` 的每张图 `guardrails` 下（当前 4 处 `finalAuthorReserveMillis: 30000`，分别在约 `:171/:279/:390/:491`）。新增字段必须保持这个位置与 camelCase 风格：
 
 ```yaml
+# agent-graphs.yml，每张图的 guardrails 下
 guardrails:
   finalAuthorReserveRatio: 0.30
   finalAuthorReserveMinMillis: 5000
   finalAuthorReserveMaxMillis: 30000
 ```
 
-并为旧 `finalAuthorReserveMillis` 提供迁移：
+不要把它写到 `application.yml` 的顶层 `guardrails`，也不要另建 `ai.agent.graph.guardrails` 前缀——该文件的注释已明确“guardrails.* 只在这里生效”。
+
+并为旧 `finalAuthorReserveMillis` 提供迁移（按图读取，逐图兼容）：
 
 - 新配置存在时，旧值忽略；
 - 只有旧值时，有效预留 = `min(旧值, budget × 50%)`，避免继续饿死专家；
@@ -420,8 +432,8 @@ SET key runId NX EX 60
 
 启动期：
 
-- `JWT_SECRET` 为空或 decoded 长度小于 32 字节 → 应用拒绝启动；
-- 删除 `padSecret`；
+- `JWT_SECRET` 为空或长度小于 32 字节（当前实现按字符串长度判断，不做 Base64 解码）→ 应用拒绝启动；
+- 删除 `JwtUtils.padSecret`（当前实现把空串补成 32 个 `"0"`，`security/JwtUtils.java:29-35`）；
 - 配置错误信息不输出密钥内容。
 
 用户级吊销：
@@ -433,7 +445,7 @@ ALTER TABLE sys_user ADD COLUMN token_version int NOT NULL DEFAULT 0;
 - JWT 加 `tv` 声明；
 - `JwtAuthFilter` 每请求校验 `tv == user.tokenVersion`；
 - 改角色、禁用、重置密码时 `token_version + 1`；
-- Access Token 有效期建议 120 分钟；
+- Access Token 有效期建议 120 分钟（当前 `jwt.expire-minutes: 10080`，即 7 天）；
 - 现有 token 无 `tv` 时按 0 处理；上线时轮换 JWT secret 使旧 token 失效，或统一提升 token_version。
 - 测试环境必须显式提供长度合规的测试密钥，不能为了测试恢复空密钥默认值。
 - 迁移文件建议：`V20261125__agent_security_hardening.sql` / `R20261125__agent_security_hardening.sql`（若实施日期变化，统一改名，不复用版本号）。

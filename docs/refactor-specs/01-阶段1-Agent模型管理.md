@@ -3,8 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | SPEC-01 |
-| 版本 | v1.0 |
-| 状态 | 待确认，作为开发基线 |
+| 版本 | v1.1（2026-11-24 文档审阅修订） |
+| 状态 | 已审阅，待阶段 0 验收后开工 |
 | 前置依赖 | SPEC-00 阶段 0 验收通过 |
 | 下游依赖 | 阶段 2A/2B/3 都依赖本阶段合并 |
 | 分支 | `feat/agent-model-config` |
@@ -81,7 +81,7 @@
 - 每次保存新增一条修订，不更新旧行；
 - 同作用域修订号单调递增；
 - 更新时客户端必须提交 `expectedRevision`；
-- 冲突返回业务码 `409`，不得覆盖他人修改；
+- 冲突返回信封 code `409`（HTTP 200，见 §16），不得覆盖他人修改；
 - 回滚通过复制旧值生成新修订完成；
 - 被运行记录引用的修订不可物理删除。
 
@@ -274,6 +274,8 @@ DROP TABLE IF EXISTS `sys_agent_model_config`;
 
 回滚只在未产生运行依赖时执行；生产优先使用功能开关。
 
+与 GLOBAL-05“迁移 additive-only”的关系：正向迁移是 additive；这里的 `DROP` 是**应急回滚脚本**，只有当配置表还没有被运行记录引用、且负责人书面批准时才执行。一旦有历史运行引用了修订号，就只能前向修复或关闭开关，不能删表删列。
+
 ### 10. 配置解析设计
 
 #### 10.1 优先级
@@ -286,6 +288,8 @@ DROP TABLE IF EXISTS `sys_agent_model_config`;
 ```
 
 凭据是例外：Key 必须与最终 `baseUrl` 的 Origin 匹配。
+
+`roleCode` 只来自服务端登录身份（`SecurityUser` 的角色码），与 `RoleAgentType` 同名（`STUDENT/COACH/SCHOOL/ADMIN`）；空值或未知角色必须拒绝并给出中文错误，**不得默认落到 `GLOBAL` 或 `ADMIN`**。客户端不能通过请求参数指定角色或作用域。
 
 #### 10.2 生效判定
 
@@ -303,7 +307,8 @@ else:
 - 角色值非空取角色；
 - 否则全局值非空取全局；
 - 否则环境值；
-- Key 继承前校验最终 Origin 与 Key 绑定 Origin 相同。
+- Key 继承前校验最终 Origin 与 Key 绑定 Origin 相同；
+- `providerType` 与 `baseUrl` 必须成对自洽：角色覆盖 `baseUrl` 时，若继承来的 `providerType` 与新地址协议不匹配，保存必须拒绝（要求同时覆盖 `providerType`），不能先存下再在运行期失败。
 
 #### 10.3 环境回退
 
@@ -400,6 +405,8 @@ Prepared(
 
 `modelSnapshot` 默认 `toString` 必须脱敏；`Prepared` 不允许序列化到磁盘。
 
+当前异步队列是进程内有界线程池（`AgentGraphAsyncExecutor`），`Prepared` 只在内存中交接。若未来改成持久化队列，必须先把快照换成“不含明文 Key 的修订引用 + 运行时再解密”，不能直接序列化 `Prepared`，否则 Key 会落盘。
+
 #### 13.2 提交流程
 
 ```text
@@ -427,7 +434,11 @@ execute(prepared)
 
 ### 14. 管理接口设计
 
-统一前缀：`/admin/ai-agent-models`，全部 `@PreAuthorize("hasRole('ADMIN')")`。
+统一前缀：`/admin/ai-agent-models`，全部 `@PreAuthorize("hasRole('ADMIN')")`。经 `server.servlet.context-path=/api` 后实际路径为 `/api/admin/ai-agent-models`，前端 `request.js` 的 `baseURL=/api` 无需额外改动。
+
+> 这是新增的管理员路由分区：现有 Controller 没有 `/admin` 前缀（见 `springboot/src/main/java/com/jiakao/ydt/controller/`），管理员权限通过方法级 `@PreAuthorize` 控制。**本版默认按 `/admin` 实施**，只需在 T1-7 开工前确认，不阻塞阶段 0。若评审决定沿用扁平风格，必须把 SPEC-01、SPEC-03 与前端路径一次性改成同一前缀，不允许混用。
+>
+> 安全配置现状：`config/SecurityConfig.java` 以 `anyRequest().authenticated()` 收口，只有注册、公开查询和 `/ai/chat` 等在 `permitAll` 白名单里；`/admin/**` **不得**加入该白名单，也不需要新增。T1-7 必须补未登录 401、非 ADMIN 403 两条测试，防止“方法注解加了但过滤器层放行”。
 
 #### 14.1 查询
 
@@ -467,7 +478,7 @@ execute(prepared)
 }
 ```
 
-不得返回 `apiKey`、密文、nonce、指纹、完整 Origin 绑定明细。
+不得返回 `apiKey`、密文、nonce、指纹、完整 Origin 绑定明细。`updatedBy` 由 `created_by` 关联 `sys_user` 取显示名，取不到时回退为用户 ID；不要为了展示名在配置表里再存一份可变的用户名快照。
 
 #### 14.2 保存修订
 
@@ -490,13 +501,14 @@ execute(prepared)
 
 - `scope` 必须是五个枚举之一；
 - `providerType` 对 `GLOBAL` 必填，对角色可传 null 表示继承；
-- `expectedRevision` 必填；无当前行时传 `0`；
+- 角色覆盖 `baseUrl` 时，最终 `providerType` 必须与地址协议自洽，否则返回信封 code `400`；不能把 `DASHSCOPE_NATIVE` 的 Key 发到 OpenAI 兼容端点上；
+- `expectedRevision` 必填；无当前行时传 `0`，第一条成功修订固定为 `revision=1`，之后单调递增；
 - `KEEP` 时服务端解密旧 Key，并按**新修订**的 AAD 重新加密后再插入；没有旧 Key 时 `KEEP` 非法；
 - 修改 Origin 时 `KEEP` 非法，必须 `REPLACE`；
 - `REPLACE` 时 Key 非空；
 - `CLEAR` 且保留自定义 URL：非法；
 - 自定义 URL + 无匹配 Key：非法；
-- 事务内计算新 revision，唯一键冲突转为 `409`。
+- 事务内计算新 revision，唯一键冲突转为信封 code `409`。
 
 成功响应返回新修订摘要，不含 Key。
 
@@ -569,8 +581,8 @@ execute(prepared)
 页面状态：
 
 1. 加载中：骨架/禁用保存。
-2. 主密钥缺失：顶部红色状态条；可查看已有内容，但保存/测试禁用。
-3. 数据库配置关闭：顶部说明“当前使用环境变量”，允许查看与编辑，保存提示需开启开关。
+2. 主密钥缺失：顶部红色状态条；可查看非敏感字段（模型名、Base URL、生效来源、修订号），Key 状态显示“不可用”；保存/测试禁用。密文字段不能“解密后展示”，缺失主密钥时一律按不可用处理。
+3. 数据库配置关闭：顶部说明“当前使用环境变量”；允许查看与**保存修订**（落库），但保存响应必须提示“已保存，总开关开启后对新任务生效”。不要因为开关关闭就拒绝保存，否则无法先配置、再灰度。
 4. 正常：全局卡 + 四角色卡。
 5. 测试中：按钮 loading，禁止重复提交。
 6. 保存冲突：提示刷新后重试，不覆盖。
@@ -578,19 +590,27 @@ execute(prepared)
 8. 历史抽屉：显示修订，回滚需二次确认。
 9. 保存成功：清空 Key 输入组件内存，提示新任务生效。
 
+路径约定：前端 `vue/src/api/request.js` 的 `baseURL` 是 `/api`（`vue/vite.config.js` 已把 `/api` 代理到 `VITE_API_TARGET`，默认 `http://127.0.0.1:8080`），后端 `server.servlet.context-path` 也是 `/api`。因此页面里请求路径写 `/admin/ai-agent-models`，**不要**再带 `/api`，否则会变成 `/api/api/admin/...`。
+
 ### 16. 错误语义
 
-| 场景 | 业务码 | 文案要求 |
-|---|---|---|
-| 非 ADMIN | 403 | 无权限 |
-| scope 非法 | 400 | 配置作用域无效 |
-| 修订冲突 | 409 | 配置已被其他管理员修改，请刷新 |
-| 主密钥缺失 | 500/受控业务码 | 主密钥未配置，无法读取或保存密钥 |
-| URL 非法/私网 | 400 | 模型地址不合法或不允许访问 |
-| 改 URL 未换 Key | 400 | 地址已更换，请重新输入该地址的 API Key |
-| 工具调用不支持 | 400 | 该模型不支持 Agent 所需的工具调用 |
-| 上游超时 | 400/可判定类别 | 模型服务连接超时，请检查网关 |
-| 无可用配置 | 400 | 未配置可用的 Agent 模型 |
+现有契约是 `GlobalExceptionHandler` 统一返回 **HTTP 200 + `R` 信封**，业务码在 `ResultCode` 中（已含 400/401/403/404/409/500）。新接口必须沿用，不得改成靠 HTTP 状态码区分成功失败；否则前端 `request.js` 的拦截器与现有页面会分叉。
+
+| 场景 | HTTP | 信封 `code` | 文案要求 |
+|---|---|---|---|
+| 非 ADMIN | 200 | `403`（`FORBIDDEN`） | “无权限访问”（沿用现有 `GlobalExceptionHandler` 文案，不要另造一套） |
+| scope 非法 | 200 | `400`（`BAD_REQUEST`） | 配置作用域无效 |
+| 修订冲突 | 200 | `409`（`CONFLICT`） | 配置已被其他管理员修改，请刷新。Service 抛 `BusinessException(409, 自定义文案)`，不能直接依赖 `ResultCode.CONFLICT` 的默认“数据冲突” |
+| 主密钥缺失（保存/测试/解密路径） | 200 | `500`（`SERVER_ERROR`）或专用业务码 | 主密钥未配置，无法读取或保存密钥 |
+| URL 非法/私网 | 200 | `400` | 模型地址不合法或不允许访问 |
+| 改 URL 未换 Key | 200 | `400` | 地址已更换，请重新输入该地址的 API Key |
+| 工具调用不支持 | 200 | `400` | 该模型不支持 Agent 所需的工具调用 |
+| 上游超时 | 200 | `400` + 可判定类别 | 模型服务连接超时，请检查网关 |
+| 无可用配置 | 200 | `400` | 未配置可用的 Agent 模型 |
+
+未认证请求仍由 Spring Security 过滤器在进入 Controller 前处理，保持既有行为，不在本表范围内。
+
+主密钥缺失时，`GET /admin/ai-agent-models` **仍返回 200**，但 `masterKeyConfigured=false`、`keyConfigured=false`，只返回非敏感字段（模型名、URL、来源、修订号）；只有保存、测试连接和任何需要解密 Key 的路径返回上表的错误。这样管理员至少能看到“哪里坏了”，而不是整页 500。
 
 ### 17. 安全设计
 
@@ -606,6 +626,9 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 - 任何解密失败都视为配置不可用，不尝试其他 AAD。
 - `key_version` 预留给轮换；首版只写 1。
 - 轮换 runbook 放运维文档，不在页面执行。
+- 轮换期间必须保留旧 `key_version` 的主密钥，直到所有当前修订都用新密钥重加密完成；否则 `KEEP` 无法解密旧修订，只能强制管理员重录。
+- 指纹是用主密钥做的 HMAC，轮换后指纹全变；`AgentModelClientCache` 必须按 `key_version` 整体失效，不能靠旧指纹继续命中客户端。
+- 已固定快照的运行任务持有的是内存中的 Key，不受后续轮换影响；但若任务需要重新解密（不应发生），按配置不可用降级，不得改用新密钥猜测。
 
 #### 17.2 日志脱敏
 
@@ -630,7 +653,7 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 
 ### 18. 测试计划
 
-测试装配使用 `src/test/resources/application-test.yml` 提供固定的**非生产测试主密钥**和测试供应商配置；测试代码不得复用开发/生产密钥，也不得把测试密钥写入生产配置。
+测试装配需要一份 `src/test/resources/application-test.yml`，提供固定的**非生产测试主密钥**和测试供应商配置。注意：当前 `springboot/src/test/resources/` 下只有 `agent-graphs-test.yml`，**该文件尚不存在**，由 T1-2 新增；测试代码不得复用开发/生产密钥，也不得把测试密钥写入生产配置。
 
 #### 18.1 后端测试
 
@@ -670,15 +693,15 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 
 ### 19. 发布与回滚
 
-发布顺序：
+发布顺序（开关关闭时数据库配置不生效；管理页允许提前保存修订但不会生效，正式发布仍按“先开开关做零配置等价验证，再保存全局”的顺序）：
 
 1. 迁移表/列；
-2. 后端代码 + 默认关闭开关；
-3. 管理页 + 菜单；
-4. 管理员配置全局；
-5. 单角色灰度为 ROLE；
-6. 四角色全部验证后开启总开关；
-7. 观察一个发布周期再考虑移除环境回退。
+2. 后端代码 + 管理页 + 菜单，总开关保持 `false`，此时四角色仍走环境回退；
+3. 打开总开关但不保存任何数据库修订：预期行为与改造前一致，先验证“零配置等价”；
+4. 管理员保存全局修订并测试连接，确认来源为 `GLOBAL`；
+5. 单角色灰度：只给该角色保存覆盖修订，其余角色继续 `GLOBAL`；
+6. 四角色全部验证后，观察一个发布周期；
+7. 观察期结束再评估是否移除环境回退（本阶段不删）。
 
 回滚：
 
@@ -686,7 +709,7 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 |---|---|
 | 配置错误 | 新增修订回滚到上一版本 |
 | 供应商不可用 | 新增修订改回旧 URL/Key 或关闭角色覆盖 |
-| 整体故障 | `AI_AGENT_MODEL_CONFIG_ENABLED=false` |
+| 整体故障 | `AI_AGENT_MODEL_CONFIG_ENABLED=false`（按启动配置读取，需重启；未实现热刷新前不要承诺秒级生效） |
 | 数据迁移异常 | 回滚脚本；仅限未产生依赖数据 |
 | 主密钥问题 | 修复注入；不得临时改用空密钥 |
 
@@ -702,7 +725,7 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 | AC-01-06 | 同一 run 的专家、作者、格式化、重试使用同一模型 |
 | AC-01-07 | 两种协议至少各有一次真实/模拟工具调用成功证据 |
 | AC-01-08 | 普通问答、RAG、Embedding 行为不变 |
-| AC-01-09 | 修订冲突返回 409，不覆盖他人修改 |
+| AC-01-09 | 修订冲突返回信封 code 409（HTTP 200），不覆盖他人修改 |
 | AC-01-10 | 总开关关闭后四角色回退行为与改造前一致 |
 | AC-01-11 | 迁移和回滚在 MySQL 8 成功；历史行可读 |
 | AC-01-12 | 主密钥轮换 dry-run 成功 |
@@ -758,6 +781,15 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 - 主密钥托管位置与轮换窗口。
 - OpenAI-Compatible 供应商是否都支持强制工具调用；不支持者是否允许保存但禁用。
 - 连接测试是否允许访问内网地址；若允许，白名单由谁维护。
+
+未确认前按以下**保守默认**实现，并在管理页和文档中标注“默认值，待负责人确认”：
+
+| 项 | 未确认时的默认 |
+|---|---|
+| 自定义域名白名单 | 为空，只允许环境回退；保存自定义 URL 时提示需要管理员配置白名单 |
+| 内网/loopback/metadata 地址 | 一律拒绝；放行必须显式配置 `AI_AGENT_MODEL_ALLOWED_HOSTS` |
+| 主密钥轮换窗口 | 不自动轮换；runbook 建议 90 天，执行前必须演练 |
+| 不支持工具调用的供应商 | 保存被拒绝启用（`useConfig` 不得为 true），不用“先保存后降级”兜底 |
 
 ### 24. 阶段出口
 

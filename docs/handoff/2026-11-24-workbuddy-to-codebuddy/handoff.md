@@ -4,10 +4,12 @@
 |---|---|
 | 交接日期 | 2026-11-24 |
 | 项目 | 驾考一点通（DrivingTest） |
-| 工作目录 | `C:\Users\ASUS\IdeaProjects\DrivingTest-snapshot` |
+| 工作目录 | `d:\Projects\IdeaProjects\DrivingTest-snapshot`（原记录为 `C:\Users\ASUS\…`，以当前工作区为准） |
 | 当前分支 | `main` |
-| 当前提交 | `c85dd57` |
-| 交接状态 | 规划与阶段规格已完成，业务代码尚未开始重构 |
+| 代码基线 | `c85dd57`（Initial commit，业务代码基线） |
+| 文档提交 | `190505f`（规划、阶段规格、交接文档；审阅时 HEAD） |
+| 回滚标签 | 尚无。阶段 0 的 T0-6 才创建 `pre-agent-model-config` |
+| 交接状态 | 规划与阶段规格已完成并经一次文档审阅（2026-11-24），业务代码尚未开始重构 |
 | 可见对话存档 | `transcript.md` / `transcript.json` |
 
 ## 1. 下一阶段目标
@@ -32,7 +34,7 @@
 
 ### 2.1 总计划
 
-- `docs/项目重构计划书.md`（v1.2）
+- `docs/项目重构计划书.md`（v1.3，2026-11-24 文档审阅修订）
 
 包含：
 
@@ -77,12 +79,34 @@
 
 这些结论来自直接读码，不依赖过期报告行号：
 
-- `AgentGraphModelConfiguration` 当前只创建一个 `@Primary` 图模型 Bean，模型名固定为 `qwen-plus`。
+- `AgentGraphModelConfiguration` 当前只创建一个 `@Primary` 图模型 Bean，模型名固定常量 `AGENT_GRAPH_MODEL = "qwen-plus"`。
 - `AgentGraphRegistry` 与 `AgentGraphExecutionService` 直接依赖该单例模型。
 - 异步执行器交接的是 `AgentGraphExecutionService.Prepared`，不是裸 `runId`。
-- 普通首页问答走 `OpenAiChatService` 的独立 HTTP 客户端，不经过图模型。
-- 当前分支上没有业务代码改动；工作区主要是未跟踪的调研/计划/规格文档。
+- `Prepared` 当前字段为 `user, request, roleAgentType, runId, requestId, deadlineNanos, factCutoffAt, issuance`；阶段 1 在此增加不可变模型快照。
+- 普通首页问答走 `OpenAiChatService` 的独立 HTTP 客户端（配置前缀 `dashscope.chat`），不经过图模型。
+- 当前工作区没有业务代码改动；规划/规格文档已提交到 `190505f`。未跟踪项只有 `.workbuddy/`、`docs/报告/…docx`、`docs/验收演示-全流程脚本.md`。
 - 本轮没有运行 `mvn test`、前端测试或构建，因此不得把历史报告中的测试数字当成本次证据。
+
+### 3.1 交接后核验（2026-11-24 文档审阅）
+
+以下事实已对当前工作区逐项核对，供后续阶段直接引用；旧报告的“行号”不要沿用，以这里的文件与符号为准。
+
+| 项 | 核验结论 | 证据（当前代码） |
+|---|---|---|
+| 依赖版本 | Boot 3.2.5 / Spring AI 1.1.0 / SAA 1.1.0.0-RC2 / Java 17；无 flyway、actuator、spring-ai-openai | `springboot/pom.xml:9-10,21,26-28` |
+| 迁移 | `database/migrations/` 共 18 个 SQL，`V*/R*` 按日期命名；无 Flyway 配置 | `database/migrations/` |
+| 启动期 DDL | 仅 `ExamRouteSchemaInitializer:38` 对 `biz_exam_route` 执行 `ALTER TABLE` | `config/ExamRouteSchemaInitializer.java` |
+| 图模型 | 单例 `@Primary`，模型名硬编码 | `agent/graph/config/AgentGraphModelConfiguration.java:29,36-42` |
+| 运行交接 | `AgentGraphAsyncExecutor` 交接 `Prepared` | `agent/graph/async/AgentGraphAsyncExecutor.java:212-221,382` |
+| 配置消费者 | `dashscope.chat.*` → 首页问答；`ai.model.*` 与 `rag.model` 无消费者；`spring.ai.dashscope` 仅自动配置 | `config/OpenAiProperties.java`、`config/RagProperties.java` |
+| JWT | 空/短密钥补 `"0"` 到 32 字节，`JWT_SECRET` 默认空 | `security/JwtUtils.java:29-35`、`application.yml:67` |
+| 错误契约 | 业务/拒绝异常统一 HTTP 200 + `R` 信封 code | `common/exception/GlobalExceptionHandler.java:25-60` |
+| 运行表 | `biz_ai_agent_run` 主键即 `runId`，**无 `run_id` 列**；已有 `status`/`degraded`/`graph_id`/`trajectory_json` | `V20260729__ai_history_persistence.sql:31-54`、`V20260916__agent_graph_trajectory.sql` |
+| 退役类 | 8 个 `@Deprecated(forRemoval=true)` 类（报告记 6 个） | Planner/Executor/Replanner/NarrativeService/ExecutionBoundary |
+| 巨型类 | ExecutionService 1347、ResultAssembler 1682、NarrativeVerifier 2016、RoleAgentResultAssembler 1141 行 | 同类文件 |
+| 前端 | 路由 17 条 + `MainLayout.vue` 菜单 17 条双份；`RoleAgentResult.vue` 在 `components/ai/`；`utils/request.js` 无引用 | `vue/src/router/index.js`、`vue/src/layout/MainLayout.vue` |
+| 接口 | 学员 `/ai/driving-agent/advice[/async]`；角色 `/ai/role-agent/analyses[/async]`；历史 `/ai/agent-runs` | 对应 Controller |
+| 凭据 | 当前配置全为占位符；Git 两个提交的 `application.yml` 均为 `${...}`；未发现真实 Key | `git log -p -- springboot/src/main/resources/application.yml` |
 
 ## 4. 关键设计决策
 
@@ -115,16 +139,20 @@
 - `SPEC-04` 的目标 Boot 3.5 patch 版本与升级窗口。
 - `SPEC-05` 的并行上限、SSE 是否需要作者逐字流。
 - `SPEC-06` 的旧 DTO/旧客户端兼容周期。
+- 四角色报告所称 `application.yml` 内联真实 Key 的原始版本/环境：当前 Git 历史（两个提交）无法复现，需在 T0-4 给出结论，不能默认“曾经泄露”或“已经安全”。
+- 文档审阅已修正 13 项事实与一致性问题，剩余待确认项见 `docs/refactor-specs/README.md` §五。
 
 ## 7. 第一个开发任务
 
-从 `SPEC-00` 开始，任务 `T0-1`：
+从 `SPEC-00` 开始，按 T0-1 → T0-7 顺序执行，不要把多个任务压进 T0-1：
 
-1. 记录 `git status`、HEAD、Java/Maven/Node/npm 版本；
-2. 确认真实测试基线；
-3. 复核凭据和 P0 项；
-4. 打 `pre-agent-model-config` 标签；
-5. 生成基线报告。
+1. **T0-1** 记录 `git status`、HEAD、分支、Java/Maven/Node/npm 版本、未跟踪项归属；
+2. **T0-2** 执行后端 `mvn -B test`、前端 `npm run test` / `npm run build`，保存真实退出码与计数；
+3. **T0-3** 四角色 + 普通问答冒烟（无真实 Key 时记“环境阻塞”，不得写成通过）；
+4. **T0-4** 凭据扫描与轮换结论（含报告所称内联 Key 的取证）；
+5. **T0-5** P0 复核表；
+6. **T0-6** `pre-agent-model-config` 标签、数据库备份与恢复演练；
+7. **T0-7** 基线报告归档。
 
 **不要先写模型配置代码。** 阶段 0 未验收，阶段 1 不开工。
 
@@ -158,6 +186,7 @@
 先不要修改代码。请完成：
 - 用 20 行以内总结目标、已确认决策和下一阶段；
 - 检查 git status，确认是否有业务代码改动；
-- 列出 SPEC-00 准备执行的任务和需要我确认的问题；
+- 阅读 docs/refactor-specs/README.md §五的文档审阅记录，确认准备执行的 T0 任务；
+- 列出需要我确认的问题（凭据托管、备份周期、是否清理 Git 历史）；
 - 等我确认后，从 T0-1 开始。
 ```
