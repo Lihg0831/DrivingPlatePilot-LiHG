@@ -2,11 +2,11 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档集版本 | v1.1（2026-11-24 文档审阅修订） |
-| 日期 | 2026-11-24 |
-| 上游总计划 | `docs/项目重构计划书.md` v1.3 |
+| 文档集版本 | v1.2（2026-11-25 可行性复审修订） |
+| 日期 | 2026-11-25 |
+| 上游总计划 | `docs/项目重构计划书.md` v1.4 |
 | 用途 | 把总计划拆成可按阶段直接开发、评审、测试和验收的需求与详细设计 |
-| 当前状态 | 已完成一次“对照当前代码”的文档审阅（见 §五）；待项目负责人批准后作为开发基线 |
+| 当前状态 | 已完成两轮审阅：v1.1 对照代码的文档审阅（§五）、v1.2 技术可行性复审（§六）；待项目负责人批准后作为开发基线。阶段 0 已执行未验收 |
 
 ## 一、文档地图
 
@@ -15,7 +15,7 @@
 | 0 | `00-阶段0-基线冻结与安全止血.md` | 测试基线、凭据处置、P0 复核、回滚锚点 | 无 | `chore/baseline-2026-11-24` / 无 |
 | 1 | `01-阶段1-Agent模型管理.md` | 四角色模型配置、密钥管理、运行固定、管理页 | 阶段 0 | `feat/agent-model-config` / `AI_AGENT_MODEL_CONFIG_ENABLED` |
 | 2A | `02-阶段2A-Agent正确性与安全.md` | 取数正确性、门禁、预算、结果页 U1–U5 | 阶段 1 合并 | `fix/agent-correctness-and-security` / 逐项发布 |
-| 2B | `03-阶段2B-应用架构与运维.md` | Flyway、Service 下沉、健康检查、配置治理、CI | 阶段 1 合并；可与 2A 并行 | `chore/app-architecture-and-ops` / 独立发布 |
+| 2B | `03-阶段2B-应用架构与运维.md` | 结构基线 + Flyway、Service 下沉、健康检查、配置治理、CI | 阶段 1 合并；可与 2A 并行 | `chore/app-architecture-and-ops` / 独立发布 |
 | 3 | `04-阶段3-观测与黄金评测.md` | 分段打点、指标口径、黄金集、基线报告 | 2A/2B 验收 | `chore/agent-observability-eval` / `AI_AGENT_GOLDEN_GATE_ENABLED` |
 | 4 | `05-阶段4-依赖升级POC.md` | Boot 3.5 + Spring AI/SAA 升级可行性 | 阶段 3 基线 | `chore/saa-1.1.2-upgrade` / 不改业务开关 |
 | 5 | `06-阶段5-Agent编排与性能.md` | 并行 DAG、路由削减、结构化输出、SSE 进度 | 阶段 4 决策为“可升级” | `refactor/agent-orchestration` / 并行、流式两个独立开关 |
@@ -176,3 +176,63 @@
 | 主密钥轮换与 `KEEP`/缓存冲突 | 补旧 `key_version` 保留、缓存按版本整体失效 |
 | `Prepared` 是否落盘 | 明确当前是进程内线程池；改持久化队列前必须改快照形态 |
 | 回滚脚本 `DROP` 与 additive-only 张力 | 明确仅未产生依赖数据且书面批准时执行 |
+
+## 六、可行性复审记录（2026-11-25，v1.2）
+
+### 6.1 与 §五的区别
+
+§五回答“文档说得对不对”，§六回答“照着做能不能做成”。本轮不再查文档自洽，而是对阶段 0 之后的实际仓库取证：代码、本地 Maven 仓库的 POM 与 jar、数据库脚本、框架字节码与源码。逐项证据与修订同步记录在 `docs/项目重构计划书.md` §0.2。
+
+本轮只升版了被修改的规格：SPEC-01、02B、03、04、05 为 v1.2；SPEC-00、02A、06 本轮未改，保持 v1.1。
+
+### 6.2 结论
+
+技术路线成立，阶段顺序不变。有 2 项按原文执行会失败，已修订。
+
+| # | 级别 | 问题 | 修订位置 |
+|---|---|---|---|
+| 1 | 阻断 | 阶段 2B“空库从 `V20260728` 迁移”走不通：增量脚本依赖主脚本创建的 16 张表，而主脚本是结构与数据混合的 Navicat 导出 | SPEC-02B FR-2B-01、§5.2、§5.3、§12、§14（新增 AC-2B-10） |
+| 2 | 阻断 | 阶段 1 把 `spring-ai-openai` 写成“引入即可”，未区分核心库与 starter | SPEC-01 §12.2、§17.3、§18.1、§22 |
+| 3 | 高 | 连接测试可能复用 180 秒的 `@Primary RestClient.Builder` | SPEC-01 §17.3 |
+| 4 | 高 | 阶段 4 缺少已可确定的依赖检查点 | SPEC-04 §6、§8、§9.1、§14（新增 AC-04-10） |
+| 5 | 中 | 448m 生产堆下，阶段 3 不采资源、阶段 5 并行无上限 | SPEC-03 FR-03-03、§5.3.1、§9.1、§12（新增 AC-03-09）；SPEC-05 NFR-05-08、§9.1、§18（新增 AC-05-11） |
+| 6 | 中 | 本机 `mvn -B …` 字面执行失败 | 本文 §七 |
+
+### 6.3 核实为可行（据此收窄 POC，不必重复验证）
+
+| 结论 | 证据 |
+|---|---|
+| RC2 专家节点不绑定 DashScope 类型 | `AgentLlmNode` 字段与 `buildChatOptions` 使用通用 `ToolCallingChatOptions` |
+| 超时与失败拦截不绑定厂商 | `AgentModelInvoker` 只依赖 `ChatModel`；`ProviderFailureInterceptor` 靠 `"Exception: "` 哨兵 |
+| Java 17 可保留 | SAA `1.1.0.0-RC2` 与 `1.1.2.0` 的 class 主版本号均为 61 |
+| `spring-ai-openai` 核心库不含自动配置 | 1.1.0 jar 中 0 个自动配置类；含 `OpenAiApi`、`OpenAiChatModel` 与 Builder；Java 17 |
+| 方法级安全真实生效 | `YdtApplication` 标注 `@EnableMethodSecurity` |
+| 现有迁移脚本的 `DELIMITER` 不必重写 | Flyway 自 6.0.0 起修复 `END$$` 解析；保留“首轮 POC 实跑确认” |
+
+### 6.4 仍未验证（不得当作事实引用）
+
+- 应用上下文在“缺省配置、无 OpenAI Key”下能否启动：阶段 0 没做运行冒烟，现有上下文测试是否加载完整自动配置未核实，由 SPEC-01 T1-5 的启动期守卫测试回答；
+- `spring-ai-openai 1.1.0` 与 RC2 图运行时的真实工具调用往返，由 T1-5 实跑；
+- 存量库是否存在“主脚本 + 增量链”之外的结构漂移，由 SPEC-02B 的结构漂移核对回答；
+- MyBatis-Plus 3.5.6 的持久层依赖链在 Boot 3.5 下是否需要调整，由 SPEC-04 T4-2 实测。
+
+## 七、本机 Maven 调用约定
+
+阶段 0 基线报告 §2.1 记录：本机默认 `~/.m2` 异常，`mvn` 必须显式指定 settings，否则报 `Could not create local repository`。
+
+| 环境 | 命令形式 |
+|---|---|
+| 当前开发机 | 在 `springboot/` 下执行，并加 `-s ../.tools/maven-settings.xml` |
+| 其他机器 / CI | 使用各 SPEC 中写的字面命令，不加该参数 |
+
+```bash
+# 当前开发机示例（在 springboot/ 目录下）
+mvn -s ../.tools/maven-settings.xml -B test
+```
+
+约束：
+
+- `.tools/maven-settings.xml` 被 `.gitignore` 忽略，只存在于本机，**不要**把它写进任何 SPEC 的命令、脚本或 CI 配置；
+- 各 SPEC 的命令保持通用写法，本机执行时按本节加参数，不逐份修改；
+- 实际使用的本地仓库是 `D:/maven/mavenrepos`。判断“某个依赖本地有没有”时查这个目录，不查 `~/.m2`；
+- `mvn -o`（离线）下 `dependency:tree` 等插件可能不可用，需要在线执行。

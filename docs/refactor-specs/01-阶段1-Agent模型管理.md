@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | SPEC-01 |
-| 版本 | v1.1（2026-11-24 文档审阅修订） |
+| 版本 | v1.2（2026-11-25 可行性复审修订；v1.1 为 2026-11-24 文档审阅） |
 | 状态 | 已审阅，待阶段 0 验收后开工 |
 | 前置依赖 | SPEC-00 阶段 0 验收通过 |
 | 下游依赖 | 阶段 2A/2B/3 都依赖本阶段合并 |
@@ -371,10 +371,29 @@ interface AgentRawChatModelFactory {
 
 #### 12.2 OpenAI-Compatible
 
-- 引入 `spring-ai-openai`，版本由现有 `spring-ai-bom` 管理，不手写跨版本号。
-- 使用官方 `OpenAiApi` / `OpenAiChatModel` 适配，不自行实现 `/chat/completions` 协议。
+**依赖引入方式（2026-11-25 核实）**
+
+| 项 | 结论 |
+|---|---|
+| 引入哪个构件 | 只引核心库 `org.springframework.ai:spring-ai-openai`，版本由现有 `spring-ai-bom` 管理，不手写版本号 |
+| 禁止引入 | `spring-ai-starter-model-openai` 与 `spring-ai-autoconfigure-model-openai` |
+| 为什么 | 自动配置类 `OpenAiChatAutoConfiguration` 位于独立的 autoconfigure 模块，核心库不含（已核对 1.1.0 jar 条目：0 个自动配置类）。该自动配置的激活条件是 `spring.ai.model.chat`（`matchIfMissing=true`），并对空 Key 做 `Assert.hasText`——引入 starter 会让应用在“缺省配置 + 无 OpenAI Key”下启动失败 |
+| 可获取性 | 当前实际使用的本地仓库 `D:/maven/mavenrepos` 没有该构件，需联网从 Maven Central 拉取（已探测可达）。CI/离线环境需预先确认 |
+| 字节码 | 核心库 class 主版本号 61（Java 17），与项目一致 |
+| 不复用 DeepSeek | classpath 上已有 `spring-ai-alibaba-graph-core` 传递带入的 `spring-ai-deepseek` 1.0.0；它是另一个厂商的专用客户端，不是通用 OpenAI 适配器，不得拿来充当本阶段实现 |
+
+**实现**
+
+- 使用官方 `OpenAiApi` / `OpenAiChatModel` 手工构建，不自行实现 `/chat/completions` 协议；
 - 必须验证工具调用消息往返、并行工具调用（若供应商支持）、错误映射。
-- 实施前先做最小 POC；若现有 Spring AI 1.1.0 与 Boot 3.2.5 不兼容，暂停阶段 1 发布，不降级为只支持单一协议。
+
+**已核实、可收窄 POC 的结论**
+
+- RC2 的 `AgentLlmNode` 字段与 `buildChatOptions` 使用通用 `ToolCallingChatOptions`，没有 DashScope 硬编码；厂商耦合只存在于项目自己的 `TracedChatModel.pinOptions`（见 §12.3）；
+- `AgentModelInvoker` 只依赖 `ChatModel`，`ProviderFailureInterceptor` 靠 `"Exception: "` 哨兵判定，都不绑定厂商；
+- 所以 POC 的范围是“`OpenAiChatModel` 在 RC2 图运行时能否完成一次真实工具调用往返”，不必再验证框架层的类型兼容性。
+
+**仍未验证**：`spring-ai-openai 1.1.0` 与 RC2 图运行时的真实工具调用往返，必须由 T1-5 实跑得出结论。若不兼容，暂停阶段 1 发布，不降级为只支持单一协议。
 
 #### 12.3 选项固定
 
@@ -649,7 +668,7 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 - 解析 DNS 后拒绝 loopback/link-local/multicast/metadata；
 - 生产建议配置 `AI_AGENT_MODEL_ALLOWED_HOSTS`；
 - 不跟随重定向，或每次跳转重新校验；
-- 连接测试使用独立短超时客户端。
+- 连接测试使用独立短超时客户端，**不得注入** `AgentGraphHttpClientConfiguration` 提供的 `@Primary RestClient.Builder`：该构建器的连接/读/写超时均为 180 秒，且会被所有 `RestClient.Builder` 注入点取到，用它做连接测试会让“测试连接”挂到近 3 分钟。
 
 ### 18. 测试计划
 
@@ -669,6 +688,9 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 | `AgentGraphExecutionServiceModelPinningTest` | 提交时快照、同 run 不混模型 |
 | `AgentGraphAsyncExecutorModelPinningTest` | 排队中改配置不影响已提交任务 |
 | `AgentRunHistoryModelFieldsTest` | 历史字段、普通用户不暴露 URL |
+| `AgentModelAutoConfigurationGuardTest` | 引入核心库后上下文可启动；上下文中不存在自动配置出的 `OpenAiChatModel` Bean；`dashScopeChatModel` Bean 名不变 |
+
+**T1-5 的第一个测试必须是启动期守卫**：在缺省配置、无 OpenAI Key 的条件下加载应用上下文并断言可启动。阶段 0 的测试基线没有覆盖运行期冒烟，现有上下文测试是否加载了完整自动配置尚未核实，所以这条不能用“已有测试是绿的”代替。
 
 #### 18.2 前端测试
 
@@ -738,7 +760,7 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 | T1-2 | Crypto + Validator + 单元测试 | T1-1 |
 | T1-3 | Repository + Resolver + 环境回退 | T1-2 |
 | T1-4 | 运行固定字段 + `AiAgentRunService` 重载 | T1-1 |
-| T1-5 | 模型工厂 POC（两种协议） | T1-2 |
+| T1-5 | 模型工厂 POC（两种协议；首测为启动期守卫） | T1-2 |
 | T1-6 | Registry/ExecutionService/Prepared 改造 | T1-3/T1-4/T1-5 |
 | T1-7 | 管理 Service/Controller/ConnectionProbe | T1-3/T1-5 |
 | T1-8 | 管理页面、API、菜单、前端测试 | T1-7 |
@@ -768,7 +790,10 @@ ciphertext = AES-256-GCM(key, iv, aad, plaintextKey)
 
 | 风险 | 应对 |
 |---|---|
+| 误引 `spring-ai-starter-model-openai` 导致启动失败 | 只引核心库；启动期守卫测试阻断；代码评审检查依赖坐标 |
 | `spring-ai-openai` 与 Boot 3.2.5/Spring AI 1.1.0 不兼容 | 先 POC；不兼容则暂停发布，不带病上线 |
+| 本地仓库无 `spring-ai-openai`，离线环境拉不到 | 开工前确认联网或预置构件；不通过手拷 jar 绕过依赖管理 |
+| 连接测试复用 180 秒的 `@Primary RestClient.Builder` | 连接测试自建短超时客户端；超时测试断言短于 10 秒 |
 | 动态模型被误做成单例 | 代码评审阻断；`Prepared` 显式持有快照 |
 | Key 通过 record `toString` 泄露 | `ResolvedAgentModelConfig` 自定义 `toString`；日志测试 |
 | 管理员把 Key 发到恶意 URL | Origin 绑定、私网拒绝、改 URL 必须重录 Key |

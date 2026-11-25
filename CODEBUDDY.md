@@ -14,7 +14,9 @@
 ## 当前状态
 
 - 当前阶段：阶段 0 已执行并合并到 `main`，但**未完全验收**；业务代码尚未重构。
-- 文档版本：`docs/项目重构计划书.md` v1.3、`docs/refactor-specs/` v1.1；审阅记录见 `docs/refactor-specs/README.md` §五。
+- 文档版本：`docs/项目重构计划书.md` v1.4、`docs/refactor-specs/` v1.2；审阅记录见 `docs/refactor-specs/README.md` §五（文档审阅）与 §六（可行性复审）。
+- 可行性复审（2026-11-25）改了两处会按原文执行失败的设计：阶段 2B 的空库迁移改为“纯结构基线 + 增量链 + 独立数据导入”；阶段 1 只引 `spring-ai-openai` 核心库、禁引 starter。以规格当前文本为准。
+- 本机执行 Maven 需加 `-s ../.tools/maven-settings.xml`（在 `springboot/` 下），详见 `docs/refactor-specs/README.md` §七。
 - 基线报告：`docs/superpowers/evidence/2026-11-24-refactor-baseline.md`；凭据扫描：`2026-11-24-credential-scan.md`。
 - 已执行：T0-1/T0-2/T0-4/T0-5/T0-7；后端 1188 tests（0F/0E/11 skipped）、前端 746 tests、前端构建均通过。
 - 未完成（阻塞）：T0-3 四角色冒烟（无数据库口令/模型 Key）、T0-6 数据库备份与恢复演练（无 MySQL 口令）。
