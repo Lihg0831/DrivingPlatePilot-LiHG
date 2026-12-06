@@ -185,4 +185,16 @@ describe('MainLayout mobile navigation', () => {
 
     expect(mountLayout().text()).not.toContain('智能助手')
   })
+
+  it('shows Agent 模型配置 only to ADMIN users', () => {
+    mocks.store.user = { nickname: '管理员', roleCode: 'ADMIN' }
+    const adminLayout = mountLayout()
+    expect(adminLayout.text()).toContain('Agent 模型配置')
+  })
+
+  it.each(['SCHOOL', 'COACH', 'STUDENT'])('does not show Agent 模型配置 to %s users', (roleCode) => {
+    mocks.store.user = { nickname: '非管理员', roleCode }
+
+    expect(mountLayout().text()).not.toContain('Agent 模型配置')
+  })
 })
