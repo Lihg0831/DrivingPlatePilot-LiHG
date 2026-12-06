@@ -248,7 +248,7 @@ public class AgentGraphRegistry {
      */
     public AgentGraphResult run(String graphId, SecurityUser user, String input,
                                 GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs) {
-        return runTraced(graphId, user, input, syncDeadline(), knowledgeInputs, 0L, "", null).result();
+        return runTraced(graphId, user, input, syncDeadline(), knowledgeInputs, 0L, "", null, null).result();
     }
 
     /**
@@ -286,7 +286,7 @@ public class AgentGraphRegistry {
      */
     public AgentGraphResult runAsync(String graphId, SecurityUser user, String input,
                                      GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs) {
-        return runTraced(graphId, user, input, asyncDeadline(), knowledgeInputs, 0L, "", null).result();
+        return runTraced(graphId, user, input, asyncDeadline(), knowledgeInputs, 0L, "", null, null).result();
     }
 
     /**
@@ -334,7 +334,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                0L, "", null);
+                0L, "", null, null);
     }
 
     /**
@@ -349,7 +349,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, "", null);
+                runId, "", null, null);
     }
 
     /**
@@ -364,7 +364,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, requestId, null);
+                runId, requestId, null, null);
     }
 
     /**
@@ -381,10 +381,21 @@ public class AgentGraphRegistry {
     public TracedRun runTraced(AgentGraphRequest request, SecurityUser user, Duration deadline,
                               GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs, long runId,
                               String requestId, LocalDateTime factCutoffAt) {
+        return runTraced(request, user, deadline, knowledgeInputs, runId, requestId, factCutoffAt, null);
+    }
+
+    /**
+     * 生产与固定模型运行入口（SPEC-01 T1-6）：显式使用本次运行解析出来的 {@link TracedChatModel}，
+     * 为 {@code null} 时回退到注册表构造期持有的默认 {@link #chatModel}。
+     */
+    public TracedRun runTraced(AgentGraphRequest request, SecurityUser user, Duration deadline,
+                              GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs, long runId,
+                              String requestId, LocalDateTime factCutoffAt,
+                              TracedChatModel perRunChatModel) {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, requestId, factCutoffAt);
+                runId, requestId, factCutoffAt, perRunChatModel);
     }
 
     /** 已注册图的定义（只读；执行服务按它取角色卡的合法专家与工具集）。 */
@@ -421,7 +432,8 @@ public class AgentGraphRegistry {
 
     private TracedRun runTraced(String graphId, SecurityUser user, String input, Duration deadline,
                                 GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs,
-                                long runId, String requestId, LocalDateTime factCutoffAt) {
+                                long runId, String requestId, LocalDateTime factCutoffAt,
+                                TracedChatModel perRunChatModel) {
         AgentGraphDefinition definition = require(graphId);
         // 服务端解析出的身份范围只在这里产生一次，随后一直向下传递（Task 4 遗留项）。
         StudentAgentScopeResolver.StudentScope studentScope = requireIdentity(definition, user);
@@ -433,7 +445,8 @@ public class AgentGraphRegistry {
         recorder.useRunId(runId);
         recorder.useRequestId(requestId);
 
-        AgentGraphBuilder builder = new AgentGraphBuilder(definition, chatModel, recorder)
+        TracedChatModel effectiveModel = perRunChatModel != null ? perRunChatModel : this.chatModel;
+        AgentGraphBuilder builder = new AgentGraphBuilder(definition, effectiveModel, recorder)
                 .withGraphToolContext(GraphToolCallbackFactory.GraphToolContext.of(
                         definition.graphId(), definition.roleCode(),
                         roleScopeFor(definition, user, studentScope), studentScope, null, recorder,
