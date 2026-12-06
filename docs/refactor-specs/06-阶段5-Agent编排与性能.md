@@ -3,11 +3,11 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | SPEC-05 |
-| 版本 | v1.2（2026-11-25 可行性复审修订；v1.1 为 2026-11-24 文档审阅） |
+| 版本 | v1.3（2026-12-06 同步 L2 确定性取证与结构化流式演进拓扑；v1.2 为 2026-11-25 可行性复审，v1.1 为 2026-11-24 文档审阅） |
 | 状态 | 已审阅，待阶段 4 结论为 go 后开工 |
 | 前置依赖 | SPEC-04 go 结论；SPEC-03 基线冻结 |
 | 分支 | `refactor/agent-orchestration` |
-| 功能开关 | `AI_AGENT_PARALLEL_GRAPH_ENABLED`、`AI_AGENT_STREAM_PROGRESS_ENABLED` |
+| 功能开关 | `AI_AGENT_PARALLEL_GRAPH_ENABLED`、`AI_AGENT_DETERMINISTIC_FACTS_ENABLED`（默认 `false`，过黄金集门禁后开启）、`AI_AGENT_STREAM_PROGRESS_ENABLED` |
 | 质量门禁 | 每一小步都必须过黄金集，不允许“最后统一验证” |
 
 ---
@@ -28,22 +28,23 @@
 
 ### 2. 目标
 
-- 在不降低事实一致率、章节齐全率的前提下减少调用和 token；
-- 将无依赖专家从串行 Σ 改为并行 Max；
+- 在不降低事实一致率、章节齐全率的前提下减少调用和 token，按 **L1（并行专家图）→ L2（确定性 SQL 取证 + 条件 RAG + 结构化流式合成）** 两步演进；
+- L1 将无依赖专家从串行 Σ 改为并行 Max（并发上限 ≤ 2）；L2 进一步将纯只读 SQL 专家替换为确定性并发 Java 取证节点（0 次 LLM 调用、`<500ms`），保留 `KNOWLEDGE_SEARCH` 按需条件执行（0–1 次 LLM），单次结构化 JSON 作者合成（1 次 LLM），目标达成 **1–3 次 LLM 调用**、端到端 **8–25 秒**；
 - 降低路由/复核等不产生新事实的调用；
-- 提供可见进度，首反馈 < 5 秒；
-- 所有改动可由开关回退到旧 Supervisor。
+- 提供可见进度与流式输出，首反馈 **< 5 秒**（L2 目标 **< 3–5 秒**）；
+- 所有改动可由独立开关回退到 L1 或旧 Supervisor，并严格受 §16/§18 质量与资源门禁（`AC-05-01`..`AC-05-11`）约束。
 
 ### 3. 范围
 
 **包含**
 
-- 确定性 DAG / 并行专家；
+- L1 确定性 DAG / 并行专家（并发上限 ≤ 2）；
+- L2 确定性并发 Java SQL 取证节点 + 条件 `KNOWLEDGE_SEARCH` 语义节点（受 `AI_AGENT_DETERMINISTIC_FACTS_ENABLED` 开关控制，默认 `false`）；
 - 批量路由或取消路由；
-- 上下文隔离与工具结果蒸馏；
+- 上下文隔离、稳定前缀缓存（Prompt Cache）与工具结果蒸馏；
 - 共享写作约束抽取；
-- 结构化输出 + 服务端渲染（可选灰度）；
-- SSE 进度；
+- 结构化 JSON 作者输出 + 键值成对断言校验 + 服务端唯一 Markdown 渲染；
+- SSE 进度与流式输出；
 - token/耗时优化；
 - 黄金集 A/B 与分批上线。
 
@@ -164,11 +165,11 @@ START → transparent → supervisor ──(每轮单选一个专家)──→ �
 supervisor → FINISH → finalize → END
 ```
 
-#### 6.2 目标（默认确定性）
+#### 6.2 目标（L1：并行专家 DAG，兼容度优先）
 
 ```text
 START → transparent → plan
-                         ├─ stage 1: expert A + B + C (parallel)
+                         ├─ stage 1: expert A + B + C (parallel, concurrency <= 2)
                          ├─ AllOf aggregate
                          ├─ stage 2: dependent experts (if any)
                          └─ final author (once)
@@ -176,11 +177,33 @@ START → transparent → plan
                                          END
 ```
 
+#### 6.2b 目标演进（L2：确定性取证 + 结构化流式合成）
+
+在 L1 验证通过并冻结黄金集对比基线后，通过独立开关 `AI_AGENT_DETERMINISTIC_FACTS_ENABLED`（默认 `false`，过 §16 黄金集门禁后灰度启用）演进至 L2 拓扑：
+
+```text
+START → transparent(身份Scope与模型修订锁定)
+          ↓
+    deterministic_facts (并发Java SQL取证节点：档案/错题/模考/教练/驾校/总览，去重与确定性排序，0次LLM，<500ms)
+          ↓
+    conditional_rag (仅当薄弱项/问题需要教材知识检索时触发 KNOWLEDGE_SEARCH，0–1次LLM)
+          ↓
+    structured_author_stream (1次LLM：稳定前缀Cache + JSON Schema + SSE流式推送)
+          ↓
+    verify_and_render (服务端键值成对断言校验 + 渲染唯一Markdown交付物)
+          ↓
+         END
+```
+
+- L2 节点仍运行在同一个 `AgentGraphRunContext` 与单次任务固定的 `ResolvedAgentModelConfig` 之下，不绕过工具白名单、数据 Scope 与降级合同；
+- 目标性能指标（以 §16/§18 `AC-05-01`..`AC-05-11` 黄金集与资源门禁为裁判）：LLM 调用 **1–3 次**，端到端耗时 **8–25 秒**，首反馈 **< 3–5 秒**。
+
 #### 6.3 保留旧路径
 
 - `AI_AGENT_PARALLEL_GRAPH_ENABLED=false` 时走当前 Supervisor；
+- `AI_AGENT_DETERMINISTIC_FACTS_ENABLED=false`（默认值）时，即使开启并行图也仅走 L1 专家 DAG，不启用 L2 确定性取证拓扑；
 - 开关按角色可配，例如 `AI_AGENT_PARALLEL_ROLES=COACH,SCHOOL`；
-- 新旧路径共享事实层、工具层、结果装配、降级合同；
+- 新旧路径（L2 ↔ L1 ↔ Supervisor）共享事实层、工具层、结果装配、降级合同；
 - 旧 `TracedSupervisorEdgeAction` 不在本阶段删除，阶段 6 再退役。
 
 ### 7. 图定义扩展
@@ -232,6 +255,12 @@ experts:
 - 单轮最多一次路由 + 一次聚合复核；
 - 仍受 `maxLlmCalls` 护栏。
 
+#### 8.3 L2 确定性取证免路由（SQL 零 LLM + `KNOWLEDGE_SEARCH` 条件触发）
+
+- 四角色中纯只读数据库事实采集（档案、错题、模考、教练名册、驾校负载、平台总览等）由 **确定性 Java 节点并发执行（0 次 LLM 调用、`<500ms`）**，不再经由 LLM Supervisor 路由或专家 ReAct 循环反复调 SQL 工具；
+- `KNOWLEDGE_SEARCH` 等需要语义检索的场景保留为**条件执行节点（0–1 次 LLM 调用）**，仅当薄弱项或用户关注点需要交规/题库知识依据时触发；
+- 由此将整图模型往返从旧架构 25–45 次（L1 8–15 次）进一步压降至 **1–3 次**（0–1 次条件 RAG + 1 次作者合成 + 最多 1 次校验重试），具体收益必须经 §16 黄金集门禁（`AC-05-01`..`AC-05-11`）实测确认。
+
 ### 9. 并行执行与预算
 
 #### 9.1 并发模型
@@ -259,7 +288,9 @@ experts:
 - 至少一个专家成功即可组装部分结果；
 - 全部失败走既有降级出口。
 
-### 10. 上下文隔离
+### 10. 上下文隔离与稳定前缀缓存
+
+#### 10.1 上下文隔离（`ExpertInputProjector`）
 
 新增 `ExpertInputProjector`：
 
@@ -284,6 +315,12 @@ input =
 - 数据截止点；
 - 范围/权限说明；
 - 失败/降级说明。
+
+#### 10.2 L2 确定性节点与稳定前缀缓存（Prompt Cache）
+
+- **职责切分**：确定性 Java SQL 取证节点直接输出结构化、已去重且按确定性排序的事实摘要（0 次 LLM 调用、`<500ms`）；仅 `KNOWLEDGE_SEARCH` 语义检索与最终作者节点消费上下文，消除多专家重复携带全量系统指令与工具 Schema 造成的 Token 浪费；
+- **稳定前缀前置**：System Prompt 与作者输入严格按「稳定共享写作契约 + 角色定义 + 输出 JSON Schema（静态前缀，高命中 Context Cache）」在前、「本次确定性取证事实 + 条件 RAG 摘要 + 用户关注点/周期（动态后缀）」在后的顺序拼接；
+- 缓存命中 Token 必须写入阶段 3 建立的观测字段，由 §16 门禁对比优化前后输入/缓存 Token。
 
 ### 11. 工具结果蒸馏
 
@@ -339,12 +376,13 @@ shared_contracts:
 - 服务端按角色模板排序渲染；
 - 缺 key 或非法 JSON -> 一次重试 -> 降级。
 
-#### 13.2 渲染
+#### 13.2 渲染、键值断言与 L2 流式目标
 
-- 渲染器只负责结构，不改写正文事实；
+- 渲染器只负责结构，不改写正文事实；服务端在校验 JSON Schema 与**键值成对断言**（`FactPair` 匹配，拦截“张冠李戴”）后渲染**唯一权威 Markdown 交付物**；
 - 标题、顺序、空章节处理确定；
 - 生成结果与旧 Markdown 的差异要在黄金集里评估；
-- 前端无需感知 JSON，只接收 Markdown。
+- 前端无需感知 JSON，只接收 Markdown（L2 下配合作者 SSE 分章/增量流式推送，首反馈 **< 3–5 秒**，端到端 **8–25 秒**，LLM 总调用 **1–3 次**）；
+- 上述 L2 性能与质量指标均须通过 §16 灰度流程与 §18 `AC-05-01`..`AC-05-11` 门禁验收，不得以跳过事实校验或放宽越权限制换取耗时下降。
 
 ### 14. SSE 进度
 
@@ -417,7 +455,8 @@ data: {"runId":123,"status":"SUCCEEDED","degraded":false,"durationMs":42000,"seq
 
 | 优化 | 回退 |
 |---|---|
-| 并行 DAG | `AI_AGENT_PARALLEL_GRAPH_ENABLED=false` |
+| 并行 DAG（L1） | `AI_AGENT_PARALLEL_GRAPH_ENABLED=false`（回退原 Supervisor） |
+| 确定性取证与 L2 拓扑 | `AI_AGENT_DETERMINISTIC_FACTS_ENABLED=false`（回退 L1 或原 Supervisor） |
 | 单角色并行 | 从 `AI_AGENT_PARALLEL_ROLES` 移除 |
 | SSE | `AI_AGENT_STREAM_PROGRESS_ENABLED=false`，轮询兜底 |
 | 结构化输出 | 恢复 Markdown 直出 |
@@ -498,6 +537,7 @@ data: {"runId":123,"status":"SUCCEEDED","degraded":false,"durationMs":42000,"seq
 | 并行改变事实顺序 | 只读聚合后摘要，禁止依赖输出顺序 |
 | 共享预算被并行分支抢占 | 线程安全 reserve + 单专家上限 |
 | 结构化输出格式失败 | 重试上限 + 降级，不影响既有 Markdown 路径 |
+| L2 去 ReAct 后，少数需要动态多步检索的场景灵活性下降 | 保留 `AI_AGENT_DETERMINISTIC_FACTS_ENABLED` / `AI_AGENT_PARALLEL_GRAPH_ENABLED` 可切换两套/三套图拓扑；仅把确定性 SQL 工具转为确定性 Java 节点，`KNOWLEDGE_SEARCH` 等语义节点保留按需动态调用 |
 | SSE 占线程/连接 | 有界连接、超时、心跳、关闭钩子 |
 | 过拟合黄金集 | 隐藏集/定期新增；生产灰度先于全量 |
 

@@ -1,0 +1,13 @@
+# Non-production test configuration for SPEC-01 (T1-2).
+# Never reuse this deterministic test master key in development or production environments.
+ai:
+  agent:
+    model:
+      config-enabled: false
+      # Base64 of 32 deterministic test bytes: "0123456789abcdef0123456789abcdef"
+      master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      key-version: 1
+      provider: DASHSCOPE_NATIVE
+      base-url: https://dashscope.aliyuncs.com
+      api-key: test-only-env-fallback-key
+      model: qwen-plus

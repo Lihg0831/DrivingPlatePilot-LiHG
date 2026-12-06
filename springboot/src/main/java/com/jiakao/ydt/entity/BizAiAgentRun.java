@@ -20,6 +20,18 @@ public class BizAiAgentRun {
      * 服务端选定的图 ID（{@code student_driving_graph} 等）。历史行没有它，因此可空。
      */
     private String graphId;
+    /** 本次运行的角色模型作用域（SPEC-01 §9.2）；历史行为 NULL。 */
+    private String modelScopeCode;
+    /** 本次运行使用的全局模型配置修订号；环境回退或历史行为 NULL。 */
+    private Integer modelGlobalRevision;
+    /** 本次运行使用的角色覆盖修订号；无覆盖或历史行为 NULL。 */
+    private Integer modelRoleRevision;
+    /** 本次运行模型名；历史行为 NULL。 */
+    private String modelName;
+    /** 本次运行模型地址（仅管理员审计展示，不含 Key）；历史行为 NULL。 */
+    private String modelBaseUrl;
+    /** 本次运行配置来源（ENV/GLOBAL/ROLE）；历史行为 NULL。 */
+    private String modelConfigSource;
     private String title;
     private String requestJson;
     private String resultJson;

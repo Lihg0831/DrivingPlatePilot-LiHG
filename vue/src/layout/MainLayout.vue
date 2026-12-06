@@ -89,6 +89,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Close, Menu } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/BrandMark.vue'
+import { appChildRoutes } from '@/router/routes'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -102,12 +103,22 @@ const mobileQuery = window.matchMedia('(max-width: 900px)')
 const isMobile = ref(mobileQuery.matches)
 const mobileNavHidden = computed(() => isMobile.value && !navOpen.value)
 
+const agentModelRoute = appChildRoutes.find((item) => item.name === 'AgentModelSettings')
+const agentModelMenu = agentModelRoute
+  ? [{
+      path: `/app/${agentModelRoute.path}`,
+      title: agentModelRoute.meta?.title || 'Agent 模型配置',
+      roles: agentModelRoute.meta?.roles || [],
+    }]
+  : []
+
 const menus = [
   { path: '/app/dashboard', title: '数据看板', roles: ['ADMIN', 'SCHOOL'] },
   { path: '/app/schools', title: '驾校管理', roles: ['ADMIN'] },
   { path: '/app/users', title: '账号管理', roles: ['ADMIN', 'SCHOOL'] },
   { path: '/app/questions', title: '题库管理', roles: ['ADMIN'] },
   { path: '/app/knowledge-base', title: 'AI知识库', roles: ['ADMIN'] },
+  ...agentModelMenu,
   { path: '/app/intelligent-assistant', title: '智能助手', roles: ['ADMIN', 'SCHOOL', 'COACH'] },
   { path: '/app/enrollments', title: '招生管理', roles: ['ADMIN', 'SCHOOL'] },
   { path: '/app/my-students', title: '我的学员', roles: ['COACH'] },

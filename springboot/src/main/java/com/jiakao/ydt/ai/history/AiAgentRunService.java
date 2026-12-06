@@ -10,10 +10,12 @@ import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.trajectory.DatabaseTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryRecord;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryRecorder;
+import com.jiakao.ydt.agent.modelconfig.AgentModelRunPin;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunDetail;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunListResponse;
+import com.jiakao.ydt.dto.aihistory.AiAgentRunModelAudit;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunSummary;
 import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
 import com.jiakao.ydt.entity.BizAiAgentRun;
@@ -204,6 +206,24 @@ public class AiAgentRunService {
             long maxExecutionMillis,
             long staleGraceMillis,
             String graphId) {
+        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis, graphId, null);
+    }
+
+    /**
+     * 同上，并在建行时固化本次运行的非敏感模型审计元数据（SPEC-01 §9.2 / §13.2）。
+     *
+     * @param modelPin 不可变模型修订摘要；{@code null} 时保持 6 个新增列为 {@code NULL}（旧调用点兼容）
+     */
+    @Transactional
+    public long start(
+            SecurityUser user,
+            String agentType,
+            String title,
+            Object request,
+            long maxExecutionMillis,
+            long staleGraceMillis,
+            String graphId,
+            AgentModelRunPin modelPin) {
         Owner owner = owner(user);
         String normalizedAgentType = allowedAgentType(owner, agentType);
         if (staleGraceMillis < 0) {
@@ -223,6 +243,7 @@ public class AiAgentRunService {
         row.setRoleCode(owner.roleCode());
         row.setAgentType(normalizedAgentType);
         row.setGraphId(boundedGraphId(graphId));
+        applyModelPin(row, modelPin);
         row.setTitle(boundedText(title, 128, "Agent 任务"));
         row.setRequestJson(jsonCodec.writeAgentRequest(request));
         row.setStatus(RUNNING);
@@ -468,7 +489,51 @@ public class AiAgentRunService {
                 readDelivery(result),
                 row.getGraphId(),
                 readOrchestration(result),
-                readTrajectory(row.getTrajectoryJson()));
+                readTrajectory(row.getTrajectoryJson()),
+                row.getModelName(),
+                buildAdminModelAudit(owner, row));
+    }
+
+    private static void applyModelPin(BizAiAgentRun row, AgentModelRunPin modelPin) {
+        if (modelPin == null) {
+            return;
+        }
+        row.setModelScopeCode(modelPin.scope() != null ? boundedNullable(modelPin.scope().name(), 16) : null);
+        row.setModelGlobalRevision(modelPin.globalRevision());
+        row.setModelRoleRevision(modelPin.roleRevision());
+        row.setModelName(boundedNullable(modelPin.modelName(), 128));
+        row.setModelBaseUrl(boundedNullable(modelPin.baseUrl(), 512));
+        row.setModelConfigSource(modelPin.source() != null ? boundedNullable(modelPin.source().name(), 16) : null);
+    }
+
+    private static AiAgentRunModelAudit buildAdminModelAudit(Owner owner, BizAiAgentRun row) {
+        if (!"ADMIN".equals(owner.roleCode())) {
+            return null;
+        }
+        if (row.getModelScopeCode() == null
+                && row.getModelGlobalRevision() == null
+                && row.getModelRoleRevision() == null
+                && row.getModelBaseUrl() == null
+                && row.getModelConfigSource() == null) {
+            return null;
+        }
+        return new AiAgentRunModelAudit(
+                row.getModelScopeCode(),
+                row.getModelGlobalRevision(),
+                row.getModelRoleRevision(),
+                row.getModelBaseUrl(),
+                row.getModelConfigSource());
+    }
+
+    private static String boundedNullable(String value, int maxLen) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
     }
 
     /**

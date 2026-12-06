@@ -11,6 +11,10 @@ import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryStructuredLogger;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
+import com.jiakao.ydt.agent.modelconfig.AgentModelResolver;
+import com.jiakao.ydt.agent.modelconfig.AgentModelRunPin;
+import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.model.DrivingAgentStep;
@@ -47,6 +51,7 @@ import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.security.SecurityUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -210,6 +215,9 @@ public class AgentGraphExecutionService {
     private final RoleAgentResultAssembler roleResultAssembler;
     private final RagContextAssembler ragContextAssembler;
     private final AiAgentRunService runService;
+    private final AgentModelResolver modelResolver;
+    private final AgentModelClientCache modelClientCache;
+    private final TrajectoryStructuredLogger structuredLogger;
     private final RoleAgentNarrativeVerifier verifier = new RoleAgentNarrativeVerifier();
     private final RoleAgentNarrativeTemplates templates = new RoleAgentNarrativeTemplates();
 
@@ -225,7 +233,56 @@ public class AgentGraphExecutionService {
             RoleAgentFactCollector factCollector,
             RoleAgentResultAssembler roleResultAssembler,
             RagContextAssembler ragContextAssembler,
+            AiAgentRunService runService,
+            AgentModelResolver modelResolver,
+            AgentModelClientCache modelClientCache,
+            ObjectProvider<TrajectoryStructuredLogger> structuredLogger) {
+        this(properties, registry, graphChatModel, profileRegistry, agentScopeResolver,
+                studentScopeResolver, drivingTools, factCollector, roleResultAssembler,
+                ragContextAssembler, runService,
+                Objects.requireNonNull(modelResolver, "modelResolver"),
+                Objects.requireNonNull(modelClientCache, "modelClientCache"),
+                structuredLogger == null ? null : structuredLogger.getIfAvailable(),
+                true);
+    }
+
+    /**
+     * 兼容构造器（SPEC-01 T1-6 之前既有单测/嵌入式装配）：不注入动态模型解析与缓存，
+     * 沿用构造期传入的 {@code graphChatModel} 与旧 {@code start} 重载。
+     */
+    public AgentGraphExecutionService(
+            AiAgentProperties properties,
+            AgentGraphRegistry registry,
+            @Qualifier(AgentGraphModelConfiguration.AGENT_GRAPH_CHAT_MODEL_BEAN) ChatModel graphChatModel,
+            RoleAgentProfileRegistry profileRegistry,
+            AgentScopeResolver agentScopeResolver,
+            StudentAgentScopeResolver studentScopeResolver,
+            DrivingAgentToolRegistry drivingTools,
+            RoleAgentFactCollector factCollector,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
             AiAgentRunService runService) {
+        this(properties, registry, graphChatModel, profileRegistry, agentScopeResolver,
+                studentScopeResolver, drivingTools, factCollector, roleResultAssembler,
+                ragContextAssembler, runService, null, null, null, false);
+    }
+
+    private AgentGraphExecutionService(
+            AiAgentProperties properties,
+            AgentGraphRegistry registry,
+            ChatModel graphChatModel,
+            RoleAgentProfileRegistry profileRegistry,
+            AgentScopeResolver agentScopeResolver,
+            StudentAgentScopeResolver studentScopeResolver,
+            DrivingAgentToolRegistry drivingTools,
+            RoleAgentFactCollector factCollector,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            AiAgentRunService runService,
+            AgentModelResolver modelResolver,
+            AgentModelClientCache modelClientCache,
+            TrajectoryStructuredLogger structuredLogger,
+            boolean modelPinningActive) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.tracedChatModel = requireTracedChatModel(graphChatModel);
@@ -237,6 +294,9 @@ public class AgentGraphExecutionService {
         this.roleResultAssembler = Objects.requireNonNull(roleResultAssembler, "roleResultAssembler");
         this.ragContextAssembler = Objects.requireNonNull(ragContextAssembler, "ragContextAssembler");
         this.runService = Objects.requireNonNull(runService, "runService");
+        this.modelResolver = modelPinningActive ? Objects.requireNonNull(modelResolver, "modelResolver") : null;
+        this.modelClientCache = modelPinningActive ? Objects.requireNonNull(modelClientCache, "modelClientCache") : null;
+        this.structuredLogger = structuredLogger;
     }
 
     /** 角色 Agent 类型 -> 生产图 ID 的唯一映射（客户端不能选择）。 */
@@ -357,7 +417,15 @@ public class AgentGraphExecutionService {
      */
     public record Prepared(SecurityUser user, AgentGraphRequest request,
                            RoleAgentType roleAgentType, long runId, String requestId,
-                           long deadlineNanos, LocalDateTime factCutoffAt, Issuance issuance) {
+                           long deadlineNanos, LocalDateTime factCutoffAt,
+                           ResolvedAgentModelConfig modelSnapshot, Issuance issuance) {
+
+        public Prepared(SecurityUser user, AgentGraphRequest request,
+                        RoleAgentType roleAgentType, long runId, String requestId,
+                        long deadlineNanos, LocalDateTime factCutoffAt, Issuance issuance) {
+            this(user, request, roleAgentType, runId, requestId, deadlineNanos, factCutoffAt,
+                    null, issuance);
+        }
 
         public Prepared {
             Objects.requireNonNull(user, "user");
@@ -476,6 +544,15 @@ public class AgentGraphExecutionService {
         AgentGraphRequest normalized = request.withEntrance(graphId, agentType)
                 .withNormalized(normalizedInput(request, roleAgentType), periodDays);
 
+        // SPEC-01 §13.2：在创建 RUNNING 行之前解析一次模型配置快照；若解析失败（如配置缺失或
+        // Origin 失配），在 start 之前就失败，绝不留下孤儿 RUNNING 行。
+        ResolvedAgentModelConfig modelSnapshot = null;
+        AgentModelRunPin modelPin = null;
+        if (modelResolver != null) {
+            modelSnapshot = modelResolver.resolve(user == null ? null : user.getRoleCode());
+            modelPin = AgentModelRunPin.from(modelSnapshot);
+        }
+
         long budgetMillis = mode == Mode.ASYNC ? asyncExecutionBudgetMillis() : executionBudgetMillis();
         long deadlineNanos = deadlineNanos(budgetMillis);
         Map<String, Object> persisted = persistedRequest(request, graphId, agentType, periodDays);
@@ -483,8 +560,8 @@ public class AgentGraphExecutionService {
         // 也不会丢请求上下文（§11.5）。
         String requestId = TrajectoryStructuredLogger.currentRequestId();
         String title = runTitle(normalized);
-        // 同步档位调用与 Task 15 之前逐字相同的 5 参 start：宽限 = 缺省 60 秒，graph_id 保持
-        // NULL 直到终态写入，行为逐字不变。
+        // 同步档位在未启用模型固定时保持 5 参 start；启用模型固定时使用 8 参 start 持久化
+        // AgentModelRunPin，同时保持 SYNC 的 graph_id 为 NULL 直到终态写入。
         //
         // 异步档位把"最坏排队等待"预留进 expires_at，并在建行时就写上服务端已经定好的 graph_id：
         // 一条仍在 RUNNING（或排队、或被 stale 收走）的行读详情时也能给出与异步提交响应一致的
@@ -493,12 +570,27 @@ public class AgentGraphExecutionService {
         // 本次运行自己的行（started_at >= 截止点）因此必然落在统计窗口之外，运行期间插入的任何行
         // （同批次的兄弟运行）也一样——冻结窗口只覆盖"运行开始时已经存在"的行。
         LocalDateTime factCutoffAt = LocalDateTime.now();
-        long runId = mode == Mode.ASYNC
-                ? runService.start(user, agentType, title, persisted, budgetMillis,
-                        asyncStaleGraceMillis(budgetMillis), graphId)
-                : runService.start(user, agentType, title, persisted, budgetMillis);
+        long runId;
+        if (modelResolver != null) {
+            runId = runService.start(
+                    user,
+                    agentType,
+                    title,
+                    persisted,
+                    budgetMillis,
+                    mode == Mode.ASYNC
+                            ? asyncStaleGraceMillis(budgetMillis)
+                            : AiAgentRunService.DEFAULT_STALE_GRACE_MILLIS,
+                    mode == Mode.ASYNC ? graphId : null,
+                    modelPin);
+        } else {
+            runId = mode == Mode.ASYNC
+                    ? runService.start(user, agentType, title, persisted, budgetMillis,
+                            asyncStaleGraceMillis(budgetMillis), graphId)
+                    : runService.start(user, agentType, title, persisted, budgetMillis);
+        }
         return new Prepared(user, normalized, roleAgentType, runId, requestId, deadlineNanos,
-                factCutoffAt, ISSUED);
+                factCutoffAt, modelSnapshot, ISSUED);
     }
 
     /**
@@ -510,7 +602,7 @@ public class AgentGraphExecutionService {
         Objects.requireNonNull(prepared, "prepared");
         return run(prepared.user(), prepared.request(), prepared.roleAgentType(),
                 prepared.runId(), prepared.requestId(), prepared.deadlineNanos(),
-                prepared.factCutoffAt());
+                prepared.factCutoffAt(), prepared.modelSnapshot());
     }
 
     /**
@@ -550,7 +642,7 @@ public class AgentGraphExecutionService {
 
     private Execution run(SecurityUser user, AgentGraphRequest request, RoleAgentType roleAgentType,
                           long runId, String requestId, long deadlineNanos,
-                          LocalDateTime factCutoffAt) {
+                          LocalDateTime factCutoffAt, ResolvedAgentModelConfig modelSnapshot) {
         AgentTrajectoryRecorder recorder = null;
         try {
             checkDeadline(deadlineNanos);
@@ -582,11 +674,12 @@ public class AgentGraphExecutionService {
                 return noDataExecution(user, request, roleScope, analysis, facts, runId);
             }
 
+            TracedChatModel runModel = resolveRunModel(modelSnapshot);
             AgentGraphRegistry.TracedRun traced = registry.runTraced(
                     request, user, requireRemaining(deadlineNanos), facts.knowledgeInputs(), runId,
-                    requestId, factCutoffAt);
+                    requestId, factCutoffAt, runModel);
             recorder = traced.recorder();
-            AgentGraphResultAssembler.Assembly assembly = assemble(request, traced, facts);
+            AgentGraphResultAssembler.Assembly assembly = assemble(request, traced, facts, runModel);
 
             if (roleAgentType == null) {
                 DrivingAgentResponse response = studentResponse(runId, request, traced, assembly, facts);
@@ -670,22 +763,36 @@ public class AgentGraphExecutionService {
         };
     }
 
+    private TracedChatModel resolveRunModel(ResolvedAgentModelConfig modelSnapshot) {
+        if (modelSnapshot != null && modelClientCache != null) {
+            ChatModel raw = modelClientCache.getOrCreate(modelSnapshot);
+            return new TracedChatModel(
+                    raw,
+                    modelSnapshot.modelName(),
+                    modelSnapshot.provider(),
+                    structuredLogger);
+        }
+        return this.tracedChatModel;
+    }
+
     /**
      * 事实门禁 + 一次重试 + 兼容格式化：重试与格式化都接到<strong>本次运行</strong>的
-     * recorder + guardrail 上，因此它们的 {@code maxLlmCalls}/{@code maxTotalTokens} 计费
-     * 是结构性的，而不是靠纪律。
+     * recorder + guardrail 与本次运行固定的 {@code runModel} 上，因此它们的
+     * {@code maxLlmCalls}/{@code maxTotalTokens} 计费与模型固定都是结构性的。
      */
     private AgentGraphResultAssembler.Assembly assemble(
-            AgentGraphRequest request, AgentGraphRegistry.TracedRun traced, ServerFacts facts) {
+            AgentGraphRequest request, AgentGraphRegistry.TracedRun traced, ServerFacts facts,
+            TracedChatModel runModel) {
+        TracedChatModel effectiveModel = runModel != null ? runModel : this.tracedChatModel;
         String roleCode = traced.result().orchestration().roleCode();
         String finalAuthor = traced.result().orchestration().finalAuthor();
         AgentModelCallScope scope = new AgentModelCallScope(
                 traced.result().graphId(), roleCode, finalAuthor,
                 AgentTrajectoryEvent.MODEL, traced.recorder(), traced.guardrail());
-        AgentGraphResultAssembler assembler = assembler(scope);
+        AgentGraphResultAssembler assembler = assembler(scope, effectiveModel);
         AgentGraphResultAssembler.FinalAuthorRetry retry =
                 AgentGraphResultAssembler.FinalAuthorRetry.forChatModel(
-                        tracedChatModel, scope, FINAL_AUTHOR_RETRY_INSTRUCTION,
+                        effectiveModel, scope, FINAL_AUTHOR_RETRY_INSTRUCTION,
                         finalAuthorSystemPrompt(traced.result().graphId(), finalAuthor));
         return assembler.assemble(new AgentGraphResultAssembler.AssemblyRequest(
                 traced.result(), traced.recorder(), request.analysisType(),
@@ -739,8 +846,13 @@ public class AgentGraphExecutionService {
      * 因此兼容 DTO 的装配不会第二次计费。
      */
     private AgentGraphResultAssembler assembler(AgentModelCallScope scope) {
+        return assembler(scope, this.tracedChatModel);
+    }
+
+    private AgentGraphResultAssembler assembler(AgentModelCallScope scope, TracedChatModel model) {
+        TracedChatModel effectiveModel = model != null ? model : this.tracedChatModel;
         AgentCompatibilityFormatter formatter = scope == null
-                ? null : AgentCompatibilityFormatter.forChatModel(tracedChatModel, scope);
+                ? null : AgentCompatibilityFormatter.forChatModel(effectiveModel, scope);
         return new AgentGraphResultAssembler(verifier, formatter, templates);
     }
 

@@ -101,6 +101,15 @@ public class AiRequestGuard {
         checkRate("role-agent", "user:" + user.getId(), properties.getRoleAgentRequestsPerWindow());
     }
 
+    public void checkAdminModelTest(SecurityUser user) {
+        requireUser(user);
+        checkRate(
+                "admin-model-test",
+                "user:" + user.getId(),
+                properties.getAdminModelTestRequestsPerWindow(),
+                "模型连接测试过于频繁，请稍后重试");
+    }
+
     private void rejectMalformedAuthenticatedUser(SecurityUser user) {
         if (user != null && user.getId() == null) {
             throw new BusinessException(401, "登录状态无效");
@@ -128,6 +137,10 @@ public class AiRequestGuard {
     }
 
     private void checkRate(String operation, String rateKey, int maxRequests) {
+        checkRate(operation, rateKey, maxRequests, "AI 请求过于频繁，请稍后重试");
+    }
+
+    private void checkRate(String operation, String rateKey, int maxRequests, String rejectedMessage) {
         if (!properties.isEnabled() || maxRequests <= 0) {
             return;
         }
@@ -151,7 +164,7 @@ public class AiRequestGuard {
             counters.entrySet().removeIf(entry -> entry.getValue().startedAt().isBefore(cutoff));
         }
         if (rejected[0]) {
-            throw new BusinessException(429, "AI 请求过于频繁，请稍后重试");
+            throw new BusinessException(429, rejectedMessage);
         }
     }
 

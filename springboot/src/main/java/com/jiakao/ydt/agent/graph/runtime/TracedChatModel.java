@@ -7,6 +7,7 @@ import com.jiakao.ydt.agent.graph.model.AgentModelCallScope;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryStructuredLogger;
+import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
@@ -17,9 +18,13 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.ModelOptionsUtils;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import reactor.core.publisher.Flux;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -62,6 +67,7 @@ public class TracedChatModel implements ChatModel {
 
     private final ChatModel delegate;
     private final String modelName;
+    private final AgentModelProvider provider;
     private final AgentModelInvoker invoker;
 
     /**
@@ -74,20 +80,21 @@ public class TracedChatModel implements ChatModel {
     private final TrajectoryStructuredLogger structuredLogger;
 
     public TracedChatModel(ChatModel delegate, String modelName) {
-        this(delegate, modelName, AgentModelInvoker.DEADLINE_AWARE, null);
+        this(delegate, modelName, AgentModelProvider.DASHSCOPE_NATIVE, AgentModelInvoker.DEADLINE_AWARE, null);
     }
 
     /**
      * @param invoker provider 调用缝；测试可注入自己的实现来观察被授出的 timeout
      */
     public TracedChatModel(ChatModel delegate, String modelName, AgentModelInvoker invoker) {
-        this(delegate, modelName, invoker, null);
+        this(delegate, modelName, AgentModelProvider.DASHSCOPE_NATIVE, invoker, null);
     }
 
     /** 生产装配缝：在图链路唯一的模型入口上挂结构化日志（{@code null} 表示只记账、不发射）。 */
     public TracedChatModel(ChatModel delegate, String modelName,
                            TrajectoryStructuredLogger structuredLogger) {
-        this(delegate, modelName, AgentModelInvoker.DEADLINE_AWARE, structuredLogger);
+        this(delegate, modelName, AgentModelProvider.DASHSCOPE_NATIVE, AgentModelInvoker.DEADLINE_AWARE,
+                structuredLogger);
     }
 
     /**
@@ -96,8 +103,19 @@ public class TracedChatModel implements ChatModel {
      */
     public TracedChatModel(ChatModel delegate, String modelName, AgentModelInvoker invoker,
                            TrajectoryStructuredLogger structuredLogger) {
+        this(delegate, modelName, AgentModelProvider.DASHSCOPE_NATIVE, invoker, structuredLogger);
+    }
+
+    public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
+                           TrajectoryStructuredLogger structuredLogger) {
+        this(delegate, modelName, provider, AgentModelInvoker.DEADLINE_AWARE, structuredLogger);
+    }
+
+    public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
+                           AgentModelInvoker invoker, TrajectoryStructuredLogger structuredLogger) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.modelName = Objects.requireNonNull(modelName, "modelName");
+        this.provider = provider == null ? AgentModelProvider.DASHSCOPE_NATIVE : provider;
         this.invoker = invoker == null ? AgentModelInvoker.DEADLINE_AWARE : invoker;
         this.structuredLogger = structuredLogger;
     }
@@ -442,6 +460,10 @@ public class TracedChatModel implements ChatModel {
         return modelName;
     }
 
+    public AgentModelProvider getProvider() {
+        return provider;
+    }
+
     public ChatModel getDelegate() {
         return delegate;
     }
@@ -451,22 +473,19 @@ public class TracedChatModel implements ChatModel {
     }
 
     /**
-     * Copies the source options into a fresh {@link DashScopeChatOptions}, then forces the
-     * pinned model. The pin wins over any caller-supplied model and the delegate's defaults,
-     * while every other non-null option survives. A null source yields a fresh options
-     * object with only the model set.
-     *
-     * <p><b>A fresh instance, never an alias.</b> {@link ModelOptionsUtils#copyToTarget}
-     * short-circuits with {@code source.getClass().isAssignableFrom(targetBeanClazz)}, so a
-     * source that already <em>is</em> a {@link DashScopeChatOptions} comes straight back —
-     * setting the pinned model would then mutate the caller's object and, through
-     * {@link #getDefaultOptions()}, the wrapped delegate bean's live default options. That
-     * source is therefore copied with {@link DashScopeChatOptions#fromOptions} (the class's
-     * own copy path, which keeps the tool-calling fields a Jackson round-trip would drop).
-     * Only foreign option types go through the bean-based
-     * {@link ModelOptionsUtils#copyToTarget}, which instantiates a fresh target for them.</p>
+     * Copies the source options into a fresh protocol-specific options instance
+     * ({@link DashScopeChatOptions} or {@link OpenAiChatOptions}), then forces the pinned
+     * model. Always returns a fresh non-aliasing instance so caller options and delegate
+     * defaults are never mutated.
      */
-    private DashScopeChatOptions pinOptions(ChatOptions source) {
+    private ChatOptions pinOptions(ChatOptions source) {
+        if (provider == AgentModelProvider.OPENAI_COMPATIBLE) {
+            return pinOpenAiOptions(source);
+        }
+        return pinDashScopeOptions(source);
+    }
+
+    private DashScopeChatOptions pinDashScopeOptions(ChatOptions source) {
         DashScopeChatOptions pinned;
         if (source == null) {
             pinned = new DashScopeChatOptions();
@@ -475,14 +494,92 @@ public class TracedChatModel implements ChatModel {
             pinned = DashScopeChatOptions.fromOptions(dashScope);
         }
         else if (source instanceof ToolCallingChatOptions toolCalling) {
-            pinned = ModelOptionsUtils.copyToTarget(toolCalling, ToolCallingChatOptions.class,
-                    DashScopeChatOptions.class);
+            pinned = new DashScopeChatOptions();
+            copyPortableOptions(source, pinned);
+            copyToolCallingFields(toolCalling, pinned);
         }
         else {
             pinned = ModelOptionsUtils.copyToTarget(source, ChatOptions.class, DashScopeChatOptions.class);
+            copyPortableOptions(source, pinned);
         }
         pinned.setModel(modelName);
         return pinned;
+    }
+
+    private OpenAiChatOptions pinOpenAiOptions(ChatOptions source) {
+        OpenAiChatOptions pinned;
+        if (source == null) {
+            pinned = new OpenAiChatOptions();
+        }
+        else if (source instanceof OpenAiChatOptions openAi) {
+            pinned = OpenAiChatOptions.fromOptions(openAi);
+            copyToolCallingFields(openAi, pinned);
+        }
+        else if (source instanceof ToolCallingChatOptions toolCalling) {
+            pinned = new OpenAiChatOptions();
+            copyPortableOptions(source, pinned);
+            copyToolCallingFields(toolCalling, pinned);
+        }
+        else {
+            pinned = ModelOptionsUtils.copyToTarget(source, ChatOptions.class, OpenAiChatOptions.class);
+            copyPortableOptions(source, pinned);
+        }
+        pinned.setModel(modelName);
+        return pinned;
+    }
+
+    private static void copyPortableOptions(ChatOptions source, DashScopeChatOptions target) {
+        if (source.getTemperature() != null) {
+            target.setTemperature(source.getTemperature());
+        }
+        if (source.getTopP() != null) {
+            target.setTopP(source.getTopP());
+        }
+        if (source.getTopK() != null) {
+            target.setTopK(source.getTopK());
+        }
+        if (source.getMaxTokens() != null) {
+            target.setMaxTokens(source.getMaxTokens());
+        }
+        if (source.getStopSequences() != null) {
+            target.setStop(new ArrayList<>(source.getStopSequences()));
+        }
+    }
+
+    private static void copyPortableOptions(ChatOptions source, OpenAiChatOptions target) {
+        if (source.getTemperature() != null) {
+            target.setTemperature(source.getTemperature());
+        }
+        if (source.getTopP() != null) {
+            target.setTopP(source.getTopP());
+        }
+        if (source.getMaxTokens() != null) {
+            target.setMaxTokens(source.getMaxTokens());
+        }
+        if (source.getStopSequences() != null) {
+            target.setStopSequences(new ArrayList<>(source.getStopSequences()));
+        }
+        if (source.getFrequencyPenalty() != null) {
+            target.setFrequencyPenalty(source.getFrequencyPenalty());
+        }
+        if (source.getPresencePenalty() != null) {
+            target.setPresencePenalty(source.getPresencePenalty());
+        }
+    }
+
+    private static void copyToolCallingFields(ToolCallingChatOptions source, ToolCallingChatOptions target) {
+        if (source.getToolCallbacks() != null) {
+            target.setToolCallbacks(new ArrayList<>(source.getToolCallbacks()));
+        }
+        if (source.getToolNames() != null) {
+            target.setToolNames(new LinkedHashSet<>(source.getToolNames()));
+        }
+        if (source.getToolContext() != null) {
+            target.setToolContext(new LinkedHashMap<>(source.getToolContext()));
+        }
+        if (source.getInternalToolExecutionEnabled() != null) {
+            target.setInternalToolExecutionEnabled(source.getInternalToolExecutionEnabled());
+        }
     }
 
     /** The scoped view handed to framework agents; it never re-implements the pin. */
