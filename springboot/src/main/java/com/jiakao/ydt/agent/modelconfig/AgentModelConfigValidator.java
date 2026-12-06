@@ -5,11 +5,11 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -66,15 +66,24 @@ public class AgentModelConfigValidator {
         }
 
         String origin = formatOrigin(scheme, host, port);
-        String path = uri.getRawPath();
-        if (path == null || path.isEmpty() || "/".equals(path)) {
+        String decodedPath = uri.normalize().getPath();
+        if (decodedPath == null || decodedPath.isEmpty()) {
             return origin;
         }
-        String trimmedPath = path;
+        for (int i = 0; i < decodedPath.length(); i++) {
+            if (Character.isISOControl(decodedPath.charAt(i))) {
+                throw badRequest(INVALID_URL_MSG);
+            }
+        }
+        String trimmedPath = decodedPath;
         while (trimmedPath.length() > 1 && trimmedPath.endsWith("/")) {
             trimmedPath = trimmedPath.substring(0, trimmedPath.length() - 1);
         }
-        String normalized = origin + trimmedPath;
+        if ("/".equals(trimmedPath)) {
+            return origin;
+        }
+        String canonicalPath = encodePathForOrigin(trimmedPath);
+        String normalized = origin + canonicalPath;
         if (normalized.length() > MAX_BASE_URL_LENGTH) {
             throw badRequest(INVALID_URL_MSG);
         }
@@ -98,7 +107,8 @@ public class AgentModelConfigValidator {
         Objects.requireNonNull(provider, "provider must not be null");
         URI uri = parseStrictUri(baseUrl);
         String host = uri.getHost().toLowerCase(Locale.ROOT);
-        String path = uri.getRawPath() == null ? "" : uri.getRawPath().toLowerCase(Locale.ROOT);
+        String rawPath = uri.normalize().getPath();
+        String path = rawPath == null ? "" : rawPath.toLowerCase(Locale.ROOT);
 
         if (provider == AgentModelProvider.DASHSCOPE_NATIVE) {
             boolean isDashScopeHost = host.equals("dashscope.aliyuncs.com")
@@ -223,7 +233,7 @@ public class AgentModelConfigValidator {
             return true;
         }
         byte[] bytes = address.getAddress();
-        if (address instanceof Inet4Address && bytes.length == 4) {
+        if (bytes.length == 4) {
             int b0 = bytes[0] & 0xFF;
             int b1 = bytes[1] & 0xFF;
             // 0.0.0.0/8, 100.64.0.0/10 (CGNAT), 169.254.0.0/16 (link-local/metadata), 240.0.0.0/4
@@ -231,13 +241,76 @@ public class AgentModelConfigValidator {
                 return true;
             }
         } else if (bytes.length == 16) {
-            int first = bytes[0] & 0xFF;
+            int b0 = bytes[0] & 0xFF;
+            int b1 = bytes[1] & 0xFF;
+            int b2 = bytes[2] & 0xFF;
+            int b3 = bytes[3] & 0xFF;
+            int b4 = bytes[4] & 0xFF;
+            int b5 = bytes[5] & 0xFF;
             // IPv6 Unique Local fc00::/7
-            if ((first & 0xFE) == 0xFC) {
+            if ((b0 & 0xFE) == 0xFC) {
                 return true;
+            }
+            // Deprecated IPv6 site-local fec0::/10
+            if (b0 == 0xFE && (b1 & 0xC0) == 0xC0) {
+                return true;
+            }
+            // IPv4-compatible IPv6 ::/96
+            if (isZeroRange(bytes, 0, 12)) {
+                return isDisallowedEmbeddedIpv4(Arrays.copyOfRange(bytes, 12, 16));
+            }
+            // IPv4-mapped IPv6 ::ffff:0:0/96
+            if (isZeroRange(bytes, 0, 10)
+                    && (bytes[10] & 0xFF) == 0xFF
+                    && (bytes[11] & 0xFF) == 0xFF) {
+                return isDisallowedEmbeddedIpv4(Arrays.copyOfRange(bytes, 12, 16));
+            }
+            // NAT64 well-known prefix 64:ff9b::/96 and local-use NAT64 64:ff9b:1::/48
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B
+                    && (isZeroRange(bytes, 4, 12) || (b4 == 0x00 && b5 == 0x01))) {
+                return isDisallowedEmbeddedIpv4(Arrays.copyOfRange(bytes, 12, 16));
+            }
+            // 6to4 2002::/16 (embedded IPv4 in bytes[2..5])
+            if (b0 == 0x20 && b1 == 0x02) {
+                return isDisallowedEmbeddedIpv4(Arrays.copyOfRange(bytes, 2, 6));
+            }
+            // Teredo 2001:0000::/32 (obfuscated client IPv4 XOR 0xFF in bytes[12..15])
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) {
+                return isDisallowedEmbeddedIpv4(new byte[]{
+                        (byte) (bytes[12] ^ 0xFF),
+                        (byte) (bytes[13] ^ 0xFF),
+                        (byte) (bytes[14] ^ 0xFF),
+                        (byte) (bytes[15] ^ 0xFF)
+                });
             }
         }
         return false;
+    }
+
+    private static boolean isZeroRange(byte[] bytes, int fromInclusive, int toExclusive) {
+        for (int i = fromInclusive; i < toExclusive; i++) {
+            if (bytes[i] != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isDisallowedEmbeddedIpv4(byte[] ipv4Bytes) {
+        try {
+            return isDisallowedAddress(InetAddress.getByAddress(ipv4Bytes));
+        } catch (UnknownHostException ex) {
+            return true;
+        }
+    }
+
+    private static String encodePathForOrigin(String path) {
+        try {
+            String asciiUri = new URI("https", "example.com", path, null).toASCIIString();
+            return asciiUri.substring("https://example.com".length());
+        } catch (URISyntaxException ex) {
+            throw badRequest(INVALID_URL_MSG);
+        }
     }
 
     private Set<String> normalizedAllowlist() {
