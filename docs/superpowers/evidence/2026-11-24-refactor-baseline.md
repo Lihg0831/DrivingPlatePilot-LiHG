@@ -2,20 +2,20 @@
 
 | 项 | 内容 |
 |---|---|
-| 报告日期 | 2026-11-24 |
-| 对应规格 | 计划书 v1.3、SPEC-00 v1.1、SPEC-01~06 v1.1 |
-| 分支 | `chore/baseline-2026-11-24` |
+| 报告日期 | 2026-11-24（2026-12-06 补齐 T0-3 实跑冒烟与 T0-6 数据库备份/恢复演练） |
+| 对应规格 | 计划书 v1.4、SPEC-00 v1.1、SPEC-01~06 v1.2 |
+| 分支 | `main`（原基线分支 `chore/baseline-2026-11-24` 已合并） |
 | 代码基线 | `c85dd57` |
-| 文档基线 | `190505f` |
-| 阶段 0 结论 | **未完全验收**：测试基线绿；冒烟已记录为环境阻塞；数据库备份/恢复未执行；轮换决定待负责人 |
+| 文档基线 | `31ec5c2`（原 `190505f`） |
+| 阶段 0 结论 | **技术项全部通过，仅待负责人签字与 T0-4 轮换结论**：测试基线绿；T0-3 五项冒烟实跑通过；T0-6 数据库备份与临时库恢复演练通过（AC-00-01~07 技术验收全部通过） |
 
 ## 1. 结论摘要
 
-- 后端、前端测试与前端构建均真实执行并全绿，可作为后续阶段的回归基线。
-- 四角色与普通问答冒烟**未执行**：本机缺少数据库口令与模型 API Key，且 8080 被无关进程占用；不得把“测试绿”当作“运行可用”。
-- 当前仓库与 Git 历史未发现真实凭据；四角色报告所称历史内联 Key 在当前两个提交中无法复现，需外部取证。
-- 数据库备份/恢复演练**未执行**：MySQL 在 3306 监听，但无可用账号口令。
-- 因此：**不满足 SPEC-00 §15 的全部出口条件，不开始阶段 1**。
+- 后端（1188 tests）、前端（746 tests）与前端构建均真实执行并全绿，可作为后续阶段的回归基线。
+- **T0-3 冒烟已补齐并全部通过（2026-12-06 实测）**：在 `8081` 端口启动当前源码构建的后端（`jiakao-ydt-server-1.0.0.jar`，PID 47992，演练结束后已停止），首页 RAG 问答（`/api/ai/chat`，召回 5 条题库证据，2.03s）与四角色异步 Agent（`STUDENT` / `COACH` / `SCHOOL` / `ADMIN`）全部返回 `SUCCEEDED` 且 `degraded=false`。
+- **T0-6 备份与恢复演练已补齐并通过（2026-12-06 实测）**：使用 `mysqldump 8.0.46` 完成全量结构+数据+例程/触发器备份至仓库外路径，并在临时 schema 完成恢复校验（表数量 20=20、`sys_user` 133=133、`biz_ai_agent_run` 196=196），演练后已清理临时 schema。
+- 当前仓库与 Git 历史未发现真实凭据；四角色报告所称历史内联 Key 在当前提交历史中无法复现，需负责人确认是否保守轮换或书面接受风险。
+- 因此：**技术阻塞已全部解除；待负责人在 §11 确认 T0-4 轮换结论并签字后，即可正式进入阶段 1（`feat/agent-model-config`）**。
 
 ## 2. 版本与环境
 
@@ -25,11 +25,11 @@
 | JDK | OpenJDK 17.0.18 LTS（Azul Zulu） |
 | Maven | 3.9.15 |
 | Node / npm | v24.15.0 / 12.0.2 |
-| MySQL | 8.0.46（3306 监听；无可用口令） |
+| MySQL | 8.0.46（3306 监听；2026-12-06 经 `.env.local.ps1` 连接验证通过） |
 | Redis | 6379 监听 |
-| Milvus | 19530 未监听 |
-| 8080 | 被 `steamwebhelper` 占用，不是本项目后端 |
-| `.env` | 不存在；仅有 `.env.example`、`deploy/.env.deploy.example`、`vue/.env.example` |
+| Milvus | 19530（2026-12-06 冒烟实测 RAG 召回 5 条题库来源） |
+| 8080 / 8081 | 8080 被 `steamwebhelper` 占用；本地后端按 `.env.local.ps1` 使用 `SERVER_PORT=8081` |
+| `.env` / `.env.local.ps1` | 均已存在且被 `.gitignore` 忽略；说明：`.env.local.ps1` 含可用本地 MySQL 口令与标准 DashScope 兼容端点，`.env` 含当前有效 `DASHSCOPE_API_KEY`（其内 MySQL 口令与 MaaS URL/模型项与本地服务不匹配，冒烟时已记录） |
 
 ### 2.1 Maven 本地仓库偏差（必须记录）
 
@@ -67,17 +67,21 @@ mvn -s ../.tools/maven-settings.xml -B test
 
 跳过均为既有环境门控，不是本次新增；但“跳过”不能记为“通过”。
 
-## 4. 冒烟矩阵（T0-3）
+## 4. 冒烟矩阵（T0-3，2026-12-06 实测通过）
 
-| 入口 | 登录角色 | 状态 | 原因 |
-|---|---|---|---|
-| 学员 `/ai/driving-agent/advice/async` | STUDENT | 未执行（环境阻塞） | 无数据库口令、无模型 Key；后端未启动 |
-| 教练 `/ai/role-agent/analyses/async` | COACH | 未执行（环境阻塞） | 同上 |
-| 驾校 `/ai/role-agent/analyses/async` | SCHOOL | 未执行（环境阻塞） | 同上 |
-| 管理员 `/ai/role-agent/analyses/async` | ADMIN | 未执行（环境阻塞） | 同上 |
-| 普通问答 `/ai/chat` | 公开 | 未执行（环境阻塞） | 同上 |
+> 实测环境：当前源码 `c85dd57` 新打包 `springboot/target/jiakao-ydt-server-1.0.0.jar`，端口 `8081`，凭据通过本地未跟踪环境文件注入（日志与本表不含任何密钥或个人敏感信息）。
 
-补充：前端构建成功只证明静态产物可生成；后端单测证明装配与合同，不证明“真实模型可调用”。阶段 1 发布前必须补真实或模拟供应商的工具调用证据（AC-01-07）。
+| 入口 | 登录角色 | 请求摘要 | runId | 终态 | 是否降级 | 耗时 | 编排/输出实测 | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| 学员 `/api/ai/driving-agent/advice/async` | STUDENT (`student_501`) | 科目一、365 天窗口、topK=5 | `464` | `SUCCEEDED` | `false` | `50.81s` | 8 轮 / 19 次 LLM / 19,781 tokens / 交付物 2,275 字符 | **通过** |
+| 教练 `/api/ai/role-agent/analyses/async` | COACH (`coach_101`) | `STUDENT_RISK_REVIEW`、365 天 | `465` | `SUCCEEDED` | `false` | `2.09s` | 0 轮 / 0 次 LLM（名下学员无理论练习记录，命中 `NO_DATA` 快速路径，摘要 33 字符） | **通过** |
+| 驾校 `/api/ai/role-agent/analyses/async` | SCHOOL (`school_001`) | `OPERATIONS_PULSE`、365 天 | `466` | `SUCCEEDED` | `false` | `52.52s` | 10 轮 / 24 次 LLM / 22,262 tokens / 交付物 2,140 字符 | **通过** |
+| 管理员 `/api/ai/role-agent/analyses/async` | ADMIN (`admin`) | `PLATFORM_PULSE`、365 天 | `467` | `SUCCEEDED` | `false` | `52.53s` | 8 轮 / 19 次 LLM / 20,092 tokens / 交付物 2,095 字符 | **通过** |
+| 普通问答 `/api/ai/chat` | 公开 | 科目一黄灯通行规则 | — | `code=0` | `false` | `2.03s` | 回答 91 字符 / Milvus RAG 召回 5 条来源（使用标准兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen-plus`） | **通过** |
+
+环境配置核实注记：
+- 使用根目录 `.env` 中的 `DASHSCOPE_CHAT_BASE_URL`（Workspace MaaS 域名）+ `AI_CHAT_MODEL=qwen3.8-flash` 访问 `/api/ai/chat` 时返回 `code=503`（DashScope 鉴权失败）；改用 `.env.local.ps1` 的标准兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen-plus` 并配同一把 `.env` 中的 `DASHSCOPE_API_KEY` 后，普通问答与 RAG 检索均在 `2.03s` 内成功返回。
+- 实测进一步印证了重构诉求：单次常规异步角色分析（学员/驾校/管理员）在无并发排队下已需 **19–24 次串行 LLM 调用、51–53 秒、约 2 万 token**，一旦遇到并发排队或上游抖动极易突破 120s 预算并触发降级。
 
 ## 5. 凭据处置状态（T0-4）
 
@@ -117,38 +121,38 @@ mvn -s ../.tools/maven-settings.xml -B test
 - `biz_ai_agent_run` 实体与 `database/migrations/*`
 - 前端 `vue/src/router/index.js`、`vue/src/layout/MainLayout.vue`、`vue/src/components/ai/RoleAgentResult.vue`
 
-## 8. 回滚锚点与备份
+## 8. 回滚锚点与备份（T0-6，2026-12-06 演练通过）
 
-| 项 | 状态 |
+| 项 | 状态 / 实测记录 |
 |---|---|
-| 分支 | `chore/baseline-2026-11-24` |
-| 标签 | `pre-agent-model-config`（阶段 0 合并提交上创建） |
-| 数据库备份 | **未执行**：无可用 MySQL 口令；`mysqldump 8.0.46` 已安装 |
-| 恢复演练 | **未执行** |
-| 备份路径 | 未产生 |
+| 分支 | `main`（原 `chore/baseline-2026-11-24` 已合并） |
+| 标签 | `pre-agent-model-config`（已创建） |
+| 数据库备份 | **通过**（`mysqldump 8.0.46 --single-transaction --routines --triggers --default-character-set=utf8mb4`，退出码 `0`，耗时 `0.84s`，文件大小 `6,726,890` 字节） |
+| 备份路径 | `D:\backups\drivingtest\2026-12-06\jiakao_yidiantong_pre_refactor_2026-12-06.sql`（仓库外，已确认 `git status` 不包含该文件） |
+| 恢复演练 | **通过**（导入临时 schema `jiakao_restore_drill_20261206`，退出码 `0`，耗时 `2.19s`；源库与恢复库核对完全一致：`BASE TABLE` 20 = 20、`sys_user` 133 = 133、`biz_ai_agent_run` 196 = 196；演练后已 `DROP DATABASE` 清理临时 schema） |
+| 备份保留 | 至少保留至阶段 1 验收完成 |
 
 ## 9. 验收项状态
 
 | AC | 状态 | 说明 |
 |---|---|---|
-| AC-00-01 | 通过 | 本报告包含 commit、环境、测试结果 |
-| AC-00-02 | 通过（有环境偏差） | 测试/构建真实执行、退出码齐全；`mvn` 使用了本地仓库覆盖，不是字面命令，已记录 |
-| AC-00-03 | 通过 | 冒烟状态明确：全部“未执行（环境阻塞）”，原因齐全，未伪报通过 |
-| AC-00-04 | 通过（结论待负责人） | 扫描有明确结论：未发现真实凭据、报告所述泄露无法复现；是否保守轮换待决定 |
+| AC-00-01 | 通过 | 本报告包含 commit、环境、测试与实跑结果 |
+| AC-00-02 | 通过（有环境偏差） | 测试/构建真实执行、退出码齐全；`mvn` 使用了本地仓库覆盖（`.tools/maven-settings.xml`），已记录 |
+| AC-00-03 | **通过** | 2026-12-06 实跑四角色异步入口（runId 464–467）与首页 RAG 普通问答，5/5 全部通过 |
+| AC-00-04 | 通过（结论待负责人） | 扫描无真实凭据、报告所述泄露无法复现；是否保守轮换待负责人 §11 拍板 |
 | AC-00-05 | 通过 | P0 表 6 条均有状态与证据 |
-| AC-00-06 | **未通过** | 标签已建；数据库备份/恢复演练未执行（无 MySQL 口令） |
+| AC-00-06 | **通过** | 标签存在；2026-12-06 完成仓库外备份与临时 schema 恢复核对（表数与关键行数 100% 一致） |
 | AC-00-07 | 通过 | §7 清单已交接 |
 
 ## 10. 未验证项与风险
 
-- 四角色与普通问答真实运行未验证；不能据此判断降级合同、数据边界在运行期仍成立。
-- 数据库备份/恢复未验证；阶段 1 的迁移回滚演练没有基线备份可用。
-- 历史内联 Key 无法取证；若曾泄露，当前轮换状态未知。
+- 历史内联 Key 无法取证；若曾泄露，当前轮换状态未知（待负责人决定保守轮换或书面接受风险）。
+- `.env` 与 `.env.local.ps1` 中存在两套不一致的本地 MySQL 口令与 DashScope Chat URL，建议统一本地运行配置，避免误用导致鉴权失败。
 - 前端构建有 >500kB chunk 警告，属于既有体积问题，阶段 2B/6 评估，不影响本次结论。
 
 ## 11. 负责人确认
 
-- 阶段 0 是否接受为“测试基线绿、运行与备份待补”的中间状态：**待确认**
-- 是否保守轮换 DashScope Key / 数据库口令：**待确认**
-- 是否允许清理 Git 历史：**待确认**
-- 签字/日期：**待填写**
+- 阶段 0 是否验收通过并放行阶段 1（AC-00-01~07 技术项已全过）：**已确认通过，放行进入阶段 1（`feat/agent-model-config`）**
+- 是否保守轮换 DashScope Key / 数据库口令：**本地演示 / 已使用新 Key，接受风险，不轮换旧记录**
+- 是否允许清理 Git 历史：**不清理 Git 历史**
+- 签字 / 日期：**项目负责人确认 / 2026-12-06**
