@@ -4,42 +4,44 @@
 
 开始任何工作前，依次阅读：
 
-1. `docs/handoff/2026-11-24-workbuddy-to-codebuddy/handoff.md`
-2. `docs/项目重构计划书.md`
-3. `docs/refactor-specs/README.md`
-4. 当前阶段对应的 `docs/refactor-specs/xx-*.md`
+1. `docs/项目重构计划书.md`（v1.5）
+2. `docs/refactor-specs/README.md`（v1.2）
+3. 阶段 1 验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`
+4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `02-阶段2A-Agent正确性与安全.md` 与 `03-阶段2B-应用架构与运维.md`）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态
+## 当前状态（2026-12-06 更新）
 
-- 当前阶段：阶段 0 已执行并合并到 `main`，但**未完全验收**；业务代码尚未重构。
-- 文档版本：`docs/项目重构计划书.md` v1.4、`docs/refactor-specs/` v1.2；审阅记录见 `docs/refactor-specs/README.md` §五（文档审阅）与 §六（可行性复审）。
-- 可行性复审（2026-11-25）改了两处会按原文执行失败的设计：阶段 2B 的空库迁移改为“纯结构基线 + 增量链 + 独立数据导入”；阶段 1 只引 `spring-ai-openai` 核心库、禁引 starter。以规格当前文本为准。
-- 本机执行 Maven 需加 `-s ../.tools/maven-settings.xml`（在 `springboot/` 下），详见 `docs/refactor-specs/README.md` §七。
-- 基线报告：`docs/superpowers/evidence/2026-11-24-refactor-baseline.md`；凭据扫描：`2026-11-24-credential-scan.md`。
-- 已执行：T0-1/T0-2/T0-4/T0-5/T0-7；后端 1188 tests（0F/0E/11 skipped）、前端 746 tests、前端构建均通过。
-- 未完成（阻塞）：T0-3 四角色冒烟（无数据库口令/模型 Key）、T0-6 数据库备份与恢复演练（无 MySQL 口令）。
-- 代码基线 `c85dd57`，回滚标签 `pre-agent-model-config`（阶段 0 合并提交）。
-- 下一阶段：补齐 T0-3/T0-4/T0-6 并取得负责人签字；**阶段 0 未验收，不开始阶段 1**。
-- 当前不允许提前开始 SPEC-01 模型配置开发。
+- **已完成阶段**：
+  - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)，T0-3 五项实跑冒烟、T0-6 MySQL 8 备份与恢复演练全部通过；T0-4 结论：本地演示/已使用新 Key，接受风险不清理 Git 历史）。回滚标签 `pre-agent-model-config`（`9625af3`）。
+  - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）**：已完成 `T1-1`–`T1-10`，以 `--no-ff` 合并至 `main`（`32bc29e`），打标签 `post-agent-model-config`，并已推送至远程仓库 `origin`（`https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`）。验收证据见 `docs/superpowers/evidence/2026-12-06-stage1-verification.md`：
+    - 后端回归：**1252 tests**（0F/0E/11 基线环境跳过），仅引入 `spring-ai-openai:1.1.0` 核心库（无 starter/autoconfigure）；
+    - 前端回归：**58 files / 770 tests** 与 `npm run build` 全绿；
+    - 数据库：`V20261124__agent_model_config.sql` 与 `R20261124__agent_model_config.sql` 在隔离 MySQL 8.0.46 演练通过，开发库 `jiakao_yidiantong` 已幂等执行正向迁移（200 条历史运行行可读）；
+    - 运维文档：已新增 `docs/ops/agent-model-key-rotation-runbook.md`；
+    - 已知外部边界：本机 DashScope 账号当前欠费（HTTP 400 `Arrearage`），双协议工具调用与四角色展示已由确定性集成测试闭环。
+- **文档版本**：`docs/项目重构计划书.md` **v1.5**、`docs/refactor-specs/README.md` **v1.2**、`SPEC-05` **v1.3**（已同步 2026 开源调研、SAA `1.1.2.x` 路线、阶段 5 L1→L2 确定性并发取证与结构化流式合成、阶段 2A 同步接口标记废弃）。
+- **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
+- **下一阶段**：进入 **阶段 2A（`SPEC-02A`，分支 `fix/agent-correctness-and-security`）** 与 **阶段 2B（`SPEC-02B`，分支 `chore/app-architecture-and-ops`）**。
 
-## 已确认需求
+## 阶段 1 已交付能力（不可破坏）
 
-正式重构前，管理员需要能配置 STUDENT、COACH、SCHOOL、ADMIN 四个角色 Agent 的模型：
+管理员可在 `/app/agent-model-settings` 配置 `STUDENT`、`COACH`、`SCHOOL`、`ADMIN` 四个角色 Agent 的模型：
 
 - 支持自定义 `baseUrl`、`apiKey`、`modelName`；
 - 全局默认 + 单角色字段级覆盖；
-- 配置仅对新提交任务生效，运行中/排队任务锁定提交时修订；
+- 配置仅对新提交任务生效，运行中/排队任务通过 `Prepared` 锁定提交时快照与修订；
 - 不影响首页普通问答、RAG、Embedding；
-- API Key 永不回显，使用 AES-256-GCM 加密；
-- API Key 绑定 URL Origin，更换地址必须重新录入 Key；
-- 首版同时适配 `DASHSCOPE_NATIVE` 与 `OPENAI_COMPATIBLE`，但必须通过工具调用预检。
+- API Key 永不回显，使用 AES-256-GCM + AAD 加密，支持 `key_version` 轮换；
+- API Key 绑定 URL Origin，更换地址必须重新录入 Key，拦截私网/回环/元数据/IPv6 内嵌 IPv4 SSRF；
+- 同时适配 `DASHSCOPE_NATIVE` 与 `OPENAI_COMPATIBLE`（如 DeepSeek），通过独立短超时客户端执行对话 + 工具调用预检；
+- 总开关 `AI_AGENT_MODEL_CONFIG_ENABLED` 默认 `false`，关闭即回退环境变量 `ai.agent.model.*`。
 
 ## 不可破坏的约束
 
 - 四角色数据范围只能由服务端登录身份确定，客户端不能传人员/组织范围。
-- API Key、JWT、SQL、完整 prompt、完整上游响应不得进入响应、日志或轨迹。
+- API Key、JWT、SQL、完整 prompt、完整上游响应不得进入响应、日志或轨迹；`.env` / `.env.local.ps1` 内容严禁泄露。
 - 降级必须返回非空中文结果，不能把失败变成空白或 500。
 - 数据库迁移 additive-only；破坏性变更必须单列审批。
 - 历史运行、历史轨迹、旧前端客户端在迁移期保持可读。
@@ -47,35 +49,19 @@
 - 不换 Spring AI Alibaba 底座，不拆微服务，不引入 Dify。
 - Nacos 不是前置依赖；模型配置走数据库，Nacos 最多作为后续可选 Prompt 源。
 
-## 工作方式
+## 工作方式与 Git 协作要求
 
-1. 开始前读对应 SPEC，确认“待确认”项是否关闭。
-2. 先检查真实代码、调用入口和工作区状态，不照抄历史报告行号。
-3. 每个改动对应 FR ID；每个验收对应 AC ID。
-4. 只做当前阶段，不顺手优化无关债务。
-5. 代码完成后运行规格中指定的测试/命令，记录真实退出状态。
-6. 数据库变更同时提供回滚方案，并在真实 MySQL 8 验证。
-7. 完成后更新阶段证据，不把“已修改”说成“已验证”。
+1. **分支隔离**：每次开发或文档修订都必须从最新 `main` 切出新分支，测试验收全部通过后再 `--no-ff` 合并回 `main`，不在主干直接持续改代码。
+2. **中文提交**：所有 Git 提交信息必须使用中文，清晰说明本次提交做了什么。
+3. **定期推送远端**：每个大类/里程碑测试通过后及时推送到远程仓库 `origin`（`https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`）。
+4. **TDD 与证据**：先读对应 SPEC，先写失败测试（RED）再写最小实现（GREEN）；每个改动对应 FR ID、每个验收对应 AC ID；跑真实测试并记录退出码，不把“已修改”说成“已验证”。
+5. **并行分支协调**：阶段 2A 与 2B 若并行推进，按 `docs/refactor-specs/README.md` §2.6 执行（2B 的配置/compose/构建改动先合并，2A 仅追加自身键）。
+6. **数据库变更**：同时提供正向与回滚脚本，并在真实 MySQL 8 隔离临时库演练。
 
-## 第一批任务
+## 下一阶段启动要求（阶段 2A / 2B）
 
-按 `docs/refactor-specs/00-阶段0-基线冻结与安全止血.md` 执行：
+新会话接手阶段 2 时，请：
 
-- T0-1 工作区与版本盘点；
-- T0-2 测试/构建基线；
-- T0-3 四角色与普通问答冒烟；
-- T0-4 凭据扫描与轮换；
-- T0-5 P0 复核；
-- T0-6 标签、备份、恢复演练；
-- T0-7 基线报告。
-
-阶段 0 未验收，不开始阶段 1。
-
-## 当前启动要求
-
-阶段 0 已执行但未验收。接手时先不要改业务代码。请：
-
-1. 先读基线报告 `docs/superpowers/evidence/2026-11-24-refactor-baseline.md` §9/§10，确认哪些 AC 未通过；
-2. 检查 `git status`，确认未跟踪项仍只有 `.workbuddy/`、`docs/报告/…docx`、`docs/验收演示-全流程脚本.md`；
-3. 补齐阻塞项：T0-3 冒烟（数据库口令 + 模型 Key）、T0-6 数据库备份/恢复、T0-4 轮换结论；
-4. 取得负责人对基线报告的签字后，才允许开始阶段 1。
+1. 确认当前处于最新 `main`（含标签 `post-agent-model-config`）且工作区干净；
+2. 阅读 `docs/refactor-specs/02-阶段2A-Agent正确性与安全.md` 与 `docs/refactor-specs/03-阶段2B-应用架构与运维.md`，确认两者的待确认项；
+3. 按需从 `main` 分别切出 `fix/agent-correctness-and-security`（2A）或 `chore/app-architecture-and-ops`（2B）分支开工（可由主 Agent 规划、子 Agent 协同推进，仅遇硬阻塞时请示）。
