@@ -1,30 +1,46 @@
 # AGENTS.md — 驾考一点通（DrivingTest-snapshot）
 
-Qoder 会话入口。本项目完整规则以 `CODEBUDDY.md` 为准，本文件只做导航，不复制其内容。
+新会话自动加载入口。本项目完整规则以 `CODEBUDDY.md` 为准，本文件负责导航、当前阶段状态与强约束摘要。
 
 ## 开工前必读（按顺序）
 
-1. `CODEBUDDY.md` — 项目规则、当前状态、不可破坏约束、当前启动要求
-2. `docs/handoff/2026-11-24-workbuddy-to-codebuddy/handoff.md` — 已确认需求与设计决策
-3. `docs/项目重构计划书.md` **v1.4** — 总路线与边界；§0.2 为 2026-11-25 可行性复审证据
-4. `docs/refactor-specs/README.md` **v1.2** — 需求 ID / AC 编号、使用规则；§五 文档审阅、**§六 可行性复审、§七 本机 Maven 调用约定**
-5. 当前阶段 `docs/refactor-specs/00-阶段0-基线冻结与安全止血.md`（v1.1）；其余 SPEC 版本见 README §一与各文件头
-6. `docs/superpowers/evidence/2026-11-24-refactor-baseline.md` §9 / §10 / §11 — 验收状态、未验证项、签字
-7. `docs/handoff/2026-11-25-workbuddy-to-qoder/handoff.md` — 本次交接说明与文档修订清单
+1. `CODEBUDDY.md` — 项目规则、当前状态、不可破坏约束、下一阶段启动要求
+2. `docs/项目重构计划书.md` **v1.5** — 总路线与边界（含 §0.2 可行性复审与 2026-12-06 L1→L2 编排演进更新）
+3. `docs/refactor-specs/README.md` **v1.2** — 需求 ID / AC 编号、使用规则、并行分支协调（§2.6）、本机 Maven 调用约定（§七）
+4. 已完成阶段验收证据：
+   - 阶段 0：`docs/superpowers/evidence/2026-11-24-refactor-baseline.md`（已签字通过）
+   - 阶段 1：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`（已全量验收合并，含 `AC-01-01`~`AC-01-12` 与数据库迁移记录）
+5. 下一阶段规格：
+   - 阶段 2A：`docs/refactor-specs/02-阶段2A-Agent正确性与安全.md`
+   - 阶段 2B：`docs/refactor-specs/03-阶段2B-应用架构与运维.md`
+6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-11-25 20:06 刷新）
+## 当前状态（2026-12-06 刷新）
 
-- 分支 `main`，HEAD `59e8252`；代码基线 `c85dd57`；回滚标签 `pre-agent-model-config`。
-- **8 个文档文件存在未提交的本地修订**（可行性复审，计划书 v1.4 / 文档集 v1.2）。以工作区当前文本为准，不要引用 v1.3 / v1.1 旧版内容或行号。
-- 阶段 0 已执行并合并，但**未验收**：AC-00-06 未通过（数据库备份/恢复演练未执行，无 MySQL 口令）；AC-00-04 结论待负责人；四角色与普通问答真实运行未验证；负责人签字未填写。
-- **阶段 0 未验收前不得开始阶段 1 / SPEC-01，不得提前写模型配置代码；接手时不要改业务代码。**
+- 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
+- 回滚锚点标签：
+  - `pre-agent-model-config`（`9625af3`，阶段 0 基线锚点）
+  - `post-agent-model-config`（`32bc29e`，阶段 1 合并锚点）
+- **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
+- **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**：
+  - 支持 `OPENAI_COMPATIBLE`（如 DeepSeek）与 `DASHSCOPE_NATIVE` 双协议、全局默认 + 四角色字段级覆盖、AES-256-GCM+AAD 加密、Origin 绑定与 SSRF 防护、短超时对话+工具调用双预检、提交级快照锁定、管理员前端页面 `AgentModelSettings.vue`；
+  - 最终门禁全绿：后端 **1252** tests（0F/0E/11 基线环境跳过）、前端 **58 文件 / 770** tests、`npm run build` 成功；`V20261124__agent_model_config.sql` 已在隔离库演练正反向回滚，并已在本地开发库 `jiakao_yidiantong` 幂等执行（200 条历史行可读）；
+  - 诚实边界：本机 DashScope 账户当前欠费（HTTP 400 `Arrearage`），双协议工具调用与四角色展示已由确定性集成测试（`AgentModelShowcaseIntegrationTest` 等）完整闭环。
+- **当前允许直接进入下一阶段**：**阶段 2A（`SPEC-02A`，分支 `fix/agent-correctness-and-security`）** 与 **阶段 2B（`SPEC-02B`，分支 `chore/app-architecture-and-ops`）**。
 
-## 两处按旧文本执行会失败的设计（已修订，见 README §六）
+## 关键已确认技术决策（勿重复推翻）
 
-- 阶段 2B：空库迁移不再从 `V20260728` 起跑，改为「纯结构基线 + 增量链 + 独立数据导入」（新增 AC-2B-10）。
-- 阶段 1：只引 `spring-ai-openai` 核心库，**禁引 starter**；连接测试须避开 180 秒的 `@Primary RestClient.Builder`。
+- 阶段 2A：同步分析接口标记 `@Deprecated`（下个周期退役）；修学员窗口双来源、比例预留、聚合 50 行去重排序、脏章节清洗、90 天固定滞留阈值、JWT fail-fast、结果页 U1–U5。
+- 阶段 2B：空库迁移采用「纯结构基线 + 增量链 + 独立数据导入」（AC-2B-10），主脚本与 `DROP TABLE` 禁入 Flyway；2A 与 2B 并行时按 README §2.6，2B 的配置/compose/构建改动先合并。
+- 阶段 4：底座升级目标为 `Spring Boot 3.5.x + Spring AI 1.1.2 + SAA 1.1.2.x`（如 `1.1.2.4-security-fix`），不跨 Boot 4 追 2.x。
+- 阶段 5：已批准采用 **L1（并行专家图）→ L2（纯只读 SQL 确定性并发取证 + 结构化 JSON 流式合成）** 两步演进（见计划书 v1.5 与 `SPEC-05` v1.3）。
 
-README §6.4 的 4 项仍属未验证，不得当作事实引用。
+## Git 分支、中文提交与远程同步纪律（用户明确要求）
+
+- **独立分支开发**：每次开发或文档修改必须从最新 `main` 切出新分支，全部测试验收通过后再以 `--no-ff` 合并回 `main`；**严禁在 `main` 或同一分支上无休止堆叠不同阶段改动**。
+- **中文提交说明**：每次本地 Git 提交信息必须使用**中文**清楚说明本次提交完成了什么工作。
+- **定期推送远端**：每个大类/里程碑测试验证通过后，及时推送至远程仓库 `origin`（`DrivingPlatePilot-LiHG.git`）。
+- **多智能体协同**：用户偏好后续多任务阶段由主 Agent 规划、子 Agent 执行（如 `/teamwork`），阶段内无需逐任务停顿确认，仅在硬阻塞时暂停请示。
 
 ## 本机执行约定（README §七）
 
@@ -33,29 +49,15 @@ README §6.4 的 4 项仍属未验证，不得当作事实引用。
 ## 不可破坏的约束（摘要，完整版见 CODEBUDDY.md）
 
 - 四角色数据范围只能由服务端登录身份确定，客户端不能传人员/组织范围。
-- API Key、JWT、SQL、完整 prompt、完整上游响应不得进入响应、日志或轨迹；API Key 永不回显。
-- 降级必须返回非空中文结果；数据库迁移 additive-only；历史运行、轨迹、旧前端客户端在迁移期可读。
-- 先有验收测试再写实现，不能删测试换绿；不换 Spring AI Alibaba 底座，不拆微服务，不引入 Dify。
+- API Key、JWT、SQL、完整 prompt、完整上游响应不得进入响应、日志或轨迹；API Key 永不回显；`.env` / `.env.local.ps1` 内容严禁泄露。
+- 降级必须返回非空中文结果；数据库迁移 additive-only；历史运行、轨迹、旧前端客户端在迁移期保持可读。
+- 先有验收测试再写实现（TDD 红→绿），不能删测试换绿；不换 Spring AI Alibaba 底座，不拆微服务，不引入 Dify。
 - 模型配置权威在数据库；Nacos 不是前置依赖。
-
-## 对话存档（按需查阅，不自动加载）
-
-- `docs/handoff/2026-11-24-workbuddy-to-codebuddy/transcript.md` / `.json`：2026-11-24 22:13 的可见对话快照（35 条），已剔除系统提示、内部推理、工具输出并脱敏；不是完整运行时导出，也不含其后的对话。
-- 本会话导出文件清单见 `docs/handoff/2026-11-25-workbuddy-to-qoder/handoff.md` §2（尚未生成）。
-- 需要追溯上下文时用 `@file` 精确引用；不要把整份规格或 transcript 一次性粘进对话。
-
-## 工作方式
-
-每个改动对应 FR ID，每个验收对应 AC ID；只做当前阶段，不顺手优化无关债务；代码完成后运行规格指定测试并记录真实退出状态；不把「已修改」说成「已验证」。
 
 ## 计划执行纪律
 
-- **计划来源唯一**：规格与实施计划的唯一依据是 `docs/项目重构计划书.md` 与 `docs/refactor-specs/` 当前版本及其任务拆分表（T1-1…）；不重新头脑风暴需求、不另写规格或实施计划、不新建 worktree。
-- **单任务推进**：一次对话只执行一个任务 ID，用 `@file` 引用对应 SPEC 章节；完成后输出证据并停止，等确认后再下发下一个任务。
+- **计划来源唯一**：规格与实施计划的唯一依据是 `docs/项目重构计划书.md`（v1.5）与 `docs/refactor-specs/` 当前版本及其任务拆分表；不重新头脑风暴需求、不另写重复规格。
 - **冲突优先级**：`CODEBUDDY.md` → 计划书 → SPEC → 交接文档；通用方法论 / skill 与之冲突时先列出冲突点并等待确认，不自行裁决。
-- 阶段门禁未满足（阶段 0 验收签字、本阶段待确认项关闭、分支从最新 main 切出）时只输出阻塞清单，不写代码。
-- 执行纪律（TDD 红绿、两段式评审、完成前验证）见 `.qoder/rules/engineering-discipline.md`；规则内容与本文件冲突时以规则为准。
+- 执行纪律（TDD 红绿、两段式评审、完成前验证）见 `.qoder/rules/engineering-discipline.md`。
 
-注意：`CODEBUDDY.md`「当前启动要求」第 2 条列出的未跟踪项清单已过时——本次交接额外新增 `AGENTS.md`、`.qoder/rules/`、`docs/handoff/2026-11-25-workbuddy-to-qoder/` 三项。
-
-工作区：`C:/Users/ASUS/IdeaProjects/DrivingTest-snapshot`。
+工作区：`d:/Projects/IdeaProjects/DrivingTest-snapshot`。
