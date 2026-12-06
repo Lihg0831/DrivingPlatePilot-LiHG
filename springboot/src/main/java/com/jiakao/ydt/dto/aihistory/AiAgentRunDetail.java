@@ -56,7 +56,36 @@ public record AiAgentRunDetail(
         String delivery,
         String graphId,
         AgentOrchestration orchestration,
-        List<AgentTrajectoryEvent> trajectory) {
+        List<AgentTrajectoryEvent> trajectory,
+        String modelName,
+        AiAgentRunModelAudit modelAudit) {
+
+    /**
+     * Compatibility constructor for the pre-model-pinning 18-component signature.
+     */
+    public AiAgentRunDetail(
+            Long id,
+            String agentType,
+            String title,
+            String status,
+            boolean degraded,
+            JsonNode request,
+            JsonNode result,
+            List<AiAgentToolTrace> toolTrace,
+            String summary,
+            String errorType,
+            String errorMessage,
+            LocalDateTime startedAt,
+            LocalDateTime completedAt,
+            long durationMs,
+            String delivery,
+            String graphId,
+            AgentOrchestration orchestration,
+            List<AgentTrajectoryEvent> trajectory) {
+        this(id, agentType, title, status, degraded, request, result, toolTrace, summary,
+                errorType, errorMessage, startedAt, completedAt, durationMs, delivery, graphId,
+                orchestration, trajectory, null, null);
+    }
 
     /**
      * Compatibility constructor for the pre-delivery 14-component signature: history callers and
