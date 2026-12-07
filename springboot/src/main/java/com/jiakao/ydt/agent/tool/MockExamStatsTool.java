@@ -95,6 +95,7 @@ public class MockExamStatsTool implements DrivingAgentTool {
         List<String> weakChapters = questions.values().stream()
                 .filter(Objects::nonNull)
                 .map(BizQuestion::getChapter)
+                .map(com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer::normalize)
                 .filter(this::hasText)
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
                 .entrySet().stream()

@@ -110,6 +110,8 @@ ai:
       coach-enabled: ${AI_ROLE_AGENT_COACH_ENABLED:true}
       school-enabled: ${AI_ROLE_AGENT_SCHOOL_ENABLED:true}
       admin-enabled: ${AI_ROLE_AGENT_ADMIN_ENABLED:true}
+      data-quality:
+        stale-enrollment-days: ${AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS:90}
     graph:
       sync-max-execution-millis: 40000
       async-max-execution-millis: 120000

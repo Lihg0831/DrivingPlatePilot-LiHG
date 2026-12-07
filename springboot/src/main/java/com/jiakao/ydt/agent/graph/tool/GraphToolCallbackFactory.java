@@ -766,7 +766,23 @@ public class GraphToolCallbackFactory {
             AgentTrajectoryRecorder recorder,
             Integer serverSubject,
             String serverQuery,
-            LocalDateTime factCutoffAt) {
+            LocalDateTime factCutoffAt,
+            Integer resolvedPeriodDays) {
+
+        public GraphToolContext(
+                String graphId,
+                String roleCode,
+                AgentScope roleScope,
+                StudentAgentScopeResolver.StudentScope studentScope,
+                Set<String> cardWhitelist,
+                AgentTrajectoryRecorder recorder,
+                Integer serverSubject,
+                String serverQuery,
+                LocalDateTime factCutoffAt) {
+            this(graphId, roleCode, roleScope, studentScope, cardWhitelist, recorder,
+                    serverSubject, serverQuery, factCutoffAt,
+                    studentScope == null ? null : studentScope.periodDays());
+        }
 
         public GraphToolContext {
             if (graphId == null || graphId.isBlank()) {
@@ -855,6 +871,25 @@ public class GraphToolCallbackFactory {
                                           Integer serverSubject,
                                           String serverQuery,
                                           LocalDateTime factCutoffAt) {
+            return of(graphId, roleCode, roleScope, studentScope, cardWhitelist, recorder,
+                    serverSubject, serverQuery, factCutoffAt,
+                    studentScope == null ? null : studentScope.periodDays());
+        }
+
+        /**
+         * 完整工厂（SPEC-02A FR-2A-01）：额外携带服务端唯一解析出的统计窗口 {@code periodDays}，
+         * 确保预读事实与运行中工具调用始终使用同一窗口。
+         */
+        public static GraphToolContext of(String graphId,
+                                          String roleCode,
+                                          AgentScope roleScope,
+                                          StudentAgentScopeResolver.StudentScope studentScope,
+                                          Collection<String> cardWhitelist,
+                                          AgentTrajectoryRecorder recorder,
+                                          Integer serverSubject,
+                                          String serverQuery,
+                                          LocalDateTime factCutoffAt,
+                                          Integer periodDays) {
             Set<String> declared = new LinkedHashSet<>();
             if (cardWhitelist != null) {
                 for (String tool : cardWhitelist) {
@@ -865,8 +900,11 @@ public class GraphToolCallbackFactory {
                     declared.add(name);
                 }
             }
+            Integer effectivePeriod = periodDays != null
+                    ? com.jiakao.ydt.agent.scope.AgentWindowResolver.resolve(periodDays)
+                    : (studentScope == null ? null : studentScope.periodDays());
             return new GraphToolContext(graphId, roleCode, roleScope, studentScope,
-                    Set.copyOf(declared), recorder, serverSubject, serverQuery, factCutoffAt);
+                    Set.copyOf(declared), recorder, serverSubject, serverQuery, factCutoffAt, effectivePeriod);
         }
 
         /**
@@ -888,11 +926,14 @@ public class GraphToolCallbackFactory {
          */
         public GraphToolContext withCardWhitelist(Collection<String> declaredTools) {
             return of(graphId, roleCode, roleScope, studentScope, declaredTools, recorder,
-                    serverSubject, serverQuery, factCutoffAt);
+                    serverSubject, serverQuery, factCutoffAt, resolvedPeriodDays);
         }
 
-        /** 该上下文对应的学生窗口；角色图使用后端缺省 90 天。 */
+        /** 该上下文对应的唯一统计窗口（SPEC-02A FR-2A-01）。 */
         public int periodDays() {
+            if (resolvedPeriodDays != null) {
+                return resolvedPeriodDays;
+            }
             return studentScope == null ? DEFAULT_PERIOD_DAYS : studentScope.periodDays();
         }
 

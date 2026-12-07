@@ -703,7 +703,7 @@ class RoleAgentResultAssemblerTest {
         List<RoleAgentFactRows.AggregateRow> rawAggregates =
                 java.util.stream.IntStream.range(0, 51)
                         .mapToObj(index -> new RoleAgentFactRows.AggregateRow(
-                                "question_count", "ALL", index + 1, asOf))
+                                "question_count", "V" + index, index + 1, asOf))
                         .toList();
         RoleAgentFactBundle facts = new RoleAgentFactBundle(
                 RoleAgentAnalysisType.PLATFORM_PULSE,
@@ -715,8 +715,8 @@ class RoleAgentResultAssemblerTest {
 
         assertThat(response.dataCaveats()).noneMatch(caveat ->
                 caveat.contains("学员甲") || caveat.contains("13800138000"));
-        assertThat(response.dataCaveats()).contains(
-                "聚合事实超过安全上限，已截取，仅保留前50条。");
+        assertThat(response.dataCaveats()).anySatisfy(c ->
+                assertThat(c).startsWith("聚合事实超过安全上限，已截取，仅保留前50条"));
     }
 
     @Test

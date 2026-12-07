@@ -334,7 +334,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                0L, "", null, null);
+                0L, "", null, null, request.periodDays());
     }
 
     /**
@@ -349,7 +349,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, "", null, null);
+                runId, "", null, null, request.periodDays());
     }
 
     /**
@@ -364,7 +364,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, requestId, null, null);
+                runId, requestId, null, null, request.periodDays());
     }
 
     /**
@@ -395,7 +395,7 @@ public class AgentGraphRegistry {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, requestId, factCutoffAt, perRunChatModel);
+                runId, requestId, factCutoffAt, perRunChatModel, request.periodDays());
     }
 
     /** 已注册图的定义（只读；执行服务按它取角色卡的合法专家与工具集）。 */
@@ -434,9 +434,18 @@ public class AgentGraphRegistry {
                                 GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs,
                                 long runId, String requestId, LocalDateTime factCutoffAt,
                                 TracedChatModel perRunChatModel) {
+        return runTraced(graphId, user, input, deadline, knowledgeInputs,
+                runId, requestId, factCutoffAt, perRunChatModel, null);
+    }
+
+    private TracedRun runTraced(String graphId, SecurityUser user, String input, Duration deadline,
+                                GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs,
+                                long runId, String requestId, LocalDateTime factCutoffAt,
+                                TracedChatModel perRunChatModel, Integer requestedPeriodDays) {
         AgentGraphDefinition definition = require(graphId);
-        // 服务端解析出的身份范围只在这里产生一次，随后一直向下传递（Task 4 遗留项）。
-        StudentAgentScopeResolver.StudentScope studentScope = requireIdentity(definition, user);
+        int windowDays = com.jiakao.ydt.agent.scope.AgentWindowResolver.resolve(requestedPeriodDays);
+        // 服务端解析出的身份范围与统计窗口只在这里产生一次，随后一直向下传递（SPEC-02A FR-2A-01）。
+        StudentAgentScopeResolver.StudentScope studentScope = requireIdentity(definition, user, windowDays);
 
         AgentGraphDefinition.Expert finalAuthor = finalAuthor(definition);
         AgentTrajectoryRecorder recorder = new AgentTrajectoryRecorder(definition.graphId(), definition.roleCode());
@@ -453,7 +462,9 @@ public class AgentGraphRegistry {
                         // 服务端知识通道：只有执行服务能给值，注册表只做搬运。
                         knowledgeInputs.subject(), knowledgeInputs.query(),
                         // 事实截止点同理：运行开始时捕获的那一个值，原样搬给每一个角色工具。
-                        factCutoffAt))
+                        factCutoffAt,
+                        // 唯一统计窗口：预读事实与运行中工具共用同一 windowDays。
+                        windowDays))
                 .withGraphToolCallbackFactory(graphToolCallbackFactory)
                 .withContextBudget(messageWindow(), maxPromptTokens())
                 .withDeadline(deadline);
@@ -786,10 +797,11 @@ public class AgentGraphRegistry {
      *
      * @return 学生图的本人范围；角色图返回 {@code null}
      */
-    private StudentAgentScopeResolver.StudentScope requireIdentity(AgentGraphDefinition definition, SecurityUser user) {
+    private StudentAgentScopeResolver.StudentScope requireIdentity(
+            AgentGraphDefinition definition, SecurityUser user, int windowDays) {
         if (StudentAgentScopeResolver.STUDENT_ROLE_CODE.equals(definition.roleCode())) {
-            // 学生图只接受“学生本人”的主体；客户端字段不参与。
-            return studentScopeResolver.resolve(user);
+            // 学生图只接受“学生本人”的主体；客户端字段不参与；窗口沿用唯一解析结果（FR-2A-01）。
+            return studentScopeResolver.resolve(user, windowDays);
         }
         if (user == null || user.getId() == null || !user.isEnabled()
                 || !definition.roleCode().equalsIgnoreCase(user.getRoleCode())) {

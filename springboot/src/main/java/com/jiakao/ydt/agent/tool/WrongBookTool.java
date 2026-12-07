@@ -70,6 +70,7 @@ public class WrongBookTool implements DrivingAgentTool {
                 .toList();
         Map<String, Integer> chapterCounts = items.stream()
                 .map(Item::chapter)
+                .map(com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer::normalize)
                 .filter(this::hasText)
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.summingInt(item -> 1)))
                 .entrySet().stream()
@@ -95,7 +96,9 @@ public class WrongBookTool implements DrivingAgentTool {
         if (question == null || !Objects.equals(question.getSubject(), requestedSubject)) {
             return null;
         }
-        return new Item(row.getQuestionId(), question.getTitle(), question.getChapter(), question.getQType(),
+        return new Item(row.getQuestionId(), question.getTitle(),
+                com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer.normalize(question.getChapter()),
+                question.getQType(),
                 row.getWrongTimes() == null ? 0 : row.getWrongTimes(), row.getLastWrongAt());
     }
 
