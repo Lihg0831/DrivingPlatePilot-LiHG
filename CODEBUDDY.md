@@ -6,24 +6,23 @@
 
 1. `docs/项目重构计划书.md`（v1.5）
 2. `docs/refactor-specs/README.md`（v1.2）
-3. 阶段 1 验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`
-4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `02-阶段2A-Agent正确性与安全.md` 与 `03-阶段2B-应用架构与运维.md`）
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`
+4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `04-阶段3-观测与黄金评测.md`）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态（2026-12-06 更新）
+## 当前状态（2026-12-07 更新）
 
 - **已完成阶段**：
-  - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)，T0-3 五项实跑冒烟、T0-6 MySQL 8 备份与恢复演练全部通过；T0-4 结论：本地演示/已使用新 Key，接受风险不清理 Git 历史）。回滚标签 `pre-agent-model-config`（`9625af3`）。
-  - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）**：已完成 `T1-1`–`T1-10`，以 `--no-ff` 合并至 `main`（`32bc29e`），打标签 `post-agent-model-config`，并已推送至远程仓库 `origin`（`https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`）。验收证据见 `docs/superpowers/evidence/2026-12-06-stage1-verification.md`：
-    - 后端回归：**1252 tests**（0F/0E/11 基线环境跳过），仅引入 `spring-ai-openai:1.1.0` 核心库（无 starter/autoconfigure）；
-    - 前端回归：**58 files / 770 tests** 与 `npm run build` 全绿；
-    - 数据库：`V20261124__agent_model_config.sql` 与 `R20261124__agent_model_config.sql` 在隔离 MySQL 8.0.46 演练通过，开发库 `jiakao_yidiantong` 已幂等执行正向迁移（200 条历史运行行可读）；
-    - 运维文档：已新增 `docs/ops/agent-model-key-rotation-runbook.md`；
-    - 已知外部边界：本机 DashScope 账号当前欠费（HTTP 400 `Arrearage`），双协议工具调用与四角色展示已由确定性集成测试闭环。
-- **文档版本**：`docs/项目重构计划书.md` **v1.5**、`docs/refactor-specs/README.md` **v1.2**、`SPEC-05` **v1.3**（已同步 2026 开源调研、SAA `1.1.2.x` 路线、阶段 5 L1→L2 确定性并发取证与结构化流式合成、阶段 2A 同步接口标记废弃）。
+  - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)）。回滚标签 `pre-agent-model-config`（`9625af3`）。
+  - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）**：已完成 `T1-1`–`T1-10`，以 `--no-ff` 合并至 `main`（`32bc29e`），打标签 `post-agent-model-config` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-06-stage1-verification.md`。
+  - **阶段 2B（SPEC-02B：应用架构与运维清债）**：已完成 `T2B-1`–`T2B-12`，以 `--no-ff` 合并至 `main`（`e12625c`），打标签 `post-stage-2b` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-07-stage2b-verification.md`（Flyway 9.22.3 纯结构基线 + 零漂移、5 写路径 CommandService、Actuator 健康检查、`RAG_UNAVAILABLE`、Jackson 统一日期格式、ADR-0001~0003 与运维脚本）。
+  - **阶段 2A（SPEC-02A：Agent 正确性、结果页与安全加固）**：已完成 `T2A-1`–`T2A-11`，以 `--no-ff` 合并至 `main`（`5e75a91`），打标签 `post-stage-2a` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-07-stage2a-verification.md`：
+    - 后端回归：**1310 tests**（0F/0E/14 外部环境跳过）+ MySQL 8.0.46 实库 Flyway 12 版本全链 **9/9** 通过（零模式漂移，本地开发库已同步 `V20261207`）+ `mvn package` 成功；
+    - 前端回归：**59 files / 794 tests** 与 `npm run build` 全绿（含结果页 U1–U5 改造与全量中文标签映射）。
+- **文档版本**：`docs/项目重构计划书.md` **v1.5**、`docs/refactor-specs/README.md` **v1.2**、`SPEC-05` **v1.3**。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **下一阶段**：进入 **阶段 2A（`SPEC-02A`，分支 `fix/agent-correctness-and-security`）** 与 **阶段 2B（`SPEC-02B`，分支 `chore/app-architecture-and-ops`）**。
+- **下一阶段**：进入 **阶段 3（`SPEC-03`：观测与黄金评测）**。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -58,10 +57,10 @@
 5. **并行分支协调**：阶段 2A 与 2B 若并行推进，按 `docs/refactor-specs/README.md` §2.6 执行（2B 的配置/compose/构建改动先合并，2A 仅追加自身键）。
 6. **数据库变更**：同时提供正向与回滚脚本，并在真实 MySQL 8 隔离临时库演练。
 
-## 下一阶段启动要求（阶段 2A / 2B）
+## 下一阶段启动要求（阶段 3）
 
-新会话接手阶段 2 时，请：
+新会话接手阶段 3 时，请：
 
-1. 确认当前处于最新 `main`（含标签 `post-agent-model-config`）且工作区干净；
-2. 阅读 `docs/refactor-specs/02-阶段2A-Agent正确性与安全.md` 与 `docs/refactor-specs/03-阶段2B-应用架构与运维.md`，确认两者的待确认项；
-3. 按需从 `main` 分别切出 `fix/agent-correctness-and-security`（2A）或 `chore/app-architecture-and-ops`（2B）分支开工（可由主 Agent 规划、子 Agent 协同推进，仅遇硬阻塞时请示）。
+1. 确认当前处于最新 `main`（含标签 `post-stage-2b` 与 `post-stage-2a`）且工作区干净；
+2. 阅读 `docs/refactor-specs/04-阶段3-观测与黄金评测.md` 并核对前置基线要求（阶段 3 的基线采集在阶段 2A 修复之后进行）；
+3. 从最新 `main` 切出独立分支开工，测试验收全部通过后 `--no-ff` 合并回 `main` 并推送 `origin`。
