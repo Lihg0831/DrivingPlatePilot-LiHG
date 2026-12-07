@@ -116,6 +116,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(
         classes = YdtApplication.class,
         properties = {
+                "spring.flyway.enabled=false",
                 "ai.agent.model.config-enabled=true",
                 "ai.agent.model.master-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
                 "ai.agent.model.key-version=1",

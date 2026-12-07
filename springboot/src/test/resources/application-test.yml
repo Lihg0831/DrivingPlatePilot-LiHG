@@ -1,5 +1,9 @@
 # Non-production test configuration for SPEC-01 (T1-2).
 # Never reuse this deterministic test master key in development or production environments.
+spring:
+  flyway:
+    enabled: false
+
 ai:
   agent:
     model:

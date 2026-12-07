@@ -1,0 +1,269 @@
+package com.jiakao.ydt.database;
+
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.output.MigrateResult;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * SPEC-02B T2B-1 / T2B-2 real MySQL 8 Flyway verification:
+ * 1) Empty database full chain (V20260101 baseline -> V20261124 latest), including DELIMITER stored procedures;
+ * 2) Schema drift check against existing local database (jiakao_yidiantong);
+ * 3) Existing database baseline at latest version without re-running baseline/history;
+ * 4) Checksum / bad SQL failure path fails fast with FlywayException.
+ */
+@EnabledIfEnvironmentVariable(named = "RUN_MYSQL_FLYWAY_TESTS", matches = "true")
+class FlywayMySqlIntegrationTest {
+
+    private static final String HOST = System.getenv().getOrDefault("TEST_MYSQL_HOST", "127.0.0.1");
+    private static final String PORT = System.getenv().getOrDefault("TEST_MYSQL_PORT", "3306");
+    private static final String USER = System.getenv().getOrDefault("SPRING_DATASOURCE_USERNAME", "root");
+    private static final String PASSWORD = System.getenv().getOrDefault("SPRING_DATASOURCE_PASSWORD", "");
+    private static final String EXISTING_DB = System.getenv().getOrDefault("TEST_MYSQL_EXISTING_DB", "jiakao_yidiantong");
+
+    private String jdbcUrl(String db) {
+        return "jdbc:mysql://" + HOST + ":" + PORT + "/" + db
+                + "?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true";
+    }
+
+    @Test
+    void emptyDatabaseMigratesCleanlyAndMatchesExistingSchemaWithZeroDrift() throws Exception {
+        String tempDb = "jiakao_flyway_empty_verify";
+        try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+             Statement st = admin.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            st.execute("CREATE DATABASE `" + tempDb + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            Flyway flyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .baselineOnMigrate(false)
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+
+            MigrateResult result = flyway.migrate();
+            assertThat(result.success).isTrue();
+            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(11);
+            assertThat(result.targetSchemaVersion).isEqualTo("20261124");
+
+            // Confirm baseline did not import data rows (except singleton sys_ai_rag_index_state)
+            try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
+                 Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM biz_question")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isZero();
+            }
+
+            // Schema drift diff against existing local database
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                Map<String, TableSnapshot> fresh = readSchema(admin, tempDb);
+                Map<String, TableSnapshot> existing = readSchema(admin, EXISTING_DB);
+                // Ignore flyway_schema_history in diff
+                fresh.remove("flyway_schema_history");
+                existing.remove("flyway_schema_history");
+
+                StringBuilder report = new StringBuilder();
+                Set<String> allTables = new TreeSet<>();
+                allTables.addAll(fresh.keySet());
+                allTables.addAll(existing.keySet());
+
+                for (String table : allTables) {
+                    if (!fresh.containsKey(table)) {
+                        report.append("MISSING IN FRESH: ").append(table).append('\n');
+                        continue;
+                    }
+                    if (!existing.containsKey(table)) {
+                        report.append("EXTRA IN FRESH: ").append(table).append('\n');
+                        continue;
+                    }
+                    TableSnapshot f = fresh.get(table);
+                    TableSnapshot e = existing.get(table);
+                    if (!f.columns.equals(e.columns)) {
+                        report.append("COLUMN DIFF on ").append(table)
+                                .append("\n  fresh   : ").append(f.columns)
+                                .append("\n  existing: ").append(e.columns).append('\n');
+                    }
+                    if (!f.indexes.equals(e.indexes)) {
+                        report.append("INDEX DIFF on ").append(table)
+                                .append("\n  fresh   : ").append(f.indexes)
+                                .append("\n  existing: ").append(e.indexes).append('\n');
+                    }
+                }
+                assertThat(report.toString())
+                        .as("Schema drift between fresh Flyway migration and existing %s", EXISTING_DB)
+                        .isEmpty();
+            }
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+                 Statement st = admin.createStatement()) {
+                st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            }
+        }
+    }
+
+    @Test
+    void existingDatabaseBaselineSkipsHistoryAndAppliesOnlyNewerMigrations(@TempDir Path tempDir) throws Exception {
+        String tempDb = "jiakao_flyway_existing_verify";
+        try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+             Statement st = admin.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            st.execute("CREATE DATABASE `" + tempDb + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            // Simulate existing DB already at 20261124 without flyway_schema_history
+            Flyway seed = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .load();
+            seed.migrate();
+            try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
+                 Statement st = conn.createStatement()) {
+                st.execute("DROP TABLE flyway_schema_history");
+            }
+
+            // Copy all V migrations + add a simulated newer V20261207 migration
+            Path migrationsDir = Path.of("..", "database", "migrations");
+            try (var stream = Files.list(migrationsDir)) {
+                for (Path p : stream.toList()) {
+                    String name = p.getFileName().toString();
+                    if (name.startsWith("V") && name.endsWith(".sql")) {
+                        Files.copy(p, tempDir.resolve(name));
+                    }
+                }
+            }
+            Files.writeString(tempDir.resolve("V20261207__simulated_followup.sql"),
+                    "CREATE TABLE `tmp_flyway_followup_check` (`id` bigint NOT NULL PRIMARY KEY) ENGINE=InnoDB;\n");
+
+            Flyway existingFlyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("filesystem:" + tempDir.toAbsolutePath())
+                    .baselineVersion("20261124")
+                    .baselineOnMigrate(false)
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+
+            existingFlyway.baseline();
+            MigrateResult result = existingFlyway.migrate();
+            assertThat(result.success).isTrue();
+            assertThat(result.migrationsExecuted).isEqualTo(1);
+            assertThat(result.targetSchemaVersion).isEqualTo("20261207");
+
+            MigrationInfo[] applied = existingFlyway.info().applied();
+            assertThat(applied).hasSize(2); // Baseline 20261124 + V20261207
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+                 Statement st = admin.createStatement()) {
+                st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            }
+        }
+    }
+
+    @Test
+    void checksumMismatchAndBrokenSqlFailFast(@TempDir Path tempDir) throws Exception {
+        String tempDb = "jiakao_flyway_failure_verify";
+        try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+             Statement st = admin.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            st.execute("CREATE DATABASE `" + tempDb + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            Path v1 = tempDir.resolve("V1__init.sql");
+            Files.writeString(v1, "CREATE TABLE t_ok (id INT PRIMARY KEY);\n");
+
+            Flyway first = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("filesystem:" + tempDir.toAbsolutePath())
+                    .validateOnMigrate(true)
+                    .load();
+            assertThat(first.migrate().success).isTrue();
+
+            // Tamper with applied migration -> checksum conflict must fail fast
+            Files.writeString(v1, "CREATE TABLE t_ok (id INT PRIMARY KEY, extra INT);\n");
+            Flyway tampered = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("filesystem:" + tempDir.toAbsolutePath())
+                    .validateOnMigrate(true)
+                    .load();
+            assertThatThrownBy(tampered::migrate)
+                    .isInstanceOf(FlywayException.class)
+                    .hasMessageContaining("checksum");
+
+            // Restore v1 and add broken V2 -> SQL error must fail fast
+            Files.writeString(v1, "CREATE TABLE t_ok (id INT PRIMARY KEY);\n");
+            Files.writeString(tempDir.resolve("V2__broken.sql"), "ALTER TABLE non_existent_table ADD COLUMN x INT;\n");
+            Flyway broken = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("filesystem:" + tempDir.toAbsolutePath())
+                    .validateOnMigrate(true)
+                    .load();
+            assertThatThrownBy(broken::migrate)
+                    .isInstanceOf(FlywayException.class);
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+                 Statement st = admin.createStatement()) {
+                st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            }
+        }
+    }
+
+    private Map<String, TableSnapshot> readSchema(Connection conn, String schema) throws Exception {
+        Map<String, TableSnapshot> tables = new TreeMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT " +
+                        "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, ORDINAL_POSITION")) {
+            ps.setString(1, schema);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String table = rs.getString(1);
+                    TableSnapshot snap = tables.computeIfAbsent(table, k -> new TableSnapshot());
+                    snap.columns.put(rs.getString(2),
+                            rs.getString(3) + "|null=" + rs.getString(4) + "|def=" + rs.getString(5));
+                }
+            }
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') " +
+                        "FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? " +
+                        "GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE ORDER BY TABLE_NAME, INDEX_NAME")) {
+            ps.setString(1, schema);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    TableSnapshot snap = tables.computeIfAbsent(rs.getString(1), k -> new TableSnapshot());
+                    snap.indexes.add(rs.getString(2) + "|nonUnique=" + rs.getInt(3) + "|cols=" + rs.getString(4));
+                }
+            }
+        }
+        return tables;
+    }
+
+    private static final class TableSnapshot {
+        final Map<String, String> columns = new LinkedHashMap<>();
+        final Set<String> indexes = new LinkedHashSet<>();
+    }
+}

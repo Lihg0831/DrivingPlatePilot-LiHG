@@ -47,7 +47,7 @@ class RoleAgentIndexMigrationTest {
     @Test
     void newMysqlVolumeRequiresHistoryThenRagMigrationsAndTheirTables() throws IOException {
         String history = readMigration("V20260729__ai_history_persistence.sql");
-        String rag = readMigration("V20260729__ai_rag_index_state.sql");
+        String rag = readMigration("V20260729.1__ai_rag_index_state.sql");
         String readme = Files.readString(Path.of("..", "README.md"));
 
         assertThat(history)
@@ -58,7 +58,7 @@ class RoleAgentIndexMigrationTest {
                 .contains("CREATE TABLE IF NOT EXISTS `sys_ai_rag_index_state`");
 
         int historyPosition = readme.indexOf("V20260729__ai_history_persistence.sql");
-        int ragPosition = readme.indexOf("V20260729__ai_rag_index_state.sql");
+        int ragPosition = readme.indexOf("V20260729.1__ai_rag_index_state.sql");
         assertThat(readme)
                 .contains("部署到新的 MySQL 数据卷时，必须先按顺序执行以下两个迁移",
                         "缺任一表时，部署尚未完成",

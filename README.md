@@ -185,7 +185,7 @@ RAG 与驾考 Agent 配置：
 首次启用持久化 RAG 状态前，或部署到新的 MySQL 数据卷时，必须先按顺序执行以下两个迁移：
 
 1. `V20260729__ai_history_persistence.sql`：创建 AI 会话、消息和 Agent 运行历史表。
-2. `V20260729__ai_rag_index_state.sql`：创建 RAG 索引状态表。
+2. `V20260729.1__ai_rag_index_state.sql`：创建 RAG 索引状态表。
 
 缺任一表时，部署尚未完成；管理员 AI 治理和 Agent 运行不得把缺表当成空数据，也不得跳过迁移错误。
 
@@ -199,11 +199,11 @@ Get-Content database/migrations/V20260729__ai_history_persistence.sql -Raw |
 再执行 RAG 状态迁移：
 
 ```powershell
-Get-Content database/migrations/V20260729__ai_rag_index_state.sql -Raw |
+Get-Content database/migrations/V20260729.1__ai_rag_index_state.sql -Raw |
   mysql --host=127.0.0.1 --user=root --password jiakao_yidiantong
 ```
 
-该迁移只新增 `sys_ai_rag_index_state` 状态表，不修改题库、业务数据或 Milvus 向量。回滚脚本为 `database/migrations/R20260729__ai_rag_index_state.sql`。
+该迁移只新增 `sys_ai_rag_index_state` 状态表，不修改题库、业务数据或 Milvus 向量。回滚脚本为 `database/migrations/R20260729.1__ai_rag_index_state.sql`。
 
 ### 1. 启动共享向量数据库
 
