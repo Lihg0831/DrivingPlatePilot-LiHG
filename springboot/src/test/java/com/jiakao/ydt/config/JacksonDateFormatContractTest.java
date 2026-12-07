@@ -28,7 +28,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Verifies unified Jackson date-format (yyyy-MM-dd HH:mm:ss) and Asia/Shanghai timezone
  * for both java.util.Date and java.time.LocalDateTime.
  */
-@SpringBootTest(classes = YdtApplication.class, properties = "spring.flyway.enabled=false")
+@SpringBootTest(
+        classes = YdtApplication.class,
+        properties = {
+                "spring.flyway.enabled=false",
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+        }
+)
 class JacksonDateFormatContractTest {
 
     @Autowired

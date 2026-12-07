@@ -59,7 +59,7 @@ public class RoleAgentResultAssembler {
             "school_count", "coach_count",
             "user_count", "enrollment_status", "appointment_status", "exam_status",
             "training_subject", "question_count", "student_without_school",
-            "student_without_coach", "stale_enrollment", "stale_enrollment_total",
+            "student_without_coach", "stale_enrollment", "stale_enrollment_total", "stale_threshold_days",
             "rag_index_status", "ai_degraded",
             "ai_request_status", "报名状态",
             // 2026-09-19（线上 runs 279/283）：服务端自己算出来的**派生聚合**必须留在白名单里。
@@ -140,6 +140,7 @@ public class RoleAgentResultAssembler {
             Map.entry("student_without_coach", "未绑定教练学员"),
             Map.entry("stale_enrollment", "长期未更新报名"),
             Map.entry("stale_enrollment_total", "长期未更新报名总数"),
+            Map.entry("stale_threshold_days", "滞留判定阈值天数"),
             Map.entry("rag_index_status", "知识库索引状态"),
             Map.entry("ai_degraded", "AI 降级"),
             Map.entry("ai_request_status", "AI 请求状态"),
@@ -659,7 +660,7 @@ public class RoleAgentResultAssembler {
     private RoleAgentFactRows.AggregateRow routineFollowUpAnchor(RoleAgentFactBundle facts) {
         RoleAgentFactRows.AggregateRow anchor = null;
         for (RoleAgentFactRows.AggregateRow row : facts.aggregates()) {
-            if (row == null) {
+            if (row == null || "stale_threshold_days".equalsIgnoreCase(normalize(row.category()))) {
                 continue;
             }
             if (anchor == null || row.count() > anchor.count()) {
@@ -1089,7 +1090,7 @@ public class RoleAgentResultAssembler {
         if (safe.isBlank()) {
             return null;
         }
-        if (safe.matches("聚合事实超过安全上限，(?:已截取，)?仅保留前\\d+条。")) {
+        if (safe.matches("聚合事实超过安全上限，(?:已截取，)?仅保留前\\d+条(?:，省略类别：[^\\r\\n]+（共\\d+条）)?。")) {
             return safe;
         }
         return ADMIN_CAVEAT;

@@ -83,9 +83,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         Long userId = Long.valueOf(subject);
         String tokenRole = claims.get("role", String.class);
         Long tokenSchoolId = claimLong(claims.get("schoolId"));
+        int tokenVersion = claimInt(claims.get(JwtUtils.CLAIM_TOKEN_VERSION));
         SysUser current = userMapper.selectById(userId);
         if (current == null || !Objects.equals(current.getStatus(), 1)) {
             throw new IllegalArgumentException("User is missing or disabled");
+        }
+        int currentTokenVersion = current.getTokenVersion() == null ? 0 : current.getTokenVersion();
+        if (tokenVersion != currentTokenVersion) {
+            throw new IllegalArgumentException("JWT token_version is revoked");
         }
         if (!StringUtils.hasText(current.getRoleCode()) || !StringUtils.hasText(tokenRole)
                 || !current.getRoleCode().equalsIgnoreCase(tokenRole)) {
@@ -116,6 +121,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return school == null ? user.getSchoolId() : school.getId();
         }
         return user.getSchoolId();
+    }
+
+    private int claimInt(Object value) {
+        if (value == null) {
+            return 0;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String string && StringUtils.hasText(string)) {
+            return Integer.parseInt(string.trim());
+        }
+        throw new IllegalArgumentException("Invalid tv claim");
     }
 
     private Long claimLong(Object value) {

@@ -477,6 +477,7 @@ public interface RoleAgentFactMapper {
               JOIN biz_mock_exam m ON m.user_id = s.user_id
              WHERE s.school_id = #{schoolId} AND m.subject IN (1, 4)
                AND m.create_time >= #{from} AND m.create_time < CURRENT_TIMESTAMP
+             ORDER BY category, value
              LIMIT 58
             """)
     List<AggregateRow> selectSchoolOperationsPulse(@Param("schoolId") Long schoolId, @Param("from") LocalDateTime from);
@@ -564,6 +565,7 @@ public interface RoleAgentFactMapper {
             + ENROLLMENT_COMPOSITION_AGGREGATE_SQL
             + AI_GOVERNANCE_STATUS_AGGREGATE_SQL
             + AI_GOVERNANCE_DERIVED_AGGREGATE_SQL + """
+             ORDER BY category, value
              LIMIT 65
             """)
     List<AggregateRow> selectPlatformPulse(@Param("from") LocalDateTime from,
@@ -584,6 +586,7 @@ public interface RoleAgentFactMapper {
             SELECT 'stale_enrollment_total' AS category, 'all' AS value, COUNT(*) AS count, CURRENT_TIMESTAMP AS dataAsOf
               FROM biz_enrollment
              WHERE create_time < #{from} AND create_time < CURRENT_TIMESTAMP
+             ORDER BY category, value
              LIMIT 52
             """)
     List<AggregateRow> selectDataQuality(@Param("from") LocalDateTime from);
@@ -606,6 +609,7 @@ public interface RoleAgentFactMapper {
               FROM biz_ai_agent_run
              WHERE """ + " " + AI_RUN_FROZEN_WINDOW_SQL + " " + """
              GROUP BY """ + " " + AI_RUN_AS_OF_STATUS_SQL + " " + """
+             ORDER BY category, value
              LIMIT 51
             """)
     List<AggregateRow> selectAiGovernance(@Param("from") LocalDateTime from,
@@ -742,7 +746,9 @@ public interface RoleAgentFactMapper {
                    COUNT(*) AS count, CURRENT_TIMESTAMP AS dataAsOf
               FROM sys_student
              WHERE create_time >= #{from} AND create_time < CURRENT_TIMESTAMP
-          GROUP BY CASE WHEN school_id IS NULL THEN 'PENDING' ELSE 'ACTIVE' END LIMIT 51
+          GROUP BY CASE WHEN school_id IS NULL THEN 'PENDING' ELSE 'ACTIVE' END
+             ORDER BY category, value
+             LIMIT 51
             """)
     List<AggregateRow> selectAdminOnboarding(@Param("from") LocalDateTime from);
 
@@ -751,6 +757,7 @@ public interface RoleAgentFactMapper {
                    CURRENT_TIMESTAMP AS dataAsOf FROM biz_enrollment
              WHERE create_time >= #{from} AND create_time < CURRENT_TIMESTAMP GROUP BY status
             """ + ENROLLMENT_TOTAL_AGGREGATE_SQL + ENROLLMENT_APPROVAL_AGGREGATE_SQL + """
+             ORDER BY category, value
              LIMIT 54
             """)
     List<AggregateRow> selectAdminEnrollment(@Param("from") LocalDateTime from);
@@ -767,6 +774,7 @@ public interface RoleAgentFactMapper {
              WHERE create_time < #{from} AND create_time < CURRENT_TIMESTAMP
           GROUP BY status
             """ + STALE_ENROLLMENT_TOTAL_AGGREGATE_SQL + """
+             ORDER BY category, value
              LIMIT 52
             """)
     List<AggregateRow> selectAdminDataQuality(@Param("from") LocalDateTime from);
@@ -787,6 +795,7 @@ public interface RoleAgentFactMapper {
              WHERE """ + " " + AI_RUN_FROZEN_WINDOW_SQL + " " + """
              GROUP BY """ + " " + AI_RUN_AS_OF_DEGRADED_SQL + " " + """
             """ + AI_GOVERNANCE_DERIVED_AGGREGATE_SQL + """
+             ORDER BY category, value
              LIMIT 56
             """)
     List<AggregateRow> selectAdminAiGovernance(@Param("from") LocalDateTime from,

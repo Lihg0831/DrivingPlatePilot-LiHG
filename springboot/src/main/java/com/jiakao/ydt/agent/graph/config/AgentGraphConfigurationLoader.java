@@ -47,6 +47,8 @@ public final class AgentGraphConfigurationLoader {
     /** 生产图注册表的 classpath 位置。 */
     public static final String DEFAULT_RESOURCE_PATH = "agent-graphs.yml";
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(AgentGraphConfigurationLoader.class);
     private static final String REGISTRY_NAME = DEFAULT_RESOURCE_PATH;
     private static final String GRAPHS_KEY = "graphs";
 
@@ -105,8 +107,14 @@ public final class AgentGraphConfigurationLoader {
             throw new IllegalStateException(REGISTRY_NAME + " graphs[" + index + "] 必须是 YAML 映射");
         }
         rejectUnknownKeys(map, AgentGraphDefinition.class, "graphs[" + index + "]");
+        Map<String, Object> normalized = normalizeOptionalGuardrailFields(map);
         try {
-            return STRICT_MAPPER.convertValue(node, AgentGraphDefinition.class);
+            AgentGraphDefinition def = STRICT_MAPPER.convertValue(normalized, AgentGraphDefinition.class);
+            if (def.guardrails() != null && def.guardrails().usesLegacyReserve()) {
+                log.warn("图 {} 使用了旧的绝对 finalAuthorReserveMillis 配置，已按预算上限 50% 兼容换算，请迁移至 finalAuthorReserveRatio",
+                        def.graphId());
+            }
+            return def;
         } catch (IllegalArgumentException ex) {
             throw new IllegalStateException(REGISTRY_NAME + " graphs[" + index
                     + "] 绑定失败：角色卡键名必须是 snake_case（system_prompt/output_key/is_final_author），"
@@ -121,6 +129,23 @@ public final class AgentGraphConfigurationLoader {
      * 报错指向错误的键名。这里用 record 自身声明的键名（含 {@code @JsonProperty}）逐层检查，
      * 保证报出来的是用户真正写错的那个键。
      */
+    private static Map<String, Object> normalizeOptionalGuardrailFields(Map<?, ?> rawGraph) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        rawGraph.forEach((k, v) -> copy.put(String.valueOf(k), v));
+        Object guardrailsObj = copy.get("guardrails");
+        if (guardrailsObj instanceof Map<?, ?> rawGuardrails) {
+            Map<String, Object> g = new LinkedHashMap<>();
+            rawGuardrails.forEach((k, v) -> g.put(String.valueOf(k), v));
+            g.putIfAbsent("finalAuthorReserveMillis", null);
+            g.putIfAbsent("finalAuthorReserveRatio", null);
+            g.putIfAbsent("finalAuthorReserveMinMillis", null);
+            g.putIfAbsent("finalAuthorReserveMaxMillis", null);
+            g.putIfAbsent("maxExpertToolRounds", null);
+            copy.put("guardrails", g);
+        }
+        return copy;
+    }
+
     private void rejectUnknownKeys(Map<?, ?> node, Class<?> recordType, String path) {
         Set<String> allowed = declaredKeys(recordType);
         for (Object key : node.keySet()) {

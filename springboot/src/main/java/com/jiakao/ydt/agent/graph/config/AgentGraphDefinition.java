@@ -58,17 +58,75 @@ public record AgentGraphDefinition(
      * {@code ai.agent.graph.max-*} 已经因为"绑定了却没人读"误导过一次（见 README
      * 「三条护栏在哪配」），不再新增第二个配了不生效的地方。</p>
      */
-    public record Guardrails(int maxRounds, int maxLlmCalls, long maxTotalTokens,
-                             long finalAuthorReserveMillis) {
+    public record Guardrails(
+            int maxRounds,
+            int maxLlmCalls,
+            long maxTotalTokens,
+            Long finalAuthorReserveMillis,
+            Double finalAuthorReserveRatio,
+            Long finalAuthorReserveMinMillis,
+            Long finalAuthorReserveMaxMillis,
+            Integer maxExpertToolRounds) {
+
+        public static final int DEFAULT_MAX_EXPERT_TOOL_ROUNDS = 5;
+        public static final long DEFAULT_FINAL_AUTHOR_RESERVE_MIN_MILLIS = 5_000L;
+        public static final long DEFAULT_FINAL_AUTHOR_RESERVE_MAX_MILLIS = 30_000L;
 
         /** 三元组重载：不配预留（等价于没有预留，供嵌入式装配与单测使用）。 */
         public Guardrails(int maxRounds, int maxLlmCalls, long maxTotalTokens) {
-            this(maxRounds, maxLlmCalls, maxTotalTokens, 0L);
+            this(maxRounds, maxLlmCalls, maxTotalTokens, 0L, null, null, null, null);
         }
 
-        /** 生效的预留毫秒数。 */
+        /** 四元组兼容重载：旧的绝对预留毫秒值。 */
+        public Guardrails(int maxRounds, int maxLlmCalls, long maxTotalTokens, long finalAuthorReserveMillis) {
+            this(maxRounds, maxLlmCalls, maxTotalTokens, finalAuthorReserveMillis, null, null, null, null);
+        }
+
+        /** 是否仅配置了旧的绝对 finalAuthorReserveMillis（未配置比例制）。 */
+        public boolean usesLegacyReserve() {
+            return (finalAuthorReserveRatio == null || finalAuthorReserveRatio <= 0.0)
+                    && finalAuthorReserveMillis != null
+                    && finalAuthorReserveMillis > 0L;
+        }
+
+        /** 兼容旧调用点：返回配置的绝对值（未配置时为 0）。 */
         public long finalAuthorReserve() {
-            return finalAuthorReserveMillis;
+            return finalAuthorReserveMillis == null ? 0L : finalAuthorReserveMillis;
+        }
+
+        /**
+         * SPEC-02A FR-2A-05 / §8.2：按运行预算计算有效 final author 预留毫秒数。
+         */
+        public long effectiveFinalAuthorReserveMillis(long budgetMillis) {
+            if (budgetMillis <= 0L) {
+                return 0L;
+            }
+            if (finalAuthorReserveRatio != null && finalAuthorReserveRatio > 0.0) {
+                long raw = Math.round(budgetMillis * finalAuthorReserveRatio);
+                long min = finalAuthorReserveMinMillis != null && finalAuthorReserveMinMillis > 0L
+                        ? finalAuthorReserveMinMillis : DEFAULT_FINAL_AUTHOR_RESERVE_MIN_MILLIS;
+                long max = finalAuthorReserveMaxMillis != null && finalAuthorReserveMaxMillis > 0L
+                        ? finalAuthorReserveMaxMillis : DEFAULT_FINAL_AUTHOR_RESERVE_MAX_MILLIS;
+                long clamped = Math.max(min, Math.min(max, raw));
+                if (clamped >= budgetMillis) {
+                    return Math.max(1_000L, budgetMillis / 4L);
+                }
+                return clamped;
+            }
+            if (finalAuthorReserveMillis != null && finalAuthorReserveMillis > 0L) {
+                long capped = Math.min(finalAuthorReserveMillis, budgetMillis / 2L);
+                if (capped <= 0L || capped >= budgetMillis) {
+                    return 0L;
+                }
+                return capped;
+            }
+            return 0L;
+        }
+
+        /** SPEC-02A FR-2A-06 / §9：单专家 ReAct 工具调用轮次上限。 */
+        public int effectiveMaxExpertToolRounds() {
+            return maxExpertToolRounds != null && maxExpertToolRounds > 0
+                    ? maxExpertToolRounds : DEFAULT_MAX_EXPERT_TOOL_ROUNDS;
         }
     }
 }

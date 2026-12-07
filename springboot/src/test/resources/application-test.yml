@@ -4,6 +4,9 @@ spring:
   flyway:
     enabled: false
 
+jwt:
+  secret: test-only-jwt-secret-key-minimum-32-bytes-0123456789
+
 ai:
   agent:
     model:

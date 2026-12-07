@@ -6,6 +6,7 @@ import com.jiakao.ydt.agent.role.scope.AgentScope;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.mapper.RoleAgentFactMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -56,15 +57,37 @@ public class RoleAgentFactReader {
 
     private final RoleAgentFactMapper mapper;
     private final Clock clock;
+    private final int staleEnrollmentDays;
 
     @Autowired
+    public RoleAgentFactReader(RoleAgentFactMapper mapper,
+                               ObjectProvider<com.jiakao.ydt.config.AiAgentProperties> aiAgentPropertiesProvider) {
+        this(mapper, Clock.system(BUSINESS_ZONE),
+                aiAgentPropertiesProvider == null ? null : aiAgentPropertiesProvider.getIfAvailable());
+    }
+
+    public RoleAgentFactReader(RoleAgentFactMapper mapper,
+                               com.jiakao.ydt.config.AiAgentProperties aiAgentProperties) {
+        this(mapper, Clock.system(BUSINESS_ZONE), aiAgentProperties);
+    }
+
     public RoleAgentFactReader(RoleAgentFactMapper mapper) {
-        this(mapper, Clock.system(BUSINESS_ZONE));
+        this(mapper, Clock.system(BUSINESS_ZONE), null);
     }
 
     public RoleAgentFactReader(RoleAgentFactMapper mapper, Clock clock) {
+        this(mapper, clock, null);
+    }
+
+    public RoleAgentFactReader(RoleAgentFactMapper mapper, Clock clock,
+                               com.jiakao.ydt.config.AiAgentProperties aiAgentProperties) {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.staleEnrollmentDays = aiAgentProperties == null
+                || aiAgentProperties.getRoleAgents() == null
+                || aiAgentProperties.getRoleAgents().getDataQuality() == null
+                ? com.jiakao.ydt.config.AiAgentProperties.RoleAgents.DataQuality.DEFAULT_STALE_ENROLLMENT_DAYS
+                : aiAgentProperties.getRoleAgents().getDataQuality().validatedStaleEnrollmentDays();
     }
 
     public RoleAgentFactBundle read(AgentScope scope, RoleAgentAnalysisType type, int periodDays) {
@@ -112,7 +135,8 @@ public class RoleAgentFactReader {
                     mapper.selectSchoolStudentProgressRisk(scope.schoolId(), from), now);
             case PLATFORM_PULSE -> aggregates(type,
                     mapper.selectPlatformPulse(from, aiRunCutoffAt), now);
-            case DATA_QUALITY_REVIEW -> aggregates(type, mapper.selectDataQuality(from), now);
+            case DATA_QUALITY_REVIEW -> aggregates(type,
+                    withStaleThreshold(mapper.selectDataQuality(now.minusDays(staleEnrollmentDays)), now), now);
             case AI_GOVERNANCE_REVIEW -> aggregates(type,
                     mapper.selectAiGovernance(from, aiRunCutoffAt), now);
         };
@@ -156,7 +180,8 @@ public class RoleAgentFactReader {
                     mapper.selectSchoolCoachLoad(scope.schoolId(), from), now);
             case "ADMIN_ONBOARDING" -> aggregates(type, mapper.selectAdminOnboarding(from), now);
             case "ADMIN_ENROLLMENT" -> aggregates(type, mapper.selectAdminEnrollment(from), now);
-            case "ADMIN_DATA_QUALITY" -> aggregates(type, mapper.selectAdminDataQuality(from), now);
+            case "ADMIN_DATA_QUALITY" -> aggregates(type,
+                    withStaleThreshold(mapper.selectAdminDataQuality(now.minusDays(staleEnrollmentDays)), now), now);
             case "ADMIN_AI_GOVERNANCE" -> aggregates(type,
                     mapper.selectAdminAiGovernance(from, aiRunCutoffAt), now);
             case "COACH_FACTS", "SCHOOL_FACTS", "ADMIN_FACTS" ->
@@ -183,15 +208,22 @@ public class RoleAgentFactReader {
                 bounded.truncated() ? List.of(ROW_LIMIT_CAVEAT) : List.of(), now);
     }
 
+    private List<RoleAgentFactRows.AggregateRow> withStaleThreshold(
+            List<RoleAgentFactRows.AggregateRow> rows, LocalDateTime now) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<RoleAgentFactRows.AggregateRow> enriched = new ArrayList<>(rows.size() + 1);
+        enriched.addAll(rows);
+        enriched.add(new RoleAgentFactRows.AggregateRow(
+                "stale_threshold_days", String.valueOf(staleEnrollmentDays), (long) staleEnrollmentDays, now));
+        return enriched;
+    }
+
     private RoleAgentFactBundle aggregates(RoleAgentAnalysisType type,
                                            List<RoleAgentFactRows.AggregateRow> rows, LocalDateTime now) {
         List<RoleAgentFactRows.AggregateRow> safeRows = rows == null ? List.of() : rows;
-        boolean truncated = safeRows.size() > RoleAgentFactBundle.MAX_AGGREGATE_ROWS;
-        List<RoleAgentFactRows.AggregateRow> bounded = truncated
-                ? List.copyOf(safeRows.subList(0, RoleAgentFactBundle.MAX_AGGREGATE_ROWS)) : List.copyOf(safeRows);
-        return new RoleAgentFactBundle(type, List.of(), List.of(), bounded,
-                truncated ? List.of("聚合事实超过安全上限，仅保留前"
-                        + RoleAgentFactBundle.MAX_AGGREGATE_ROWS + "条。") : List.of(), now);
+        return new RoleAgentFactBundle(type, List.of(), List.of(), safeRows, List.of(), now);
     }
 
     private RoleAgentFactBundle theory(RoleAgentAnalysisType type,

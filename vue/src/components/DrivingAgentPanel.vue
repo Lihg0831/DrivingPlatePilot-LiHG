@@ -60,7 +60,7 @@
     </el-form>
 
     <el-alert
-      v-if="errorMessage"
+      v-if="errorMessage && mainState !== 'failed'"
       class="agent-alert"
       type="error"
       show-icon
@@ -99,7 +99,17 @@
     -->
     <div data-testid="driving-agent-layout" class="agent-layout">
       <div data-testid="driving-agent-main" class="agent-layout-main">
-        <template v-if="result">
+        <section
+          v-if="mainState === 'loading'"
+          data-testid="driving-agent-loading"
+          class="agent-state-card agent-state-card--loading"
+          aria-live="polite"
+        >
+          <h3>正在生成个性化练习建议…</h3>
+          <p>系统正在结合您的模拟考试成绩、错题本和题库依据进行分析，请稍候。</p>
+        </section>
+
+        <template v-else-if="mainState === 'result'">
           <div class="summary-grid">
             <div class="summary-item">
               <span>模拟次数</span>
@@ -181,7 +191,7 @@
               </div>
               <div v-if="orchestration.degraded" class="orchestration-item">
                 <dt>状态</dt>
-                <dd>已降级{{ orchestration.degradedReason ? `：${orchestration.degradedReason}` : '' }}</dd>
+                <dd>已降级{{ formattedDegradedReason ? `：${formattedDegradedReason}` : '' }}</dd>
               </div>
             </dl>
           </section>
@@ -221,24 +231,51 @@
             <span v-else class="muted">本次没有检索到题库依据，建议以错题和模拟成绩为准。</span>
           </div>
     
-          <!-- 折叠的图轨迹：旧历史同步结果没有 trajectory，组件自己落到兼容空态。 -->
-          <div class="trajectory-section">
+          <!-- U4：仅在存在图执行或轨迹事件时渲染图轨迹，未启动图时不误报「图轨迹为空」。 -->
+          <div v-if="showTrajectory" class="trajectory-section">
             <div class="section-title">图轨迹</div>
             <AgentTrajectoryTimeline :trajectory="trajectory" />
           </div>
-    
+
           <el-collapse class="trace-section">
             <el-collapse-item title="查看执行轨迹" name="trace">
               <el-table :data="result.steps || []" size="small">
-                <el-table-column prop="tool" label="步骤" width="180" />
+                <el-table-column label="步骤" width="180">
+                  <template #default="{ row }">{{ formatToolName(row.tool) }}</template>
+                </el-table-column>
                 <el-table-column label="状态" width="100">
-                  <template #default="{ row }">{{ stepStatus(row.status) }}</template>
+                  <template #default="{ row }">{{ formatStepStatus(row.status) }}</template>
                 </el-table-column>
                 <el-table-column prop="error" label="备注" show-overflow-tooltip />
               </el-table>
             </el-collapse-item>
           </el-collapse>
         </template>
+
+        <section
+          v-else-if="mainState === 'failed'"
+          data-testid="driving-agent-failed"
+          class="agent-state-card agent-state-card--failed"
+          role="alert"
+        >
+          <h3>建议生成失败</h3>
+          <p class="failed-reason">{{ failureMessage }}</p>
+          <p class="failed-guidance">
+            下一步建议：请稍后重试，或调整统计范围与练习目标后重新生成；您也可以在右侧历史任务中查看过往练习建议。
+          </p>
+          <div class="failed-actions">
+            <el-button
+              data-testid="driving-agent-retry"
+              type="primary"
+              :icon="Refresh"
+              :disabled="entrancesLocked"
+              @click="retryRun"
+            >
+              重新生成
+            </el-button>
+          </div>
+        </section>
+
         <el-empty v-else description="提交练习目标后生成个性化建议" :image-size="76" />
       </div>
       <aside data-testid="driving-agent-side" class="agent-layout-side">
@@ -246,6 +283,7 @@
           agent-type="STUDENT_DRIVING"
           :refresh-key="historyRefreshKey"
           @select="restoreHistoryResult"
+          @select-failed="showHistoryFailure"
           @retry="retryRun"
         />
       </aside>
@@ -261,7 +299,14 @@ import AgentDelivery from '@/components/ai/AgentDelivery.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import AgentTrajectoryTimeline from '@/components/ai/AgentTrajectoryTimeline.vue'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
-import { formatFinalAuthor, formatGraphId, formatGuardrailKind } from '@/utils/labelMaps'
+import {
+  formatDegradedReason,
+  formatFinalAuthor,
+  formatGraphId,
+  formatGuardrailKind,
+  formatStepStatus,
+  formatToolName,
+} from '@/utils/labelMaps'
 
 const form = reactive({
   subject: 1,
@@ -272,6 +317,7 @@ const form = reactive({
 
 const historyRefreshKey = ref(0)
 const historyResult = ref(null)
+const historyFailure = ref('')
 
 const session = useAgentRunSession({
   agentType: STUDENT_DRIVING_AGENT_TYPE,
@@ -299,15 +345,31 @@ watch(
   (payload) => {
     if (payload === undefined) return
     historyResult.value = null
+    historyFailure.value = ''
     shownResult.value = payload
   },
   { immediate: true },
 )
 const result = computed(() => historyResult.value || shownResult.value)
+const failureMessage = computed(() => historyFailure.value || errorMessage.value || '')
+const mainState = computed(() => {
+  if (isActive.value) return 'loading'
+  if (result.value) return 'result'
+  if (failureMessage.value) return 'failed'
+  return 'idle'
+})
 
 const deliveryText = computed(() => (typeof result.value?.delivery === 'string' ? result.value.delivery : ''))
 const orchestration = computed(() => result.value?.orchestration || null)
+const formattedDegradedReason = computed(() => formatDegradedReason(orchestration.value?.degradedReason))
 const trajectory = computed(() => (Array.isArray(result.value?.trajectory) ? result.value.trajectory : []))
+const showTrajectory = computed(() => {
+  if (trajectory.value.length > 0) return true
+  const orch = orchestration.value
+  if (!orch) return Boolean(result.value?.graphId)
+  const zeroGraph = orch.turns === 0 && (orch.llmCallCount === 0 || orch.llmCallCount === undefined)
+  return !zeroGraph && Boolean(orch.graphId || orch.turns > 0 || orch.llmCallCount > 0)
+})
 
 /** 学生请求的公开字段集固定为四项：身份、工具与重试字段一律由服务端推导。 */
 function buildPayload() {
@@ -333,6 +395,7 @@ function buildPayload() {
 async function generateAsync() {
   if (entrancesLocked.value) return
   historyResult.value = null
+  historyFailure.value = ''
   try {
     await session.submitAsync(buildPayload())
   } catch {
@@ -344,6 +407,7 @@ async function generateAsync() {
 async function retryRun() {
   if (entrancesLocked.value) return
   historyResult.value = null
+  historyFailure.value = ''
   try {
     await session.retry(buildPayload())
   } catch {
@@ -354,7 +418,16 @@ async function retryRun() {
 /** 历史行选中：直接展示详情载荷（含图字段），不触发任何提交。 */
 function restoreHistoryResult(historyPayload) {
   if (session.isActive.value) return
+  historyFailure.value = ''
   historyResult.value = historyPayload || null
+}
+
+/** 历史失败行选中（无载荷）：在主列切到显式失败态并给出重试入口。 */
+function showHistoryFailure(detail) {
+  if (session.isActive.value) return
+  historyResult.value = null
+  shownResult.value = null
+  historyFailure.value = detail?.errorMessage || '历史任务执行失败'
 }
 
 onMounted(() => {
@@ -369,16 +442,6 @@ function score(value) {
 function percent(value) {
   const formatted = score(value)
   return formatted === '—' ? formatted : `${formatted}%`
-}
-
-function stepStatus(value) {
-  return {
-    PLANNED: '已计划',
-    RUNNING: '执行中',
-    SUCCEEDED: '成功',
-    FAILED: '失败',
-    SKIPPED: '跳过',
-  }[value] || value || '—'
 }
 </script>
 
@@ -462,6 +525,40 @@ function stepStatus(value) {
 .agent-layout-main,
 .agent-layout-side {
   min-width: 0;
+}
+
+.agent-state-card {
+  padding: 20px;
+  border: 1px solid var(--ydt-border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.agent-state-card h3 {
+  margin: 0;
+  color: var(--ydt-text);
+  font-size: 16px;
+}
+
+.agent-state-card p {
+  margin: 8px 0 0;
+  color: var(--ydt-text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.agent-state-card--failed {
+  border-color: #f3c6c6;
+  background: #fff7f7;
+}
+
+.failed-reason {
+  color: #a43737 !important;
+  font-weight: 500;
+}
+
+.failed-actions {
+  margin-top: 14px;
 }
 
 .summary-grid {

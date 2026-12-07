@@ -101,6 +101,7 @@ public class AgentGraphAsyncExecutor {
 
     private final AgentGraphExecutionService executionService;
     private final ThreadPoolExecutor workers;
+    private final AgentAsyncSubmitDeduplicator deduplicator;
 
     /** 总容量 = 工作线程数 + 排队任务数；准入令牌是该界的唯一实现。 */
     private final Semaphore capacity;
@@ -115,8 +116,14 @@ public class AgentGraphAsyncExecutor {
 
     @Autowired
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
+                                   AiAgentProperties properties,
+                                   @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator) {
+        this(executionService, sizingOf(properties), null, deduplicator);
+    }
+
+    public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties) {
-        this(executionService, sizingOf(properties), null);
+        this(executionService, sizingOf(properties), null, null);
     }
 
     /**
@@ -136,12 +143,14 @@ public class AgentGraphAsyncExecutor {
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService, int workerCount,
                                    int queueCapacity, ThreadPoolExecutor workers) {
         this(executionService, new ExecutorSizing(workerCount, queueCapacity),
-                Objects.requireNonNull(workers, "workers"));
+                Objects.requireNonNull(workers, "workers"), null);
     }
 
     private AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
-                                    ExecutorSizing sizing, ThreadPoolExecutor pool) {
+                                    ExecutorSizing sizing, ThreadPoolExecutor pool,
+                                    AgentAsyncSubmitDeduplicator deduplicator) {
         this.executionService = Objects.requireNonNull(executionService, "executionService");
+        this.deduplicator = deduplicator;
         this.workerCount = sizing.workers();
         this.queueCapacity = sizing.queueCapacity();
         this.capacity = new Semaphore(sizing.totalCapacity());
@@ -199,6 +208,14 @@ public class AgentGraphAsyncExecutor {
         if (closing.get()) {
             throw new AgentSubmissionException();
         }
+        // SPEC-02A FR-2A-10：短窗去重（同用户同角色同指纹且仍在 RUNNING 时直接返回已有 runId，不重复建行）
+        if (deduplicator != null) {
+            var existing = deduplicator.findRunningDuplicate(
+                    user, request, runId -> executionService.isRunning(user, runId));
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         // 第 1 步：先占容量。拿不到就是队列满，此时还没有任何运行记录。
         if (!capacity.tryAcquire()) {
             throw new AgentQueueFullException();
@@ -232,7 +249,11 @@ public class AgentGraphAsyncExecutor {
             failNeverExecuted(task);
             throw fatal;
         }
-        return prepared.submission();
+        AgentAsyncSubmission submission = prepared.submission();
+        if (deduplicator != null) {
+            deduplicator.recordRunning(user, prepared.request(), submission.runId(), submission.graphId());
+        }
+        return submission;
     }
 
     /**

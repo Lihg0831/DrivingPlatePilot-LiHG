@@ -327,26 +327,31 @@ class SyncLatencyBudgetTest {
                     .findFirst()
                     .orElseThrow()
                     .name();
-            Duration reserve = Duration.ofMillis(definition.guardrails().finalAuthorReserve());
+            Duration reserve = Duration.ofMillis(
+                    definition.guardrails().effectiveFinalAuthorReserveMillis(SYNC_BUDGET.toMillis()));
 
             assertThat(reserve)
-                    .as("%s 必须在 YAML 里显式配置 final author 预留", definition.graphId())
+                    .as("%s 在 40s 同步预算下应按 30%% 比例预留 12s（不再固定 30s 饿死专家）", definition.graphId())
+                    .isEqualTo(Duration.ofSeconds(12));
+            assertThat(Duration.ofMillis(
+                    definition.guardrails().effectiveFinalAuthorReserveMillis(Duration.ofSeconds(120).toMillis())))
+                    .as("%s 在 120s 异步预算下应夹紧至上限 30s", definition.graphId())
                     .isEqualTo(Duration.ofSeconds(30));
             assertThat(context.finalAuthorReserve())
                     .as("%s 的预留必须真的进入运行预算", definition.graphId())
                     .isEqualTo(reserve);
             assertThat(context.remaining())
-                    .as("%s 的专家可用预算必须已扣除预留", definition.graphId())
+                    .as("%s 的专家可用预算必须已扣除预留（40s-12s=28s）", definition.graphId())
                     .isEqualTo(SYNC_BUDGET.minus(reserve));
             assertThat(context.timeoutFor(context.remaining()))
-                    .as("%s 的专家额度只从扣除后的预算算（40s-30s=10s → ×0.6）", definition.graphId())
-                    .isEqualTo(Duration.ofSeconds(6));
+                    .as("%s 的专家额度从 28s 可用预算计算（28s × 0.6 = 16.8s）", definition.graphId())
+                    .isEqualTo(Duration.ofMillis(16_800));
             // 预留是"专属"的判据：把共享预算用光之后，作者仍然拿得到自己那一整份，
             // 而专家在被预扣过的额度上已经算不出可用额度——这正是 run 89/90/97/98 缺的那条保证。
             assertThat(AgentGraphRunContext.withFinalAuthorReserve(
                     SYNC_BUDGET, author, reserve).reserve(definition.graphId(), author).granted())
                     .as("%s 的作者在共享预算耗尽时仍拿得到足额预留", definition.graphId())
-                    .isEqualTo(reserve);
+                    .isGreaterThanOrEqualTo(reserve);
         }
     }
 

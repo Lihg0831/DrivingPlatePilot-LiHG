@@ -267,7 +267,7 @@ public record RoleAgentAnalysisResponse(
         if (!RoleAgentType.ADMIN_GOVERNANCE.agentType().equals(agentType)) {
             return safe;
         }
-        if (safe.matches("聚合事实超过安全上限，(?:已截取，)?仅保留前\\d+条。")) {
+        if (safe.matches("聚合事实超过安全上限，(?:已截取，)?仅保留前\\d+条(?:，省略类别：[^\\r\\n]+（共\\d+条）)?。")) {
             return safe;
         }
         return "管理员结果仅保留平台聚合事实，不含个人明细。";

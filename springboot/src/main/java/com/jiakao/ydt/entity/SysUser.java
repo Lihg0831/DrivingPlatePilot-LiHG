@@ -24,6 +24,8 @@ public class SysUser {
     private String roleCode;
     private Long schoolId;
     private Integer status;
+    /** JWT 用户级吊销版本号（SPEC-02A FR-2A-11）。 */
+    private Integer tokenVersion;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

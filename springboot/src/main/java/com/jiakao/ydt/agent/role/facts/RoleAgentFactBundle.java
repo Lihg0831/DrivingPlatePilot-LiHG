@@ -33,9 +33,10 @@ public record RoleAgentFactBundle(
                 List.copyOf(coachLoads == null ? List.of() : coachLoads);
         List<RoleAgentFactRows.AggregateRow> rawAggregates =
                 List.copyOf(aggregates == null ? List.of() : aggregates);
-        boolean aggregateTruncated = rawAggregates.size() > MAX_AGGREGATE_ROWS;
-        aggregates = aggregateTruncated
-                ? List.copyOf(rawAggregates.subList(0, MAX_AGGREGATE_ROWS)) : rawAggregates;
+        RoleAgentAggregateNormalizer.Result normalizedAggregates =
+                RoleAgentAggregateNormalizer.normalize(rawAggregates, MAX_AGGREGATE_ROWS);
+        boolean aggregateTruncated = normalizedAggregates.truncated();
+        aggregates = normalizedAggregates.rows();
         List<RoleAgentFactRows.TheoryPracticeRow> rawTheoryPractice =
                 List.copyOf(theoryPractice == null ? List.of() : theoryPractice);
         List<RoleAgentFactRows.CoachReviewRow> rawCoachReviews =
@@ -66,7 +67,7 @@ public record RoleAgentFactBundle(
         }
         if (aggregateTruncated) {
             List<String> withLimitCaveat = new ArrayList<>(caveats);
-            withLimitCaveat.add("聚合事实超过安全上限，已截取，仅保留前" + MAX_AGGREGATE_ROWS + "条。");
+            withLimitCaveat.add(RoleAgentFactRows.bound(normalizedAggregates.truncationCaveat(), 256));
             caveats = List.copyOf(withLimitCaveat);
         }
     }

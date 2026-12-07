@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * SPEC-02B T2B-1 / T2B-2 real MySQL 8 Flyway verification:
- * 1) Empty database full chain (V20260101 baseline -> V20261124 latest), including DELIMITER stored procedures;
+ * 1) Empty database full chain (V20260101 baseline -> V20261207 latest), including DELIMITER stored procedures;
  * 2) Schema drift check against existing local database (jiakao_yidiantong);
  * 3) Existing database baseline at latest version without re-running baseline/history;
  * 4) Checksum / bad SQL failure path fails fast with FlywayException.
@@ -66,8 +66,8 @@ class FlywayMySqlIntegrationTest {
 
             MigrateResult result = flyway.migrate();
             assertThat(result.success).isTrue();
-            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(11);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261124");
+            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(12);
+            assertThat(result.targetSchemaVersion).isEqualTo("20261207");
 
             // Confirm baseline did not import data rows (except singleton sys_ai_rag_index_state)
             try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
@@ -134,7 +134,7 @@ class FlywayMySqlIntegrationTest {
         }
 
         try {
-            // Simulate existing DB already at 20261124 without flyway_schema_history
+            // Simulate existing DB already at 20261207 without flyway_schema_history
             Flyway seed = Flyway.configure()
                     .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
                     .locations("classpath:db/migration")
@@ -145,7 +145,7 @@ class FlywayMySqlIntegrationTest {
                 st.execute("DROP TABLE flyway_schema_history");
             }
 
-            // Copy all V migrations + add a simulated newer V20261207 migration
+            // Copy all V migrations + add a simulated newer V20261208 migration
             Path migrationsDir = Path.of("..", "database", "migrations");
             try (var stream = Files.list(migrationsDir)) {
                 for (Path p : stream.toList()) {
@@ -155,13 +155,13 @@ class FlywayMySqlIntegrationTest {
                     }
                 }
             }
-            Files.writeString(tempDir.resolve("V20261207__simulated_followup.sql"),
+            Files.writeString(tempDir.resolve("V20261208__simulated_followup.sql"),
                     "CREATE TABLE `tmp_flyway_followup_check` (`id` bigint NOT NULL PRIMARY KEY) ENGINE=InnoDB;\n");
 
             Flyway existingFlyway = Flyway.configure()
                     .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
                     .locations("filesystem:" + tempDir.toAbsolutePath())
-                    .baselineVersion("20261124")
+                    .baselineVersion("20261207")
                     .baselineOnMigrate(false)
                     .validateOnMigrate(true)
                     .cleanDisabled(true)
@@ -171,10 +171,10 @@ class FlywayMySqlIntegrationTest {
             MigrateResult result = existingFlyway.migrate();
             assertThat(result.success).isTrue();
             assertThat(result.migrationsExecuted).isEqualTo(1);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261207");
+            assertThat(result.targetSchemaVersion).isEqualTo("20261208");
 
             MigrationInfo[] applied = existingFlyway.info().applied();
-            assertThat(applied).hasSize(2); // Baseline 20261124 + V20261207
+            assertThat(applied).hasSize(2); // Baseline 20261207 + V20261208
         } finally {
             try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
                  Statement st = admin.createStatement()) {

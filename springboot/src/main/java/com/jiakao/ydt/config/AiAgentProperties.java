@@ -30,6 +30,7 @@ public class AiAgentProperties {
         private boolean coachEnabled = false;
         private boolean schoolEnabled = false;
         private boolean adminEnabled = false;
+        private DataQuality dataQuality = new DataQuality();
 
         public boolean enabledFor(RoleAgentType roleAgentType) {
             if (!enabled || roleAgentType == null) {
@@ -40,6 +41,26 @@ public class AiAgentProperties {
                 case SCHOOL_OPERATION -> schoolEnabled;
                 case ADMIN_GOVERNANCE -> adminEnabled;
             };
+        }
+
+        @Getter
+        @Setter
+        public static class DataQuality {
+            public static final int DEFAULT_STALE_ENROLLMENT_DAYS = 90;
+            public static final int MIN_STALE_ENROLLMENT_DAYS = 1;
+            public static final int MAX_STALE_ENROLLMENT_DAYS = 3650;
+
+            private int staleEnrollmentDays = DEFAULT_STALE_ENROLLMENT_DAYS;
+
+            public int validatedStaleEnrollmentDays() {
+                if (staleEnrollmentDays < MIN_STALE_ENROLLMENT_DAYS
+                        || staleEnrollmentDays > MAX_STALE_ENROLLMENT_DAYS) {
+                    throw new IllegalArgumentException(
+                            "staleEnrollmentDays 必须在 " + MIN_STALE_ENROLLMENT_DAYS
+                                    + " 到 " + MAX_STALE_ENROLLMENT_DAYS + " 天之间");
+                }
+                return staleEnrollmentDays;
+            }
         }
     }
 

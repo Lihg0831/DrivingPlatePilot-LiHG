@@ -19,6 +19,8 @@ public class DrivingAgentResponse {
     private Long runId;
     private Integer subject;
     private String advice;
+    /** SPEC-02A FR-2A-08 / §11：显式标识 advice 未做 160 码点有损截断。 */
+    private boolean adviceTruncated = false;
     /**
      * 图链路的完整交付物（安全 Markdown，来自 final author 的 output key，经事实门禁清洗）。
      *

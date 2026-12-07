@@ -1,230 +1,319 @@
 <template>
   <section class="role-agent-result" aria-live="polite">
     <!--
-      顺序是本任务的合同：先完整安全交付物，再旧结构化字段（范围/情境/摘要/优先级），
-      然后 facts/coverage、sources、orchestration，最后是折叠的图轨迹。
-      旧历史行没有 delivery/orchestration/trajectory 时，两个子组件各自落到兼容空态。
+      U4：NO_DATA 收口为单一空态组件，展示范围、去重后的空态说明、覆盖 0 行与下一步提示，
+      不重复渲染交付物空态 / 当前状态 / 摘要 / 优先级，也不在未启动图时渲染图轨迹。
     -->
-    <section class="result-section delivery-section">
-      <AgentDelivery :delivery="deliveryText" title="交付物" />
-    </section>
-
-    <section data-testid="role-agent-scope" class="result-section result-scope">
-      <div>
-        <span class="section-label">分析范围</span>
-        <strong>{{ result.scopeLabel || '当前身份允许的数据范围' }}</strong>
-      </div>
-      <time v-if="result.generatedAt" :datetime="String(result.generatedAt)">
-        数据时间 {{ formatDateTime(result.generatedAt) }}
-      </time>
-    </section>
-
-    <section v-if="situation" data-testid="role-agent-situation" class="result-section situation-section">
-      <div class="situation-head">
+    <template v-if="isNoData">
+      <section data-testid="role-agent-scope" class="result-section result-scope">
         <div>
-          <span class="section-label">当前状态</span>
-          <h3 class="situation-headline">{{ situation.headline || '当前状态' }}</h3>
+          <span class="section-label">分析范围</span>
+          <strong>{{ result.scopeLabel || '当前身份允许的数据范围' }}</strong>
         </div>
-        <span
-          class="situation-status"
-          :class="`situation-status--${situationStatus.toLowerCase()}`"
-          :aria-label="`状态：${situationStatusLabel}`"
-        >{{ situationStatusLabel }}</span>
-      </div>
-      <p v-if="situation.detail" class="situation-detail">{{ situation.detail }}</p>
-      <div v-if="situationSignals.length" class="situation-block">
-        <span class="situation-label">主要信号</span>
-        <ul class="plain-list situation-signals">
-          <li v-for="(signal, index) in situationSignals" :key="`situation-signal-${index}`">{{ signal }}</li>
-        </ul>
-      </div>
-      <div v-if="showSituationActions" data-testid="role-agent-actions" class="situation-block">
-        <span class="situation-label">下一步人工处理</span>
-        <ul class="plain-list situation-actions">
-          <li v-for="(action, index) in situationActions" :key="`situation-action-${index}`">{{ action }}</li>
-        </ul>
-      </div>
-    </section>
+        <time v-if="result.generatedAt" :datetime="String(result.generatedAt)">
+          数据时间 {{ formatDateTime(result.generatedAt) }}
+        </time>
+      </section>
 
-    <section data-testid="role-agent-summary" class="result-section">
-      <h3>结论摘要</h3>
-      <p>{{ result.summary || '暂无结论摘要' }}</p>
-      <el-tag v-if="result.resultState" effect="plain" size="small">{{ stateLabel(result.resultState) }}</el-tag>
-    </section>
-
-    <section v-if="priorities.length" data-testid="role-agent-priorities" class="result-section">
-      <h3>优先级项</h3>
-      <div class="priority-scroll">
-        <article v-for="(item, index) in priorities" :key="`${item.displayName || item.name || 'priority'}-${index}`" class="priority-item">
-          <div class="priority-head">
-            <strong>{{ item.displayName || item.name || `优先项 ${index + 1}` }}</strong>
-            <!-- 优先级等级是契约枚举（HIGH/MEDIUM/LOW），展示层经字典说「高/中/常规」；空值不渲染标签。 -->
-            <el-tag v-if="item.priority" effect="plain" size="small">{{ formatPriorityLevel(item.priority) }}</el-tag>
+      <section data-testid="role-agent-no-data" class="result-section empty-state no-data-panel">
+        <el-empty :description="noDataHeadline" :image-size="72" />
+        <p v-if="noDataDetail" class="no-data-detail">{{ noDataDetail }}</p>
+        <div data-testid="role-agent-coverage" class="no-data-coverage">
+          <div class="section-heading-row">
+            <span class="situation-label">数据覆盖</span>
+            <time v-if="coverageDataAsOf" class="section-meta">数据截至 {{ formatDateTime(coverageDataAsOf) }}</time>
           </div>
-          <ul v-if="evidenceFor(item).length" class="evidence-list">
-            <li v-for="(evidence, evidenceIndex) in evidenceFor(item)" :key="`${evidence}-${evidenceIndex}`">{{ evidence }}</li>
+          <p class="no-data-coverage-summary">覆盖 0 行（当前分析范围内暂无可汇总的业务事实）</p>
+          <div v-if="coverageItems.length" class="coverage-grid">
+            <div v-for="item in coverageItems" :key="item.key" class="coverage-item">
+              <span>{{ item.label }} {{ item.value }} 行</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="noDataActions.length" data-testid="role-agent-actions" class="no-data-actions">
+          <span class="situation-label">下一步建议</span>
+          <ul class="plain-list">
+            <li v-for="(action, index) in noDataActions" :key="`no-data-action-${index}`">{{ action }}</li>
           </ul>
-          <p v-else-if="item.basis || item.evidence">{{ item.basis || item.evidence }}</p>
-          <div class="priority-foot">
-            <time v-if="item.dataAsOf || item.dataTime">数据截至 {{ formatDateTime(item.dataAsOf || item.dataTime) }}</time>
-            <span v-if="item.recommendation || item.suggestion">建议：{{ item.recommendation || item.suggestion }}</span>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section v-if="showFacts" data-testid="role-agent-facts" class="result-section facts-section">
-      <div class="section-heading-row">
-        <h3>事实依据</h3>
-      </div>
-      <div v-if="factGroups.length" class="fact-scroll">
-        <section v-for="group in factGroups" :key="group.label" class="fact-group">
-          <h4>{{ group.label }}</h4>
-          <ul class="fact-list">
-            <li v-for="(item, index) in group.items" :key="`${group.label}-${item.title}-${index}`" class="fact-item">
-              <strong>{{ item.title }}</strong>
-              <span>{{ item.detail }}</span>
-            </li>
-          </ul>
-        </section>
-      </div>
-      <p v-else class="facts-empty">本次没有可展示的业务事实。</p>
-      <div v-if="hasCoverage" data-testid="role-agent-coverage" class="coverage-block">
-        <div class="section-heading-row">
-          <span class="situation-label">覆盖范围</span>
-          <time v-if="coverageDataAsOf" class="section-meta">数据截至 {{ formatDateTime(coverageDataAsOf) }}</time>
         </div>
-        <div class="coverage-grid">
-          <div v-for="item in coverageItems" :key="item.key" class="coverage-item">
-            <span>{{ item.label }} {{ item.value }} 行</span>
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <section v-if="showActionSection" data-testid="role-agent-recommendations" class="result-section">
-      <h3>{{ topLevelActions.length ? '下一步行动' : '建议你先做' }}</h3>
-      <div data-testid="role-agent-actions">
-        <ul class="plain-list">
-          <li v-for="(item, index) in actionItems" :key="`action-${index}`">
-            <span v-if="item.priority" class="recommendation-priority">{{ formatPriorityLevel(item.priority) }}</span>
-            {{ item.text }}
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section v-if="warningItems.length" data-testid="role-agent-warnings" class="result-section warning-section">
-      <h3>数据告警</h3>
-      <ul class="plain-list">
-        <li v-for="(warning, index) in warningItems" :key="`warning-${index}`">{{ warning }}</li>
-      </ul>
-    </section>
-
-    <section v-if="showCaveats" data-testid="role-agent-caveats" class="result-section caveat-section">
-      <h3>数据不足 / 降级说明</h3>
-      <ul class="plain-list">
-        <li v-for="(caveat, index) in caveatItems" :key="`caveat-${index}`">{{ caveat }}</li>
-        <li v-for="(caveat, index) in degradationItems" :key="`degradation-${index}`">{{ caveat }}</li>
-      </ul>
-    </section>
-
-    <section v-if="sources.length" data-testid="role-agent-sources" class="result-section">
-      <details>
-        <summary>RAG 证据</summary>
-        <ul class="source-list">
-          <li v-for="(source, index) in sources" :key="source.id || `${source.title || source.chapter || 'source'}-${index}`">
-            <strong>{{ source.title || source.chapter || `来源 ${index + 1}` }}</strong>
-            <span v-if="source.snippet || source.text">{{ source.snippet || source.text }}</span>
-            <small v-if="source.score !== undefined">相关度 {{ Number(source.score).toFixed(2) }}</small>
-          </li>
-        </ul>
-      </details>
-    </section>
+      <section v-if="showTrajectory" class="result-section trajectory-section">
+        <AgentTrajectoryTimeline :trajectory="trajectory" />
+      </section>
+    </template>
 
     <!--
-      编排摘要：图身份、轮次/模型调用/token、final author 与护栏降级原因（旧行没有就整段不渲染）。
-      graphId / finalAuthor / guardrailTripped 都是稳定的 API 契约值，经 @/utils/labelMaps 的字典
-      显示成中文（用户 2026-09-20：图编排摘要里的英文字段一律口语化）。标识符值（graphId / finalAuthor）
-      未命中时保留英文兜底；护栏分类值相反：未识别一律说「未识别的运行失败」，见 formatGuardrailKind。
+      非 NO_DATA 顺序合同：先完整安全交付物（唯一权威结论），再范围 / 情境 / 快速导航与概览，
+      接着始终渲染优先级项（空时显式提示）、事实依据、行动、告警/降级、证据、编排摘要，
+      最后仅在存在图执行或轨迹事件时渲染图轨迹。
     -->
-    <section v-if="orchestration" data-testid="role-agent-orchestration" class="result-section orchestration-section">
-      <h3>图编排摘要</h3>
-      <dl class="orchestration-grid">
-        <div v-if="orchestration.graphId" class="orchestration-item">
-          <dt>图</dt>
-          <dd>{{ formatGraphId(orchestration.graphId) }}</dd>
-        </div>
-        <div v-if="orchestration.finalAuthor" class="orchestration-item">
-          <dt>终稿节点</dt>
-          <dd>{{ formatFinalAuthor(orchestration.finalAuthor) }}</dd>
-        </div>
-        <div class="orchestration-item">
-          <dt>轮次</dt>
-          <dd>{{ orchestration.turns ?? '—' }}</dd>
-        </div>
-        <div class="orchestration-item">
-          <dt>模型调用</dt>
-          <dd>{{ orchestration.llmCallCount ?? '—' }}</dd>
-        </div>
-        <div class="orchestration-item">
-          <dt>Token</dt>
-          <dd>{{ orchestration.totalTokens ?? '—' }}</dd>
-        </div>
-        <div v-if="orchestration.guardrailTripped" class="orchestration-item">
-          <dt>护栏</dt>
-          <dd>{{ formatGuardrailKind(orchestration.guardrailTripped) }}</dd>
-        </div>
-        <div v-if="orchestration.degraded" class="orchestration-item">
-          <dt>状态</dt>
-          <dd>已降级{{ orchestration.degradedReason ? `：${orchestration.degradedReason}` : '' }}</dd>
-        </div>
-      </dl>
-    </section>
+    <template v-else>
+      <section ref="deliverySectionRef" class="result-section delivery-section">
+        <AgentDelivery :delivery="deliveryText" title="交付物" />
+      </section>
 
-    <section class="result-section trajectory-section">
-      <AgentTrajectoryTimeline :trajectory="trajectory" />
-    </section>
+      <section data-testid="role-agent-scope" class="result-section result-scope">
+        <div>
+          <span class="section-label">分析范围</span>
+          <strong>{{ result.scopeLabel || '当前身份允许的数据范围' }}</strong>
+        </div>
+        <time v-if="result.generatedAt" :datetime="String(result.generatedAt)">
+          数据时间 {{ formatDateTime(result.generatedAt) }}
+        </time>
+      </section>
 
-    <section v-if="steps.length" data-testid="role-agent-trace" class="result-section">
-      <details>
-        <summary>Tool 轨迹</summary>
-        <ol class="trace-list">
-          <li v-for="(step, index) in steps" :key="`${step.tool || step.name || 'step'}-${index}`">
-            <span>{{ step.tool || step.name || `步骤 ${index + 1}` }}</span>
-            <small>{{ step.status || '已执行' }}</small>
-          </li>
-        </ol>
-      </details>
-    </section>
+      <section v-if="situation" ref="situationSectionRef" data-testid="role-agent-situation" class="result-section situation-section">
+        <div class="situation-head">
+          <div>
+            <span class="section-label">当前状态</span>
+            <h3 class="situation-headline">{{ situation.headline || '当前状态' }}</h3>
+          </div>
+          <span
+            class="situation-status"
+            :class="`situation-status--${situationStatus.toLowerCase()}`"
+            :aria-label="`状态：${situationStatusLabel}`"
+          >{{ situationStatusLabel }}</span>
+        </div>
+        <p v-if="situation.detail" class="situation-detail">{{ situation.detail }}</p>
+        <div v-if="situationSignals.length" class="situation-block">
+          <span class="situation-label">主要信号</span>
+          <ul class="plain-list situation-signals">
+            <li v-for="(signal, index) in situationSignals" :key="`situation-signal-${index}`">{{ signal }}</li>
+          </ul>
+        </div>
+        <div v-if="showSituationActions" data-testid="role-agent-actions" class="situation-block">
+          <span class="situation-label">下一步人工处理</span>
+          <ul class="plain-list situation-actions">
+            <li v-for="(action, index) in situationActions" :key="`situation-action-${index}`">{{ action }}</li>
+          </ul>
+        </div>
+      </section>
 
-    <section v-if="isNoData" data-testid="role-agent-no-data" class="empty-state">
-      <el-empty description="当前范围暂无可分析数据" :image-size="72" />
-    </section>
+      <!--
+        U2：AgentDelivery 为唯一权威结论；摘要区转为「快速导航与概览」，仅展示范围元信息与分区跳转，
+        有交付物时绝不重复输出 result.summary；仅对没有 delivery 的旧历史行保留摘要文本兼容。
+      -->
+      <section data-testid="role-agent-summary" class="result-section summary-overview-section">
+        <div class="section-heading-row">
+          <h3>快速导航与概览</h3>
+          <el-tag v-if="result.resultState" effect="plain" size="small">{{ stateLabel(result.resultState) }}</el-tag>
+        </div>
+        <div class="summary-meta">
+          <span>范围：{{ result.scopeLabel || '当前身份允许的数据范围' }}</span>
+          <span v-if="totalCoveredRows !== null">覆盖事实 {{ totalCoveredRows }} 行</span>
+          <time v-if="coverageDataAsOf || result.generatedAt" :datetime="String(coverageDataAsOf || result.generatedAt)">
+            更新于 {{ formatDateTime(coverageDataAsOf || result.generatedAt) }}
+          </time>
+        </div>
+        <nav
+          v-if="quickNavItems.length"
+          data-testid="role-agent-quick-nav"
+          class="quick-nav"
+          aria-label="报告分区快速导航"
+        >
+          <button
+            v-for="item in quickNavItems"
+            :key="item.key"
+            type="button"
+            class="quick-nav-item"
+            @click="scrollToSection(item.key)"
+          >
+            {{ item.label }}
+          </button>
+        </nav>
+        <p v-if="!hasDelivery && legacySummaryText" data-testid="role-agent-legacy-summary" class="legacy-summary">
+          {{ legacySummaryText }}
+        </p>
+      </section>
+
+      <!-- U3：优先级项区块始终渲染，为空时显式展示「暂无需要跟进的事项」，绝不静默消失。 -->
+      <section ref="prioritiesSectionRef" data-testid="role-agent-priorities" class="result-section">
+        <h3>优先级项</h3>
+        <div v-if="priorities.length" class="priority-list">
+          <article v-for="(item, index) in priorities" :key="`${item.displayName || item.name || 'priority'}-${index}`" class="priority-item">
+            <div class="priority-head">
+              <strong>{{ item.displayName || item.name || `优先项 ${index + 1}` }}</strong>
+              <!-- 优先级等级是契约枚举（HIGH/MEDIUM/LOW），展示层经字典说「高/中/常规」；空值不渲染标签。 -->
+              <el-tag v-if="item.priority" effect="plain" size="small">{{ formatPriorityLevel(item.priority) }}</el-tag>
+            </div>
+            <ul v-if="evidenceFor(item).length" class="evidence-list">
+              <li v-for="(evidence, evidenceIndex) in evidenceFor(item)" :key="`${evidence}-${evidenceIndex}`">{{ evidence }}</li>
+            </ul>
+            <p v-else-if="item.basis || item.evidence">{{ item.basis || item.evidence }}</p>
+            <div class="priority-foot">
+              <time v-if="item.dataAsOf || item.dataTime">数据截至 {{ formatDateTime(item.dataAsOf || item.dataTime) }}</time>
+              <span v-if="item.recommendation || item.suggestion">建议：{{ item.recommendation || item.suggestion }}</span>
+            </div>
+          </article>
+        </div>
+        <p v-else data-testid="role-agent-priorities-empty" class="priorities-empty">暂无需要跟进的事项</p>
+      </section>
+
+      <section v-if="showFacts" ref="factsSectionRef" data-testid="role-agent-facts" class="result-section facts-section">
+        <div class="section-heading-row">
+          <h3>事实依据</h3>
+        </div>
+        <div v-if="factGroups.length" class="fact-groups">
+          <section v-for="group in factGroups" :key="group.label" class="fact-group">
+            <h4>{{ group.label }}</h4>
+            <ul class="fact-list">
+              <li v-for="(item, index) in group.items" :key="`${group.label}-${item.title}-${index}`" class="fact-item">
+                <strong>{{ item.title }}</strong>
+                <span>{{ item.detail }}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <p v-else class="facts-empty">本次没有可展示的业务事实。</p>
+        <div v-if="hasCoverage" data-testid="role-agent-coverage" class="coverage-block">
+          <div class="section-heading-row">
+            <span class="situation-label">覆盖范围</span>
+            <time v-if="coverageDataAsOf" class="section-meta">数据截至 {{ formatDateTime(coverageDataAsOf) }}</time>
+          </div>
+          <div class="coverage-grid">
+            <div v-for="item in coverageItems" :key="item.key" class="coverage-item">
+              <span>{{ item.label }} {{ item.value }} 行</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="showActionSection" ref="actionsSectionRef" data-testid="role-agent-recommendations" class="result-section">
+        <h3>{{ topLevelActions.length ? '下一步行动' : '建议你先做' }}</h3>
+        <div data-testid="role-agent-actions">
+          <ul class="plain-list">
+            <li v-for="(item, index) in actionItems" :key="`action-${index}`">
+              <span v-if="item.priority" class="recommendation-priority">{{ formatPriorityLevel(item.priority) }}</span>
+              {{ item.text }}
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section v-if="warningItems.length" ref="warningsSectionRef" data-testid="role-agent-warnings" class="result-section warning-section">
+        <h3>数据告警</h3>
+        <ul class="plain-list">
+          <li v-for="(warning, index) in warningItems" :key="`warning-${index}`">{{ warning }}</li>
+        </ul>
+      </section>
+
+      <section v-if="showCaveats" data-testid="role-agent-caveats" class="result-section caveat-section">
+        <h3>数据不足 / 降级说明</h3>
+        <ul class="plain-list">
+          <li v-for="(caveat, index) in caveatItems" :key="`caveat-${index}`">{{ caveat }}</li>
+          <li v-for="(caveat, index) in degradationItems" :key="`degradation-${index}`">{{ caveat }}</li>
+        </ul>
+      </section>
+
+      <section v-if="sources.length" data-testid="role-agent-sources" class="result-section">
+        <details>
+          <summary>知识库检索证据</summary>
+          <ul class="source-list">
+            <li v-for="(source, index) in sources" :key="source.id || `${source.title || source.chapter || 'source'}-${index}`">
+              <strong>{{ source.title || source.chapter || `来源 ${index + 1}` }}</strong>
+              <span v-if="source.snippet || source.text">{{ source.snippet || source.text }}</span>
+              <small v-if="source.score !== undefined">相关度 {{ Number(source.score).toFixed(2) }}</small>
+            </li>
+          </ul>
+        </details>
+      </section>
+
+      <!--
+        编排摘要：图身份、轮次/模型调用/token、final author 与护栏降级原因（旧行没有就整段不渲染）。
+        U5：degradedReason 同样经共享字典转中文，不直出 TIMEOUT / BUDGET_EXCEEDED 等内部英文标识。
+      -->
+      <section v-if="orchestration" ref="orchestrationSectionRef" data-testid="role-agent-orchestration" class="result-section orchestration-section">
+        <h3>图编排摘要</h3>
+        <dl class="orchestration-grid">
+          <div v-if="orchestration.graphId" class="orchestration-item">
+            <dt>图</dt>
+            <dd>{{ formatGraphId(orchestration.graphId) }}</dd>
+          </div>
+          <div v-if="orchestration.finalAuthor" class="orchestration-item">
+            <dt>终稿节点</dt>
+            <dd>{{ formatFinalAuthor(orchestration.finalAuthor) }}</dd>
+          </div>
+          <div class="orchestration-item">
+            <dt>轮次</dt>
+            <dd>{{ orchestration.turns ?? '—' }}</dd>
+          </div>
+          <div class="orchestration-item">
+            <dt>模型调用</dt>
+            <dd>{{ orchestration.llmCallCount ?? '—' }}</dd>
+          </div>
+          <div class="orchestration-item">
+            <dt>Token</dt>
+            <dd>{{ orchestration.totalTokens ?? '—' }}</dd>
+          </div>
+          <div v-if="orchestration.guardrailTripped" class="orchestration-item">
+            <dt>护栏</dt>
+            <dd>{{ formatGuardrailKind(orchestration.guardrailTripped) }}</dd>
+          </div>
+          <div v-if="orchestration.degraded" class="orchestration-item">
+            <dt>状态</dt>
+            <dd>已降级{{ formattedDegradedReason ? `：${formattedDegradedReason}` : '' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- U4：未启动图且无轨迹事件时隐藏图轨迹组件，避免误报「图轨迹为空」。 -->
+      <section v-if="showTrajectory" ref="trajectorySectionRef" class="result-section trajectory-section">
+        <AgentTrajectoryTimeline :trajectory="trajectory" />
+      </section>
+
+      <section v-if="steps.length" data-testid="role-agent-trace" class="result-section">
+        <details>
+          <summary>工具执行轨迹</summary>
+          <ol class="trace-list">
+            <li v-for="(step, index) in steps" :key="`${step.tool || step.name || 'step'}-${index}`">
+              <span>{{ formatToolName(step.tool || step.name, `步骤 ${index + 1}`) }}</span>
+              <small>{{ formatStepStatus(step.status || '已执行') }}</small>
+            </li>
+          </ol>
+        </details>
+      </section>
+    </template>
   </section>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import AgentDelivery from './AgentDelivery.vue'
 import AgentTrajectoryTimeline from './AgentTrajectoryTimeline.vue'
 import {
   formatAggregateCategory,
   formatAggregateValue,
+  formatDegradedReason,
   formatFinalAuthor,
   formatGraphId,
   formatGuardrailKind,
   formatPriorityLevel,
+  formatResultState,
+  formatStepStatus,
+  formatToolName,
 } from '@/utils/labelMaps'
 
 const props = defineProps({
   result: { type: Object, default: () => ({}) },
 })
 
+const deliverySectionRef = ref(null)
+const situationSectionRef = ref(null)
+const prioritiesSectionRef = ref(null)
+const factsSectionRef = ref(null)
+const actionsSectionRef = ref(null)
+const warningsSectionRef = ref(null)
+const orchestrationSectionRef = ref(null)
+const trajectorySectionRef = ref(null)
+
 const result = computed(() => props.result || {})
 const deliveryText = computed(() => (typeof result.value.delivery === 'string' ? result.value.delivery : ''))
+const hasDelivery = computed(() => deliveryText.value.trim().length > 0)
+const legacySummaryText = computed(() => (typeof result.value.summary === 'string' ? result.value.summary.trim() : ''))
 const orchestration = computed(() => asObject(result.value.orchestration))
+const formattedDegradedReason = computed(() => formatDegradedReason(orchestration.value?.degradedReason))
 const trajectory = computed(() => (Array.isArray(result.value.trajectory) ? result.value.trajectory : []))
 const objectEntries = (value) => (Array.isArray(value)
   ? value.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
@@ -256,6 +345,26 @@ const situationStatusLabel = computed(() => ({
   NO_DATA: '暂无数据',
 }[situationStatus.value]))
 const isNoData = computed(() => result.value.resultState === 'NO_DATA')
+const noDataHeadline = computed(() => (
+  publicText(situation.value?.headline)
+  || publicText(result.value.summary)
+  || '当前范围暂无可分析数据'
+))
+const noDataDetail = computed(() => {
+  const detail = publicText(situation.value?.detail)
+  return detail && detail !== noDataHeadline.value ? detail : ''
+})
+const noDataActions = computed(() => (
+  situationActions.value.length ? situationActions.value : ['补充业务记录或调整分析周期后重新分析']
+))
+const showTrajectory = computed(() => {
+  if (trajectory.value.length > 0) return true
+  if (isNoData.value) return false
+  const orch = orchestration.value
+  if (!orch) return Boolean(result.value.graphId)
+  const zeroGraph = orch.turns === 0 && (orch.llmCallCount === 0 || orch.llmCallCount === undefined)
+  return !zeroGraph && Boolean(orch.graphId || orch.turns > 0 || orch.llmCallCount > 0)
+})
 const topLevelActions = computed(() => uniquePublicStrings(result.value.actions))
 const recommendationItems = computed(() => {
   const seen = new Set()
@@ -368,9 +477,43 @@ const coverageItems = computed(() => {
   return items
 })
 const hasCoverage = computed(() => coverageItems.value.length > 0 || Boolean(coverageDataAsOf.value))
+const totalCoveredRows = computed(() => {
+  const totalItem = coverageItems.value.find((item) => item.key === 'totalRows')
+  return totalItem ? totalItem.value : null
+})
 const showFacts = computed(() => (
   !isNoData.value && (factGroups.value.length > 0 || hasCoverage.value)
 ))
+const quickNavItems = computed(() => {
+  if (isNoData.value) return []
+  const items = []
+  if (hasDelivery.value) items.push({ key: 'delivery', label: '交付物' })
+  if (situation.value) items.push({ key: 'situation', label: '当前状态' })
+  items.push({ key: 'priorities', label: '优先级项' })
+  if (showFacts.value) items.push({ key: 'facts', label: '事实依据' })
+  if (showActionSection.value) items.push({ key: 'actions', label: topLevelActions.value.length ? '下一步行动' : '建议你先做' })
+  if (warningItems.value.length) items.push({ key: 'warnings', label: '数据告警' })
+  if (orchestration.value) items.push({ key: 'orchestration', label: '图编排摘要' })
+  if (showTrajectory.value) items.push({ key: 'trajectory', label: '图轨迹' })
+  return items
+})
+
+function scrollToSection(key) {
+  const refMap = {
+    delivery: deliverySectionRef,
+    situation: situationSectionRef,
+    priorities: prioritiesSectionRef,
+    facts: factsSectionRef,
+    actions: actionsSectionRef,
+    warnings: warningsSectionRef,
+    orchestration: orchestrationSectionRef,
+    trajectory: trajectorySectionRef,
+  }
+  const target = refMap[key]?.value
+  if (target && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null
@@ -549,7 +692,7 @@ function evidenceFor(item) {
 }
 
 function stateLabel(state) {
-  return { ANALYZED: '已分析', NO_DATA: '暂无数据', PARTIAL: '部分完成', FAILED: '失败' }[state] || state
+  return formatResultState(state)
 }
 
 function formatDateTime(value) {
@@ -669,11 +812,8 @@ function formatDateTime(value) {
   font-size: 12px;
 }
 
-.fact-scroll {
-  height: 320px;
+.fact-groups {
   margin-top: 12px;
-  overflow-y: auto;
-  padding-right: 4px;
 }
 
 .fact-group {
@@ -811,10 +951,79 @@ function formatDateTime(value) {
   margin-top: 5px;
 }
 
-.priority-scroll {
-  height: 280px;
-  overflow-y: auto;
-  padding-right: 4px;
+.summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+  color: var(--ydt-text-secondary, #526071);
+  font-size: 12px;
+}
+
+.quick-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.quick-nav-item {
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ydt-border, #e5e7eb);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ydt-text-secondary, #526071);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.quick-nav-item:hover {
+  border-color: var(--ydt-primary, #2563eb);
+  color: var(--ydt-primary, #2563eb);
+}
+
+.quick-nav-item:focus-visible {
+  outline: 3px solid var(--ydt-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.legacy-summary {
+  margin-top: 10px !important;
+}
+
+.priority-list {
+  display: grid;
+  gap: 8px;
+}
+
+.priorities-empty {
+  color: var(--ydt-text-muted, #7a8796) !important;
+  font-size: 13px;
+}
+
+.no-data-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.no-data-detail {
+  text-align: center;
+}
+
+.no-data-coverage,
+.no-data-actions {
+  padding: 12px 14px;
+  border: 1px solid var(--ydt-border, #e5e7eb);
+  border-radius: 8px;
+  background: #f8fafb;
+}
+
+.no-data-coverage-summary {
+  margin-top: 6px !important;
+  font-size: 13px;
 }
 
 .priority-item {

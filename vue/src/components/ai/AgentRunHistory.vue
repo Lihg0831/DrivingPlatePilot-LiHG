@@ -144,7 +144,7 @@ const props = defineProps({
   identity: { type: String, default: '' },
 })
 
-const emit = defineEmits(['select', 'retry'])
+const emit = defineEmits(['select', 'select-failed', 'retry'])
 
 /**
  * 每页条数可切换。默认 8：历史区在宽屏是侧栏、在窄屏是列表上方的一段，
@@ -255,8 +255,16 @@ async function selectRun(run) {
       emit('select', payload)
       return
     }
-    selectedError.value = detail?.errorMessage
+    const errorMsg = detail?.errorMessage
       || (detail?.status === 'RUNNING' ? '任务仍在执行中' : '历史记录没有可恢复的结果')
+    selectedError.value = errorMsg
+    if (selectedStatus.value === 'FAILED') {
+      emit('select-failed', {
+        runId: run.id,
+        status: selectedStatus.value,
+        errorMessage: errorMsg,
+      })
+    }
   } catch (error) {
     if (selectedRunId.value === run.id) {
       selectedError.value = error?.message || '历史任务详情加载失败'

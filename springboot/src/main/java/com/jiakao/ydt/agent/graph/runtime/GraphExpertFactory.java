@@ -204,6 +204,17 @@ public final class GraphExpertFactory {
                 expertAction(graph, expert, agent, recorder, guardrail, messageWindow, maxPromptTokens));
     }
 
+    private static AgentGraphGuardrail.ExpertRoundLimitException findExpertRoundLimit(Throwable ex) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            if (cursor instanceof AgentGraphGuardrail.ExpertRoundLimitException limitEx) {
+                return limitEx;
+            }
+            cursor = cursor.getCause();
+        }
+        return null;
+    }
+
     private AsyncNodeAction expertAction(AgentGraphDefinition graph,
                                          AgentGraphDefinition.Expert expert,
                                          ReactAgent agent,
@@ -229,10 +240,20 @@ public final class GraphExpertFactory {
                 output = agent.call(conversation.messages());
             }
             catch (GraphRunnerException ex) {
-                throw expertFailure(expert, ex, guardrail);
+                AgentGraphGuardrail.ExpertRoundLimitException limitEx = findExpertRoundLimit(ex);
+                if (limitEx != null) {
+                    output = new AssistantMessage("专家分析已达到工具调用轮次上限，已基于已有事实收敛返回。");
+                } else {
+                    throw expertFailure(expert, ex, guardrail);
+                }
             }
             catch (RuntimeException ex) {
-                throw expertFailure(expert, ex, guardrail);
+                AgentGraphGuardrail.ExpertRoundLimitException limitEx = findExpertRoundLimit(ex);
+                if (limitEx != null) {
+                    output = new AssistantMessage("专家分析已达到工具调用轮次上限，已基于已有事实收敛返回。");
+                } else {
+                    throw expertFailure(expert, ex, guardrail);
+                }
             }
 
             Map<String, Object> update = new LinkedHashMap<>();

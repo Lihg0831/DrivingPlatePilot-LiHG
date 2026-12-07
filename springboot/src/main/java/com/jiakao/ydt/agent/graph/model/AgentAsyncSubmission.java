@@ -5,25 +5,27 @@ import java.util.Objects;
 /**
  * 一次<strong>已受理</strong>的异步图运行的对外句柄（设计 §8.4 的异步提交响应形状）。
  *
- * <p>它在运行记录已经落库（{@code RUNNING}）之后、任务真正执行之前产生，因此字段只有三样：
- * 运行 ID、固定状态 {@value #STATUS_RUNNING}、以及服务端选定的图 ID。结果、交付物与轨迹一律
- * 通过运行详情读取，绝不在这里复制一份。</p>
+ * <p>SPEC-02A FR-2A-10：短窗去重命中仍处于 {@code RUNNING} 的已有运行时，
+ * 返回已有 {@code runId} 并显式标记 {@code deduplicated = true}。</p>
  *
- * <p><b>不是幂等键</b>：每次提交都是独立运行记录，本记录不会被复用或合并
- * （设计 §9.2"不做请求内容幂等合并"）。</p>
- *
- * @param runId   运行记录 ID（{@code biz_ai_agent_run.id}）
- * @param status  受理时的状态，永远是 {@value #STATUS_RUNNING}
- * @param graphId 服务端选定的图 ID
+ * @param runId        运行记录 ID（{@code biz_ai_agent_run.id}）
+ * @param status       受理时的状态，永远是 {@value #STATUS_RUNNING}
+ * @param graphId      服务端选定的图 ID
+ * @param deduplicated 是否命中短窗去重并返回已有运行
  */
-public record AgentAsyncSubmission(long runId, String status, String graphId) {
+public record AgentAsyncSubmission(long runId, String status, String graphId, boolean deduplicated) {
 
     /** 受理即运行中；终态只能通过运行详情读到。 */
     public static final String STATUS_RUNNING = "RUNNING";
 
-    /** 只带运行 ID 与图 ID 的便利构造器（状态固定为 {@value #STATUS_RUNNING}）。 */
+    /** 只带运行 ID 与图 ID 的便利构造器（状态固定为 {@value #STATUS_RUNNING}，deduplicated=false）。 */
     public AgentAsyncSubmission(long runId, String graphId) {
-        this(runId, STATUS_RUNNING, graphId);
+        this(runId, STATUS_RUNNING, graphId, false);
+    }
+
+    /** 三参兼容构造器（deduplicated=false）。 */
+    public AgentAsyncSubmission(long runId, String status, String graphId) {
+        this(runId, status, graphId, false);
     }
 
     public AgentAsyncSubmission {

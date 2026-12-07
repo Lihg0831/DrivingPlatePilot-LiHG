@@ -55,7 +55,7 @@ public class AuthService {
             throw new BusinessException(401, "用户名或密码错误");
         }
         Long jwtSchoolId = resolveJwtSchoolId(u);
-        String token = jwtUtils.createToken(u.getId(), u.getRoleCode(), jwtSchoolId);
+        String token = jwtUtils.createToken(u.getId(), u.getRoleCode(), jwtSchoolId, u.getTokenVersion());
         return new LoginResponse(token, buildProfile(u));
     }
 
@@ -65,7 +65,7 @@ public class AuthService {
             throw new BusinessException("用户不存在或已禁用");
         }
         Long jwtSchoolId = resolveJwtSchoolId(u);
-        String token = jwtUtils.createToken(u.getId(), u.getRoleCode(), jwtSchoolId);
+        String token = jwtUtils.createToken(u.getId(), u.getRoleCode(), jwtSchoolId, u.getTokenVersion());
         return new LoginResponse(token, buildProfile(u));
     }
 

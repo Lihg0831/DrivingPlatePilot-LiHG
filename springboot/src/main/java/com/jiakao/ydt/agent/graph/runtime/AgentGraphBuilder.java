@@ -351,7 +351,7 @@ public final class AgentGraphBuilder {
     private AgentGraphRunContext runContextFor(Duration budget) {
         long reserveMillis = definition.guardrails() == null
                 ? 0L
-                : definition.guardrails().finalAuthorReserve();
+                : definition.guardrails().effectiveFinalAuthorReserveMillis(budget.toMillis());
         if (reserveMillis <= 0 || reserveMillis >= budget.toMillis()) {
             return AgentGraphRunContext.of(budget);
         }
