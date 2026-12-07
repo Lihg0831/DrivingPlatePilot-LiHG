@@ -527,4 +527,100 @@ describe('StudentDriving graph entrances', () => {
       /\.agent-layout-side\s+:deep\(\.run-list\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/,
     )
   })
+
+  // ------------------------------------------------------------------
+  // Stage 2A T2A-8 (U1 / U4 / U5)
+  // ------------------------------------------------------------------
+
+  it('renders an explicit failed panel with explanation, next-step guidance, and retry inside the main column when failed without payload', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 950, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 950,
+      status: 'FAILED',
+      result: null,
+      errorMessage: 'AI 服务暂时不可用',
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="driving-agent-main"]')
+    const failedPanel = main.get('[data-testid="driving-agent-failed"]')
+    expect(failedPanel.text()).toContain('AI 服务暂时不可用')
+    expect(failedPanel.text()).toMatch(/重试|历史任务|统计范围/)
+    expect(failedPanel.find('[data-testid="driving-agent-retry"]').exists()).toBe(true)
+    expect(main.text()).not.toContain('提交练习目标后生成个性化建议')
+  })
+
+  it('renders a loading state in the main column while the student agent run is active', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 951, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValue({ id: 951, status: 'RUNNING' })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="driving-agent-main"]')
+    expect(main.find('[data-testid="driving-agent-loading"]').exists()).toBe(true)
+    expect(main.text()).toContain('正在')
+  })
+
+  it('hides the trajectory timeline when no graph was started and maps English degradedReason/tool/status to Chinese', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 952, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 952,
+      status: 'DEGRADED',
+      result: {
+        subject: 1,
+        examCount: 0,
+        wrongQuestionCount: 0,
+        degraded: true,
+        baseline: true,
+        steps: [{ tool: 'MOCK_EXAM_STATS', status: 'TIMEOUT' }],
+      },
+      delivery: '## 基础计划\n\n保持练习。',
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    // 未启动图（无 orchestration / graphId / trajectory）：不得展示图轨迹组件
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('TIMEOUT')
+    expect(wrapper.text()).not.toContain('MOCK_EXAM_STATS')
+  })
+
+  it('maps English degradedReason codes in driving agent orchestration to Chinese', async () => {
+    const degradedOrchestration = {
+      ...SYNC_RESULT.orchestration,
+      degraded: true,
+      degradedReason: 'BUDGET_EXCEEDED',
+    }
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 953, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 953,
+      status: 'DEGRADED',
+      result: {
+        ...SYNC_RESULT,
+        degraded: true,
+        orchestration: degradedOrchestration,
+      },
+      delivery: SYNC_RESULT.delivery,
+      orchestration: degradedOrchestration,
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    const orch = wrapper.get('[data-testid="driving-agent-orchestration"]')
+    expect(orch.text()).toContain('超出运行预算')
+    expect(orch.text()).not.toContain('BUDGET_EXCEEDED')
+  })
 })

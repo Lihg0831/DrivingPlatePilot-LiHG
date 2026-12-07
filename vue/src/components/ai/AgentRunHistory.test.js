@@ -98,6 +98,11 @@ describe('AgentRunHistory', () => {
     await flushPromises()
 
     expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.emitted('select-failed')).toEqual([[{
+      runId: 92,
+      status: 'FAILED',
+      errorMessage: 'AI 服务暂时不可用',
+    }]])
     expect(wrapper.text()).toContain('AI 服务暂时不可用')
     await wrapper.get('[data-history-retry]').trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)

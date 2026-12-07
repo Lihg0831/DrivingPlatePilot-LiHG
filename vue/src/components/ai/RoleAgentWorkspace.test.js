@@ -455,4 +455,76 @@ describe('RoleAgentWorkspace graph entrances', () => {
     expect(mocks.roleAgentAnalysisAsync).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-history-refresh]').text()).toBe(after)
   })
+
+  // ------------------------------------------------------------------
+  // Stage 2A T2A-8 (U1): 失败且无 payload 时主列显式状态分支
+  // ------------------------------------------------------------------
+
+  it('renders a loading state in the main column while an async run is active', async () => {
+    mocks.roleAgentAnalysisAsync.mockResolvedValue({ runId: 801, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValue({ id: 801, status: 'RUNNING' })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="role-agent-main"]')
+    expect(main.find('[data-testid="role-agent-loading"]').exists()).toBe(true)
+    expect(main.text()).toContain('正在分析')
+    expect(main.find('[data-result]').exists()).toBe(false)
+    expect(main.find('[data-testid="role-agent-failed"]').exists()).toBe(false)
+  })
+
+  it('renders failure explanation, next-step guidance, and a nearby retry button in the main column when a run fails without payload', async () => {
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 802, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 802,
+      status: 'FAILED',
+      result: null,
+      errorMessage: '模型服务暂时不可用',
+    })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="role-agent-main"]')
+    const failedPanel = main.get('[data-testid="role-agent-failed"]')
+    expect(failedPanel.text()).toContain('模型服务暂时不可用')
+    expect(failedPanel.text()).toMatch(/重试|历史任务|分析周期/)
+    const retryBtn = failedPanel.get('[data-testid="role-agent-retry"]')
+    expect(retryBtn.attributes('disabled')).toBeUndefined()
+
+    // 点击主列就近重试按钮必须发起一次新的异步运行
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 803, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 803,
+      status: 'SUCCEEDED',
+      result: { resultState: 'ANALYZED', summary: '重试成功结果' },
+    })
+    await retryBtn.trigger('click')
+    await flush()
+
+    expect(mocks.roleAgentAnalysisAsync).toHaveBeenCalledTimes(2)
+    expect(main.find('[data-testid="role-agent-failed"]').exists()).toBe(false)
+    expect(main.get('[data-result]').text()).toContain('重试成功结果')
+  })
+
+  it('shows the main column failed state on a submit boundary error instead of leaving main blank', async () => {
+    const boundary = new Error('当前队列已满，请稍后再试')
+    boundary.code = 429
+    mocks.roleAgentAnalysisAsync.mockRejectedValueOnce(boundary)
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="role-agent-main"]')
+    const failedPanel = main.get('[data-testid="role-agent-failed"]')
+    expect(failedPanel.text()).toContain('当前队列已满，请稍后再试')
+    expect(failedPanel.find('[data-testid="role-agent-retry"]').exists()).toBe(true)
+  })
 })

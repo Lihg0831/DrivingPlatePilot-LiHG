@@ -29,7 +29,7 @@
           :data-event="text(item.event)"
         >
           <div class="step-head">
-            <span class="step-seq">seq <span data-field="seq">{{ text(item.seq) }}</span></span>
+            <span class="step-seq">序号 <span data-field="seq">{{ text(item.seq) }}</span></span>
             <span class="step-event" data-field="event">{{ eventLabel(item.event) }}</span>
           </div>
           <!--
@@ -56,6 +56,14 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+
+import {
+  formatAgentNode,
+  formatDegradedReason,
+  formatOutputKey,
+  formatToolName,
+  formatUsageSource,
+} from '@/utils/labelMaps'
 
 /** 事件类型 → 展示标签；未知类型仍展示为"其他"，绝不丢弃事件本身。 */
 const EVENT_LABELS = Object.freeze({
@@ -152,17 +160,26 @@ function toolName(item) {
   return typeof item.agent === 'string' ? item.agent.trim() : ''
 }
 
+function decisionText(item) {
+  const raw = text(item.decision)
+  if (raw === EMPTY_MARKER) return EMPTY_MARKER
+  if (String(item.event ?? '') === 'guardrail') {
+    return formatDegradedReason(raw) || EMPTY_MARKER
+  }
+  return formatAgentNode(raw, EMPTY_MARKER)
+}
+
 /** 每个事件只展示白名单字段：turn/agent/decision/tool/outputKey/duration/tokens/degraded + hash/摘要。 */
 function metaRows(item) {
   const duration = metric(item.durationMs)
   return [
     { field: 'turn', label: '轮次', value: metricText(item.turn) },
     { field: 'llmCallIndex', label: '模型调用序号', value: metricText(item.llmCallIndex) },
-    { field: 'agent', label: '节点', value: text(item.agent) },
+    { field: 'agent', label: '节点', value: formatAgentNode(item.agent, EMPTY_MARKER) },
     { field: 'model', label: '模型', value: text(item.model) },
-    { field: 'decision', label: '决策', value: text(item.decision) },
-    { field: 'tool', label: '工具', value: text(toolName(item)) },
-    { field: 'outputKey', label: '输出键', value: text(item.outputKey) },
+    { field: 'decision', label: '决策', value: decisionText(item) },
+    { field: 'tool', label: '工具', value: formatToolName(toolName(item), EMPTY_MARKER) },
+    { field: 'outputKey', label: '输出键', value: formatOutputKey(item.outputKey, EMPTY_MARKER) },
     { field: 'duration', label: '耗时', value: duration === null ? EMPTY_MARKER : `${duration}ms` },
     {
       field: 'tokens',
@@ -170,12 +187,12 @@ function metaRows(item) {
       value: `${metricText(item.promptTokens)}/${metricText(item.completionTokens)}`,
     },
     { field: 'totalTokens', label: 'Token 合计', value: metricText(item.totalTokens) },
-    { field: 'usageSource', label: 'Token 来源', value: text(item.usageSource) },
+    { field: 'usageSource', label: 'Token 来源', value: formatUsageSource(item.usageSource, EMPTY_MARKER) },
     { field: 'degraded', label: '降级', value: degradedText(item.degraded) },
     { field: 'summary', label: '摘要', value: text(item.summary), code: true },
-    { field: 'systemPromptHash', label: 'System hash', value: text(item.systemPromptHash), code: true },
-    { field: 'inputHash', label: '输入 hash', value: text(item.inputHash), code: true },
-    { field: 'outputHash', label: '输出 hash', value: text(item.outputHash), code: true },
+    { field: 'systemPromptHash', label: '系统提示摘要', value: text(item.systemPromptHash), code: true },
+    { field: 'inputHash', label: '输入指纹', value: text(item.inputHash), code: true },
+    { field: 'outputHash', label: '输出指纹', value: text(item.outputHash), code: true },
   ]
 }
 </script>

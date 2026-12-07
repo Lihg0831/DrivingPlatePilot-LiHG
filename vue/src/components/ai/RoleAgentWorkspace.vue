@@ -56,7 +56,7 @@
     </section>
 
     <el-alert
-      v-if="errorMessage"
+      v-if="errorMessage && mainState !== 'failed'"
       class="workspace-alert"
       type="error"
       :title="errorMessage"
@@ -67,10 +67,49 @@
     <!--
       两栏版式（用户 2026-09-20）：结果在主列、历史在侧栏。历史栏在 DOM 里排在主列**之后**，
       视觉顺序与读屏顺序一致；<1200px 自动回落单栏。
+      U1：主列改为显式状态分支（loading / result / failed / idle），失败且无 payload 时在主列展示
+      失败原因、下一步建议与就近重试按钮，不再出现主列空白。
     -->
     <div data-testid="role-agent-layout" class="workspace-layout">
       <div data-testid="role-agent-main" class="workspace-layout-main">
-        <RoleAgentResult v-if="result" :result="result" />
+        <section
+          v-if="mainState === 'loading'"
+          data-testid="role-agent-loading"
+          class="workspace-state-card workspace-state-card--loading"
+          aria-live="polite"
+        >
+          <h3>正在分析中，请稍候…</h3>
+          <p>系统正在读取当前身份允许的只读业务事实并生成分析报告，完成后将自动展示在此处。</p>
+        </section>
+
+        <RoleAgentResult v-else-if="mainState === 'result'" :result="result" />
+
+        <section
+          v-else-if="mainState === 'failed'"
+          data-testid="role-agent-failed"
+          class="workspace-state-card workspace-state-card--failed"
+          role="alert"
+        >
+          <h3>本次分析未能完成</h3>
+          <p class="failed-reason">{{ failureMessage }}</p>
+          <p class="failed-guidance">
+            下一步建议：请稍后点击下方按钮重新分析，或调整分析周期与关注点后再试；您也可以在右侧历史任务中查看过往成功报告。
+          </p>
+          <div class="failed-actions">
+            <el-button
+              data-testid="role-agent-retry"
+              type="primary"
+              :disabled="entrancesLocked"
+              @click="submitAsync"
+            >
+              重新分析
+            </el-button>
+          </div>
+        </section>
+
+        <section v-else data-testid="role-agent-idle" class="workspace-state-card workspace-state-card--idle">
+          <p>选择任务类型与分析周期后，点击「开始分析」生成只读报告。</p>
+        </section>
       </div>
       <aside data-testid="role-agent-side" class="workspace-layout-side">
         <AgentRunHistory
@@ -78,6 +117,7 @@
           :refresh-key="historyRefresh"
           :identity="identityKey"
           @select="restoreResult"
+          @select-failed="showHistoryFailure"
           @retry="submitAsync"
         />
       </aside>
@@ -111,6 +151,7 @@ const analysisType = ref('')
 const periodDays = ref(365)
 const focus = ref('')
 const historyResult = ref(null)
+const historyFailure = ref('')
 const historyRefresh = ref(0)
 
 const roleCode = computed(() => store.user?.roleCode || '')
@@ -158,6 +199,7 @@ watch(
     if (payload === undefined) return
     if (identityEpoch.value !== runEpoch.value) return
     historyResult.value = null
+    historyFailure.value = ''
     shownResult.value = payload
   },
   { immediate: true },
@@ -170,6 +212,15 @@ const result = computed(() => {
 const errorMessage = computed(() => (
   identityEpoch.value === runEpoch.value ? (session.error.value || '') : ''
 ))
+const failureMessage = computed(() => (
+  historyFailure.value || errorMessage.value || ''
+))
+const mainState = computed(() => {
+  if (isActive.value) return 'loading'
+  if (result.value) return 'result'
+  if (failureMessage.value) return 'failed'
+  return 'idle'
+})
 
 /**
  * 身份变化（含首次挂载）后的动作：
@@ -189,6 +240,7 @@ watch(
       identityEpoch.value += 1
       shownResult.value = null
       historyResult.value = null
+      historyFailure.value = ''
       session.stop()
     }
     historyRefresh.value += 1
@@ -270,6 +322,7 @@ function buildPayload() {
 async function submitAsync() {
   if (entrancesLocked.value || !workspace.value) return
   historyResult.value = null
+  historyFailure.value = ''
   runEpoch.value = identityEpoch.value
   try {
     await session.submitAsync(buildPayload())
@@ -281,7 +334,16 @@ async function submitAsync() {
 /** 历史行选中：直接展示详情载荷（含图字段），不触发任何提交。 */
 function restoreResult(historyPayload) {
   if (session.isActive.value) return
+  historyFailure.value = ''
   historyResult.value = historyPayload || null
+}
+
+/** 历史失败行选中（无载荷）：在主列切到显式失败态并给出重试入口。 */
+function showHistoryFailure(detail) {
+  if (session.isActive.value) return
+  historyResult.value = null
+  shownResult.value = null
+  historyFailure.value = detail?.errorMessage || '历史任务执行失败'
 }
 </script>
 
@@ -395,6 +457,40 @@ function restoreResult(historyPayload) {
 .workspace-layout-main,
 .workspace-layout-side {
   min-width: 0;
+}
+
+.workspace-state-card {
+  padding: 20px;
+  border: 1px solid var(--ydt-border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.workspace-state-card h3 {
+  margin: 0;
+  color: var(--ydt-text);
+  font-size: 16px;
+}
+
+.workspace-state-card p {
+  margin: 8px 0 0;
+  color: var(--ydt-text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.workspace-state-card--failed {
+  border-color: #f3c6c6;
+  background: #fff7f7;
+}
+
+.failed-reason {
+  color: #a43737 !important;
+  font-weight: 500;
+}
+
+.failed-actions {
+  margin-top: 14px;
 }
 
 @media (max-width: 640px) {

@@ -117,8 +117,9 @@ describe('AgentTrajectoryTimeline 排序与事件类型', () => {
 
     expect(wrapper.findAll('[data-seq]').map((step) => step.attributes('data-seq')))
       .toEqual(['0', '1', '2'])
+    // U5：内部节点名映射为中文，不直出 supervisor / fact_expert / final_author
     expect(wrapper.findAll('[data-field="agent"]').map((cell) => cell.text()))
-      .toEqual(['supervisor', 'fact_expert', 'final_author'])
+      .toEqual(['主调度器', '事实核查专家', '终稿生成节点'])
     expect(source.map((item) => item.seq)).toEqual([2, 0, 1])
   })
 
@@ -183,10 +184,10 @@ describe('AgentTrajectoryTimeline 脱敏元数据', () => {
     expect(fieldText(wrapper, 0, 'seq')).toBe('7')
     expect(fieldText(wrapper, 0, 'turn')).toBe('2')
     expect(fieldText(wrapper, 0, 'llmCallIndex')).toBe('3')
-    expect(fieldText(wrapper, 0, 'agent')).toBe('tool_node')
+    expect(fieldText(wrapper, 0, 'agent')).toBe('工具执行节点')
     expect(fieldText(wrapper, 0, 'model')).toBe('qwen-plus')
     expect(fieldText(wrapper, 0, 'decision')).toBe('-')
-    expect(fieldText(wrapper, 0, 'tool')).toBe('mock_exam_stats')
+    expect(fieldText(wrapper, 0, 'tool')).toBe('模拟考试统计')
     expect(fieldText(wrapper, 0, 'outputKey')).toBe('-')
     expect(fieldText(wrapper, 0, 'duration')).toBe('34ms')
     expect(fieldText(wrapper, 0, 'tokens')).toBe('0/0')
@@ -203,14 +204,14 @@ describe('AgentTrajectoryTimeline 脱敏元数据', () => {
     const fromAgent = mountTimeline([event({ event: 'tool', agent: 'tool_node', toolCalls: [] })])
     const explicit = mountTimeline([event({
       event: 'tool',
-      tool: 'explicit_tool',
+      tool: 'KNOWLEDGE_SEARCH',
       agent: 'tool_node',
-      toolCalls: [{ name: 'other_tool', argsHash: 'h', ok: true, resultChars: 1 }],
+      toolCalls: [{ name: 'mock_exam_stats', argsHash: 'h', ok: true, resultChars: 1 }],
     })])
 
-    expect(fieldText(fromToolCalls, 0, 'tool')).toBe('student_progress')
-    expect(fieldText(fromAgent, 0, 'tool')).toBe('tool_node')
-    expect(fieldText(explicit, 0, 'tool')).toBe('explicit_tool')
+    expect(fieldText(fromToolCalls, 0, 'tool')).toBe('学员进度查询')
+    expect(fieldText(fromAgent, 0, 'tool')).toBe('工具执行节点')
+    expect(fieldText(explicit, 0, 'tool')).toBe('题库知识检索')
   })
 
   it('shows prompt/completion tokens with their usage source', () => {
@@ -218,7 +219,41 @@ describe('AgentTrajectoryTimeline 脱敏元数据', () => {
 
     expect(fieldText(wrapper, 0, 'tokens')).toBe('120/8')
     expect(fieldText(wrapper, 0, 'totalTokens')).toBe('128')
-    expect(fieldText(wrapper, 0, 'usageSource')).toBe('estimate')
+    expect(fieldText(wrapper, 0, 'usageSource')).toBe('本地估算')
+  })
+
+  it('U5: maps internal supervisor, expert, tool, and decision identifiers to Chinese without leaking raw keys', () => {
+    const wrapper = mountTimeline([
+      event({
+        seq: 0,
+        event: 'route',
+        agent: 'student_supervisor',
+        decision: 'wrongbook_expert',
+        usageSource: 'provider',
+        summary: '路由到错题本专家',
+      }),
+      event({
+        seq: 1,
+        event: 'tool',
+        agent: 'wrongbook_expert',
+        decision: 'FINISH',
+        outputKey: 'wrongbook_digest',
+        toolCalls: [{ name: 'WRONG_BOOK', argsHash: 'h', ok: true, resultChars: 30 }],
+        summary: '完成错题本统计',
+      }),
+    ])
+
+    expect(fieldText(wrapper, 0, 'agent')).toBe('学员学习调度器')
+    expect(fieldText(wrapper, 0, 'decision')).toBe('错题本分析专家')
+    expect(fieldText(wrapper, 0, 'usageSource')).toBe('模型返回')
+    expect(fieldText(wrapper, 1, 'agent')).toBe('错题本分析专家')
+    expect(fieldText(wrapper, 1, 'decision')).toBe('完成调度')
+    expect(fieldText(wrapper, 1, 'tool')).toBe('错题本统计')
+    expect(fieldText(wrapper, 1, 'outputKey')).toBe('错题本摘要')
+    expect(wrapper.text()).not.toContain('student_supervisor')
+    expect(wrapper.text()).not.toContain('wrongbook_expert')
+    expect(wrapper.text()).not.toContain('WRONG_BOOK')
+    expect(wrapper.text()).not.toContain('FINISH')
   })
 
   it('renders absent numbers as the empty marker instead of fabricating zero', () => {

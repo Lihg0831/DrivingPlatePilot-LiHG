@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import RoleAgentResult from './RoleAgentResult.vue'
+import roleAgentResultSource from './RoleAgentResult.vue?raw'
 import { formatGuardrailKind } from '@/utils/labelMaps'
 
 const stubs = {
@@ -82,7 +83,8 @@ describe('RoleAgentResult', () => {
     for (let index = 1; index < sections.length; index += 1) {
       expect(sections[index - 1].compareDocumentPosition(sections[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-    expect(wrapper.get('[data-testid="role-agent-priorities"] .priority-scroll').classes()).toContain('priority-scroll')
+    // U5：取消优先级与事实区的固定高度内滚动，采用自然流式列表。
+    expect(wrapper.get('[data-testid="role-agent-priorities"] .priority-list').classes()).toContain('priority-list')
     expect(wrapper.get('[data-testid="role-agent-trace"] details').attributes('open')).toBeUndefined()
     expect(wrapper.text()).toContain('连续缺席')
     expect(wrapper.text()).toContain('训练规范')
@@ -113,9 +115,15 @@ describe('RoleAgentResult', () => {
       global: { stubs },
     })
 
-    expect(wrapper.get('[data-testid="role-agent-no-data"]').text()).toContain('当前范围暂无可分析数据')
-    expect(wrapper.get('[data-testid="role-agent-situation"]').text()).toContain('暂无数据')
-    expect(wrapper.get('[data-testid="role-agent-situation"]').text()).toContain('补充业务记录后重新分析')
+    // U4：NO_DATA 收口为单一空态组件，展示覆盖 0 行与下一步提示，不重复渲染 situation/summary/delivery 与图轨迹。
+    const noData = wrapper.get('[data-testid="role-agent-no-data"]')
+    expect(noData.text()).toContain('当前平台治理范围暂无可分析数据')
+    expect(noData.text()).toContain('覆盖 0 行')
+    expect(noData.text()).toContain('补充业务记录后重新分析')
+    expect(wrapper.find('[data-testid="role-agent-situation"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="role-agent-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-delivery]').exists()).toBe(false)
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="role-agent-recommendations"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('不要编造这条建议')
   })
@@ -467,8 +475,9 @@ describe('RoleAgentResult', () => {
       global: { stubs },
     })
 
-    expect(wrapper.text()).toContain('内部字段不应泄漏。')
+    // U2：有 delivery 时以 AgentDelivery 为唯一权威结论，摘要区改为快速导航/范围概览，不重复输出 summary。
     expect(wrapper.text()).toContain('交付物')
+    expect(wrapper.text()).not.toContain('内部字段不应泄漏。')
     expect(wrapper.text()).not.toContain('系统提示词原文')
     expect(wrapper.text()).not.toContain('你是平台的内部系统提示词')
     expect(wrapper.text()).not.toContain('13800000000')
@@ -489,9 +498,10 @@ describe('RoleAgentResult', () => {
       global: { stubs },
     })
 
-    // 旧历史行没有 delivery/orchestration/trajectory：两个组件收到空载荷，摘要里没有编排小节。
+    // 旧历史行没有 delivery/orchestration/trajectory：交付物收到空载荷，摘要保留历史兼容文案；
+    // U4：未启动图的旧行不显示图轨迹组件（不再展示「该历史任务暂无图轨迹」）。
     expect(wrapper.get('[data-delivery]').text()).toBe('')
-    expect(wrapper.get('[data-trajectory]').text()).toBe('0')
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="role-agent-orchestration"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="role-agent-summary"]').text()).toContain('历史结果')
     expect(wrapper.get('[data-testid="role-agent-facts"]').text()).toContain('平台汇总')
@@ -775,5 +785,166 @@ describe('RoleAgentResult', () => {
     expect(priorities.text()).not.toContain('—')
     expect(wrapper.get('[data-testid="role-agent-recommendations"]').text()).toContain('中')
     expect(wrapper.get('[data-testid="role-agent-recommendations"]').text()).not.toContain('MEDIUM')
+  })
+
+  // ------------------------------------------------------------------
+  // Stage 2A T2A-8 (U2 / U3 / U4 / U5) & T2A-7 (advice 非依赖)
+  // ------------------------------------------------------------------
+
+  it('U2: treats AgentDelivery as the sole authoritative narrative and turns summary into quick navigation / scope metadata without repeating summary text', () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        result: {
+          resultState: 'ANALYZED',
+          scopeLabel: '本人名下且同校的报名学员',
+          generatedAt: '2026-08-20T10:30:00Z',
+          summary: '这是重复生成的旧摘要结论，不应再读两遍。',
+          delivery: '## 本期教学重点\n\n重点复练科目一安全法。\n\n## 复习节奏\n\n按常规节奏复练。',
+          priorities: [{ displayName: '学员甲', priority: 'HIGH', recommendation: '优先复练' }],
+          facts: { aggregates: [{ category: 'school_count', value: 'ACTIVE', count: 8 }] },
+          coverage: { aggregateRows: 1 },
+          orchestration: ORCHESTRATION,
+          trajectory: [{ seq: 0, event: 'route', agent: 'coach_supervisor' }],
+        },
+      },
+      global: { stubs },
+    })
+
+    expect(wrapper.get('[data-delivery]').text()).toContain('重点复练科目一安全法')
+    const summarySection = wrapper.get('[data-testid="role-agent-summary"]')
+    // 不得重复输出 summary 结论
+    expect(summarySection.text()).not.toContain('这是重复生成的旧摘要结论，不应再读两遍。')
+    // 展示范围元信息与快速导航
+    expect(summarySection.text()).toContain('本人名下且同校的报名学员')
+    expect(summarySection.text()).toContain('已分析')
+    const quickNav = summarySection.get('[data-testid="role-agent-quick-nav"]')
+    expect(quickNav.findAll('button').length).toBeGreaterThanOrEqual(2)
+    expect(quickNav.text()).toContain('优先级项')
+    expect(quickNav.text()).toContain('事实依据')
+    // 快速导航不得硬编码 DOM id
+    expect(wrapper.findAll('[id]')).toHaveLength(0)
+  })
+
+  it('U3: always renders the priorities section with explicit empty copy when priorities is empty', () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        result: {
+          resultState: 'ANALYZED',
+          delivery: '## 总体结论\n\n当前各项指标均正常。',
+          priorities: [],
+        },
+      },
+      global: { stubs },
+    })
+
+    const priorities = wrapper.get('[data-testid="role-agent-priorities"]')
+    expect(priorities.get('[data-testid="role-agent-priorities-empty"]').text()).toBe('暂无需要跟进的事项')
+  })
+
+  it('U4: deduplicates NO_DATA copy, displays 0-row coverage, and hides trajectory when no graph ran', () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        result: {
+          resultState: 'NO_DATA',
+          scopeLabel: '本驾校教练与报名学员',
+          summary: '当前范围暂无可分析数据',
+          delivery: '当前范围暂无可分析数据',
+          situation: {
+            status: 'NO_DATA',
+            headline: '当前范围暂无可分析数据',
+            detail: '当前范围暂无可分析数据',
+            signals: ['当前范围暂无可分析数据'],
+            nextActions: ['补充业务记录后重新分析'],
+          },
+          coverage: {
+            studentRiskRows: 0,
+            coachLoadRows: 0,
+            aggregateRows: 0,
+            theoryPracticeRows: 0,
+            coachReviewRows: 0,
+            dataAsOf: '2026-08-20T10:30:00Z',
+          },
+          orchestration: {
+            ...ORCHESTRATION,
+            turns: 0,
+            llmCallCount: 0,
+          },
+          trajectory: [],
+        },
+      },
+      global: { stubs },
+    })
+
+    const noData = wrapper.get('[data-testid="role-agent-no-data"]')
+    // 去重：标题文案仅出现一次
+    expect(wrapper.text().match(/当前范围暂无可分析数据/g)).toHaveLength(1)
+    expect(noData.get('[data-testid="role-agent-coverage"]').text()).toContain('覆盖 0 行')
+    expect(noData.text()).toContain('补充业务记录后重新分析')
+    // 未启动图时不渲染图轨迹组件
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('图轨迹为空')
+    expect(wrapper.text()).not.toContain('该历史任务暂无图轨迹')
+  })
+
+  it('U5: maps degradedReason, stepStatus, and tool names to Chinese and removes fixed-height inner scrollbars', () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        result: {
+          resultState: 'PARTIAL',
+          degraded: true,
+          delivery: '## 报告正文\n\n正文内容。',
+          priorities: [{ displayName: '学员甲', priority: 'HIGH' }],
+          facts: { aggregates: [{ category: 'school_count', value: 'ACTIVE', count: 5 }] },
+          orchestration: {
+            ...ORCHESTRATION,
+            degraded: true,
+            degradedReason: 'TIMEOUT',
+          },
+          steps: [
+            { tool: 'COACH_READINESS', status: 'SUCCEEDED' },
+            { tool: 'MOCK_EXAM_STATS', status: 'FAILED' },
+            { tool: 'WRONG_BOOK', status: 'SKIPPED' },
+          ],
+        },
+      },
+      global: { stubs },
+    })
+
+    const orchestration = wrapper.get('[data-testid="role-agent-orchestration"]')
+    expect(orchestration.text()).toContain('执行超时')
+    expect(orchestration.text()).not.toContain('TIMEOUT')
+
+    const trace = wrapper.get('[data-testid="role-agent-trace"]')
+    expect(trace.text()).toContain('考试准备度评估')
+    expect(trace.text()).toContain('模拟考试统计')
+    expect(trace.text()).toContain('错题本统计')
+    expect(trace.text()).toContain('成功')
+    expect(trace.text()).toContain('失败')
+    expect(trace.text()).toContain('已跳过')
+    expect(trace.text()).not.toContain('COACH_READINESS')
+    expect(trace.text()).not.toContain('SUCCEEDED')
+    expect(trace.text()).not.toContain('FAILED')
+    expect(trace.text()).not.toContain('SKIPPED')
+
+    // 长报告取消固定高度内滚动（源级 CSS 契约断言）
+    expect(roleAgentResultSource).not.toMatch(/\.priority-scroll\s*\{[^}]*height:\s*\d+px/)
+    expect(roleAgentResultSource).not.toMatch(/\.fact-scroll\s*\{[^}]*height:\s*\d+px/)
+    expect(roleAgentResultSource).not.toMatch(/overflow-y:\s*auto/)
+  })
+
+  it('T2A-7: never depends on or renders a truncated advice field', () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        result: {
+          resultState: 'ANALYZED',
+          delivery: '## 权威交付物\n\n完整报告正文。',
+          advice: '这是被硬截断到160码点的旧advice投影，绝不能展示在结果页上',
+        },
+      },
+      global: { stubs },
+    })
+
+    expect(wrapper.get('[data-delivery]').text()).toContain('完整报告正文')
+    expect(wrapper.text()).not.toContain('被硬截断到160码点的旧advice投影')
   })
 })
