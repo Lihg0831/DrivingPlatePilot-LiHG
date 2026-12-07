@@ -4,10 +4,10 @@
 
 开始任何工作前，依次阅读：
 
-1. `docs/项目重构计划书.md`（v1.5）
-2. `docs/refactor-specs/README.md`（v1.2）
+1. `docs/项目重构计划书.md`（v1.6）
+2. `docs/refactor-specs/README.md`（v2.0）
 3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`
-4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `04-阶段3-观测与黄金评测.md`）
+4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `04-阶段3-观测与黄金评测.md` v2.0；随后依次为 `05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
@@ -20,9 +20,9 @@
   - **阶段 2A（SPEC-02A：Agent 正确性、结果页与安全加固）**：已完成 `T2A-1`–`T2A-11`，以 `--no-ff` 合并至 `main`（`5e75a91`），打标签 `post-stage-2a` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-07-stage2a-verification.md`：
     - 后端回归：**1310 tests**（0F/0E/14 外部环境跳过）+ MySQL 8.0.46 实库 Flyway 12 版本全链 **9/9** 通过（零模式漂移，本地开发库已同步 `V20261207`）+ `mvn package` 成功；
     - 前端回归：**59 files / 794 tests** 与 `npm run build` 全绿（含结果页 U1–U5 改造与全量中文标签映射）。
-- **文档版本**：`docs/项目重构计划书.md` **v1.5**、`docs/refactor-specs/README.md` **v1.2**、`SPEC-05` **v1.3**。
+- **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 顺延依赖升级 POC，阶段 6 收敛双层视图契约）。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **下一阶段**：进入 **阶段 3（`SPEC-03`：观测与黄金评测）**。
+- **下一阶段**：进入 **阶段 3（`SPEC-03` v2.0：观测、黄金评测集与管理员诊断可视化）**。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -63,5 +63,5 @@
 新会话接手阶段 3 时，请：
 
 1. 确认当前处于最新 `main`（含标签 `post-stage-2b` 与 `post-stage-2a`）且工作区干净；
-2. 阅读 `docs/refactor-specs/04-阶段3-观测与黄金评测.md` 并核对前置基线要求（阶段 3 的基线采集在阶段 2A 修复之后进行）；
-3. 从最新 `main` 切出独立分支开工，测试验收全部通过后 `--no-ff` 合并回 `main` 并推送 `origin`。
+2. 阅读 `docs/refactor-specs/04-阶段3-观测与黄金评测.md`（v2.0），重点关注新增的 `FR-03-08`（管理员纯 SVG/CSS 可视化诊断台）与 `FR-03-09`（学员/教练/驾校彻底隐藏图编排与图轨迹），以及 448m 资源基线与黄金评测集；
+3. 从最新 `main` 切出 `chore/agent-observability-eval` 分支开工，测试验收全部通过后落盘验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main` 并推送 `origin`。
