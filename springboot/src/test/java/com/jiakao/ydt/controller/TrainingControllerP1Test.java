@@ -41,8 +41,11 @@ class TrainingControllerP1Test {
         studentMapper = mock(SysStudentMapper.class);
         coachMapper = mock(SysCoachMapper.class);
         appointmentMapper = mock(BizAppointmentMapper.class);
+        com.jiakao.ydt.service.TrainingCommandService commandService =
+                new com.jiakao.ydt.service.TrainingCommandService(
+                        trainingMapper, studentMapper, coachMapper, appointmentMapper);
         controller = new TrainingController(
-                trainingMapper, studentMapper, coachMapper, mock(UserDisplayService.class), appointmentMapper);
+                trainingMapper, studentMapper, coachMapper, mock(UserDisplayService.class), commandService);
         SecurityUser user = new SecurityUser(701L, "coach", "", "COACH", 10L, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
