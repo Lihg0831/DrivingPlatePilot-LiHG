@@ -168,7 +168,10 @@ graphs:
       # final author 的专属预留（毫秒）：从整份预算里预扣，普通专家算不出它，
       # 只有作者的调用能足额动用它（不给 ×0.6 打折）。取值 30000 的实测依据见
       # AgentGraphDefinition.Guardrails 的 javadoc 与设计 §12.1。
-      finalAuthorReserveMillis: 30000
+      finalAuthorReserveRatio: 0.30
+      finalAuthorReserveMinMillis: 5000
+      finalAuthorReserveMaxMillis: 30000
+      maxExpertToolRounds: 5
 
   - graphId: coach_teaching_graph
     roleCode: COACH
@@ -276,7 +279,10 @@ graphs:
       # final author 的专属预留（毫秒）：从整份预算里预扣，普通专家算不出它，
       # 只有作者的调用能足额动用它（不给 ×0.6 打折）。取值 30000 的实测依据见
       # AgentGraphDefinition.Guardrails 的 javadoc 与设计 §12.1。
-      finalAuthorReserveMillis: 30000
+      finalAuthorReserveRatio: 0.30
+      finalAuthorReserveMinMillis: 5000
+      finalAuthorReserveMaxMillis: 30000
+      maxExpertToolRounds: 5
 
   - graphId: school_operation_graph
     roleCode: SCHOOL
@@ -387,7 +393,10 @@ graphs:
       # final author 的专属预留（毫秒）：从整份预算里预扣，普通专家算不出它，
       # 只有作者的调用能足额动用它（不给 ×0.6 打折）。取值 30000 的实测依据见
       # AgentGraphDefinition.Guardrails 的 javadoc 与设计 §12.1。
-      finalAuthorReserveMillis: 30000
+      finalAuthorReserveRatio: 0.30
+      finalAuthorReserveMinMillis: 5000
+      finalAuthorReserveMaxMillis: 30000
+      maxExpertToolRounds: 5
 
   - graphId: admin_governance_graph
     roleCode: ADMIN
@@ -488,4 +497,7 @@ graphs:
       # final author 的专属预留（毫秒）：从整份预算里预扣，普通专家算不出它，
       # 只有作者的调用能足额动用它（不给 ×0.6 打折）。取值 30000 的实测依据见
       # AgentGraphDefinition.Guardrails 的 javadoc 与设计 §12.1。
-      finalAuthorReserveMillis: 30000
+      finalAuthorReserveRatio: 0.30
+      finalAuthorReserveMinMillis: 5000
+      finalAuthorReserveMaxMillis: 30000
+      maxExpertToolRounds: 5

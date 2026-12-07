@@ -378,6 +378,17 @@ public final class AgentTrajectoryRecorder {
      * 各 {@code record*} 方法传入的文本即使已经脱敏过也会在这里再脱敏一次：脱敏是幂等的
      * （替换标记 {@code [已隐藏]} 不匹配任何敏感模式），重复调用只是防御性冗余，不会改变结果。</p>
      */
+    /**
+     * 记录单专家工具调用轮次超限事件（SPEC-02A FR-2A-06 / §9）。
+     * 不含敏感信息、不记录工具入参原文。
+     */
+    public AgentTrajectoryEvent recordExpertRoundLimit(String expertName, int rounds, int maxRounds) {
+        String decision = "EXPERT_ROUND_LIMIT rounds=" + rounds + "/" + maxRounds;
+        String detail = "专家 " + expertName + " 工具调用轮次达到上限（" + maxRounds + "），已收敛返回。";
+        return append("EXPERT_ROUND_LIMIT", expertName, "", "", "", detail, null, 0L, decision,
+                outputKey, 0, List.of(), true);
+    }
+
     private AgentTrajectoryEvent append(String event, String agent, String model,
                                         String systemPrompt, String inputText, String outputText,
                                         UsageReport usage, long durationMs, String decision,

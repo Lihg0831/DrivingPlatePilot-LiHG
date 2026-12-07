@@ -1415,7 +1415,7 @@ public class AgentGraphExecutionService {
         boolean knowledgeUnavailable = knowledge != null && !knowledge.available();
         DrivingAgentResponse baseline = new DrivingAgentResponse(
                 request.subject(),
-                summarize(assembly.run().delivery()),
+                assembly.run().delivery(),
                 !stats.hasHistory() || knowledgeUnavailable || facts.partial(),
                 !stats.hasHistory(),
                 stats, wrongBook, facts.sources(), stepsOf(traced.recorder()),

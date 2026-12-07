@@ -691,10 +691,10 @@ class RoleCardConfigTest {
         // 轮次上限留给更多复核往返；此处按当前生产 YAML 钉死。
         assertThat(definitions).extracting(definition -> definition.guardrails())
                 .containsExactly(
-                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, 30_000L),
-                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, 30_000L),
-                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, 30_000L),
-                        new AgentGraphDefinition.Guardrails(24, 45, 60_000L, 30_000L));
+                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, null, 0.30, 5_000L, 30_000L, 5),
+                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, null, 0.30, 5_000L, 30_000L, 5),
+                        new AgentGraphDefinition.Guardrails(16, 45, 60_000L, null, 0.30, 5_000L, 30_000L, 5),
+                        new AgentGraphDefinition.Guardrails(24, 45, 60_000L, null, 0.30, 5_000L, 30_000L, 5));
 
         List<AgentGraphDefinition.Expert> experts = allExperts(definitions);
         assertThat(experts).hasSize(19);

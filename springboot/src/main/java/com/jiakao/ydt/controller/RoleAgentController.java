@@ -76,9 +76,14 @@ public class RoleAgentController {
         this.asyncExecutor = asyncExecutor;
     }
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RoleAgentController.class);
+    private final java.util.concurrent.atomic.AtomicLong syncCallCount = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong syncDegradedCount = new java.util.concurrent.atomic.AtomicLong();
+
     /**
-     * 角色同步入口（URI 与响应逐字不变）：成功与降级都是 HTTP 200 + {@code R.ok(result)}。
+     * 角色同步入口（SPEC-02A §8.3 标记废弃，计划下个发布周期退役；请改用 {@code /analyses/async}）。
      */
+    @Deprecated
     @PostMapping("/analyses")
     @PreAuthorize("hasAnyRole('COACH','SCHOOL','ADMIN')")
     public R<RoleAgentAnalysisResponse> analyze(
@@ -86,7 +91,13 @@ public class RoleAgentController {
         SecurityUser user = SecurityUtils.requireUser();
         RoleAgentAnalysisRequest request = requestParser.parse(payload);
         requestGuard.checkRoleAgent(user, request);
-        return R.ok(runtime.analyze(user, request));
+        RoleAgentAnalysisResponse response = runtime.analyze(user, request);
+        long calls = syncCallCount.incrementAndGet();
+        long degraded = response != null && response.degraded()
+                ? syncDegradedCount.incrementAndGet() : syncDegradedCount.get();
+        log.info("deprecated_sync_endpoint endpoint=/ai/role-agent/analyses calls={} degraded={} degradedRate={}",
+                calls, degraded, calls == 0 ? 0.0 : (double) degraded / calls);
+        return R.ok(response);
     }
 
     /**

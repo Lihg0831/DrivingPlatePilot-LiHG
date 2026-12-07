@@ -67,6 +67,9 @@ public final class AgentGraphGuardrail {
     /** 预算耗尽（{@link DeadlineExceededException}）的护栏名。 */
     public static final String MAX_DEADLINE = "maxDeadline";
 
+    /** 单专家 ReAct 工具轮次上限事件与护栏标识（SPEC-02A FR-2A-06）。 */
+    public static final String EXPERT_ROUND_LIMIT = "EXPERT_ROUND_LIMIT";
+
     /** 三条 YAML 护栏键的顺序（维护性守卫：测试逐字锁定它）。 */
     public static final List<String> KEYS = List.of(MAX_ROUNDS, MAX_LLM_CALLS, MAX_TOTAL_TOKENS);
 
@@ -130,6 +133,9 @@ public final class AgentGraphGuardrail {
     private final int maxRounds;
     private final int maxLlmCalls;
     private final long maxTotalTokens;
+    private final int maxExpertToolRounds;
+    private final java.util.concurrent.ConcurrentHashMap<String, AtomicInteger> expertToolRounds =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Supervisor 轮次；与 {@link AgentGraphStateKeys#TURN} 同源同值。 */
     private final AtomicInteger turn = new AtomicInteger();
@@ -153,7 +159,8 @@ public final class AgentGraphGuardrail {
     private boolean deliveryMissing;
 
     private AgentGraphGuardrail(String graphId, AgentTrajectoryRecorder recorder,
-                               int maxRounds, int maxLlmCalls, long maxTotalTokens) {
+                               int maxRounds, int maxLlmCalls, long maxTotalTokens,
+                               int maxExpertToolRounds) {
         if (maxRounds <= 0) {
             throw new IllegalArgumentException("maxRounds 必须为正数，实际为 " + maxRounds);
         }
@@ -168,6 +175,18 @@ public final class AgentGraphGuardrail {
         this.maxRounds = maxRounds;
         this.maxLlmCalls = maxLlmCalls;
         this.maxTotalTokens = maxTotalTokens;
+        this.maxExpertToolRounds = maxExpertToolRounds > 0
+                ? maxExpertToolRounds
+                : AgentGraphDefinition.Guardrails.DEFAULT_MAX_EXPERT_TOOL_ROUNDS;
+    }
+
+    public AgentGraphGuardrail(String graphId, AgentGraphDefinition.Guardrails guardrails,
+                               AgentTrajectoryRecorder recorder) {
+        this(graphId, recorder,
+                Objects.requireNonNull(guardrails, "guardrails").maxRounds(),
+                guardrails.maxLlmCalls(),
+                guardrails.maxTotalTokens(),
+                guardrails.effectiveMaxExpertToolRounds());
     }
 
     /**
@@ -180,7 +199,8 @@ public final class AgentGraphGuardrail {
         AgentGraphDefinition.Guardrails guardrails = Objects.requireNonNull(
                 definition.guardrails(), "definition.guardrails");
         return new AgentGraphGuardrail(definition.graphId(), recorder,
-                guardrails.maxRounds(), guardrails.maxLlmCalls(), guardrails.maxTotalTokens());
+                guardrails.maxRounds(), guardrails.maxLlmCalls(), guardrails.maxTotalTokens(),
+                guardrails.effectiveMaxExpertToolRounds());
     }
 
     public int maxRounds() {
@@ -620,6 +640,39 @@ public final class AgentGraphGuardrail {
                 // 触发已经在护栏里记好账（唯一一条 guardrail 事件），这里只负责让工具步骤停住。
                 throw tripAndThrow(tripped, reason, expertName);
             }
+            int rounds = expertToolRounds
+                    .computeIfAbsent(expertName, k -> new AtomicInteger())
+                    .incrementAndGet();
+            if (rounds > maxExpertToolRounds) {
+                recorder.recordExpertRoundLimit(expertName, rounds, maxExpertToolRounds);
+                throw new ExpertRoundLimitException(expertName, rounds, maxExpertToolRounds);
+            }
+        }
+    }
+
+    /** 单专家 ReAct 工具轮次超限异常：仅终止该专家，整图可继续其他专家或进入 finalize。 */
+    public static final class ExpertRoundLimitException extends RuntimeException {
+        private final String expertName;
+        private final int rounds;
+        private final int maxRounds;
+
+        public ExpertRoundLimitException(String expertName, int rounds, int maxRounds) {
+            super("专家 " + expertName + " 工具调用轮次超过上限 " + maxRounds + "（第 " + rounds + " 次）");
+            this.expertName = expertName;
+            this.rounds = rounds;
+            this.maxRounds = maxRounds;
+        }
+
+        public String expertName() {
+            return expertName;
+        }
+
+        public int rounds() {
+            return rounds;
+        }
+
+        public int maxRounds() {
+            return maxRounds;
         }
     }
 

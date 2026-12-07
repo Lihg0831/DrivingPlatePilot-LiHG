@@ -399,6 +399,123 @@ public class RoleAgentNarrativeVerifier {
      * 交付物未通过事实约束时的<strong>具体</strong>原因（可直接作为 final author 的一次性反馈）；
      * 通过时返回空串。
      */
+    /** SPEC-02A FR-2A-07 / §10.1：事实门禁成对校验的键值绑定项。 */
+    public record FactPair(String keyType, String key, String metric, String value) {
+    }
+
+    private static final Pattern GENERIC_CHAPTER_NUMBER = Pattern.compile("章节[\\s:：为共]{0,3}(\\d+(?:\\.\\d+)?)");
+
+    /**
+     * SPEC-02A FR-2A-07 / §10.2：成对校验试点。
+     * 能从候选正文可靠提取“键 + 值”对时，必须命中 {@code pairs} 中的配对；
+     * 无法可靠提取时返回空串，沿用旧校验不新增误杀。
+     */
+    public String factPairViolation(String text, List<FactPair> pairs, int lineNumber) {
+        if (text == null || text.isBlank() || pairs == null || pairs.isEmpty()) {
+            return "";
+        }
+        Map<String, Set<String>> allowedValuesByKey = new LinkedHashMap<>();
+        Set<String> allChapterValues = new LinkedHashSet<>();
+        Set<String> allPairValues = new LinkedHashSet<>();
+        for (FactPair pair : pairs) {
+            if (pair == null || pair.key() == null || pair.key().isBlank()
+                    || pair.value() == null || pair.value().isBlank()) {
+                continue;
+            }
+            String normVal = numberKey(pair.value());
+            if (normVal.isEmpty()) {
+                continue;
+            }
+            String key = pair.key().trim();
+            allowedValuesByKey.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(normVal);
+            allPairValues.add(normVal);
+            if ("CHAPTER".equalsIgnoreCase(pair.keyType())) {
+                allChapterValues.add(normVal);
+            }
+        }
+        if (allowedValuesByKey.isEmpty()) {
+            return "";
+        }
+
+        // 1. Generic "章节 <number>" must match an actual CHAPTER pair value
+        Matcher genericMatcher = GENERIC_CHAPTER_NUMBER.matcher(text);
+        while (genericMatcher.find()) {
+            String num = numberKey(genericMatcher.group(1));
+            if (!num.isEmpty() && !EMPTY_RESULT_ZERO.equals(num) && !allChapterValues.contains(num)) {
+                log.warn("ai_agent_fact_pair_rejected line={} keyType=CHAPTER key=章节 value={}", lineNumber, num);
+                return "第" + lineNumber + "行的键值对(章节=" + num + ")不在服务端事实配对中";
+            }
+        }
+
+        // 2. Explicit known key + immediately adjacent number must belong to that key's paired values
+        List<String> keysLongestFirst = allowedValuesByKey.keySet().stream()
+                .sorted(Comparator.comparingInt(String::length).reversed())
+                .toList();
+        for (String key : keysLongestFirst) {
+            Pattern pairPattern = Pattern.compile(Pattern.quote(key) + "[\\s:：为共达约]{0,4}(\\d+(?:\\.\\d+)?)");
+            Matcher m = pairPattern.matcher(text);
+            Set<String> allowed = allowedValuesByKey.get(key);
+            while (m.find()) {
+                String num = numberKey(m.group(1));
+                if (!num.isEmpty()
+                        && !EMPTY_RESULT_ZERO.equals(num)
+                        && !allowed.contains(num)
+                        && allPairValues.contains(num)) {
+                    log.warn("ai_agent_fact_pair_rejected line={} key={} value={}", lineNumber, key, num);
+                    return "第" + lineNumber + "行的键值对(" + key + "=" + num + ")不在服务端事实配对中";
+                }
+            }
+        }
+        return "";
+    }
+
+    public static List<FactPair> extractFactPairs(RoleAgentFactBundle bundle) {
+        if (bundle == null || bundle.aggregates() == null || bundle.aggregates().isEmpty()) {
+            return List.of();
+        }
+        List<FactPair> pairs = new ArrayList<>();
+        for (RoleAgentFactRows.AggregateRow row : bundle.aggregates()) {
+            if (row == null || row.category() == null || row.value() == null) {
+                continue;
+            }
+            String cat = row.category().trim().toLowerCase(Locale.ROOT);
+            String val = row.value().trim();
+            String countStr = String.valueOf(row.count());
+            String upperVal = val.toUpperCase(Locale.ROOT);
+            if ("training_subject".equals(cat) || upperVal.matches("SUBJECT[1-4]")) {
+                String subjectLabel = switch (upperVal) {
+                    case "SUBJECT1" -> "科目一";
+                    case "SUBJECT2" -> "科目二";
+                    case "SUBJECT3" -> "科目三";
+                    case "SUBJECT4" -> "科目四";
+                    default -> val;
+                };
+                pairs.add(new FactPair("SUBJECT", subjectLabel, cat, countStr));
+            } else if (cat.contains("chapter")) {
+                String normChapter = com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer.normalize(val);
+                if (normChapter != null) {
+                    pairs.add(new FactPair("CHAPTER", normChapter, cat, countStr));
+                }
+            } else if (cat.endsWith("_status") || "ai_degraded".equals(cat)) {
+                String statusLabel = switch (upperVal) {
+                    case "APPROVED" -> "已批准";
+                    case "PENDING" -> "待处理";
+                    case "COMPLETED" -> "已完成";
+                    case "SUBMITTED" -> "已提交";
+                    case "PASSED" -> "已通过";
+                    case "REJECTED" -> "exam_status".equals(cat) ? "未通过" : "已拒绝";
+                    case "FAILED" -> "失败";
+                    case "CANCELLED" -> "已取消";
+                    default -> "";
+                };
+                if (!statusLabel.isEmpty()) {
+                    pairs.add(new FactPair("STATUS", statusLabel, cat, countStr));
+                }
+            }
+        }
+        return List.copyOf(pairs);
+    }
+
     public String deliveryViolation(
             String text,
             RoleAgentFactBundle trustedRoleData,
@@ -419,7 +536,7 @@ public class RoleAgentNarrativeVerifier {
         // 没有事实集时按"没有任何事实可引用"处理（而不是放行）：抽取式断言因此最严格。
         DeliveryFacts deliveryFacts = DeliveryFacts.of(
                 trustedRoleData == null ? List.of() : factRows(trustedRoleData), knowledgeEvidence,
-                cohortNumbers(trustedRoleData));
+                cohortNumbers(trustedRoleData), extractFactPairs(trustedRoleData));
         Set<String> statusTokens = deliveryStatusTokens(trustedRoleData);
         String[] lines = redacted.split("\r?\n", -1);
         String[] stripped = new String[lines.length];
@@ -732,6 +849,10 @@ public class RoleAgentNarrativeVerifier {
                     lineNumber, number, effectiveName,
                     cell.length() > 120 ? cell.substring(0, 120) : cell);
             return "第" + lineNumber + "行的数字 " + number + " 不在服务端事实中";
+        }
+        String pairViolation = factPairViolation(cell, facts.factPairs(), lineNumber);
+        if (!pairViolation.isEmpty()) {
+            return pairViolation;
         }
         Set<String> englishStatuses = facts.englishStatusesIn(cell);
         for (String status : STATUS_WORDS) {
@@ -1271,23 +1392,39 @@ public class RoleAgentNarrativeVerifier {
         private final Set<String> allNumbers;
         private final Set<String> cohortNumbers;
         private final Set<String> knownNames;
+        private final List<FactPair> factPairs;
 
         private DeliveryFacts(Map<String, Set<String>> numbersByName,
                               Map<String, Set<String>> identitiesByName,
                               Map<String, Pattern> unknownNamePatterns,
                               Set<String> allNumbers,
                               Set<String> cohortNumbers,
-                              Set<String> knownNames) {
+                              Set<String> knownNames,
+                              List<FactPair> factPairs) {
             this.numbersByName = numbersByName;
             this.identitiesByName = identitiesByName;
             this.unknownNamePatterns = unknownNamePatterns;
             this.allNumbers = allNumbers;
             this.cohortNumbers = cohortNumbers;
             this.knownNames = knownNames;
+            this.factPairs = factPairs == null ? List.of() : List.copyOf(factPairs);
+        }
+
+        List<FactPair> factPairs() {
+            return factPairs;
+        }
+
+        static DeliveryFacts of(List<FactPair> unused, List<FactRow> rows) {
+            return of(rows, null, Set.of(), List.of());
         }
 
         static DeliveryFacts of(List<FactRow> rows, KnowledgeEvidence knowledgeEvidence,
                                 Set<String> cohortNumbers) {
+            return of(rows, knowledgeEvidence, cohortNumbers, List.of());
+        }
+
+        static DeliveryFacts of(List<FactRow> rows, KnowledgeEvidence knowledgeEvidence,
+                                Set<String> cohortNumbers, List<FactPair> factPairs) {
             Map<String, Set<String>> numbersByName = new LinkedHashMap<>();
             Map<String, Set<String>> identitiesByName = new LinkedHashMap<>();
             Map<String, Integer> suffixLengths = new LinkedHashMap<>();
@@ -1319,7 +1456,7 @@ public class RoleAgentNarrativeVerifier {
             // （用例 anEmptyFactBundleAddsNoFactDigestMessage：没有事实可授权时不追加摘要消息）。
             return new DeliveryFacts(numbersByName, identitiesByName,
                     unknownNamePatterns(suffixLengths), allNumbers,
-                    cohortNumbers == null ? Set.of() : Set.copyOf(cohortNumbers), knownNames);
+                    cohortNumbers == null ? Set.of() : Set.copyOf(cohortNumbers), knownNames, factPairs);
         }
 
         /**
