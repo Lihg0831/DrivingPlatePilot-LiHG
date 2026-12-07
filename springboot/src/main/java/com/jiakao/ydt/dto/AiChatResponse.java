@@ -7,6 +7,8 @@ import java.util.List;
 
 @Data
 public class AiChatResponse {
+    public static final String CAPABILITY_RAG_UNAVAILABLE = "RAG_UNAVAILABLE";
+
     private String reply;
     private String model;
     private List<AiSource> sources;

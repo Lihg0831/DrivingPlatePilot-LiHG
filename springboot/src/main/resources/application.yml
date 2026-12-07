@@ -32,6 +32,12 @@ spring:
     url: jdbc:mysql://localhost:3306/jiakao_yidiantong?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: root
     password: ${SPRING_DATASOURCE_PASSWORD:}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    clean-disabled: true
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -45,7 +51,7 @@ spring:
     type: ${SPRING_CACHE_TYPE:simple}
   jackson:
     time-zone: Asia/Shanghai
-    date-format: yyyy-MM-dd H
+    date-format: yyyy-MM-dd HH:mm:ss
   ai:
     dashscope:
       api-key: ${DASHSCOPE_API_KEY:}
@@ -66,6 +72,15 @@ mybatis-plus:
 jwt:
   secret: ${JWT_SECRET:}
   expire-minutes: 10080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
 
 logging:
   level:

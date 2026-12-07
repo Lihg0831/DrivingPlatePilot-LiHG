@@ -204,7 +204,7 @@ public class OpenAiChatService {
             }
             return new AiChatStreamResult(
                     response(req, streamingReply.reply(), properties.getChatModel(), sources,
-                            roleProfile.roleCode(), roleProfile.capabilities(), !complete),
+                            roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), !complete),
                     complete);
         } catch (BusinessException e) {
             outcome = "failed";
@@ -345,7 +345,7 @@ public class OpenAiChatService {
                     throw new BusinessException("AI 返回内容为空");
                 }
                 return response(req, reply, properties.getChatModel(), sources,
-                        roleProfile.roleCode(), roleProfile.capabilities(), false);
+                        roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), false);
             } catch (BusinessException e) {
                 throw e;
             } catch (Exception e) {
@@ -366,6 +366,20 @@ public class OpenAiChatService {
     private String requestId() {
         String requestId = MDC.get(AiRequestContextFilter.REQUEST_ID_KEY);
         return requestId == null || requestId.isBlank() ? "-" : requestId;
+    }
+
+    private List<String> mergeCapabilities(
+            List<String> baseCapabilities,
+            RagContextAssembler.RagContext ragContext) {
+        List<String> base = baseCapabilities == null ? List.of() : baseCapabilities;
+        if (ragContext == null || !ragContext.ragUnavailable()
+                || base.contains(AiChatResponse.CAPABILITY_RAG_UNAVAILABLE)) {
+            return base;
+        }
+        List<String> merged = new ArrayList<>(base.size() + 1);
+        merged.addAll(base);
+        merged.add(AiChatResponse.CAPABILITY_RAG_UNAVAILABLE);
+        return List.copyOf(merged);
     }
 
     private AiChatResponse response(
