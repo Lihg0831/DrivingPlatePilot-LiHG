@@ -100,7 +100,8 @@ class RedisCacheBehaviorTest {
 
     @Test
     void createCoachEvictsSchoolDetailCache() throws Exception {
-        Method method = UserController.class.getMethod("createCoach", UserController.CreateCoachBody.class);
+        Method method = com.jiakao.ydt.service.UserCommandService.class.getMethod(
+                "createCoach", com.jiakao.ydt.security.SecurityUser.class, UserController.CreateCoachBody.class);
 
         CacheEvict evict = method.getAnnotation(CacheEvict.class);
         assertThat(evict).isNotNull();

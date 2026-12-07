@@ -833,4 +833,96 @@ describe('useAiChatSession', () => {
     expect(session.activeConversationId.value).toBe(10)
     expect(session.messages.value[0].content).toBe('下一条消息')
   })
+
+  it('preserves capabilities on non-streaming assistant messages', async () => {
+    api.aiChat.mockResolvedValue({
+      conversationId: 9,
+      userMessageId: 51,
+      assistantMessageId: 52,
+      reply: '非流式回答',
+      model: 'test-model',
+      sources: [],
+      capabilities: ['RAG_UNAVAILABLE'],
+    })
+    const session = authenticatedSession()
+
+    await session.send('非流式问题')
+
+    expect(session.messages.value[1]).toEqual(expect.objectContaining({
+      id: 52,
+      role: 'assistant',
+      content: '非流式回答',
+      sources: [],
+      capabilities: ['RAG_UNAVAILABLE'],
+    }))
+  })
+
+  it('preserves capabilities from streaming complete, partial, and persisted events', async () => {
+    let persistedHandler
+    api.aiChatStream
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        onEvent({ event: 'delta', data: { content: '半截' } })
+        onEvent({
+          event: 'partial',
+          data: {
+            reply: '半截',
+            turnId: payload.turnId,
+            retryable: true,
+            capabilities: ['RAG_UNAVAILABLE'],
+          },
+        })
+        return {
+          reply: '半截',
+          turnId: payload.turnId,
+          retryable: true,
+          capabilities: ['RAG_UNAVAILABLE'],
+        }
+      })
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        persistedHandler = onEvent
+        onEvent({ event: 'delta', data: { content: '完整回答' } })
+        onEvent({
+          event: 'complete',
+          data: {
+            conversationId: 9,
+            reply: '完整回答',
+            turnId: payload.turnId,
+            model: 'stream-model',
+            sources: [],
+          },
+        })
+        return {
+          conversationId: 9,
+          reply: '完整回答',
+          turnId: payload.turnId,
+          model: 'stream-model',
+          sources: [],
+        }
+      })
+    const session = authenticatedSession()
+
+    await session.sendStream('流式问题一')
+    expect(session.messages.value[1]).toEqual(expect.objectContaining({
+      streamState: 'partial',
+      capabilities: ['RAG_UNAVAILABLE'],
+    }))
+
+    await session.sendStream('流式问题二')
+    const secondAssistant = session.messages.value[session.messages.value.length - 1]
+    persistedHandler({
+      event: 'persisted',
+      data: {
+        conversationId: 9,
+        turnId: secondAssistant.turnId,
+        userMessageId: 61,
+        assistantMessageId: 62,
+        capabilities: ['RAG_UNAVAILABLE'],
+      },
+    })
+    expect(secondAssistant).toEqual(expect.objectContaining({
+      id: 62,
+      persistState: 'persisted',
+      capabilities: ['RAG_UNAVAILABLE'],
+    }))
+  })
 })

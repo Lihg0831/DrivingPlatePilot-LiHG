@@ -39,24 +39,36 @@ AI 部分包含三层能力：首页的题库 RAG 问答、学生驾考建议 Ag
 - MySQL 8.x
 - Redis 6+（后端缓存使用）
 
-### 2. 初始化数据库
+### 2. 初始化数据库与 Flyway 迁移
 
-创建数据库：
+项目使用 **Flyway** 统一管理表结构迁移（`spring.flyway.locations=classpath:db/migration`，由 Maven 从唯一目录 `database/migrations/` 仅打包 `V*.sql`）。`database/jiakao_yidiantong.sql` 包含 `DROP TABLE` 与演示/题库数据，**不进入 classpath、也不交给 Flyway 执行**。
 
-```sql
-CREATE DATABASE IF NOT EXISTS jiakao_yidiantong DEFAULT CHARACTER SET utf8mb4;
-```
+#### 场景 A：空库 / 新环境初始化
 
-导入主脚本：
+1. 创建空数据库：
 
-```bash
-mysql -u root -p jiakao_yidiantong < database/jiakao_yidiantong.sql
-```
+   ```sql
+   CREATE DATABASE IF NOT EXISTS jiakao_yidiantong DEFAULT CHARACTER SET utf8mb4;
+   ```
+
+2. 直接启动后端（保持 `FLYWAY_ENABLED=true`）：
+   - Flyway 自动先执行纯结构基线 `database/migrations/V20260101__baseline_schema.sql`（由 `database/tools/extract_baseline_schema.py` 从主脚本机械提取 16 张基础表的 `CREATE TABLE`，不含任何 `INSERT`/`DROP`/`SET`）；
+   - 再按版本顺序执行 `V20260728__*` 至最新版本的全部增量迁移。
+3. **独立导入基础数据（不归 Flyway 管理）**：
+   - 测试或演示环境如需题库与测试账号数据，可在表结构就绪后单独导入所需业务数据（或按既有导入流程从 `database/jiakao_yidiantong.sql` / `database/驾驶证考试科目一科目四题库_判断题解析全优化版 (1).xlsx` 准备种子数据；注意勿在已执行增量迁移的库上直接整库重放含 `DROP TABLE` 的主脚本）。
+
+#### 场景 B：存量数据库接入 Flyway（一次性 baseline）
+
+`spring.flyway.baseline-on-migrate` 默认固定为 `false`（防止空库被误 baseline 而跳过建表）。对已手工导入主脚本与历史迁移的存量库：
+
+1. 先核对当前数据库实际已手工应用到的最高 `V` 版本号（例如阶段 1 合并后为 `20261124`；切勿随意填写更高或更低版本）。
+2. 在备份后，通过一次显式基线接管（如临时命令行参数 `--spring.flyway.baseline-on-migrate=true --spring.flyway.baseline-version=<当前最高已应用版本号>` 启动一次，或使用 Flyway CLI `baseline`），向 `flyway_schema_history` 写入该版本记录；由于该版本号大于 `20260101`，Flyway **不会**重复执行结构基线及历史脚本。
+3. 恢复默认 `baseline-on-migrate=false`，后续新增的更高版本 `V*__*.sql` 将在应用启动时自动执行并校验 checksum。
 
 说明：
 
-- `database/jiakao_yidiantong.sql` 是当前项目主数据库脚本。
-- 根目录下的 `jiakao_yidiantong.sql`、`biz_exam_route (1).sql`、`biz_exam_venue (1).sql` 是历史或补充 SQL 文件，除非明确需要，一般优先使用 `database/jiakao_yidiantong.sql`。
+- `database/migrations/` 是结构迁移脚本的唯一来源；`R*__*.sql` 仅作为人工应急回滚脚本保留，不会被 Flyway 自动执行。
+- 根目录下的 `jiakao_yidiantong.sql`、`biz_exam_route (1).sql`、`biz_exam_venue (1).sql` 是历史或补充 SQL 文件，除非明确需要，一般优先参考 `database/` 下的文件。
 - `database/驾驶证考试科目一科目四题库_判断题解析全优化版 (1).xlsx` 是题库相关数据文件。
 
 已有数据库升级题目动作功能时，需要在备份后执行一次幂等迁移，避免登录学员开始练习时因缺少收藏/标记表而失败：
@@ -75,6 +87,12 @@ SHOW INDEX FROM biz_question_action;
 
 ### 3. 启动后端
 
+启动前建议先校验必需环境变量（只提示缺失变量名，不打印任何变量值）：
+
+```bash
+./scripts/check-env.sh --mode local --env-file .env
+```
+
 ```bash
 cd springboot
 mvn spring-boot:run
@@ -85,6 +103,7 @@ mvn spring-boot:run
 - 服务端口：`8080`
 - 上下文路径：`/api`
 - 启动类：`com.jiakao.ydt.YdtApplication`
+- 健康检查：`GET http://127.0.0.1:8080/api/actuator/health`（仅暴露 `health` / `info`，且 `show-details=never`）
 - 登录接口示例：`POST http://127.0.0.1:8080/api/auth/login`
 
 ### 4. 启动前端
@@ -107,7 +126,7 @@ Vite 开发代理已将 `/api` 转发到 `http://127.0.0.1:8080`。
 
 ### 后端环境变量
 
-根目录提供了 `.env.example`，可作为本地或部署环境的配置参考。
+根目录提供了 `.env.example`（本地开发）与 `deploy/.env.deploy.example`（Docker Compose 部署）作为配置模板。完整的五层优先级、全量变量与实际 Java 消费者映射详见 [ADR-0003：配置分层优先级与权威变量清单](docs/adr/0003-configuration-catalog.md)。
 
 数据库配置：
 
@@ -394,6 +413,20 @@ RAG 开关打开不等于问答一定带题库证据：`AI_RAG_ENABLED=true` 只
 
 ## 常用命令
 
+一键可重复构建（后端测试 + 打包、前端 `npm ci` + 测试 + 构建，任一步失败立即停止；产物输出到 `artifacts/backend.jar` 与 `artifacts/frontend-dist/`）：
+
+```bash
+./scripts/build-all.sh
+```
+
+单独构建后端或前端、以及启动前环境变量校验：
+
+```bash
+./scripts/build-backend.sh
+./scripts/build-frontend.sh
+./scripts/check-env.sh --mode deploy --env-file deploy/.env.deploy
+```
+
 后端启动：
 
 ```bash
@@ -431,7 +464,7 @@ npm run preview
 
 ## 接口约定
 
-统一响应格式：
+业务 JSON 接口遵循 HTTP `200` + `R<T>` 统一信封契约（详见 [ADR-0002：HTTP 200 统一业务信封响应契约](docs/adr/0002-http-200-unified-envelope.md)），统一响应格式：
 
 ```json
 {
@@ -446,6 +479,12 @@ npm run preview
 ```text
 Authorization: Bearer <token>
 ```
+
+## 架构决策记录（ADR）
+
+- [ADR-0001：单实例架构边界与水平扩展前置条件](docs/adr/0001-single-instance-and-scaling-prerequisites.md)
+- [ADR-0002：HTTP 200 统一业务信封响应契约](docs/adr/0002-http-200-unified-envelope.md)
+- [ADR-0003：配置分层优先级与权威变量清单](docs/adr/0003-configuration-catalog.md)
 
 ## 常见问题
 

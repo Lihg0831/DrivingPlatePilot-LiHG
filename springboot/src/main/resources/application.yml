@@ -51,7 +51,7 @@ spring:
     type: ${SPRING_CACHE_TYPE:simple}
   jackson:
     time-zone: Asia/Shanghai
-    date-format: yyyy-MM-dd H
+    date-format: yyyy-MM-dd HH:mm:ss
   ai:
     dashscope:
       api-key: ${DASHSCOPE_API_KEY:}
@@ -72,6 +72,15 @@ mybatis-plus:
 jwt:
   secret: ${JWT_SECRET:}
   expire-minutes: 10080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
 
 logging:
   level:

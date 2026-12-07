@@ -37,8 +37,10 @@ public class RagContextAssembler {
 
     public RagContext assemble(String message, Integer requestedSubject) {
         Integer subject = resolveSubject(message, requestedSubject);
-        if (!aiRagProperties.isEnabled()
-                || message == null
+        if (!aiRagProperties.isEnabled()) {
+            return RagContext.unavailable(subject);
+        }
+        if (message == null
                 || message.isBlank()
                 || !isSupportedSubject(subject)
                 || !shouldRetrieve(message, requestedSubject, subject)) {
@@ -50,7 +52,7 @@ public class RagContextAssembler {
             response = ragSearchService.search(new RagSearchRequest(
                     message.trim(), subject, ragProperties.getTopK()));
         } catch (RuntimeException ignored) {
-            return RagContext.empty(subject);
+            return RagContext.unavailable(subject);
         }
 
         return assembleFromItems(subject, response == null ? List.of() : response.items());
@@ -178,8 +180,13 @@ public class RagContextAssembler {
     public record RagContext(
             String promptText,
             Integer subject,
-            List<AiSource> sources
+            List<AiSource> sources,
+            boolean ragUnavailable
     ) {
+
+        public RagContext(String promptText, Integer subject, List<AiSource> sources) {
+            this(promptText, subject, sources, false);
+        }
 
         public RagContext {
             promptText = promptText == null ? "" : promptText;
@@ -187,7 +194,11 @@ public class RagContextAssembler {
         }
 
         public static RagContext empty(Integer subject) {
-            return new RagContext("", subject, List.of());
+            return new RagContext("", subject, List.of(), false);
+        }
+
+        public static RagContext unavailable(Integer subject) {
+            return new RagContext("", subject, List.of(), true);
         }
 
         public boolean hasEvidence() {

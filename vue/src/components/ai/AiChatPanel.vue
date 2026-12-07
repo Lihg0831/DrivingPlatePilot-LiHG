@@ -73,6 +73,13 @@
             <div v-if="message.role === 'assistant' && message.persistState === 'error'" class="ai-persist-error">
               {{ message.persistError || '回答已生成，但保存失败' }}
             </div>
+            <div
+              v-if="hasRagUnavailableNotice(message)"
+              class="ai-capability-note"
+              data-testid="rag-unavailable-notice"
+            >
+              本次回答未引用题库证据
+            </div>
             <div v-if="message.role === 'assistant' && message.sources?.length" class="ai-sources">
               <span class="ai-sources-title">题库依据</span>
               <ul>
@@ -216,6 +223,12 @@ async function handleSend() {
   } catch {
     // Keep the input available for retry.
   }
+}
+
+function hasRagUnavailableNotice(message) {
+  return message?.role === 'assistant'
+    && Array.isArray(message.capabilities)
+    && message.capabilities.includes('RAG_UNAVAILABLE')
 }
 
 function handleKeydown(event) {
@@ -404,6 +417,14 @@ function handleKeydown(event) {
 
 .ai-persist-error {
   color: #b45309;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-capability-note {
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+  color: #64748b;
   font-size: 12px;
   line-height: 1.5;
 }

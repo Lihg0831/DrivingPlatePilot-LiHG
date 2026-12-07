@@ -18,6 +18,11 @@ function normalizeMessages(items) {
   return Array.isArray(items) ? items : []
 }
 
+function normalizeCapabilities(capabilities) {
+  if (!Array.isArray(capabilities)) return null
+  return capabilities.filter((item) => typeof item === 'string' && item.trim())
+}
+
 function temporaryMessageId() {
   return `temporary-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
@@ -238,13 +243,16 @@ export function useAiChatSession({ token, roleCode }) {
 
       const userRow = messages.value.find((item) => item.id === temporaryId)
       if (userRow) userRow.id = response?.userMessageId ?? temporaryId
-      messages.value.push({
+      const capabilities = normalizeCapabilities(response?.capabilities)
+      const assistantMessage = {
         id: response?.assistantMessageId ?? temporaryMessageId(),
         role: 'assistant',
         content: response?.reply || '',
         model: response?.model || '',
         sources: Array.isArray(response?.sources) ? response.sources : [],
-      })
+      }
+      if (capabilities) assistantMessage.capabilities = capabilities
+      messages.value.push(assistantMessage)
 
       if (!authenticated.value) {
         try {
@@ -340,6 +348,8 @@ export function useAiChatSession({ token, roleCode }) {
       if (typeof response.reply === 'string' && response.reply) assistant.content = response.reply
       if (response.model != null) assistant.model = response.model
       if (Array.isArray(response.sources)) assistant.sources = response.sources
+      const capabilities = normalizeCapabilities(response.capabilities)
+      if (capabilities) assistant.capabilities = capabilities
       if (response.assistantMessageId != null) {
         assistant.id = response.assistantMessageId
         assistantId = response.assistantMessageId
@@ -391,6 +401,10 @@ export function useAiChatSession({ token, roleCode }) {
         assistant.persistState = 'persisted'
         assistant.persisted = true
         assistant.persistError = ''
+        const capabilities = normalizeCapabilities(data.capabilities)
+        if (capabilities && (capabilities.length > 0 || !Array.isArray(assistant.capabilities))) {
+          assistant.capabilities = capabilities
+        }
         if (data.assistantMessageId != null && assistant.streamState === 'complete') {
           assistant.id = data.assistantMessageId
         }
