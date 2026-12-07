@@ -10,23 +10,28 @@
 4. 已完成阶段验收证据：
    - 阶段 0：`docs/superpowers/evidence/2026-11-24-refactor-baseline.md`（已签字通过）
    - 阶段 1：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`（已全量验收合并，含 `AC-01-01`~`AC-01-12` 与数据库迁移记录）
+   - 阶段 2B：`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`（已全量验收合并，含 `AC-2B-01`~`AC-2B-10`、Flyway 实库零漂移验证）
+   - 阶段 2A：`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`（已全量验收合并，含 `AC-2A-01`~`AC-2A-13`、`V20261207` 正反向演练与结果页 U1–U5）
 5. 下一阶段规格：
-   - 阶段 2A：`docs/refactor-specs/02-阶段2A-Agent正确性与安全.md`
-   - 阶段 2B：`docs/refactor-specs/03-阶段2B-应用架构与运维.md`
+   - 阶段 3：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（或按总计划进入后续阶段）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-06 刷新）
+## 当前状态（2026-12-07 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
   - `pre-agent-model-config`（`9625af3`，阶段 0 基线锚点）
   - `post-agent-model-config`（`32bc29e`，阶段 1 合并锚点）
+  - `post-stage-2b`（`e12625c`，阶段 2B 合并锚点）
+  - `post-stage-2a`（`5e75a91`，阶段 2A 合并锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
-- **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**：
-  - 支持 `OPENAI_COMPATIBLE`（如 DeepSeek）与 `DASHSCOPE_NATIVE` 双协议、全局默认 + 四角色字段级覆盖、AES-256-GCM+AAD 加密、Origin 绑定与 SSRF 防护、短超时对话+工具调用双预检、提交级快照锁定、管理员前端页面 `AgentModelSettings.vue`；
-  - 最终门禁全绿：后端 **1252** tests（0F/0E/11 基线环境跳过）、前端 **58 文件 / 770** tests、`npm run build` 成功；`V20261124__agent_model_config.sql` 已在隔离库演练正反向回滚，并已在本地开发库 `jiakao_yidiantong` 幂等执行（200 条历史行可读）；
-  - 诚实边界：本机 DashScope 账户当前欠费（HTTP 400 `Arrearage`），双协议工具调用与四角色展示已由确定性集成测试（`AgentModelShowcaseIntegrationTest` 等）完整闭环。
-- **当前允许直接进入下一阶段**：**阶段 2A（`SPEC-02A`，分支 `fix/agent-correctness-and-security`）** 与 **阶段 2B（`SPEC-02B`，分支 `chore/app-architecture-and-ops`）**。
+- **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
+- **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
+  - Flyway 9.22.3 + 纯结构基线 `V20260101__baseline_schema.sql` 接入并退役 `ExamRouteSchemaInitializer`；5 个写路径 Controller 业务下沉至 `*CommandService`；Actuator `/actuator/health` & `/actuator/info`（`show-details=never`）；首页问答 `RAG_UNAVAILABLE` 显式能力提示；Jackson 统一 `yyyy-MM-dd HH:mm:ss`（`Asia/Shanghai`）；ADR-0001~0003、Compose 健康检查与环境校验/构建脚本齐备。
+- **阶段 2A（SPEC-02A：Agent 正确性、结果页与安全加固）已全部完成并 `--no-ff` 合并至 `main`（`5e75a91`）且推送 `origin`**：
+  - 统计窗口统一（`AgentWindowResolver`）、聚合 50 行前去重与优先级截断及 SQL 显式排序、脏章节清洗、90 天固定滞留阈值、final author 比例预留（30%）与同步入口 `@Deprecated`、专家 ReAct 轮次上限、成对事实门禁试点、`advice` 去截断、结果页 U1–U5 全量改造、异步短窗 Redis 去重、JWT ≥32 字节 fail-fast 与 `sys_user.token_version`（`V20261207`）用户级吊销、CORS 白名单收紧、敏感正则扩展；
+  - 最终门禁全绿：后端 **1310** tests（0F/0E/14 外部环境跳过）+ MySQL 8.0.46 实库 Flyway 12 版本全链 **9/9** 通过（零模式漂移，本地 `jiakao_yidiantong` 已同步至 `V20261207`）、`mvn package` 成功；前端 **59 文件 / 794** tests、`npm run build` 成功。
+- **当前允许直接进入下一阶段**：**阶段 3（`SPEC-03`，观测与黄金评测）**。
 
 ## 关键已确认技术决策（勿重复推翻）
 
