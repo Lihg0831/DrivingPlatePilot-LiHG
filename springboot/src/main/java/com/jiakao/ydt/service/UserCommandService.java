@@ -97,9 +97,12 @@ public class UserCommandService {
         if (status != 0 && status != 1) {
             throw new BusinessException("非法状态");
         }
+        SysUser existing = userMapper.selectById(id);
+        int nextVersion = (existing == null || existing.getTokenVersion() == null ? 0 : existing.getTokenVersion()) + 1;
         SysUser u = new SysUser();
         u.setId(id);
         u.setStatus(status);
+        u.setTokenVersion(nextVersion);
         userMapper.updateById(u);
     }
 

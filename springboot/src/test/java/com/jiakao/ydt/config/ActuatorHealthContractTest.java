@@ -27,7 +27,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Verifies /actuator/health & /actuator/info exposure, anonymous access, no details leakage,
  * and that sensitive endpoints (/actuator/env, /actuator/beans, /actuator/configprops) are closed.
  */
-@SpringBootTest(classes = YdtApplication.class, properties = "spring.flyway.enabled=false")
+@SpringBootTest(
+        classes = YdtApplication.class,
+        properties = {
+                "spring.flyway.enabled=false",
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+        }
+)
 @AutoConfigureMockMvc
 class ActuatorHealthContractTest {
 

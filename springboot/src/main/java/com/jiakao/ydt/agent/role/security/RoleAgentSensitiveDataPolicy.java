@@ -9,14 +9,15 @@ public final class RoleAgentSensitiveDataPolicy {
 
     private static final Pattern SENSITIVE_PATTERN = Pattern.compile(
             "(?i)(?:" +
-                    "(?<!\\d)1[3-9]\\d{9}(?!\\d)" +
+                    "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----" +
+                    "|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----" +
+                    "|(?<!\\d)1[3-9]\\d{9}(?!\\d)" +
                     "|(?<![0-9A-Za-z])\\d{17}[0-9Xx](?![0-9A-Za-z])" +
                     "|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?![A-Za-z0-9._%+-])" +
                     "|(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+" +
-                    "|password\\s*=\\s*[^\\s,;]*" +
-                    "|apiKey\\s*=\\s*[^\\s,;]*" +
+                    "|\"?(?:password|passwd|api_key|apiKey|secret|token)\"?\\s*[:=]\\s*\"?[^\\s,;\"'}\\]]*\"?" +
                     "|sk-(?:[A-Za-z0-9][A-Za-z0-9_-]*)?" +
-                    "|jdbc:[^\\s]+" +
+                    "|(?:jdbc|mongodb(?:\\+srv)?|redis):[^\\s]+" +
                     "|Authorization\\s*:\\s*Bearer\\s+[A-Za-z0-9._~+/=-]+" +
                     ")");
 

@@ -660,7 +660,7 @@ public class RoleAgentResultAssembler {
     private RoleAgentFactRows.AggregateRow routineFollowUpAnchor(RoleAgentFactBundle facts) {
         RoleAgentFactRows.AggregateRow anchor = null;
         for (RoleAgentFactRows.AggregateRow row : facts.aggregates()) {
-            if (row == null) {
+            if (row == null || "stale_threshold_days".equalsIgnoreCase(normalize(row.category()))) {
                 continue;
             }
             if (anchor == null || row.count() > anchor.count()) {

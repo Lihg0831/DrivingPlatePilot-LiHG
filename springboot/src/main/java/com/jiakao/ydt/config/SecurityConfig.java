@@ -1,7 +1,8 @@
 package com.jiakao.ydt.config;
 
 import com.jiakao.ydt.security.JwtAuthFilter;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,11 +28,26 @@ import java.util.List;
  * Spring Security + JWT（无状态）
  */
 @Configuration
-@RequiredArgsConstructor
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
+    private final String corsAllowedOrigins;
+
+    @Autowired
+    public SecurityConfig(
+            JwtAuthFilter jwtAuthFilter,
+            ObjectMapper objectMapper,
+            @Value("${app.cors.allowed-origins:}") String corsAllowedOrigins) {
+        this.jwtAuthFilter = jwtAuthFilter;
+        this.objectMapper = objectMapper;
+        this.corsAllowedOrigins = corsAllowedOrigins == null ? "" : corsAllowedOrigins;
+    }
+
+    /** Backwards-compatible constructor for lightweight security tests. */
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, ObjectMapper objectMapper) {
+        this(jwtAuthFilter, objectMapper, "");
+    }
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -79,7 +95,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration cfg = new CorsConfiguration();
-        cfg.setAllowedOriginPatterns(List.of("*"));
+        List<String> origins = java.util.Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .toList();
+        cfg.setAllowedOrigins(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
         cfg.setExposedHeaders(List.of("Authorization"));

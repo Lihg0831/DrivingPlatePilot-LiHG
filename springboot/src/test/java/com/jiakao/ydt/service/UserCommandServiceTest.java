@@ -121,12 +121,20 @@ class UserCommandServiceTest {
     }
 
     @Test
-    void updateStatusRejectsInvalidValues() {
+    void updateStatusRejectsInvalidValuesAndBumpsTokenVersion() {
         assertThatThrownBy(() -> service.updateStatus(5L, 2))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("非法状态");
 
+        SysUser existing = new SysUser();
+        existing.setId(5L);
+        existing.setTokenVersion(2);
+        when(userMapper.selectById(5L)).thenReturn(existing);
+
         service.updateStatus(5L, 0);
-        verify(userMapper).updateById(argThat(u -> Long.valueOf(5L).equals(u.getId()) && Integer.valueOf(0).equals(u.getStatus())));
+        verify(userMapper).updateById(argThat(u ->
+                Long.valueOf(5L).equals(u.getId())
+                        && Integer.valueOf(0).equals(u.getStatus())
+                        && Integer.valueOf(3).equals(u.getTokenVersion())));
     }
 }

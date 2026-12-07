@@ -617,6 +617,11 @@ public class AgentGraphExecutionService {
         return runService.isRunning(prepared.user(), prepared.runId());
     }
 
+    /** 只读预检：给定 runId 对当前用户是否仍处于 RUNNING（SPEC-02A FR-2A-10 短窗去重使用）。 */
+    public boolean isRunning(SecurityUser user, long runId) {
+        return user != null && runId > 0 && runService.isRunning(user, runId);
+    }
+
     /**
      * 一次已建行但<strong>永远不会执行</strong>的运行（应用关闭时被丢弃，或交接失败）：
      * 立即写终态 {@code FAILED}，绝不留下一条谁也收不掉的 {@code RUNNING}。

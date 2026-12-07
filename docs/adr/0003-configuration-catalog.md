@@ -59,7 +59,9 @@
 
 | 环境变量 | `application.yml` 键 | 实际消费者 | Java 默认值 | 本地默认（`application.yml`） | Compose / 生产默认 | 示例文件 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `JWT_SECRET` | `jwt.secret` | `com.jiakao.ydt.security.JwtUtils`（`@Value("${jwt.secret}")`） | 无（必填） | 空（启动前须配置强随机密钥） | 强随机密钥注入 | 全部（不写值） |
+| `JWT_SECRET` | `jwt.secret` | `com.jiakao.ydt.security.JwtUtils`（`@Value("${jwt.secret}")`，强制 ≥32 字节 fail-fast） | 无（必填） | 空（缺省或 <32 字节启动即拒绝） | 强随机密钥注入 | 全部（不写值） |
+| `JWT_EXPIRE_MINUTES` | `jwt.expire-minutes` | `com.jiakao.ydt.security.JwtUtils` | `120` | `120` | `${JWT_EXPIRE_MINUTES:-120}` | 全部 |
+| `APP_CORS_ALLOWED_ORIGINS` | `app.cors.allowed-origins` | `com.jiakao.ydt.config.SecurityConfig`（逗号分隔源白名单，空值拒绝跨域，禁用 `*`） | 空 | 空（`.env.example` 示例为本地 5173） | `${APP_CORS_ALLOWED_ORIGINS:-}` | 全部 |
 | `APP_LOG_LEVEL` | `logging.level.com.jiakao.ydt` | Spring Boot Logging | `INFO` | `info` | `${APP_LOG_LEVEL:-info}` | `.env.example` |
 | `MYBATIS_LOG_IMPL` | `mybatis-plus.configuration.log-impl` | MyBatis-Plus | — | `org.apache.ibatis.logging.nologging.NoLoggingImpl` | `${MYBATIS_LOG_IMPL:-org.apache.ibatis.logging.nologging.NoLoggingImpl}` | `.env.example` |
 
@@ -86,6 +88,7 @@
 | `AI_ROLE_AGENT_COACH_ENABLED` | `ai.agent.role-agents.coach-enabled` | `AiAgentProperties.RoleAgents` | `false` | `true` | `${AI_ROLE_AGENT_COACH_ENABLED:-true}` | 全部 |
 | `AI_ROLE_AGENT_SCHOOL_ENABLED` | `ai.agent.role-agents.school-enabled` | `AiAgentProperties.RoleAgents` | `false` | `true` | `${AI_ROLE_AGENT_SCHOOL_ENABLED:-true}` | 全部 |
 | `AI_ROLE_AGENT_ADMIN_ENABLED` | `ai.agent.role-agents.admin-enabled` | `AiAgentProperties.RoleAgents` | `false` | `true` | `${AI_ROLE_AGENT_ADMIN_ENABLED:-true}` | 全部 |
+| `AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS` | `ai.agent.role-agents.data-quality.stale-enrollment-days` | `AiAgentProperties.RoleAgents.DataQuality` / `RoleAgentFactReader`（1..3650，与 `periodDays` 解耦） | `90` | `90` | `${AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS:-90}` | 全部 |
 | `AI_AGENT_MAX_TOOL_CALLS` | `ai.agent.max-tool-calls` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `6` | `6` | `6` | `.env.example` |
 | `AI_AGENT_MAX_REPLANS` | `ai.agent.max-replans` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `1` | `1` | `1` | `.env.example` |
 | `AI_AGENT_MAX_EXECUTION_MILLIS` | `ai.agent.max-execution-millis` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `15000` | `15000` | `15000` | `.env.example` |
@@ -145,13 +148,14 @@
 | `AI_CHAT_REQUESTS_PER_WINDOW` | `ai.rate-limit.chat-requests-per-window` | `30` | `30` | `30` | `.env.example` |
 | `AI_AGENT_REQUESTS_PER_WINDOW` | `ai.rate-limit.agent-requests-per-window` | `10` | `10` | `10` | `.env.example` |
 | `AI_ROLE_AGENT_REQUESTS_PER_WINDOW` | `ai.rate-limit.role-agent-requests-per-window` | `10` | `10` | `10` | `.env.example` |
+| `AI_ADMIN_MODEL_TEST_REQUESTS_PER_WINDOW` | `ai.rate-limit.admin-model-test-requests-per-window` | `10` | `10` | `${AI_ADMIN_MODEL_TEST_REQUESTS_PER_WINDOW:-10}` | 全部 |
 | `AI_MAX_MESSAGE_CHARS` | `ai.rate-limit.max-message-chars` | `4000` | `4000` | `4000` | `.env.example` |
 | `AI_MAX_HISTORY_MESSAGES` | `ai.rate-limit.max-history-messages` | `12` | `12` | `12` | `.env.example` |
 | `AI_MAX_HISTORY_ITEM_CHARS` | `ai.rate-limit.max-history-item-chars` | `2000` | `2000` | `2000` | `.env.example` |
 | `AI_MAX_AGENT_GOAL_CHARS` | `ai.rate-limit.max-agent-goal-chars` | `200` | `200` | `200` | `.env.example` |
 | `AI_MAX_ROLE_AGENT_FOCUS_CHARS` | `ai.rate-limit.max-role-agent-focus-chars` | `200` | `200` | `200` | `.env.example` |
 
-> `ai.rate-limit.admin-model-test-requests-per-window`（Java 默认 `10`）用于管理员模型连接测试限流，无独立占位符，可通过 Spring 宽松绑定覆盖。
+> `ai.rate-limit.admin-model-test-requests-per-window`（默认 `10`）现已绑定环境变量 `AI_ADMIN_MODEL_TEST_REQUESTS_PER_WINDOW` 并接入 `AgentModelConfigService.testConnection` 限流。
 
 ### 2.9 第三方集成与容器运行时
 

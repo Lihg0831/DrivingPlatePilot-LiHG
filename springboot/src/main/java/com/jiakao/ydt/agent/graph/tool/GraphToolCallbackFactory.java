@@ -901,7 +901,7 @@ public class GraphToolCallbackFactory {
                 }
             }
             Integer effectivePeriod = periodDays != null
-                    ? com.jiakao.ydt.agent.scope.AgentWindowResolver.resolve(periodDays)
+                    ? Integer.valueOf(com.jiakao.ydt.agent.scope.AgentWindowResolver.resolve(periodDays))
                     : (studentScope == null ? null : studentScope.periodDays());
             return new GraphToolContext(graphId, roleCode, roleScope, studentScope,
                     Set.copyOf(declared), recorder, serverSubject, serverQuery, factCutoffAt, effectivePeriod);

@@ -31,7 +31,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@link OpenAiChatModel} beans while preserving {@code dashScopeChatModel} and
  * {@code agentGraphChatModel}.
  */
-@SpringBootTest(classes = YdtApplication.class, properties = "spring.flyway.enabled=false")
+@SpringBootTest(
+        classes = YdtApplication.class,
+        properties = {
+                "spring.flyway.enabled=false",
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+        }
+)
 class AgentModelAutoConfigurationGuardTest {
 
     @Autowired

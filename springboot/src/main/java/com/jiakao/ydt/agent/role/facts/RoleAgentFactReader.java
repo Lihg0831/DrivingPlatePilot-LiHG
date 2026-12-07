@@ -6,6 +6,7 @@ import com.jiakao.ydt.agent.role.scope.AgentScope;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.mapper.RoleAgentFactMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -59,6 +60,12 @@ public class RoleAgentFactReader {
     private final int staleEnrollmentDays;
 
     @Autowired
+    public RoleAgentFactReader(RoleAgentFactMapper mapper,
+                               ObjectProvider<com.jiakao.ydt.config.AiAgentProperties> aiAgentPropertiesProvider) {
+        this(mapper, Clock.system(BUSINESS_ZONE),
+                aiAgentPropertiesProvider == null ? null : aiAgentPropertiesProvider.getIfAvailable());
+    }
+
     public RoleAgentFactReader(RoleAgentFactMapper mapper,
                                com.jiakao.ydt.config.AiAgentProperties aiAgentProperties) {
         this(mapper, Clock.system(BUSINESS_ZONE), aiAgentProperties);
@@ -203,10 +210,11 @@ public class RoleAgentFactReader {
 
     private List<RoleAgentFactRows.AggregateRow> withStaleThreshold(
             List<RoleAgentFactRows.AggregateRow> rows, LocalDateTime now) {
-        List<RoleAgentFactRows.AggregateRow> enriched = new ArrayList<>();
-        if (rows != null) {
-            enriched.addAll(rows);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
         }
+        List<RoleAgentFactRows.AggregateRow> enriched = new ArrayList<>(rows.size() + 1);
+        enriched.addAll(rows);
         enriched.add(new RoleAgentFactRows.AggregateRow(
                 "stale_threshold_days", String.valueOf(staleEnrollmentDays), (long) staleEnrollmentDays, now));
         return enriched;

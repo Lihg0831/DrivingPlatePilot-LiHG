@@ -116,7 +116,13 @@ import static org.mockito.Mockito.when;
         disabledReason = "真实 DashScope 验收默认离线；需要 RUN_REAL_DASHSCOPE_TESTS=true")
 @EnabledIfEnvironmentVariable(named = RealDashScopeGraphAcceptanceTest.API_KEY_ENV, matches = ".+",
         disabledReason = "真实 DashScope 验收需要 DASHSCOPE_API_KEY")
-@SpringBootTest(classes = YdtApplication.class, properties = "spring.flyway.enabled=false")
+@SpringBootTest(
+        classes = YdtApplication.class,
+        properties = {
+                "spring.flyway.enabled=false",
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+        }
+)
 class RealDashScopeGraphAcceptanceTest {
 
     /** 真实验收的总开关（设计 §16.2："真实验收命令单独运行，并通过环境变量保护"）。 */
