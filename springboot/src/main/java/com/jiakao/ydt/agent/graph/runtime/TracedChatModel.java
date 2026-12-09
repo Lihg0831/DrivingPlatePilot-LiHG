@@ -256,7 +256,12 @@ public class TracedChatModel implements ChatModel {
         AgentGraphRunContext.Reservation held = reservation;
         AgentGraphRunContext context = runContext;
         return delegate.stream(pinned)
-                .doOnNext(response -> aggregated.append(textOf(response)))
+                .doOnNext(response -> {
+                    if (scope != null && scope.recorder() != null) {
+                        scope.recorder().markFirstFeedbackIfUnset();
+                    }
+                    aggregated.append(textOf(response));
+                })
                 .doOnComplete(() -> {
                     Duration consumed = Duration.ofNanos(System.nanoTime() - startedAt);
                     if (held != null && context != null) {
@@ -394,7 +399,8 @@ public class TracedChatModel implements ChatModel {
         int reportedPrompt = promptTokens == null ? 0 : promptTokens;
         int reportedCompletion = completionTokens == null ? 0 : completionTokens;
         if (reportedPrompt > 0 || reportedCompletion > 0) {
-            return AgentTrajectoryRecorder.UsageReport.provider(reportedPrompt, reportedCompletion);
+            return AgentTrajectoryRecorder.UsageReport.provider(
+                    reportedPrompt, reportedCompletion, extractCachedTokens(usage));
         }
         int estimatedPrompt = prompt == null ? 0 : TOKEN_COUNTER.countTokens(prompt.getInstructions());
         int estimatedCompletion = output == null || output.isEmpty()
@@ -402,6 +408,90 @@ public class TracedChatModel implements ChatModel {
                 : TOKEN_COUNTER.countTokens(List.of(
                         new org.springframework.ai.chat.messages.AssistantMessage(output)));
         return AgentTrajectoryRecorder.UsageReport.estimate(estimatedPrompt, estimatedCompletion);
+    }
+
+    /**
+     * 从 provider 原生 usage 提取缓存命中 token（{@code cached_tokens} / {@code cachedTokens} /
+     * {@code prompt_tokens_details.cached_tokens}）。不可用时返回 {@code null}，绝不伪造 {@code 0}。
+     */
+    static Integer extractCachedTokens(Usage usage) {
+        if (usage == null) {
+            return null;
+        }
+        Object nativeUsage = usage.getNativeUsage();
+        if (nativeUsage == null) {
+            return null;
+        }
+        if (nativeUsage instanceof java.util.Map<?, ?> map) {
+            Integer direct = asNonNegativeInt(firstNonNull(map.get("cached_tokens"), map.get("cachedTokens")));
+            if (direct != null) {
+                return direct;
+            }
+            Object details = firstNonNull(map.get("prompt_tokens_details"),
+                    map.get("promptTokensDetails"), map.get("input_tokens_details"));
+            if (details instanceof java.util.Map<?, ?> detailsMap) {
+                return asNonNegativeInt(firstNonNull(detailsMap.get("cached_tokens"), detailsMap.get("cachedTokens")));
+            }
+            return extractPojoCachedTokens(details);
+        }
+        return extractPojoCachedTokens(nativeUsage);
+    }
+
+    private static Integer extractPojoCachedTokens(Object target) {
+        if (target == null) {
+            return null;
+        }
+        Integer direct = invokeIntAccessor(target, "getCachedTokens", "cachedTokens", "getCached_tokens");
+        if (direct != null) {
+            return direct;
+        }
+        Object details = invokeObjectAccessor(target, "getPromptTokensDetails", "promptTokensDetails",
+                "getInputTokensDetails", "inputTokensDetails");
+        if (details instanceof java.util.Map<?, ?> detailsMap) {
+            return asNonNegativeInt(firstNonNull(detailsMap.get("cached_tokens"), detailsMap.get("cachedTokens")));
+        }
+        if (details != null) {
+            return invokeIntAccessor(details, "getCachedTokens", "cachedTokens", "getCached_tokens");
+        }
+        return null;
+    }
+
+    private static Integer invokeIntAccessor(Object target, String... methodNames) {
+        Object value = invokeObjectAccessor(target, methodNames);
+        return asNonNegativeInt(value);
+    }
+
+    private static Object invokeObjectAccessor(Object target, String... methodNames) {
+        for (String name : methodNames) {
+            try {
+                java.lang.reflect.Method method = target.getClass().getMethod(name);
+                method.setAccessible(true);
+                Object result = method.invoke(target);
+                if (result != null) {
+                    return result;
+                }
+            } catch (ReflectiveOperationException ignored) {
+                // Ignore absent accessors
+            }
+        }
+        return null;
+    }
+
+    private static Object firstNonNull(Object... candidates) {
+        for (Object candidate : candidates) {
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static Integer asNonNegativeInt(Object value) {
+        if (value instanceof Number number) {
+            int v = number.intValue();
+            return v >= 0 ? v : null;
+        }
+        return null;
     }
 
     /** provider usage；缺省的空 usage 对象按“没有 usage”处理。 */

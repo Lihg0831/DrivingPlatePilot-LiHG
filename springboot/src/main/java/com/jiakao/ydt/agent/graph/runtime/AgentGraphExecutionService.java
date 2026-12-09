@@ -15,6 +15,8 @@ import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelResolver;
 import com.jiakao.ydt.agent.modelconfig.AgentModelRunPin;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
+import com.jiakao.ydt.agent.observability.AgentRunMetrics;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.model.DrivingAgentStep;
@@ -68,6 +70,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 统一的<strong>同步</strong>图执行入口（M3 的接合点）：两个旧入口
@@ -334,8 +337,6 @@ public class AgentGraphExecutionService {
             RoleAgentAnalysisResponse roleResponse) {
 
         public Execution {
-            Objects.requireNonNull(graphResult, "graphResult");
-            Objects.requireNonNull(assembly, "assembly");
             Objects.requireNonNull(recorder, "recorder");
         }
 
@@ -349,6 +350,15 @@ public class AgentGraphExecutionService {
          * 就是这条判据造成的（线上 runs 89/94/95）。</p>
          */
         public boolean degraded() {
+            if (graphResult == null) {
+                if (roleResponse != null) {
+                    return roleResponse.degraded();
+                }
+                if (studentResponse != null) {
+                    return studentResponse.isDegraded();
+                }
+                return false;
+            }
             return !graphResult.deliveredUsableContent();
         }
     }
@@ -418,13 +428,22 @@ public class AgentGraphExecutionService {
     public record Prepared(SecurityUser user, AgentGraphRequest request,
                            RoleAgentType roleAgentType, long runId, String requestId,
                            long deadlineNanos, LocalDateTime factCutoffAt,
-                           ResolvedAgentModelConfig modelSnapshot, Issuance issuance) {
+                           ResolvedAgentModelConfig modelSnapshot, Issuance issuance,
+                           Long enqueuedNanos, Long queueWaitMs) {
+
+        public Prepared(SecurityUser user, AgentGraphRequest request,
+                        RoleAgentType roleAgentType, long runId, String requestId,
+                        long deadlineNanos, LocalDateTime factCutoffAt,
+                        ResolvedAgentModelConfig modelSnapshot, Issuance issuance) {
+            this(user, request, roleAgentType, runId, requestId, deadlineNanos, factCutoffAt,
+                    modelSnapshot, issuance, null, null);
+        }
 
         public Prepared(SecurityUser user, AgentGraphRequest request,
                         RoleAgentType roleAgentType, long runId, String requestId,
                         long deadlineNanos, LocalDateTime factCutoffAt, Issuance issuance) {
             this(user, request, roleAgentType, runId, requestId, deadlineNanos, factCutoffAt,
-                    null, issuance);
+                    null, issuance, null, null);
         }
 
         public Prepared {
@@ -440,6 +459,12 @@ public class AgentGraphExecutionService {
                 throw new IllegalArgumentException(
                         "Agent 运行句柄只能由 AgentGraphExecutionService 在准入并建行之后签发");
             }
+        }
+
+        /** 绑定异步排队耗时（worker 开跑时由执行器传入）。 */
+        public Prepared withQueueTiming(long enqueuedNanos, long queueWaitMs) {
+            return new Prepared(user, request, roleAgentType, runId, requestId, deadlineNanos,
+                    factCutoffAt, modelSnapshot, issuance, enqueuedNanos, Math.max(0L, queueWaitMs));
         }
 
         /** 服务端选定的图 ID。 */
@@ -570,25 +595,27 @@ public class AgentGraphExecutionService {
         // 本次运行自己的行（started_at >= 截止点）因此必然落在统计窗口之外，运行期间插入的任何行
         // （同批次的兄弟运行）也一样——冻结窗口只覆盖"运行开始时已经存在"的行。
         LocalDateTime factCutoffAt = LocalDateTime.now();
-        long runId;
-        if (modelResolver != null) {
-            runId = runService.start(
-                    user,
-                    agentType,
-                    title,
-                    persisted,
-                    budgetMillis,
-                    mode == Mode.ASYNC
-                            ? asyncStaleGraceMillis(budgetMillis)
-                            : AiAgentRunService.DEFAULT_STALE_GRACE_MILLIS,
-                    mode == Mode.ASYNC ? graphId : null,
-                    modelPin);
-        } else {
-            runId = mode == Mode.ASYNC
+        LocalDateTime queuedAt = mode == Mode.ASYNC ? factCutoffAt : null;
+        final AgentModelRunPin effectivePin = modelPin;
+        long runId = AiAgentRunService.withPendingQueuedAt(queuedAt, () -> {
+            if (modelResolver != null) {
+                return runService.start(
+                        user,
+                        agentType,
+                        title,
+                        persisted,
+                        budgetMillis,
+                        mode == Mode.ASYNC
+                                ? asyncStaleGraceMillis(budgetMillis)
+                                : AiAgentRunService.DEFAULT_STALE_GRACE_MILLIS,
+                        mode == Mode.ASYNC ? graphId : null,
+                        effectivePin);
+            }
+            return mode == Mode.ASYNC
                     ? runService.start(user, agentType, title, persisted, budgetMillis,
                             asyncStaleGraceMillis(budgetMillis), graphId)
                     : runService.start(user, agentType, title, persisted, budgetMillis);
-        }
+        });
         return new Prepared(user, normalized, roleAgentType, runId, requestId, deadlineNanos,
                 factCutoffAt, modelSnapshot, ISSUED);
     }
@@ -602,7 +629,8 @@ public class AgentGraphExecutionService {
         Objects.requireNonNull(prepared, "prepared");
         return run(prepared.user(), prepared.request(), prepared.roleAgentType(),
                 prepared.runId(), prepared.requestId(), prepared.deadlineNanos(),
-                prepared.factCutoffAt(), prepared.modelSnapshot());
+                prepared.factCutoffAt(), prepared.modelSnapshot(),
+                prepared.enqueuedNanos(), prepared.queueWaitMs());
     }
 
     /**
@@ -647,8 +675,10 @@ public class AgentGraphExecutionService {
 
     private Execution run(SecurityUser user, AgentGraphRequest request, RoleAgentType roleAgentType,
                           long runId, String requestId, long deadlineNanos,
-                          LocalDateTime factCutoffAt, ResolvedAgentModelConfig modelSnapshot) {
-        AgentTrajectoryRecorder recorder = null;
+                          LocalDateTime factCutoffAt, ResolvedAgentModelConfig modelSnapshot,
+                          Long enqueuedNanos, Long queueWaitMs) {
+        AgentTrajectoryRecorder recorder = createRunRecorder(
+                request, user, roleAgentType, runId, requestId, enqueuedNanos, queueWaitMs);
         try {
             checkDeadline(deadlineNanos);
             AgentScope roleScope = null;
@@ -668,55 +698,175 @@ public class AgentGraphExecutionService {
                     : readRoleFacts(roleScope, analysis, request, deadlineNanos, factCutoffAt);
             checkDeadline(deadlineNanos);
 
-            // 2026-09-18：角色范围内**没有任何可用事实**时直接收场，不启动图。
-            //
-            // 实测（coach_101，其名下确实没有学员）：先前这里会抛 502（已修，见
-            // RoleAgentFactCollector）；修好之后图会照跑，用 16 轮 / 33 次调用才发现"没有数据"，
-            // 最后撞 maxRounds 降级——既烧预算又把一个"无数据"场景报成降级。
-            // 没有事实就没有可推理的输入，因此正确的做法是直接产出 NO_DATA 响应
-            // （RoleAgentResultAssembler 已有这条出口：未降级 + "当前范围暂无可分析数据"）。
             if (roleAgentType != null && hasNoUsableFacts(roleScope, facts.bundle())) {
-                return noDataExecution(user, request, roleScope, analysis, facts, runId);
+                return noDataExecution(user, request, roleScope, analysis, facts, runId, recorder);
             }
 
             TracedChatModel runModel = resolveRunModel(modelSnapshot);
             AgentGraphRegistry.TracedRun traced = registry.runTraced(
                     request, user, requireRemaining(deadlineNanos), facts.knowledgeInputs(), runId,
-                    requestId, factCutoffAt, runModel);
-            recorder = traced.recorder();
+                    requestId, factCutoffAt, runModel, recorder);
+            AgentTrajectoryRecorder activeRecorder = traced.recorder();
             AgentGraphResultAssembler.Assembly assembly = assemble(request, traced, facts, runModel);
 
             if (roleAgentType == null) {
                 DrivingAgentResponse response = studentResponse(runId, request, traced, assembly, facts);
-                runService.complete(user, runId, response, traceOf(traced.recorder()),
+                String reasonCode = resolveDegradedReasonCode(
+                        response.isDegraded(), assembly, traced.result(), facts);
+                AgentTrajectoryRecorder.SpanHandle persistSpan = activeRecorder.beginSpan(
+                        AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化运行结果");
+                activeRecorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化运行结果");
+                AgentRunMetrics metrics = collectMetricsSafely(runId, activeRecorder, response.isDegraded(), reasonCode);
+                List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, activeRecorder);
+                completeRunSafely(user, runId, response, traceOf(activeRecorder),
                         response.isDegraded(),
                         subjectLabel(request.subject()) + "：" + summarize(response.getAdvice()),
-                        request.graphId(), assembly.run().orchestration(), traced.recorder().events());
+                        request.graphId(), assembly.run().orchestration(), persistedEvents, metrics);
                 return new Execution(runId, request.graphId(), request.agentType(), assembly.run(),
-                        assembly, traced.recorder(), facts.bundle(), response, null);
+                        assembly, activeRecorder, facts.bundle(), response, null);
             }
 
             RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
-                    runId, roleScope, analysis, facts.bundle(), traceOf(traced.recorder()));
+                    runId, roleScope, analysis, facts.bundle(), traceOf(activeRecorder));
             if (facts.partial()) {
                 baseline = markPartial(baseline);
             }
             RoleAgentAnalysisResponse response = assembler(null).attachDelivery(baseline, assembly);
-            runService.complete(user, runId, response, traceOf(traced.recorder()),
+            String reasonCode = resolveDegradedReasonCode(
+                    response.degraded(), assembly, traced.result(), facts);
+            AgentTrajectoryRecorder.SpanHandle persistSpan = activeRecorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化运行结果");
+            activeRecorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化运行结果");
+            AgentRunMetrics metrics = collectMetricsSafely(runId, activeRecorder, response.degraded(), reasonCode);
+            List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, activeRecorder);
+            completeRunSafely(user, runId, response, traceOf(activeRecorder),
                     response.degraded(), response.summary(),
-                    request.graphId(), assembly.run().orchestration(), traced.recorder().events());
+                    request.graphId(), assembly.run().orchestration(), persistedEvents, metrics);
             return new Execution(runId, request.graphId(), request.agentType(), assembly.run(),
-                    assembly, traced.recorder(), facts.bundle(), null, response);
+                    assembly, activeRecorder, facts.bundle(), null, response);
         }
         catch (RuntimeException failure) {
             RunFailure classified = classifyFailure(failure);
+            AgentTrajectoryRecorder.SpanHandle persistSpan = recorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化失败状态");
+            recorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化失败状态");
+            AgentRunMetrics metrics = collectMetricsSafely(runId, recorder, true, classified.code());
+            List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
+            List<AiAgentToolTrace> traces = traceOf(recorder);
             // 终态只写一次：图的身份 + recorder 已经产生的事件（图内抛出时也带上部分轨迹）。
-            runService.fail(user, runId, classified.code(), classified.message(),
-                    recorder == null ? List.of() : traceOf(recorder),
-                    request.graphId(),
-                    recorder == null ? List.of() : recorder.events());
+            failRunSafely(user, runId, classified.code(), classified.message(),
+                    traces, request.graphId(), persistedEvents, metrics);
             throw failure;
         }
+    }
+
+    private AgentTrajectoryRecorder createRunRecorder(
+            AgentGraphRequest request, SecurityUser user, RoleAgentType roleAgentType,
+            long runId, String requestId, Long enqueuedNanos, Long queueWaitMs) {
+        String roleCode = roleAgentType != null
+                ? roleCodeOf(roleAgentType)
+                : (user != null && user.getRoleCode() != null && !user.getRoleCode().isBlank()
+                ? user.getRoleCode().trim().toUpperCase(java.util.Locale.ROOT)
+                : "STUDENT");
+        AgentTrajectoryRecorder recorder = new AgentTrajectoryRecorder(request.graphId(), roleCode);
+        recorder.useRunId(runId);
+        recorder.useRequestId(requestId);
+        long workerStartNanos = System.nanoTime();
+        if (enqueuedNanos != null && queueWaitMs != null) {
+            recorder.useTimelineOrigin(enqueuedNanos, queueWaitMs);
+            recorder.markWorkerStarted(workerStartNanos);
+            recorder.recordQueueSpan(queueWaitMs);
+        } else {
+            recorder.useTimelineOrigin(workerStartNanos, null);
+            recorder.markWorkerStarted(workerStartNanos);
+        }
+        return recorder;
+    }
+
+    private List<AgentTrajectoryEvent> persistedEventsSafely(long runId, AgentTrajectoryRecorder recorder) {
+        try {
+            return recorder.persistedEvents();
+        } catch (RuntimeException ex) {
+            log.warn("ai_agent_trajectory_collection_failed runId={} errorType={}",
+                    runId, ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private void completeRunSafely(SecurityUser user, long runId, Object result,
+                                   List<AiAgentToolTrace> trace, boolean degraded, String summary,
+                                   String graphId, AgentOrchestration orchestration,
+                                   List<AgentTrajectoryEvent> trajectory, AgentRunMetrics metrics) {
+        try {
+            AiAgentRunService.withPendingMetrics(metrics, () -> runService.complete(
+                    user, runId, result, trace, degraded, summary, graphId, orchestration, trajectory));
+        } catch (BusinessException ex) {
+            if (trajectory != null && isTrajectoryPersistenceError(ex)) {
+                log.warn("ai_agent_trajectory_persist_fallback runId={} reason=trajectory_encode_failed", runId);
+                AiAgentRunService.withPendingMetrics(metrics, () -> runService.complete(
+                        user, runId, result, trace, degraded, summary, graphId, orchestration, null));
+                return;
+            }
+            throw ex;
+        }
+    }
+
+    private void failRunSafely(SecurityUser user, long runId, String errorType, String safeMessage,
+                               List<AiAgentToolTrace> trace, String graphId,
+                               List<AgentTrajectoryEvent> trajectory, AgentRunMetrics metrics) {
+        try {
+            AiAgentRunService.withPendingMetrics(metrics, () -> runService.fail(
+                    user, runId, errorType, safeMessage, trace, graphId, trajectory));
+        } catch (BusinessException ex) {
+            if (trajectory != null && isTrajectoryPersistenceError(ex)) {
+                log.warn("ai_agent_trajectory_persist_fallback runId={} reason=trajectory_encode_failed", runId);
+                AiAgentRunService.withPendingMetrics(metrics, () -> runService.fail(
+                        user, runId, errorType, safeMessage, trace, graphId, null));
+                return;
+            }
+            throw ex;
+        }
+    }
+
+    private static boolean isTrajectoryPersistenceError(BusinessException ex) {
+        String msg = ex.getMessage();
+        return msg != null && msg.contains("Agent 轨迹");
+    }
+
+    private AgentRunMetrics collectMetricsSafely(long runId, AgentTrajectoryRecorder recorder,
+                                                 boolean degraded, String rawReasonCode) {
+        try {
+            return recorder.metricsSnapshot(degraded, rawReasonCode);
+        } catch (RuntimeException ex) {
+            log.warn("ai_agent_metrics_collection_failed runId={} errorType={}",
+                    runId, ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private static String resolveDegradedReasonCode(
+            boolean degraded,
+            AgentGraphResultAssembler.Assembly assembly,
+            AgentGraphResult result,
+            ServerFacts facts) {
+        if (!degraded) {
+            return null;
+        }
+        if (assembly != null && assembly.deliveryDegraded()) {
+            return AgentGraphResultAssembler.DELIVERY_FACT_CONSTRAINT;
+        }
+        if (result != null && result.orchestration() != null
+                && result.orchestration().guardrailTripped() != null
+                && !result.orchestration().guardrailTripped().isBlank()) {
+            return DegradedReasonCodeMapper.normalizeCode(result.orchestration().guardrailTripped());
+        }
+        if (facts != null && facts.partial()) {
+            return "PARTIAL_FACTS";
+        }
+        if (result != null && !result.deliveredUsableContent()) {
+            return "NO_DELIVERY";
+        }
+        return "UNKNOWN";
     }
 
     /**
@@ -742,17 +892,24 @@ public class AgentGraphExecutionService {
      * "这次分析没有可分析的数据"，而不是一次降级。轨迹同样为空——本来就没有发生过推理。</p>
      */
     private Execution noDataExecution(SecurityUser user, AgentGraphRequest request, AgentScope scope,
-                                      RoleAgentAnalysisType analysis, ServerFacts facts, long runId) {
+                                      RoleAgentAnalysisType analysis, ServerFacts facts, long runId,
+                                      AgentTrajectoryRecorder recorder) {
         RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
                 runId, scope, analysis, facts.bundle(), List.of());
         RoleAgentAnalysisResponse response = facts.partial() ? markPartial(baseline) : baseline;
         AgentOrchestration orchestration = new AgentOrchestration(
                 request.graphId(), roleCodeOf(scope.agentType()), 0, 0, 0L, 0L, 0L,
                 "", "", false, "");
-        runService.complete(user, runId, response, List.of(),
+        AgentTrajectoryRecorder.SpanHandle persistSpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化无数据结果");
+        recorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化无数据结果");
+        String reasonCode = response.degraded() ? "PARTIAL_FACTS" : null;
+        AgentRunMetrics metrics = collectMetricsSafely(runId, recorder, response.degraded(), reasonCode);
+        List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
+        completeRunSafely(user, runId, response, List.of(),
                 response.degraded(), response.summary(),
-                request.graphId(), orchestration, List.of());
-        return new Execution(runId, request.graphId(), request.agentType(), null, null, null,
+                request.graphId(), orchestration, persistedEvents, metrics);
+        return new Execution(runId, request.graphId(), request.agentType(), null, null, recorder,
                 facts.bundle(), null, response);
     }
 
@@ -789,20 +946,58 @@ public class AgentGraphExecutionService {
             AgentGraphRequest request, AgentGraphRegistry.TracedRun traced, ServerFacts facts,
             TracedChatModel runModel) {
         TracedChatModel effectiveModel = runModel != null ? runModel : this.tracedChatModel;
+        AgentTrajectoryRecorder recorder = traced.recorder();
         String roleCode = traced.result().orchestration().roleCode();
         String finalAuthor = traced.result().orchestration().finalAuthor();
         AgentModelCallScope scope = new AgentModelCallScope(
                 traced.result().graphId(), roleCode, finalAuthor,
-                AgentTrajectoryEvent.MODEL, traced.recorder(), traced.guardrail());
-        AgentGraphResultAssembler assembler = assembler(scope, effectiveModel);
+                AgentTrajectoryEvent.MODEL, recorder, traced.guardrail());
+        AtomicBoolean formatInvoked = new AtomicBoolean(false);
+        AgentGraphResultAssembler assembler = assembler(scope, effectiveModel, formatInvoked);
         AgentGraphResultAssembler.FinalAuthorRetry retry =
                 AgentGraphResultAssembler.FinalAuthorRetry.forChatModel(
                         effectiveModel, scope, FINAL_AUTHOR_RETRY_INSTRUCTION,
                         finalAuthorSystemPrompt(traced.result().graphId(), finalAuthor));
-        return assembler.assemble(new AgentGraphResultAssembler.AssemblyRequest(
-                traced.result(), traced.recorder(), request.analysisType(),
+        AgentGraphResultAssembler.AssemblyRequest assemblyRequest = new AgentGraphResultAssembler.AssemblyRequest(
+                traced.result(), recorder, request.analysisType(),
                 facts.bundle(), facts.knowledgeEvidence(), facts.sources(),
-                trajectorySummary(traced.recorder()), retry, resolvedPeriodDays(request)));
+                trajectorySummary(recorder), retry, resolvedPeriodDays(request));
+
+        if (traced.result().degraded()) {
+            var verifySkip = recorder.beginSpan(AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor, "", "跳过事实校验");
+            recorder.endSpan(verifySkip, AgentTrajectoryEvent.SPAN_SKIPPED, "", "已降级跳过事实校验");
+            AgentGraphResultAssembler.Assembly assembly = assembler.assemble(assemblyRequest);
+            var formatSkip = recorder.beginSpan(AgentTrajectoryEvent.SPAN_FORMAT, finalAuthor, "", "跳过兼容格式化");
+            recorder.endSpan(formatSkip, AgentTrajectoryEvent.SPAN_SKIPPED, "", "已降级跳过兼容格式化");
+            return assembly;
+        }
+
+        AgentTrajectoryRecorder.SpanHandle verifySpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor, "", "交付物事实门禁校验");
+        String verifyStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        String verifyError = "";
+        String verifySummary = "事实门禁校验通过";
+        try {
+            AgentGraphResultAssembler.Assembly assembly = assembler.assemble(assemblyRequest);
+            if (assembly.deliveryDegraded()) {
+                verifyStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                verifyError = "VALIDATION";
+                verifySummary = "交付物事实门禁未通过";
+            }
+            if (!formatInvoked.get()) {
+                var formatSkip = recorder.beginSpan(
+                        AgentTrajectoryEvent.SPAN_FORMAT, finalAuthor, "", "跳过兼容格式化");
+                recorder.endSpan(formatSkip, AgentTrajectoryEvent.SPAN_SKIPPED, "", "跳过兼容格式化");
+            }
+            return assembly;
+        } catch (RuntimeException ex) {
+            verifyStatus = AgentTrajectoryEvent.SPAN_FAILED;
+            verifyError = DegradedReasonCodeMapper.classifySpanError(ex);
+            verifySummary = "事实门禁校验异常";
+            throw ex;
+        } finally {
+            recorder.endSpan(verifySpan, verifyStatus, verifyError, verifySummary);
+        }
     }
 
     /**
@@ -851,14 +1046,46 @@ public class AgentGraphExecutionService {
      * 因此兼容 DTO 的装配不会第二次计费。
      */
     private AgentGraphResultAssembler assembler(AgentModelCallScope scope) {
-        return assembler(scope, this.tracedChatModel);
+        return assembler(scope, this.tracedChatModel, null);
     }
 
-    private AgentGraphResultAssembler assembler(AgentModelCallScope scope, TracedChatModel model) {
+    private AgentGraphResultAssembler assembler(AgentModelCallScope scope, TracedChatModel model,
+                                                AtomicBoolean formatInvoked) {
         TracedChatModel effectiveModel = model != null ? model : this.tracedChatModel;
         AgentCompatibilityFormatter formatter = scope == null
-                ? null : AgentCompatibilityFormatter.forChatModel(effectiveModel, scope);
+                ? null : tracedFormatter(effectiveModel, scope, formatInvoked);
         return new AgentGraphResultAssembler(verifier, formatter, templates);
+    }
+
+    private AgentCompatibilityFormatter tracedFormatter(TracedChatModel chatModel,
+                                                        AgentModelCallScope scope,
+                                                        AtomicBoolean formatInvoked) {
+        return new AgentCompatibilityFormatter(verifier, prompt -> {
+            if (formatInvoked != null) {
+                formatInvoked.set(true);
+            }
+            AgentTrajectoryRecorder recorder = scope.recorder();
+            AgentTrajectoryRecorder.SpanHandle spanHandle = recorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_FORMAT, scope.agent(), "", "兼容格式化");
+            String spanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+            String spanError = "";
+            try {
+                org.springframework.ai.chat.model.ChatResponse response =
+                        chatModel.call(new org.springframework.ai.chat.prompt.Prompt(prompt), scope);
+                if (response == null || response.getResult() == null
+                        || response.getResult().getOutput() == null) {
+                    return "";
+                }
+                String text = response.getResult().getOutput().getText();
+                return text == null ? "" : text;
+            } catch (RuntimeException ex) {
+                spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                spanError = DegradedReasonCodeMapper.classifySpanError(ex);
+                throw ex;
+            } finally {
+                recorder.endSpan(spanHandle, spanStatus, spanError, "兼容格式化");
+            }
+        });
     }
 
     // ------------------------------------------------------------------

@@ -419,14 +419,16 @@ class AgentGraphExecutionServiceModelPinningTest {
         AgentGraphExecutionService service = executionService(
                 registry(fallbackTraced), fallbackTraced, modelResolver, cache);
 
-        // Note: pre-existing noDataExecution calls runService.complete(...) before constructing Execution(null, ...),
-        // which throws NullPointerException("graphResult") after complete() has already persisted the terminal row.
-        assertThatThrownBy(() -> service.executeSync(
+        AgentGraphExecutionService.Execution execution = service.executeSync(
                 coach(7L),
                 AgentGraphRequest.forRole(
-                        "coach_teaching_graph", "COACH_TEACHING", "TEACHING_PLAN", "risk", 30)))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("graphResult");
+                        "coach_teaching_graph", "COACH_TEACHING", "TEACHING_PLAN", "risk", 30));
+
+        assertThat(execution.graphResult()).isNull();
+        assertThat(execution.recorder()).isNotNull();
+        assertThat(execution.degraded()).isFalse();
+        assertThat(execution.roleResponse()).isNotNull();
+        assertThat(execution.roleResponse().resultState()).isEqualTo("NO_DATA");
 
         assertThat(factoryCalls.get()).isZero();
         ArgumentCaptor<AgentModelRunPin> pinCaptor = ArgumentCaptor.forClass(AgentModelRunPin.class);

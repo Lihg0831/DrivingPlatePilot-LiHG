@@ -107,6 +107,7 @@ ai:
   agent:
     # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。
     enabled: ${AI_AGENT_ENABLED:true}
+    golden-gate-enabled: ${AI_AGENT_GOLDEN_GATE_ENABLED:false}
     max-tool-calls: ${AI_AGENT_MAX_TOOL_CALLS:6}
     max-replans: ${AI_AGENT_MAX_REPLANS:1}
     max-execution-millis: ${AI_AGENT_MAX_EXECUTION_MILLIS:15000}

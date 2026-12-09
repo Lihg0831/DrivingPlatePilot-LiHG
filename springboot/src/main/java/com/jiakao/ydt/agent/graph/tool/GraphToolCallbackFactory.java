@@ -8,6 +8,7 @@ import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryStructuredLogger;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import lombok.extern.slf4j.Slf4j;
@@ -345,19 +346,39 @@ public class GraphToolCallbackFactory {
         // BusinessException 把整条运行打成致命失败。放在门 4 之后：模型提出的 query/subject
         // 仍然先被拒绝（那是安全属性），这里只是"服务端没给科目"时的降级输出。
         if (isKnowledgeToolWithoutServerSubject(context, name)) {
+            AgentTrajectoryRecorder recorder = context.recorder();
+            if (recorder != null) {
+                var handle = recorder.beginSpan(AgentTrajectoryEvent.SPAN_TOOL, name,
+                        recorder.currentSpanId(), "跳过工具 " + name);
+                recorder.endSpan(handle, AgentTrajectoryEvent.SPAN_SKIPPED, "", "角色图无科目语义");
+            }
             recordToolEvent(context, name, argsJson, false, KNOWLEDGE_WITHOUT_SUBJECT);
             return KNOWLEDGE_WITHOUT_SUBJECT;
         }
-        // 门 5：原工具调用。
+        // 门 5：原工具调用（以 TOOL Span 包装，绑定当前专家 parentSpanId）。
+        AgentTrajectoryRecorder recorder = context.recorder();
+        AgentTrajectoryRecorder.SpanHandle spanHandle = recorder == null ? null
+                : recorder.beginSpan(AgentTrajectoryEvent.SPAN_TOOL, name,
+                        recorder.currentSpanId(), "调用工具 " + name);
+        String spanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        String spanErrorCategory = "";
         Object raw;
         try {
             raw = dispatch(context, name, registered, inputs);
         }
         catch (RuntimeException failure) {
+            spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+            String classified = DegradedReasonCodeMapper.classifySpanError(failure);
+            spanErrorCategory = "UNKNOWN".equals(classified) ? "TOOL_ERROR" : classified;
             // 失败也要留痕：gate 全过的真实执行失败记一条 ok=false 的 tool 事件，
             // 这样 §11.2 的 toolCalls[].ok 才是有信息量的字段，而不是恒为 true。
             recordToolEvent(context, name, argsJson, false, "");
             throw failure;
+        }
+        finally {
+            if (recorder != null && spanHandle != null) {
+                recorder.endSpan(spanHandle, spanStatus, spanErrorCategory, "工具调用 " + name);
+            }
         }
         // 门 6：结果脱敏（先脱敏，再交给轨迹 recorder 做 hash 与字符数）。
         String redacted = redact(raw);

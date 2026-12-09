@@ -49,6 +49,26 @@ public class BizAiAgentRun {
     private String errorType;
     private String errorMessage;
     private LocalDateTime startedAt;
+    /** 进入异步队列的时间；同步运行或历史行为 NULL（SPEC-03 T3-1）。 */
+    private LocalDateTime queuedAt;
+    /** 异步排队等待耗时（毫秒）；同步运行或历史行为 NULL。 */
+    private Long queueWaitMs;
+    /** 首次可见反馈耗时（毫秒）；非流式或历史行为 NULL。 */
+    private Long firstFeedbackMs;
+    /** 模型调用总次数；历史行为 NULL。 */
+    private Integer llmCalls;
+    /** 工具调用总次数；历史行为 NULL。 */
+    private Integer toolCalls;
+    /** 输入 Token 合计；历史行为 NULL。 */
+    private Long inputTokens;
+    /** 输出 Token 合计；历史行为 NULL。 */
+    private Long outputTokens;
+    /** 缓存命中 Token 合计；Provider 未提供或历史行保持 NULL。 */
+    private Long cachedTokens;
+    /** Token 来源口径：PROVIDER/ESTIMATE/MIXED；历史行为 NULL。 */
+    private String usageSource;
+    /** 稳定降级原因码；未降级或历史行为 NULL。 */
+    private String degradedReasonCode;
     private LocalDateTime expiresAt;
     private LocalDateTime completedAt;
     private Long durationMs;

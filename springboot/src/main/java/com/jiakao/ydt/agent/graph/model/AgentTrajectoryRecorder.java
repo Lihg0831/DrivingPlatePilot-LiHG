@@ -1,15 +1,21 @@
 package com.jiakao.ydt.agent.graph.model;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.agent.observability.AgentRunMetrics;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 一次图运行的轨迹收集器（设计 §11.2 的权威记录点）。
@@ -36,10 +42,31 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class AgentTrajectoryRecorder {
 
+    /** 分段 Span 事件最大条数上限（含截断标记）。 */
+    public static final int MAX_SPAN_EVENTS = 200;
+
+    /** 落库 {@code trajectory_json} 字符数上限（与 {@code AiHistoryJsonCodec.MAX_AGENT_TRAJECTORY_CHARS} 对齐）。 */
+    public static final int MAX_PERSISTED_TRAJECTORY_CHARS = 1_048_576;
+
+    private static final ObjectMapper BUDGET_MAPPER = new ObjectMapper();
+
     private final String graphId;
     private final String roleCode;
     private final AtomicInteger sequence = new AtomicInteger();
-    private final List<AgentTrajectoryEvent> events = Collections.synchronizedList(new ArrayList<>());
+    private final AtomicInteger spanSequence = new AtomicInteger();
+    private final AtomicInteger spanIdCounter = new AtomicInteger();
+    private final List<AgentTrajectoryEvent> events = new ArrayList<>();
+    private final List<AgentTrajectoryEvent> spanEvents = new ArrayList<>();
+    private final List<AgentTrajectoryEvent> combinedEvents = new ArrayList<>();
+    private final ThreadLocal<Deque<String>> activeSpanStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private volatile long timelineOriginNanos = System.nanoTime();
+    private volatile long workerStartNanos = this.timelineOriginNanos;
+    private volatile Long queueWaitMs;
+    private final AtomicLong firstFeedbackNanos = new AtomicLong(-1L);
+    private volatile String activeEnclosingSpanId = "";
+    private volatile String activeSpanType = "";
+    private boolean spanTruncated;
 
     /** 模型调用序号：只在一次真实模型调用上递增。 */
     private int llmCallIndex;
@@ -145,13 +172,362 @@ public final class AgentTrajectoryRecorder {
         this.requestId = newRequestId == null ? "" : newRequestId.trim();
     }
 
+    /** 绑定单调时钟原点与队列等待耗时（异步运行在入队时采样，同步运行为 null）。 */
+    public void useTimelineOrigin(long originNanos, Long queueWaitMs) {
+        this.timelineOriginNanos = originNanos;
+        this.queueWaitMs = queueWaitMs;
+    }
+
+    /** 标记 worker 线程实际开始执行的时间点（用于计算首次可见反馈耗时）。 */
+    public void markWorkerStarted(long workerStartNanos) {
+        this.workerStartNanos = workerStartNanos;
+    }
+
+    /** 仅流式路径调用：记录首个可见输出块到达的单调时间戳。 */
+    public void markFirstFeedbackIfUnset() {
+        firstFeedbackNanos.compareAndSet(-1L, System.nanoTime());
+    }
+
+    public Long queueWaitMs() {
+        return queueWaitMs;
+    }
+
+    public long timelineOriginNanos() {
+        return timelineOriginNanos;
+    }
+
+    /** 当前正在执行的阶段 Span ID（供嵌套 TOOL Span 绑定 parentSpanId）。 */
+    public synchronized String currentSpanId() {
+        Deque<String> stack = activeSpanStack.get();
+        String top = stack.peek();
+        if (top != null && !top.isEmpty()) {
+            return top;
+        }
+        return activeEnclosingSpanId == null ? "" : activeEnclosingSpanId;
+    }
+
+    /** 记录异步排队阶段的成对 Span（[0, queueWaitMs]，单调时钟）。 */
+    public synchronized void recordQueueSpan(long waitMs) {
+        long safeWait = Math.max(0L, waitMs);
+        String spanId = "sp-" + spanIdCounter.incrementAndGet();
+        String summary = "异步排队等待 " + safeWait + "ms";
+        appendSpanEvent(AgentTrajectoryEvent.SPAN_QUEUE, spanId, "", "async_queue",
+                0L, 0L, AgentTrajectoryEvent.SPAN_STARTED, "", summary);
+        appendSpanEvent(AgentTrajectoryEvent.SPAN_QUEUE, spanId, "", "async_queue",
+                0L, safeWait, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", summary);
+    }
+
+    /** 记录一个阶段 Span 开始（append-only，单调时钟）。 */
+    public synchronized SpanHandle beginSpan(String spanType, String agent, String parentSpanId, String summary) {
+        Objects.requireNonNull(spanType, "spanType");
+        String safeAgent = agent == null || agent.isBlank() ? graphId : agent;
+        String safeParent = parentSpanId == null ? "" : parentSpanId;
+        String spanId = "sp-" + spanIdCounter.incrementAndGet();
+        long nowNanos = System.nanoTime();
+        long offsetMs = monotonicOffsetMs(nowNanos);
+
+        Deque<String> stack = activeSpanStack.get();
+        stack.push(spanId);
+        if (AgentTrajectoryEvent.SPAN_EXPERT.equals(spanType)
+                || AgentTrajectoryEvent.SPAN_FINAL_AUTHOR.equals(spanType)
+                || AgentTrajectoryEvent.SPAN_VERIFY.equals(spanType)) {
+            this.activeEnclosingSpanId = spanId;
+            this.activeSpanType = spanType;
+        }
+
+        appendSpanEvent(spanType, spanId, safeParent, safeAgent, offsetMs, 0L,
+                AgentTrajectoryEvent.SPAN_STARTED, "", summary);
+        return new SpanHandle(spanId, spanType, safeAgent, safeParent, nowNanos, offsetMs);
+    }
+
+    /** 记录一个阶段 Span 结束（paired terminal event，durationMs 使用单调时钟测量）。 */
+    public synchronized void endSpan(SpanHandle handle, String status, String errorCategory, String summary) {
+        if (handle == null) {
+            return;
+        }
+        Deque<String> stack = activeSpanStack.get();
+        if (!stack.isEmpty()) {
+            if (handle.spanId().equals(stack.peek())) {
+                stack.pop();
+            } else {
+                stack.remove(handle.spanId());
+            }
+        }
+        if (handle.spanId().equals(this.activeEnclosingSpanId)) {
+            this.activeEnclosingSpanId = stack.peek() == null ? "" : stack.peek();
+            this.activeSpanType = "";
+        }
+
+        long durationMs = Math.max(0L, (System.nanoTime() - handle.startNanos()) / 1_000_000L);
+        String resolvedStatus = (status == null || status.isBlank())
+                ? AgentTrajectoryEvent.SPAN_SUCCEEDED : status;
+        String resolvedError = errorCategory == null ? "" : errorCategory;
+        appendSpanEvent(handle.spanType(), handle.spanId(), handle.parentSpanId(), handle.agent(),
+                handle.startOffsetMs(), durationMs, resolvedStatus, resolvedError, summary);
+    }
+
+    private long monotonicOffsetMs(long nowNanos) {
+        return Math.max(0L, (nowNanos - timelineOriginNanos) / 1_000_000L);
+    }
+
+    private void appendSpanEvent(String spanType, String spanId, String parentSpanId, String agent,
+                                 long startedAtMs, long durationMs, String status,
+                                 String errorCategory, String summary) {
+        String safeSummary = summarize(RoleAgentSensitiveDataPolicy.redactModelText(
+                summary == null ? "" : summary));
+        String safeCategory = RoleAgentSensitiveDataPolicy.redactModelText(
+                errorCategory == null ? "" : errorCategory);
+        if (safeCategory.length() > 64) {
+            safeCategory = safeCategory.substring(0, 64);
+        }
+        if (spanTruncated) {
+            return;
+        }
+        if (spanEvents.size() >= MAX_SPAN_EVENTS - 1) {
+            AgentTrajectoryEvent marker = new AgentTrajectoryEvent(
+                    spanSequence.getAndIncrement(),
+                    AgentTrajectoryEvent.SPAN,
+                    runId,
+                    graphId,
+                    roleCode,
+                    agent,
+                    graphModel,
+                    turn,
+                    llmCallIndex,
+                    "",
+                    "TRAJECTORY_TRUNCATED",
+                    0,
+                    "",
+                    0,
+                    "",
+                    0,
+                    0,
+                    0,
+                    AgentTrajectoryEvent.noUsageSource(),
+                    outputKey,
+                    0L,
+                    "trajectory truncated",
+                    List.of(),
+                    false,
+                    spanType,
+                    "sp-truncated",
+                    parentSpanId,
+                    startedAtMs,
+                    AgentTrajectoryEvent.SPAN_SKIPPED,
+                    "",
+                    null);
+            spanEvents.add(marker);
+            combinedEvents.add(marker);
+            spanTruncated = true;
+            return;
+        }
+        AgentTrajectoryEvent spanEvent = new AgentTrajectoryEvent(
+                spanSequence.getAndIncrement(),
+                AgentTrajectoryEvent.SPAN,
+                runId,
+                graphId,
+                roleCode,
+                agent,
+                graphModel,
+                turn,
+                llmCallIndex,
+                "",
+                "",
+                0,
+                "",
+                0,
+                "",
+                0,
+                0,
+                0,
+                AgentTrajectoryEvent.noUsageSource(),
+                outputKey,
+                Math.max(0L, durationMs),
+                safeSummary,
+                List.of(),
+                AgentTrajectoryEvent.SPAN_FAILED.equals(status),
+                spanType,
+                spanId,
+                parentSpanId,
+                startedAtMs,
+                status,
+                safeCategory,
+                null);
+        spanEvents.add(spanEvent);
+        combinedEvents.add(spanEvent);
+    }
+
+    public synchronized List<AgentTrajectoryEvent> spanEvents() {
+        return List.copyOf(spanEvents);
+    }
+
+    /**
+     * 持久化用的合并事件流（按发生/插入顺序交错，不跨两个序号空间重排），
+     * 并强制满足 {@link #MAX_PERSISTED_TRAJECTORY_CHARS} 字符预算上限：
+     * 超限时优先裁剪多余 {@code span} 事件（保留一条 {@code TRAJECTORY_TRUNCATED} 标记），
+     * 若仍超限则从最早的非终态图事件开始裁剪，保证 {@code AiHistoryJsonCodec.writeTrajectory} 不抛异常。
+     */
+    public synchronized List<AgentTrajectoryEvent> persistedEvents() {
+        return enforcePersistedCharBudget(List.copyOf(combinedEvents), MAX_PERSISTED_TRAJECTORY_CHARS);
+    }
+
+    public static List<AgentTrajectoryEvent> enforcePersistedCharBudget(
+            List<AgentTrajectoryEvent> snapshot, int maxChars) {
+        if (snapshot.isEmpty() || serializedChars(snapshot) <= maxChars) {
+            return snapshot;
+        }
+        // Step 1: Trim SPAN events from tail, leaving at most a single truncation marker if space allows.
+        List<AgentTrajectoryEvent> graphOnly = new ArrayList<>();
+        List<AgentTrajectoryEvent> spans = new ArrayList<>();
+        for (AgentTrajectoryEvent e : snapshot) {
+            if (AgentTrajectoryEvent.SPAN.equals(e.event())) {
+                spans.add(e);
+            } else {
+                graphOnly.add(e);
+            }
+        }
+        if (!spans.isEmpty()) {
+            // Try binary/linear shrink of span prefix + truncation marker
+            int keep = Math.max(0, spans.size() - 2);
+            while (keep > 0) {
+                List<AgentTrajectoryEvent> candidate = rebuildWithCappedSpans(snapshot, keep);
+                if (serializedChars(candidate) <= maxChars) {
+                    return candidate;
+                }
+                keep = keep / 2;
+            }
+            // Try graphOnly + single truncation marker
+            AgentTrajectoryEvent marker = truncationMarkerFrom(spans.get(spans.size() - 1));
+            List<AgentTrajectoryEvent> withMarker = new ArrayList<>(graphOnly.size() + 1);
+            withMarker.addAll(graphOnly);
+            withMarker.add(marker);
+            if (serializedChars(withMarker) <= maxChars) {
+                return List.copyOf(withMarker);
+            }
+        }
+        // Step 2: Even graphOnly exceeds budget -> trim oldest non-finalize events while preserving finalize/guardrail tail.
+        List<AgentTrajectoryEvent> boundedGraph = new ArrayList<>(graphOnly);
+        while (boundedGraph.size() > 1 && serializedChars(boundedGraph) > maxChars) {
+            int dropIdx = -1;
+            for (int i = 0; i < boundedGraph.size(); i++) {
+                String ev = boundedGraph.get(i).event();
+                if (!AgentTrajectoryEvent.FINALIZE.equals(ev) && !AgentTrajectoryEvent.GUARDRAIL.equals(ev)) {
+                    dropIdx = i;
+                    break;
+                }
+            }
+            boundedGraph.remove(dropIdx >= 0 ? dropIdx : 0);
+        }
+        return List.copyOf(boundedGraph);
+    }
+
+    private static List<AgentTrajectoryEvent> rebuildWithCappedSpans(List<AgentTrajectoryEvent> snapshot, int keepSpans) {
+        List<AgentTrajectoryEvent> out = new ArrayList<>(snapshot.size());
+        int kept = 0;
+        boolean markerAdded = false;
+        for (AgentTrajectoryEvent e : snapshot) {
+            if (!AgentTrajectoryEvent.SPAN.equals(e.event())) {
+                out.add(e);
+            } else if (kept < keepSpans) {
+                out.add(e);
+                kept++;
+            } else if (!markerAdded) {
+                out.add(truncationMarkerFrom(e));
+                markerAdded = true;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static AgentTrajectoryEvent truncationMarkerFrom(AgentTrajectoryEvent sample) {
+        return new AgentTrajectoryEvent(
+                sample.seq(), AgentTrajectoryEvent.SPAN, sample.runId(), sample.graphId(), sample.role(),
+                sample.agent(), sample.model(), sample.turn(), sample.llmCallIndex(), "",
+                "TRAJECTORY_TRUNCATED", 0, "", 0, "", 0, 0, 0,
+                AgentTrajectoryEvent.noUsageSource(), sample.outputKey(), 0L,
+                "trajectory truncated", List.of(), false,
+                sample.spanType(), "sp-truncated", sample.parentSpanId(),
+                sample.startedAtMs(), AgentTrajectoryEvent.SPAN_SKIPPED, "", null);
+    }
+
+    private static int serializedChars(List<AgentTrajectoryEvent> eventsList) {
+        try {
+            return BUDGET_MAPPER.writeValueAsString(eventsList).length();
+        } catch (JsonProcessingException ex) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    /** 从当前运行轨迹聚合运行指标快照（绝不伪造 0）。 */
+    public synchronized AgentRunMetrics metricsSnapshot(boolean degraded, String rawDegradedReason) {
+        int llmCount = 0;
+        int toolCount = 0;
+        long inputSum = 0L;
+        long outputSum = 0L;
+        long cachedSum = 0L;
+        boolean sawCached = false;
+        boolean sawProvider = false;
+        boolean sawEstimate = false;
+
+        synchronized (events) {
+            for (AgentTrajectoryEvent event : events) {
+                if (AgentTrajectoryEvent.ROUTE.equals(event.event())
+                        || AgentTrajectoryEvent.MODEL.equals(event.event())) {
+                    llmCount++;
+                    inputSum += event.promptTokens();
+                    outputSum += event.completionTokens();
+                    if (AgentTrajectoryEvent.USAGE_PROVIDER.equals(event.usageSource())) {
+                        sawProvider = true;
+                        if (event.cachedTokens() != null) {
+                            cachedSum += event.cachedTokens();
+                            sawCached = true;
+                        }
+                    } else if (AgentTrajectoryEvent.USAGE_ESTIMATE.equals(event.usageSource())) {
+                        sawEstimate = true;
+                    }
+                } else if (AgentTrajectoryEvent.TOOL.equals(event.event())) {
+                    toolCount++;
+                }
+            }
+        }
+
+        String usageSource;
+        if (sawProvider && sawEstimate) {
+            usageSource = "MIXED";
+        } else if (sawProvider) {
+            usageSource = "PROVIDER";
+        } else if (sawEstimate) {
+            usageSource = "ESTIMATE";
+        } else {
+            usageSource = null;
+        }
+
+        long ff = firstFeedbackNanos.get();
+        Long firstFeedbackMs = ff < 0L ? null : Math.max(0L, (ff - workerStartNanos) / 1_000_000L);
+        String reasonCode = degraded || (rawDegradedReason != null && !rawDegradedReason.isBlank())
+                ? DegradedReasonCodeMapper.normalizeCode(rawDegradedReason)
+                : null;
+
+        return new AgentRunMetrics(
+                null,
+                queueWaitMs,
+                firstFeedbackMs,
+                Math.max(llmCount, llmCallIndex),
+                toolCount,
+                inputSum,
+                outputSum,
+                sawCached ? cachedSum : null,
+                usageSource,
+                reasonCode);
+    }
+
     /** 本次运行的请求 ID；未绑定时为空串（日志层回落到当前 MDC）。 */
     public synchronized String requestId() {
         return requestId;
     }
 
     /** 已记录的事件数；事件产生点用它取 delta 起点。 */
-    public int size() {
+    public synchronized int size() {
         return events.size();
     }
 
@@ -216,39 +592,45 @@ public final class AgentTrajectoryRecorder {
                 previous.completionTokens(), previous.totalTokens(), previous.usageSource(),
                 previous.outputKey(), previous.durationMs(),
                 summarize(safeDecision + " | " + previous.summary()),
-                previous.toolCalls(), previous.degraded());
+                previous.toolCalls(), previous.degraded(),
+                previous.spanType(), previous.spanId(), previous.parentSpanId(),
+                previous.startedAtMs(), previous.status(), previous.errorCategory(),
+                previous.cachedTokens());
         events.set(events.size() - 1, relabelled);
+        for (int idx = combinedEvents.size() - 1; idx >= 0; idx--) {
+            AgentTrajectoryEvent candidate = combinedEvents.get(idx);
+            if (!AgentTrajectoryEvent.SPAN.equals(candidate.event()) && candidate.seq() == previous.seq()) {
+                combinedEvents.set(idx, relabelled);
+                break;
+            }
+        }
         return relabelled;
     }
 
-    public List<AgentTrajectoryEvent> events() {
+    public synchronized List<AgentTrajectoryEvent> events() {
         return eventsFrom(0);
     }
 
     /** 最近一条指定类型的事件；没有时返回 {@code null}。 */
-    public AgentTrajectoryEvent last(String event) {
-        synchronized (events) {
-            for (int index = events.size() - 1; index >= 0; index--) {
-                AgentTrajectoryEvent candidate = events.get(index);
-                if (candidate.event().equals(event)) {
-                    return candidate;
-                }
+    public synchronized AgentTrajectoryEvent last(String event) {
+        for (int index = events.size() - 1; index >= 0; index--) {
+            AgentTrajectoryEvent candidate = events.get(index);
+            if (candidate.event().equals(event)) {
+                return candidate;
             }
-            return null;
         }
+        return null;
     }
 
     /**
      * @param fromIndex 之前的 {@link #size()}
      * @return 该下标之后新增的事件（不可变）
      */
-    public List<AgentTrajectoryEvent> eventsFrom(int fromIndex) {
-        synchronized (events) {
-            if (fromIndex < 0 || fromIndex > events.size()) {
-                throw new IllegalArgumentException("fromIndex 越界: " + fromIndex);
-            }
-            return List.copyOf(events.subList(fromIndex, events.size()));
+    public synchronized List<AgentTrajectoryEvent> eventsFrom(int fromIndex) {
+        if (fromIndex < 0 || fromIndex > events.size()) {
+            throw new IllegalArgumentException("fromIndex 越界: " + fromIndex);
         }
+        return List.copyOf(events.subList(fromIndex, events.size()));
     }
 
     /**
@@ -412,10 +794,19 @@ public final class AgentTrajectoryRecorder {
         String safeDecision = RoleAgentSensitiveDataPolicy.redactModelText(decision);
 
         UsageReport report = usage == null
-                ? new UsageReport(0, 0, AgentTrajectoryEvent.noUsageSource())
+                ? new UsageReport(0, 0, AgentTrajectoryEvent.noUsageSource(), null)
                 : usage;
         String summary = safeDecision.isEmpty() ? summarize(safeOutput)
                 : summarize(safeDecision + " | " + safeOutput);
+
+        String inferredSpanType = inferEventSpanType(event);
+        String currentSpan = currentSpanId();
+        long startedAtMs = Math.max(0L, monotonicOffsetMs(System.nanoTime()) - Math.max(durationMs, 0L));
+        String eventStatus = degraded ? AgentTrajectoryEvent.SPAN_FAILED : AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        if (AgentTrajectoryEvent.TOOL.equals(event) && toolCalls != null && !toolCalls.isEmpty()
+                && !toolCalls.get(0).ok()) {
+            eventStatus = AgentTrajectoryEvent.SPAN_FAILED;
+        }
 
         AgentTrajectoryEvent recorded = new AgentTrajectoryEvent(
                 sequence.getAndIncrement(),
@@ -441,11 +832,28 @@ public final class AgentTrajectoryRecorder {
                 Math.max(durationMs, 0L),
                 summary,
                 toolCalls == null ? List.of() : List.copyOf(toolCalls),
-                degraded);
-        synchronized (events) {
-            events.add(recorded);
-        }
+                degraded,
+                inferredSpanType,
+                currentSpan,
+                "",
+                startedAtMs,
+                eventStatus,
+                "",
+                report.cachedTokens());
+        events.add(recorded);
+        combinedEvents.add(recorded);
         return recorded;
+    }
+
+    private String inferEventSpanType(String event) {
+        return switch (event) {
+            case AgentTrajectoryEvent.ROUTE -> AgentTrajectoryEvent.SPAN_ROUTE;
+            case AgentTrajectoryEvent.MODEL -> AgentTrajectoryEvent.SPAN_FINAL_AUTHOR.equals(activeSpanType)
+                    ? AgentTrajectoryEvent.SPAN_FINAL_AUTHOR : AgentTrajectoryEvent.SPAN_EXPERT;
+            case AgentTrajectoryEvent.TOOL -> AgentTrajectoryEvent.SPAN_TOOL;
+            case AgentTrajectoryEvent.FINALIZE -> AgentTrajectoryEvent.SPAN_FINAL_AUTHOR;
+            default -> "";
+        };
     }
 
     /** 摘要：脱敏后截断到 {@link AgentTrajectoryEvent#SUMMARY_MAX_CHARS} 字符。 */
@@ -484,6 +892,15 @@ public final class AgentTrajectoryRecorder {
         return sha256(text);
     }
 
+    public record SpanHandle(
+            String spanId,
+            String spanType,
+            String agent,
+            String parentSpanId,
+            long startNanos,
+            long startOffsetMs) {
+    }
+
     /**
      * 一次模型调用的 token 与来源。
      *
@@ -491,8 +908,13 @@ public final class AgentTrajectoryRecorder {
      * @param completionTokens completion token 数
      * @param source           只能是 {@link AgentTrajectoryEvent#USAGE_PROVIDER} 或
      *                         {@link AgentTrajectoryEvent#USAGE_ESTIMATE}
+     * @param cachedTokens     缓存命中 token 数；provider 未提供时为 {@code null}（绝不写 0）
      */
-    public record UsageReport(int promptTokens, int completionTokens, String source) {
+    public record UsageReport(int promptTokens, int completionTokens, String source, Integer cachedTokens) {
+
+        public UsageReport(int promptTokens, int completionTokens, String source) {
+            this(promptTokens, completionTokens, source, null);
+        }
 
         public UsageReport {
             source = source == null ? AgentTrajectoryEvent.noUsageSource() : source;
@@ -501,16 +923,24 @@ public final class AgentTrajectoryRecorder {
                     && !AgentTrajectoryEvent.USAGE_ESTIMATE.equals(source)) {
                 throw new IllegalArgumentException("usageSource 只能是 provider/estimate: " + source);
             }
+            if (cachedTokens != null && cachedTokens < 0) {
+                throw new IllegalArgumentException("cachedTokens 不能为负: " + cachedTokens);
+            }
         }
 
         /** provider 明确给出 usage。 */
         public static UsageReport provider(int promptTokens, int completionTokens) {
-            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_PROVIDER);
+            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_PROVIDER, null);
+        }
+
+        /** provider 明确给出 usage（含可选 cachedTokens）。 */
+        public static UsageReport provider(int promptTokens, int completionTokens, Integer cachedTokens) {
+            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_PROVIDER, cachedTokens);
         }
 
         /** provider 没有 usage，由框架 {@code TokenCounter} 估算。 */
         public static UsageReport estimate(int promptTokens, int completionTokens) {
-            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_ESTIMATE);
+            return new UsageReport(promptTokens, completionTokens, AgentTrajectoryEvent.USAGE_ESTIMATE, null);
         }
     }
 }
