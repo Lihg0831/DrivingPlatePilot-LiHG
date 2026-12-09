@@ -76,6 +76,12 @@ public interface AgentModelInvoker {
     }
 
     /**
+     * 只读线程池状态快照（SPEC-03 §2.4, FR-03-03 资源基线采样用）。
+     */
+    record PoolStats(int activeCount, int poolSize, int maxPoolSize, int queueSize, int largestPoolSize) {
+    }
+
+    /**
      * 带墙钟上限的实现。无状态，可安全共享。
      *
      * <p><b>这不是传输层硬超时</b>：{@code Future.get} 超时只说明<em>本缝</em>不再等待，随后
@@ -133,6 +139,16 @@ public interface AgentModelInvoker {
                 super.beforeExecute(thread, task);
             }
         };
+
+        /** 只读线程池状态快照（零额外线程开销）。 */
+        public static PoolStats poolStats() {
+            return new PoolStats(
+                    POOL.getActiveCount(),
+                    POOL.getPoolSize(),
+                    POOL.getMaximumPoolSize(),
+                    POOL.getQueue().size(),
+                    POOL.getLargestPoolSize());
+        }
 
         @Override
         public ChatResponse invoke(String graphId, String agent, ChatModel delegate, Prompt prompt,

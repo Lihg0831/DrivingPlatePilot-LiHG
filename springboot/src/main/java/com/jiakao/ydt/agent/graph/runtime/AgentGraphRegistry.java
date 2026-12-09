@@ -392,10 +392,23 @@ public class AgentGraphRegistry {
                               GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs, long runId,
                               String requestId, LocalDateTime factCutoffAt,
                               TracedChatModel perRunChatModel) {
+        return runTraced(request, user, deadline, knowledgeInputs, runId, requestId,
+                factCutoffAt, perRunChatModel, null);
+    }
+
+    /**
+     * 生产入口（SPEC-03 T3-2）：复用调用方在入口创建的 {@link AgentTrajectoryRecorder}，
+     * 使排队/取证/图运行/验证/格式化/持久化共享同一个单调时钟与双流轨迹。
+     */
+    public TracedRun runTraced(AgentGraphRequest request, SecurityUser user, Duration deadline,
+                              GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs, long runId,
+                              String requestId, LocalDateTime factCutoffAt,
+                              TracedChatModel perRunChatModel,
+                              AgentTrajectoryRecorder externalRecorder) {
         Objects.requireNonNull(request, "request");
         return runTraced(request.graphId(), user, request.input(), deadline,
                 knowledgeInputs == null ? GraphToolCallbackFactory.KnowledgeInputs.NONE : knowledgeInputs,
-                runId, requestId, factCutoffAt, perRunChatModel, request.periodDays());
+                runId, requestId, factCutoffAt, perRunChatModel, request.periodDays(), externalRecorder);
     }
 
     /** 已注册图的定义（只读；执行服务按它取角色卡的合法专家与工具集）。 */
@@ -442,13 +455,24 @@ public class AgentGraphRegistry {
                                 GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs,
                                 long runId, String requestId, LocalDateTime factCutoffAt,
                                 TracedChatModel perRunChatModel, Integer requestedPeriodDays) {
+        return runTraced(graphId, user, input, deadline, knowledgeInputs, runId, requestId,
+                factCutoffAt, perRunChatModel, requestedPeriodDays, null);
+    }
+
+    private TracedRun runTraced(String graphId, SecurityUser user, String input, Duration deadline,
+                                GraphToolCallbackFactory.KnowledgeInputs knowledgeInputs,
+                                long runId, String requestId, LocalDateTime factCutoffAt,
+                                TracedChatModel perRunChatModel, Integer requestedPeriodDays,
+                                AgentTrajectoryRecorder externalRecorder) {
         AgentGraphDefinition definition = require(graphId);
         int windowDays = com.jiakao.ydt.agent.scope.AgentWindowResolver.resolve(requestedPeriodDays);
         // 服务端解析出的身份范围与统计窗口只在这里产生一次，随后一直向下传递（SPEC-02A FR-2A-01）。
         StudentAgentScopeResolver.StudentScope studentScope = requireIdentity(definition, user, windowDays);
 
         AgentGraphDefinition.Expert finalAuthor = finalAuthor(definition);
-        AgentTrajectoryRecorder recorder = new AgentTrajectoryRecorder(definition.graphId(), definition.roleCode());
+        AgentTrajectoryRecorder recorder = externalRecorder != null
+                ? externalRecorder
+                : new AgentTrajectoryRecorder(definition.graphId(), definition.roleCode());
         // §11.2 的 runId 与结构化日志用的 requestId 都在产生点之前绑定：事件离开运行行
         // （JSONL/批量导出）后仍然带着行上下文，日志也不再依赖发射点线程的 MDC。
         recorder.useRunId(runId);

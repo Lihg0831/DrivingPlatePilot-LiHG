@@ -11,6 +11,7 @@ import com.jiakao.ydt.agent.graph.trajectory.DatabaseTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryRecord;
 import com.jiakao.ydt.agent.graph.trajectory.TrajectoryRecorder;
 import com.jiakao.ydt.agent.modelconfig.AgentModelRunPin;
+import com.jiakao.ydt.agent.observability.AgentRunMetrics;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunDetail;
@@ -214,6 +215,45 @@ public class AiAgentRunService {
      *
      * @param modelPin 不可变模型修订摘要；{@code null} 时保持 6 个新增列为 {@code NULL}（旧调用点兼容）
      */
+    private static final ThreadLocal<LocalDateTime> PENDING_QUEUED_AT = new ThreadLocal<>();
+    private static final ThreadLocal<AgentRunMetrics> PENDING_METRICS = new ThreadLocal<>();
+
+    public static <T> T withPendingQueuedAt(LocalDateTime queuedAt, java.util.function.Supplier<T> action) {
+        LocalDateTime previous = PENDING_QUEUED_AT.get();
+        if (queuedAt == null) {
+            PENDING_QUEUED_AT.remove();
+        } else {
+            PENDING_QUEUED_AT.set(queuedAt);
+        }
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                PENDING_QUEUED_AT.remove();
+            } else {
+                PENDING_QUEUED_AT.set(previous);
+            }
+        }
+    }
+
+    public static void withPendingMetrics(AgentRunMetrics metrics, Runnable action) {
+        AgentRunMetrics previous = PENDING_METRICS.get();
+        if (metrics == null) {
+            PENDING_METRICS.remove();
+        } else {
+            PENDING_METRICS.set(metrics);
+        }
+        try {
+            action.run();
+        } finally {
+            if (previous == null) {
+                PENDING_METRICS.remove();
+            } else {
+                PENDING_METRICS.set(previous);
+            }
+        }
+    }
+
     @Transactional
     public long start(
             SecurityUser user,
@@ -224,6 +264,26 @@ public class AiAgentRunService {
             long staleGraceMillis,
             String graphId,
             AgentModelRunPin modelPin) {
+        LocalDateTime pendingQueuedAt = PENDING_QUEUED_AT.get();
+        PENDING_QUEUED_AT.remove();
+        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis,
+                graphId, modelPin, pendingQueuedAt);
+    }
+
+    /**
+     * 同上，并在异步建行时持久化 {@code queued_at}（SPEC-03 T3-1, AC-03-02 schema-lag 容错）。
+     */
+    @Transactional
+    public long start(
+            SecurityUser user,
+            String agentType,
+            String title,
+            Object request,
+            long maxExecutionMillis,
+            long staleGraceMillis,
+            String graphId,
+            AgentModelRunPin modelPin,
+            LocalDateTime queuedAt) {
         Owner owner = owner(user);
         String normalizedAgentType = allowedAgentType(owner, agentType);
         if (staleGraceMillis < 0) {
@@ -244,6 +304,7 @@ public class AiAgentRunService {
         row.setAgentType(normalizedAgentType);
         row.setGraphId(boundedGraphId(graphId));
         applyModelPin(row, modelPin);
+        row.setQueuedAt(queuedAt);
         row.setTitle(boundedText(title, 128, "Agent 任务"));
         row.setRequestJson(jsonCodec.writeAgentRequest(request));
         row.setStatus(RUNNING);
@@ -253,7 +314,19 @@ public class AiAgentRunService {
         row.setDurationMs(0L);
         row.setCreateTime(now);
         row.setUpdateTime(now);
-        if (mapper.insert(row) != 1 || row.getId() == null) {
+        int inserted;
+        try {
+            inserted = mapper.insert(row);
+        } catch (BadSqlGrammarException missingMetricColumn) {
+            if (queuedAt == null || !graphColumnsAbsent(missingMetricColumn)) {
+                throw missingMetricColumn;
+            }
+            log.warn("ai_agent_run_start_metrics_fallback reason=metrics_columns_missing detail={}",
+                    missingMetricColumn.getMostSpecificCause().getMessage());
+            row.setQueuedAt(null);
+            inserted = mapper.insert(row);
+        }
+        if (inserted != 1 || row.getId() == null) {
             throw new BusinessException("Agent 运行记录创建失败");
         }
         return row.getId();
@@ -310,6 +383,26 @@ public class AiAgentRunService {
             String graphId,
             AgentOrchestration orchestration,
             List<AgentTrajectoryEvent> trajectory) {
+        AgentRunMetrics pendingMetrics = PENDING_METRICS.get();
+        PENDING_METRICS.remove();
+        complete(user, runId, result, trace, degraded, summary, graphId, orchestration, trajectory, pendingMetrics);
+    }
+
+    /**
+     * 终态写入（含 SPEC-03 聚合观测指标，同一条 terminal UPDATE；若缺列则自动降级重试不阻断任务）。
+     */
+    @Transactional
+    public void complete(
+            SecurityUser user,
+            long runId,
+            Object result,
+            List<AiAgentToolTrace> trace,
+            boolean degraded,
+            String summary,
+            String graphId,
+            AgentOrchestration orchestration,
+            List<AgentTrajectoryEvent> trajectory,
+            AgentRunMetrics metrics) {
         Owner owner = owner(user);
         BizAiAgentRun running = requireRunning(owner, runId);
         allowedAgentType(owner, running.getAgentType());
@@ -321,8 +414,9 @@ public class AiAgentRunService {
         patch.setResultJson(jsonCodec.writeAgentResult(result, orchestration));
         patch.setToolTraceJson(jsonCodec.writeToolTrace(trace == null ? List.of() : trace));
         patch.setSummary(nullableBoundedText(summary, 512));
+        applyMetrics(patch, metrics);
         TrajectoryRecord trajectoryRecord = applyGraphFields(patch, runId, running, graphId, trajectory);
-        updateRunning(owner, runId, patch);
+        updateRunningWithMetricsFallback(owner, runId, patch, metrics);
         mirrorAfterCommit(trajectoryRecord);
     }
 
@@ -368,6 +462,24 @@ public class AiAgentRunService {
             List<AiAgentToolTrace> trace,
             String graphId,
             List<AgentTrajectoryEvent> trajectory) {
+        AgentRunMetrics pendingMetrics = PENDING_METRICS.get();
+        PENDING_METRICS.remove();
+        fail(user, runId, errorType, safeMessage, trace, graphId, trajectory, pendingMetrics);
+    }
+
+    /**
+     * 失败终态（含 SPEC-03 聚合观测指标，同一条 terminal UPDATE；若缺列则自动降级重试）。
+     */
+    @Transactional
+    public void fail(
+            SecurityUser user,
+            long runId,
+            String errorType,
+            String safeMessage,
+            List<AiAgentToolTrace> trace,
+            String graphId,
+            List<AgentTrajectoryEvent> trajectory,
+            AgentRunMetrics metrics) {
         Owner owner = owner(user);
         BizAiAgentRun running = requireRunning(owner, runId);
         allowedAgentType(owner, running.getAgentType());
@@ -382,8 +494,9 @@ public class AiAgentRunService {
         patch.setErrorType(boundedType);
         patch.setErrorMessage(nullableBoundedText(
                 safeMessage == null || safeMessage.isBlank() ? "Agent 执行失败" : safeMessage, 512));
+        applyMetrics(patch, metrics);
         TrajectoryRecord trajectoryRecord = applyGraphFields(patch, runId, running, graphId, trajectory);
-        updateRunning(owner, runId, patch);
+        updateRunningWithMetricsFallback(owner, runId, patch, metrics);
         mirrorAfterCommit(trajectoryRecord);
     }
 
@@ -686,7 +799,10 @@ public class AiAgentRunService {
             if (!item.isObject()) {
                 throw new BusinessException("Agent 历史记录无法解析");
             }
-            trajectory.add(jsonCodec.readObject(item, AgentTrajectoryEvent.class, "Agent 历史记录"));
+            AgentTrajectoryEvent event = jsonCodec.readObject(item, AgentTrajectoryEvent.class, "Agent 历史记录");
+            if (event != null && !AgentTrajectoryEvent.SPAN.equals(event.event())) {
+                trajectory.add(event);
+            }
         }
         return List.copyOf(trajectory);
     }
@@ -865,6 +981,62 @@ public class AiAgentRunService {
             throw new BusinessException("Agent 运行不存在或已结束");
         }
         return row;
+    }
+
+    private static void applyMetrics(BizAiAgentRun patch, AgentRunMetrics metrics) {
+        if (metrics == null) {
+            return;
+        }
+        patch.setQueueWaitMs(metrics.queueWaitMs());
+        patch.setFirstFeedbackMs(metrics.firstFeedbackMs());
+        patch.setLlmCalls(metrics.llmCalls());
+        patch.setToolCalls(metrics.toolCalls());
+        patch.setInputTokens(metrics.inputTokens());
+        patch.setOutputTokens(metrics.outputTokens());
+        patch.setCachedTokens(metrics.cachedTokens());
+        patch.setUsageSource(boundedNullable(metrics.usageSource(), 16));
+        patch.setDegradedReasonCode(boundedNullable(metrics.degradedReasonCode(), 64));
+    }
+
+    private static boolean hasAnyMetricField(BizAiAgentRun patch) {
+        return patch.getQueuedAt() != null
+                || patch.getQueueWaitMs() != null
+                || patch.getFirstFeedbackMs() != null
+                || patch.getLlmCalls() != null
+                || patch.getToolCalls() != null
+                || patch.getInputTokens() != null
+                || patch.getOutputTokens() != null
+                || patch.getCachedTokens() != null
+                || patch.getUsageSource() != null
+                || patch.getDegradedReasonCode() != null;
+    }
+
+    private static void clearMetrics(BizAiAgentRun patch) {
+        patch.setQueuedAt(null);
+        patch.setQueueWaitMs(null);
+        patch.setFirstFeedbackMs(null);
+        patch.setLlmCalls(null);
+        patch.setToolCalls(null);
+        patch.setInputTokens(null);
+        patch.setOutputTokens(null);
+        patch.setCachedTokens(null);
+        patch.setUsageSource(null);
+        patch.setDegradedReasonCode(null);
+    }
+
+    private void updateRunningWithMetricsFallback(Owner owner, long runId, BizAiAgentRun patch,
+                                                  AgentRunMetrics metrics) {
+        try {
+            updateRunning(owner, runId, patch);
+        } catch (BadSqlGrammarException missingMetricColumn) {
+            if (!hasAnyMetricField(patch) || !graphColumnsAbsent(missingMetricColumn)) {
+                throw missingMetricColumn;
+            }
+            log.warn("ai_agent_metrics_persist_fallback runId={} reason=metrics_columns_missing detail={}",
+                    runId, missingMetricColumn.getMostSpecificCause().getMessage());
+            clearMetrics(patch);
+            updateRunning(owner, runId, patch);
+        }
     }
 
     private void updateRunning(Owner owner, long runId, BizAiAgentRun patch) {

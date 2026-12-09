@@ -317,14 +317,17 @@ describe('StudentDriving graph entrances', () => {
     const text = wrapper.text()
     expect(text).toContain('82.5')
     expect(text).toContain('安全驾驶')
-    // 详情顶层的 delivery 与 trajectory 真的接到了子组件的 prop 上，而不是"组件存在就算过"。
+    // 详情顶层的 delivery 真的接到了子组件的 prop 上，而学员页彻底隐藏图编排摘要与图轨迹（FR-03-09）。
     expect(wrapper.get('[data-delivery]').text()).toContain('每天 30 题')
-    expect(wrapper.get('[data-trajectory]').text()).toBe('1')
+    expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
     // Critical 1：`advice` 是 delivery 的投影（换行压平 + 160 码点硬截），展示层不得再渲染它。
     expect(text).not.toContain('每天练习 30 题')
-    // 用户 2026-09-20：图编排摘要里的标识符经前端字典显示成中文（契约值本身不变）。
-    expect(text).toContain('学员理论学习图')
-    expect(text).toContain('学员练习计划终稿')
+    // FR-03-09 / AC-03-11：学员界面完全隐藏内部图/终稿节点/图编排与图轨迹标签，不保留折叠入口。
+    expect(text).not.toContain('图编排摘要')
+    expect(text).not.toContain('图轨迹')
+    expect(text).not.toContain('学员理论学习图')
+    expect(text).not.toContain('学员练习计划终稿')
     expect(text).not.toContain('student_driving_graph')
     expect(text).not.toContain('study_plan_author')
   })
@@ -403,9 +406,10 @@ describe('StudentDriving graph entrances', () => {
     await flush()
     await advancePoll()
 
-    // DEGRADED 仍然算结果：交付物照常渲染（详情里没有 trajectory，轨迹落到兼容空态）。
+    // DEGRADED 仍然算结果：交付物照常渲染，学员页不渲染图轨迹组件（FR-03-09）。
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
-    expect(wrapper.get('[data-trajectory]').text()).toBe('0')
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('部分 AI 服务不可用，已返回结构化建议')
     // 降级标记才是用户要看的信号；被压平的 advice 投影（此处 10 个字）不再进入阅读路径。
     expect(wrapper.text()).not.toContain('本次仅返回结构化建议')
@@ -595,9 +599,10 @@ describe('StudentDriving graph entrances', () => {
     expect(wrapper.text()).not.toContain('MOCK_EXAM_STATS')
   })
 
-  it('maps English degradedReason codes in driving agent orchestration to Chinese', async () => {
+  it('FR-03-09: never renders orchestration summary, trajectory, or internal graph/guardrail labels for students even when present in payload', async () => {
     const degradedOrchestration = {
       ...SYNC_RESULT.orchestration,
+      guardrailTripped: 'maxLlmCalls',
       degraded: true,
       degradedReason: 'BUDGET_EXCEEDED',
     }
@@ -609,9 +614,11 @@ describe('StudentDriving graph entrances', () => {
         ...SYNC_RESULT,
         degraded: true,
         orchestration: degradedOrchestration,
+        trajectory: [{ seq: 0, event: 'route', agent: 'student_supervisor' }],
       },
       delivery: SYNC_RESULT.delivery,
       orchestration: degradedOrchestration,
+      trajectory: [{ seq: 0, event: 'route', agent: 'student_supervisor' }],
     })
 
     const wrapper = mountView()
@@ -619,8 +626,24 @@ describe('StudentDriving graph entrances', () => {
     await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
     await flush()
 
-    const orch = wrapper.get('[data-testid="driving-agent-orchestration"]')
-    expect(orch.text()).toContain('超出运行预算')
-    expect(orch.text()).not.toContain('BUDGET_EXCEEDED')
+    expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    const text = wrapper.text()
+    expect(text).not.toContain('图编排摘要')
+    expect(text).not.toContain('图轨迹')
+    expect(text).not.toContain('BUDGET_EXCEEDED')
+    expect(text).not.toContain('超出运行预算')
+    expect(text).not.toContain('模型调用上限')
+    expect(text).not.toContain('maxLlmCalls')
+    expect(text).not.toContain('student_driving_graph')
+    expect(text).not.toContain('study_plan_author')
+    // 保留学员核心业务块：指标卡、交付物、薄弱章节/题型、题库依据、历史任务、降级提示
+    expect(wrapper.find('.summary-grid').exists()).toBe(true)
+    expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
+    expect(text).toContain('安全驾驶')
+    expect(text).toContain('多选题')
+    expect(wrapper.find('.trace-section').exists()).toBe(true)
+    expect(wrapper.find('[data-history]').exists()).toBe(true)
+    expect(text).toContain('部分 AI 服务不可用，已返回结构化建议')
   })
 })

@@ -49,23 +49,34 @@ public class TrajectoryReplayService {
         return String.join(LINE_SEPARATOR, renderLines(events));
     }
 
-    /** 渲染成"一条事件一行"的列表（行内绝不含换行符）。 */
+    /** 渲染成"一条事件一行"的列表（行内绝不含换行符；忽略 SPAN 生命周期事件）。 */
     public List<String> renderLines(List<AgentTrajectoryEvent> events) {
         List<String> lines = new ArrayList<>();
+        if (events == null) {
+            return List.of();
+        }
         for (AgentTrajectoryEvent event : events) {
+            if (event == null || AgentTrajectoryEvent.SPAN.equals(event.event())) {
+                continue;
+            }
             lines.add(renderLine(event));
         }
         return List.copyOf(lines);
     }
 
-    /** 解析成可验证的回放结构。 */
+    /** 解析成可验证的回放结构（忽略 SPAN 生命周期事件）。 */
     public Replay replay(List<AgentTrajectoryEvent> events) {
         List<Step> steps = new ArrayList<>();
-        for (AgentTrajectoryEvent event : events) {
-            steps.add(new Step(event.seq(), event.turn(), event.llmCallIndex(), event.event(),
-                    value(event.agent()), value(event.decision()), value(event.outputKey()),
-                    value(toolName(event)), event.durationMs(), event.promptTokens(),
-                    event.completionTokens(), event.degraded()));
+        if (events != null) {
+            for (AgentTrajectoryEvent event : events) {
+                if (event == null || AgentTrajectoryEvent.SPAN.equals(event.event())) {
+                    continue;
+                }
+                steps.add(new Step(event.seq(), event.turn(), event.llmCallIndex(), event.event(),
+                        value(event.agent()), value(event.decision()), value(event.outputKey()),
+                        value(toolName(event)), event.durationMs(), event.promptTokens(),
+                        event.completionTokens(), event.degraded()));
+            }
         }
         return new Replay(steps);
     }

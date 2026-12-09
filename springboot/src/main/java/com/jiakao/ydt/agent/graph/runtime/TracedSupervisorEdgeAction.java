@@ -9,6 +9,7 @@ import com.jiakao.ydt.agent.graph.model.AgentModelCallScope;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateKeys;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -260,99 +261,91 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
      */
     @Override
     public CompletableFuture<Command> apply(OverAllState state, RunnableConfig config) {
-        // 护栏状态由 TracedChatModel（唯一强制点与计数点）维护：这里只**读**它，不检查、不计数。
-        // 已经触发过（例如轮次护栏在 Supervisor 节点入口就触发）时，把这一次路由直接引到
-        // finalize——优雅出口与正常出口共用同一条收尾路径，绝不回退旧编排。
-        if (guardrail != null && !guardrail.tripped().isEmpty()) {
-            return CompletableFuture.completedFuture(finishCommandForTrippedGuardrail());
-        }
-
-        String lockedFinalAuthor = Boolean.TRUE.equals(
-                state.value(AgentGraphStateKeys.FINAL_AUTHOR_LOCKED, false)) ? finalAuthorName : null;
-        RoutingWindow window = routingWindow(state, lockedFinalAuthor);
-        Set<String> allowedNow = window.allowedTargets();
-        String userContext = userContext(state);
-        int trajectoryCursor = recorder.size();
-        AgentModelCallScope scope = new AgentModelCallScope(definition.graphId(), definition.roleCode(),
-                supervisorName, AgentTrajectoryEvent.ROUTE, recorder, guardrail);
-
-        String previousInvalidValue = null;
-        String lastOutput = "";
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            // 计数与强制只发生在 chatModel（唯一模型入口）内部：每一次真实调用都计入同一条上限，
-            // 触发时它抛 GuardrailTripException，本方法不再自己维护第二份计数（Minor 6）。
-            ChatResponse response;
-            try {
-                response = chatModel.call(
-                        routingPrompt(allowedNow, userContext, previousInvalidValue, lockedFinalAuthor), scope);
+        AgentTrajectoryRecorder.SpanHandle spanHandle = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_ROUTE, supervisorName, "", "Supervisor 路由决策");
+        String spanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        String spanErrorCategory = "";
+        String spanSummary = "路由完成";
+        try {
+            // 护栏状态由 TracedChatModel（唯一强制点与计数点）维护：这里只**读**它，不检查、不计数。
+            // 已经触发过（例如轮次护栏在 Supervisor 节点入口就触发）时，把这一次路由直接引到
+            // finalize——优雅出口与正常出口共用同一条收尾路径，绝不回退旧编排。
+            if (guardrail != null && !guardrail.tripped().isEmpty()) {
+                spanStatus = AgentTrajectoryEvent.SPAN_SKIPPED;
+                spanSummary = "护栏已触发，跳过路由";
+                return CompletableFuture.completedFuture(finishCommandForTrippedGuardrail());
             }
-            catch (DeadlineExceededException refused) {
-                // 2026-09-18（线上 run 99）：本方法在联系 provider 之前就被预算拒绝时，**不能**让异常
-                // 冒泡到 AgentGraphRegistry——那会走 degradeAfterAbort，整张图直接结束、**finalize 与
-                // 作者一次都不跑**（run 99 的轨迹里 operations_author 一个事件都没有）。
-                // 正确收场与护栏触发完全一致：登记同形状的 maxDeadline 出口，然后去 finalize，
-                // 让作者用它的专属预留再做一次尝试。
-                if (guardrail == null) {
-                    throw refused;
+
+            String lockedFinalAuthor = Boolean.TRUE.equals(
+                    state.value(AgentGraphStateKeys.FINAL_AUTHOR_LOCKED, false)) ? finalAuthorName : null;
+            RoutingWindow window = routingWindow(state, lockedFinalAuthor);
+            Set<String> allowedNow = window.allowedTargets();
+            String userContext = userContext(state);
+            int trajectoryCursor = recorder.size();
+            AgentModelCallScope scope = new AgentModelCallScope(definition.graphId(), definition.roleCode(),
+                    supervisorName, AgentTrajectoryEvent.ROUTE, recorder, guardrail);
+
+            String previousInvalidValue = null;
+            String lastOutput = "";
+            for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+                ChatResponse response;
+                try {
+                    response = chatModel.call(
+                            routingPrompt(allowedNow, userContext, previousInvalidValue, lockedFinalAuthor), scope);
                 }
-                return CompletableFuture.completedFuture(finishCommandForRefusedCall(refused));
-            }
-            lastOutput = outputText(response);
-            String target = parseAgent(lastOutput);
+                catch (DeadlineExceededException refused) {
+                    if (guardrail == null) {
+                        throw refused;
+                    }
+                    spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    spanErrorCategory = "TIMEOUT";
+                    spanSummary = "预算耗尽转入收尾";
+                    return CompletableFuture.completedFuture(finishCommandForRefusedCall(refused));
+                }
+                lastOutput = outputText(response);
+                String target = parseAgent(lastOutput);
 
-            if (target != null && target.equals(lockedFinalAuthor)) {
-                throw new GraphRoutingException("Supervisor requested '" + lockedFinalAuthor
-                        + "' again, but final author is locked and its output key must not be overwritten;"
-                        + " last model output " + excerpt(lastOutput));
+                if (target != null && target.equals(lockedFinalAuthor)) {
+                    throw new GraphRoutingException("Supervisor requested '" + lockedFinalAuthor
+                            + "' again, but final author is locked and its output key must not be overwritten;"
+                            + " last model output " + excerpt(lastOutput));
+                }
+                if (target != null && allowedNow.contains(target)) {
+                    String effectiveTarget =
+                            redirectedToFinalAuthor(target, lockedFinalAuthor, window.authorMustBeDispatched());
+                    recorder.relabelLastWithDecision(effectiveTarget);
+                    spanSummary = "路由 -> " + effectiveTarget;
+                    Map<String, Object> update = new LinkedHashMap<>();
+                    update.put(AgentGraphStateKeys.DECISIONS, effectiveTarget);
+                    update.put(AgentGraphStateKeys.TRAJECTORY_EVENTS, recorder.eventsFrom(trajectoryCursor));
+                    return CompletableFuture.completedFuture(new Command(effectiveTarget, update));
+                }
+                previousInvalidValue = excerpt(lastOutput);
             }
-            if (target != null && allowedNow.contains(target)) {
-                // 2026-09-18 线上根因修正（runs 89/94/95/97/98）：Supervisor 在作者一次都没跑过的
-                // 时候说 FINISH，必须改道到 final author。
-                //
-                // 实测形状（school 图 run 98）：专家跑完后 Supervisor 决定 FINISH → finalize 读到空的
-                // final_author_key，写下"未产出交付物"兜底文案并记 deliveryMissing；紧接着框架才真的
-                // 调用作者（轨迹 seq 22，6.4 秒，产出了带 3 条 priorities 的完整 JSON）——那份产出已经
-                // 没有任何地方接收。四个角色的交付物因此永远是兜底文案，页面的"优先级项"永远是空数组。
-                //
-                // 判据用"作者是否已上锁"而不是"是否产出过"：锁在作者写入产出时与产出同一条状态更新里
-                // 置位，因此"锁了"就等于"作者跑过了"。已锁定时继续尊重 FINISH，绝不重复派发（否则会
-                // 触发 GraphRoutingException 的重复路由保护）。
-                String effectiveTarget =
-                        redirectedToFinalAuthor(target, lockedFinalAuthor, window.authorMustBeDispatched());
-                // 决策在解析之后才知道，所以 route 事件在这一刻用同一个 seq 补上决策文本：
-                // 轨迹的 summary/decision 因此真的携带本次决定（Task 5 遗留项）。
-                recorder.relabelLastWithDecision(effectiveTarget);
-                Map<String, Object> update = new LinkedHashMap<>();
-                update.put(AgentGraphStateKeys.DECISIONS, effectiveTarget);
-                update.put(AgentGraphStateKeys.TRAJECTORY_EVENTS, recorder.eventsFrom(trajectoryCursor));
-                return CompletableFuture.completedFuture(new Command(effectiveTarget, update));
+            if (window.floorFallback() != null) {
+                spanSummary = "路由 -> " + window.floorFallback();
+                return CompletableFuture.completedFuture(
+                        fallbackCommand(FLOOR_DECISION_PREFIX + window.floorFallback(),
+                                window.floorFallback(), trajectoryCursor));
             }
-            // 非法值：作为 previousInvalidValue 反馈进下一次用户消息，绝不改选默认专家。
-            previousInvalidValue = excerpt(lastOutput);
+            if (window.authorMustBeDispatched() && lockedFinalAuthor == null && finalAuthorName != null) {
+                spanSummary = "路由 -> " + finalAuthorName;
+                return CompletableFuture.completedFuture(
+                        fallbackCommand(STARVATION_DECISION_PREFIX + finalAuthorName,
+                                finalAuthorName, trajectoryCursor));
+            }
+            throw new GraphRoutingException("Supervisor returned no legal target after " + MAX_ATTEMPTS
+                    + " calls; last model output " + excerpt(lastOutput));
         }
-        if (window.floorFallback() != null) {
-            // 2026-09-20（设计 §3-D2 / §5-W3）：取证下限成立、而模型在三次调用里始终没给出闭集内的
-            // 目标时，**不抛 GraphRoutingException**——那会让整图降级，把「内容差」换成「没内容 +
-            // 降级」。改为控制器的确定性兜底：按角色卡顺序落到第一个「带工具且未产出」的专家，
-            // 并把这次决定以兜底标记写进轨迹（沿用同一个 seq，不新增任何重试计数）。
-            return CompletableFuture.completedFuture(
-                    fallbackCommand(FLOOR_DECISION_PREFIX + window.floorFallback(),
-                            window.floorFallback(), trajectoryCursor));
+        catch (RuntimeException ex) {
+            spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+            spanErrorCategory = DegradedReasonCodeMapper.classifySpanError(ex);
+            spanSummary = "路由失败";
+            throw ex;
         }
-        if (window.authorMustBeDispatched() && lockedFinalAuthor == null && finalAuthorName != null) {
-            // 2026-09-20 R20：反饿死触发成立时（轮次将尽或调用预算将尽），模型三次都没给出闭集内的
-            // 目标也**不能抛**——抛出去等于整图降级、交付物只剩兜底文案（「没内容 + 降级」正是本任务
-            // 要消除的失败）。作者至少能用现有证据产出一份交付物，因此改为把它派出去。
-            //
-            // 触发判定取自本次决策**开始时**的快照（window），不在重试之后再判一次：否则任何一次
-            // 中途花掉预算/轮次的路由失败都会翻转成作者兜底，把「路由闭集失败必须显式降级」这条
-            // 既有合同悄悄改掉。
-            return CompletableFuture.completedFuture(
-                    fallbackCommand(STARVATION_DECISION_PREFIX + finalAuthorName,
-                            finalAuthorName, trajectoryCursor));
+        finally {
+            recorder.endSpan(spanHandle, spanStatus, spanErrorCategory, spanSummary);
         }
-        throw new GraphRoutingException("Supervisor returned no legal target after " + MAX_ATTEMPTS
-                + " calls; last model output " + excerpt(lastOutput));
     }
 
     /**

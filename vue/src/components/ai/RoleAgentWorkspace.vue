@@ -82,7 +82,12 @@
           <p>系统正在读取当前身份允许的只读业务事实并生成分析报告，完成后将自动展示在此处。</p>
         </section>
 
-        <RoleAgentResult v-else-if="mainState === 'result'" :result="result" />
+        <RoleAgentResult
+          v-else-if="mainState === 'result'"
+          :result="result"
+          :role-code="roleCode"
+          :run-id="displayRunId"
+        />
 
         <section
           v-else-if="mainState === 'failed'"
@@ -105,6 +110,10 @@
               重新分析
             </el-button>
           </div>
+          <AdminRunDiagnostics
+            v-if="roleCode === 'ADMIN' && failedRunId"
+            :run-id="failedRunId"
+          />
         </section>
 
         <section v-else data-testid="role-agent-idle" class="workspace-state-card workspace-state-card--idle">
@@ -117,6 +126,7 @@
           :refresh-key="historyRefresh"
           :identity="identityKey"
           @select="restoreResult"
+          @select-run="selectHistoryRun"
           @select-failed="showHistoryFailure"
           @retry="submitAsync"
         />
@@ -133,6 +143,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import AdminRunDiagnostics from '@/components/ai/diagnostics/AdminRunDiagnostics.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import RoleAgentResult from '@/components/ai/RoleAgentResult.vue'
 import {
@@ -152,6 +163,8 @@ const periodDays = ref(365)
 const focus = ref('')
 const historyResult = ref(null)
 const historyFailure = ref('')
+const selectedResultRunId = ref(null)
+const selectedFailedRunId = ref(null)
 const historyRefresh = ref(0)
 
 const roleCode = computed(() => store.user?.roleCode || '')
@@ -200,6 +213,8 @@ watch(
     if (identityEpoch.value !== runEpoch.value) return
     historyResult.value = null
     historyFailure.value = ''
+    selectedResultRunId.value = null
+    selectedFailedRunId.value = null
     shownResult.value = payload
   },
   { immediate: true },
@@ -208,12 +223,18 @@ const result = computed(() => {
   if (identityEpoch.value !== runEpoch.value) return null
   return historyResult.value || shownResult.value
 })
+const displayRunId = computed(() => (
+  historyResult.value ? selectedResultRunId.value : session.activeRunId.value
+))
 // 错误文案同样按身份世代过滤：旧身份的失败提示不能出现在新身份的页面上。
 const errorMessage = computed(() => (
   identityEpoch.value === runEpoch.value ? (session.error.value || '') : ''
 ))
 const failureMessage = computed(() => (
   historyFailure.value || errorMessage.value || ''
+))
+const failedRunId = computed(() => (
+  historyFailure.value ? selectedFailedRunId.value : session.activeRunId.value
 ))
 const mainState = computed(() => {
   if (isActive.value) return 'loading'
@@ -241,6 +262,8 @@ watch(
       shownResult.value = null
       historyResult.value = null
       historyFailure.value = ''
+      selectedResultRunId.value = null
+      selectedFailedRunId.value = null
       session.stop()
     }
     historyRefresh.value += 1
@@ -323,6 +346,8 @@ async function submitAsync() {
   if (entrancesLocked.value || !workspace.value) return
   historyResult.value = null
   historyFailure.value = ''
+  selectedResultRunId.value = null
+  selectedFailedRunId.value = null
   runEpoch.value = identityEpoch.value
   try {
     await session.submitAsync(buildPayload())
@@ -335,7 +360,14 @@ async function submitAsync() {
 function restoreResult(historyPayload) {
   if (session.isActive.value) return
   historyFailure.value = ''
+  selectedFailedRunId.value = null
+  if (!historyPayload) selectedResultRunId.value = null
   historyResult.value = historyPayload || null
+}
+
+function selectHistoryRun(runId) {
+  if (session.isActive.value) return
+  selectedResultRunId.value = runId ?? null
 }
 
 /** 历史失败行选中（无载荷）：在主列切到显式失败态并给出重试入口。 */
@@ -343,6 +375,8 @@ function showHistoryFailure(detail) {
   if (session.isActive.value) return
   historyResult.value = null
   shownResult.value = null
+  selectedResultRunId.value = null
+  selectedFailedRunId.value = detail?.runId ?? null
   historyFailure.value = detail?.errorMessage || '历史任务执行失败'
 }
 </script>

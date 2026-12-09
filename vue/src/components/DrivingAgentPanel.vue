@@ -156,45 +156,7 @@
           <div class="delivery-section">
             <AgentDelivery :delivery="deliveryText" title="完整练习计划" />
           </div>
-    
-          <!--
-            编排摘要：图身份、轮次/模型调用/token、final author 与护栏降级原因（缺省为空态）。
-            与 RoleAgentResult.vue 的那一份是**真重复**：两处都经同一批 @/utils/labelMaps 输出。
-            标识符值（graphId / finalAuthor）未命中时保留英文兜底；护栏分类值相反 —— 见 formatGuardrailKind。
-          -->
-          <section v-if="orchestration" data-testid="driving-agent-orchestration" class="orchestration-section">
-            <div class="section-title">图编排摘要</div>
-            <dl class="orchestration-grid">
-              <div v-if="orchestration.graphId" class="orchestration-item">
-                <dt>图</dt>
-                <dd>{{ formatGraphId(orchestration.graphId) }}</dd>
-              </div>
-              <div v-if="orchestration.finalAuthor" class="orchestration-item">
-                <dt>终稿节点</dt>
-                <dd>{{ formatFinalAuthor(orchestration.finalAuthor) }}</dd>
-              </div>
-              <div class="orchestration-item">
-                <dt>轮次</dt>
-                <dd>{{ orchestration.turns ?? '—' }}</dd>
-              </div>
-              <div class="orchestration-item">
-                <dt>模型调用</dt>
-                <dd>{{ orchestration.llmCallCount ?? '—' }}</dd>
-              </div>
-              <div class="orchestration-item">
-                <dt>Token</dt>
-                <dd>{{ orchestration.totalTokens ?? '—' }}</dd>
-              </div>
-              <div v-if="orchestration.guardrailTripped" class="orchestration-item">
-                <dt>护栏</dt>
-                <dd>{{ formatGuardrailKind(orchestration.guardrailTripped) }}</dd>
-              </div>
-              <div v-if="orchestration.degraded" class="orchestration-item">
-                <dt>状态</dt>
-                <dd>已降级{{ formattedDegradedReason ? `：${formattedDegradedReason}` : '' }}</dd>
-              </div>
-            </dl>
-          </section>
+
           <el-row :gutter="18" class="detail-row">
             <el-col :xs="24" :md="12">
               <div class="detail-section">
@@ -231,12 +193,6 @@
             <span v-else class="muted">本次没有检索到题库依据，建议以错题和模拟成绩为准。</span>
           </div>
     
-          <!-- U4：仅在存在图执行或轨迹事件时渲染图轨迹，未启动图时不误报「图轨迹为空」。 -->
-          <div v-if="showTrajectory" class="trajectory-section">
-            <div class="section-title">图轨迹</div>
-            <AgentTrajectoryTimeline :trajectory="trajectory" />
-          </div>
-
           <el-collapse class="trace-section">
             <el-collapse-item title="查看执行轨迹" name="trace">
               <el-table :data="result.steps || []" size="small">
@@ -297,13 +253,8 @@ import { MagicStick, Refresh } from '@element-plus/icons-vue'
 
 import AgentDelivery from '@/components/ai/AgentDelivery.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
-import AgentTrajectoryTimeline from '@/components/ai/AgentTrajectoryTimeline.vue'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
 import {
-  formatDegradedReason,
-  formatFinalAuthor,
-  formatGraphId,
-  formatGuardrailKind,
   formatStepStatus,
   formatToolName,
 } from '@/utils/labelMaps'
@@ -360,16 +311,6 @@ const mainState = computed(() => {
 })
 
 const deliveryText = computed(() => (typeof result.value?.delivery === 'string' ? result.value.delivery : ''))
-const orchestration = computed(() => result.value?.orchestration || null)
-const formattedDegradedReason = computed(() => formatDegradedReason(orchestration.value?.degradedReason))
-const trajectory = computed(() => (Array.isArray(result.value?.trajectory) ? result.value.trajectory : []))
-const showTrajectory = computed(() => {
-  if (trajectory.value.length > 0) return true
-  const orch = orchestration.value
-  if (!orch) return Boolean(result.value?.graphId)
-  const zeroGraph = orch.turns === 0 && (orch.llmCallCount === 0 || orch.llmCallCount === undefined)
-  return !zeroGraph && Boolean(orch.graphId || orch.turns > 0 || orch.llmCallCount > 0)
-})
 
 /** 学生请求的公开字段集固定为四项：身份、工具与重试字段一律由服务端推导。 */
 function buildPayload() {
@@ -595,38 +536,9 @@ function percent(value) {
 }
 
 .delivery-section,
-.orchestration-section,
 .source-section,
-.trajectory-section,
 .trace-section {
   margin-top: 20px;
-}
-
-.orchestration-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-
-.orchestration-item {
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 6px;
-  background: #f8fafc;
-}
-
-.orchestration-item dt {
-  color: var(--ydt-text-muted);
-  font-size: 12px;
-}
-
-.orchestration-item dd {
-  margin: 4px 0 0;
-  color: var(--ydt-text);
-  font-size: 13px;
-  overflow-wrap: anywhere;
 }
 
 .detail-row {

@@ -11,6 +11,7 @@ import com.jiakao.ydt.agent.graph.model.AgentModelCallScope;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateKeys;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -235,6 +236,15 @@ public final class GraphExpertFactory {
                     messageWindow, maxPromptTokens,
                     expert.finalAuthor() ? authorInstruction() : defaultInstruction());
 
+            String spanType = expert.finalAuthor()
+                    ? AgentTrajectoryEvent.SPAN_FINAL_AUTHOR
+                    : AgentTrajectoryEvent.SPAN_EXPERT;
+            AgentTrajectoryRecorder.SpanHandle spanHandle = recorder.beginSpan(
+                    spanType, expert.name(), "", "执行节点 " + expert.name());
+            String spanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+            String spanErrorCategory = "";
+            String spanSummary = "节点完成 " + expert.name();
+
             AssistantMessage output;
             try {
                 output = agent.call(conversation.messages());
@@ -242,18 +252,31 @@ public final class GraphExpertFactory {
             catch (GraphRunnerException ex) {
                 AgentGraphGuardrail.ExpertRoundLimitException limitEx = findExpertRoundLimit(ex);
                 if (limitEx != null) {
+                    spanSummary = "专家工具轮次达上限收敛";
                     output = new AssistantMessage("专家分析已达到工具调用轮次上限，已基于已有事实收敛返回。");
                 } else {
-                    throw expertFailure(expert, ex, guardrail);
+                    RuntimeException normalized = expertFailure(expert, ex, guardrail);
+                    spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    spanErrorCategory = DegradedReasonCodeMapper.classifySpanError(normalized);
+                    spanSummary = "节点失败 " + expert.name();
+                    throw normalized;
                 }
             }
             catch (RuntimeException ex) {
                 AgentGraphGuardrail.ExpertRoundLimitException limitEx = findExpertRoundLimit(ex);
                 if (limitEx != null) {
+                    spanSummary = "专家工具轮次达上限收敛";
                     output = new AssistantMessage("专家分析已达到工具调用轮次上限，已基于已有事实收敛返回。");
                 } else {
-                    throw expertFailure(expert, ex, guardrail);
+                    RuntimeException normalized = expertFailure(expert, ex, guardrail);
+                    spanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    spanErrorCategory = DegradedReasonCodeMapper.classifySpanError(normalized);
+                    spanSummary = "节点失败 " + expert.name();
+                    throw normalized;
                 }
+            }
+            finally {
+                recorder.endSpan(spanHandle, spanStatus, spanErrorCategory, spanSummary);
             }
 
             Map<String, Object> update = new LinkedHashMap<>();

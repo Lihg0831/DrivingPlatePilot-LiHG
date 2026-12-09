@@ -234,8 +234,9 @@ public class AgentGraphAsyncExecutor {
             capacity.release();
             throw notAccepted;
         }
-        // 第 3 步：交接。
-        AsyncTask task = new AsyncTask(prepared, admission);
+        // 第 3 步：交接（采样入队单调时间戳）。
+        long enqueuedNanos = System.nanoTime();
+        AsyncTask task = new AsyncTask(prepared, admission, enqueuedNanos);
         inFlight.add(task);
         try {
             handOff(task);
@@ -316,6 +317,16 @@ public class AgentGraphAsyncExecutor {
         return workers.getQueue().size();
     }
 
+    /** 活跃 worker 线程数只读快照（SPEC-03 §2.4）。 */
+    public int activeWorkerCount() {
+        return workers.getActiveCount();
+    }
+
+    /** 线程池历史最大线程数只读快照（SPEC-03 §2.4）。 */
+    public int largestPoolSize() {
+        return workers.getLargestPoolSize();
+    }
+
     // ------------------------------------------------------------------
     // 关闭
     // ------------------------------------------------------------------
@@ -377,11 +388,13 @@ public class AgentGraphAsyncExecutor {
 
         private final AgentGraphExecutionService.Prepared prepared;
         private final Admission admission;
+        private final long enqueuedNanos;
         private final AtomicBoolean started = new AtomicBoolean();
 
-        private AsyncTask(AgentGraphExecutionService.Prepared prepared, Admission admission) {
+        private AsyncTask(AgentGraphExecutionService.Prepared prepared, Admission admission, long enqueuedNanos) {
             this.prepared = prepared;
             this.admission = admission;
+            this.enqueuedNanos = enqueuedNanos;
         }
 
         @Override
@@ -400,7 +413,9 @@ public class AgentGraphAsyncExecutor {
                             prepared.runId(), prepared.graphId());
                     return;
                 }
-                executionService.execute(prepared);
+                long workerStartNanos = System.nanoTime();
+                long queueWaitMs = Math.max(0L, (workerStartNanos - enqueuedNanos) / 1_000_000L);
+                executionService.execute(prepared.withQueueTiming(enqueuedNanos, queueWaitMs));
             }
             catch (RuntimeException failure) {
                 // 执行服务已经在自己的失败映射里写过终态；这里只记一行，绝不让异常逃出 worker

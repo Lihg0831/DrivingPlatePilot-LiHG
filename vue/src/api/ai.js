@@ -92,6 +92,10 @@ export function aiAgentRun(id) {
   return request.get(`/ai/agent-runs/${id}`)
 }
 
+export function adminAgentRunObservability(runId) {
+  return request.get(`/admin/agent-observability/runs/${runId}`)
+}
+
 /**
  * 删除一条历史运行（设计 §5-W6）。归属身份由服务端从登录主体推导，客户端只传运行 ID；
  * 不在本人名下、或仍在运行的记录由服务端拒绝，错误消息经统一响应体原样抛出。

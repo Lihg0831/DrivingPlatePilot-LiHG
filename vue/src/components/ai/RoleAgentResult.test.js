@@ -403,6 +403,7 @@ describe('RoleAgentResult', () => {
   it('renders the safe delivery before the legacy structured sections and the timeline last', () => {
     const wrapper = mount(RoleAgentResult, {
       props: {
+        roleCode: 'ADMIN',
         result: {
           resultState: 'ANALYZED',
           scopeLabel: '本人名下且同校的报名学员',
@@ -511,6 +512,7 @@ describe('RoleAgentResult', () => {
   it('marks a degraded orchestration and never hides the delivery of a degraded run', () => {
     const wrapper = mount(RoleAgentResult, {
       props: {
+        roleCode: 'ADMIN',
         result: {
           resultState: 'PARTIAL',
           degraded: true,
@@ -539,6 +541,7 @@ describe('RoleAgentResult', () => {
   it('renders the orchestration identifiers through the Chinese label dictionaries', () => {
     const wrapper = mount(RoleAgentResult, {
       props: {
+        roleCode: 'ADMIN',
         result: {
           resultState: 'PARTIAL',
           degraded: true,
@@ -567,6 +570,7 @@ describe('RoleAgentResult', () => {
   it('keeps the identifier fallback but never renders a raw classification kind', () => {
     const wrapper = mount(RoleAgentResult, {
       props: {
+        roleCode: 'ADMIN',
         result: {
           resultState: 'ANALYZED',
           summary: '新图还没配中文名。',
@@ -889,6 +893,7 @@ describe('RoleAgentResult', () => {
   it('U5: maps degradedReason, stepStatus, and tool names to Chinese and removes fixed-height inner scrollbars', () => {
     const wrapper = mount(RoleAgentResult, {
       props: {
+        roleCode: 'ADMIN',
         result: {
           resultState: 'PARTIAL',
           degraded: true,
@@ -946,5 +951,122 @@ describe('RoleAgentResult', () => {
 
     expect(wrapper.get('[data-delivery]').text()).toContain('完整报告正文')
     expect(wrapper.text()).not.toContain('被硬截断到160码点的旧advice投影')
+  })
+
+  // ------------------------------------------------------------------
+  // SPEC-03 FR-03-08 / FR-03-09 (AC-03-10 / AC-03-11): 非管理员彻底隐藏技术细节 & 管理员双 Tab 诊断
+  // ------------------------------------------------------------------
+
+  it.each(['COACH', 'SCHOOL', '', undefined])(
+    'FR-03-09: renders ZERO orchestration, trajectory, or diagnostic tabs for non-ADMIN roleCode %j',
+    (roleCode) => {
+      const props = {
+        runId: 501,
+        result: {
+          resultState: 'ANALYZED',
+          scopeLabel: '本人名下且同校的报名学员',
+          delivery: '## 业务结论\n\n2 名学员需要跟进。',
+          orchestration: ORCHESTRATION,
+          trajectory: [{ seq: 0, event: 'route', agent: 'coach_supervisor' }, { seq: 1, event: 'finalize' }],
+          facts: { aggregates: [{ category: 'school_count', value: 'ACTIVE', count: 8 }] },
+          steps: [{ tool: 'COACH_READINESS', status: 'SUCCEEDED' }],
+        },
+      }
+      if (roleCode !== undefined) props.roleCode = roleCode
+
+      const wrapper = mount(RoleAgentResult, {
+        props,
+        global: {
+          stubs: {
+            ...stubs,
+            AdminRunDiagnostics: { template: '<div data-testid="admin-run-diagnostics-stub" />', props: ['runId'] },
+          },
+        },
+      })
+
+      expect(wrapper.get('[data-delivery]').text()).toContain('业务结论')
+      expect(wrapper.find('[data-testid="role-agent-orchestration"]').exists()).toBe(false)
+      expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="role-agent-admin-tabs"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="admin-run-diagnostics-stub"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('图编排摘要')
+      expect(wrapper.text()).not.toContain('图轨迹')
+      expect(wrapper.text()).not.toContain('运行诊断可视化')
+      const quickNavText = wrapper.find('[data-testid="role-agent-quick-nav"]').text()
+      expect(quickNavText).not.toContain('图编排摘要')
+      expect(quickNavText).not.toContain('图轨迹')
+    },
+  )
+
+  it.each(['COACH', 'SCHOOL', '', undefined])(
+    'FR-03-09: renders ZERO trajectory in NO_DATA view for non-ADMIN roleCode %j even when trajectory is non-empty',
+    (roleCode) => {
+      const props = {
+        runId: 502,
+        result: {
+          resultState: 'NO_DATA',
+          scopeLabel: '当前范围',
+          situation: { status: 'NO_DATA', headline: '当前范围暂无可分析数据' },
+          orchestration: ORCHESTRATION,
+          trajectory: [{ seq: 0, event: 'route', agent: 'coach_supervisor' }],
+        },
+      }
+      if (roleCode !== undefined) props.roleCode = roleCode
+
+      const wrapper = mount(RoleAgentResult, {
+        props,
+        global: {
+          stubs: {
+            ...stubs,
+            AdminRunDiagnostics: { template: '<div data-testid="admin-run-diagnostics-stub" />', props: ['runId'] },
+          },
+        },
+      })
+
+      expect(wrapper.find('[data-testid="role-agent-no-data"]').exists()).toBe(true)
+      expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="role-agent-orchestration"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="role-agent-admin-tabs"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="admin-run-diagnostics-stub"]').exists()).toBe(false)
+    },
+  )
+
+  it('FR-03-08: renders ADMIN dual-Tab view (业务报告 | 运行诊断可视化) and mounts AdminRunDiagnostics on switch', async () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        roleCode: 'ADMIN',
+        runId: 777,
+        result: {
+          resultState: 'ANALYZED',
+          scopeLabel: '平台聚合数据（不含个人明细）',
+          delivery: '## 平台治理结论\n\n整体稳定。',
+          orchestration: ORCHESTRATION,
+          trajectory: [{ seq: 0, event: 'route', agent: 'admin_supervisor' }],
+        },
+      },
+      global: {
+        stubs: {
+          ...stubs,
+          AdminRunDiagnostics: {
+            template: '<div data-testid="admin-run-diagnostics-stub" :data-run-id="runId" />',
+            props: ['runId', 'fallbackOrchestration', 'fallbackTrajectory'],
+          },
+        },
+      },
+    })
+
+    const tabs = wrapper.get('[data-testid="role-agent-admin-tabs"]')
+    expect(tabs.text()).toContain('业务报告')
+    expect(tabs.text()).toContain('运行诊断可视化')
+    expect(wrapper.get('[data-delivery]').text()).toContain('平台治理结论')
+    expect(wrapper.find('[data-testid="admin-run-diagnostics-stub"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="admin-tab-diagnostics"]').trigger('click')
+    const diag = wrapper.get('[data-testid="admin-run-diagnostics-stub"]')
+    expect(diag.attributes('data-run-id')).toBe('777')
+    expect(wrapper.find('[data-delivery]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="admin-tab-report"]').trigger('click')
+    expect(wrapper.get('[data-delivery]').text()).toContain('平台治理结论')
   })
 })

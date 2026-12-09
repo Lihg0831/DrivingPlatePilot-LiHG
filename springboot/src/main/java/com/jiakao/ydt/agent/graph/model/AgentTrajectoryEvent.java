@@ -1,6 +1,7 @@
 package com.jiakao.ydt.agent.graph.model;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 一条脱敏轨迹事件（设计 §11.2 的事件合同）。
@@ -87,7 +88,14 @@ public record AgentTrajectoryEvent(
         long durationMs,
         String summary,
         List<ToolCall> toolCalls,
-        boolean degraded) {
+        boolean degraded,
+        String spanType,
+        String spanId,
+        String parentSpanId,
+        Long startedAtMs,
+        String status,
+        String errorCategory,
+        Integer cachedTokens) {
 
     /** Supervisor 路由决策事件。 */
     public static final String ROUTE = "route";
@@ -104,6 +112,30 @@ public record AgentTrajectoryEvent(
     /** finalize 事件。 */
     public static final String FINALIZE = "finalize";
 
+    /** 分段生命周期 Span 事件（SPEC-03 T3-2）。 */
+    public static final String SPAN = "span";
+
+    public static final String SPAN_QUEUE = "QUEUE";
+    public static final String SPAN_ROUTE = "ROUTE";
+    public static final String SPAN_EXPERT = "EXPERT";
+    public static final String SPAN_TOOL = "TOOL";
+    public static final String SPAN_FINAL_AUTHOR = "FINAL_AUTHOR";
+    public static final String SPAN_FORMAT = "FORMAT";
+    public static final String SPAN_VERIFY = "VERIFY";
+    public static final String SPAN_PERSIST = "PERSIST";
+
+    public static final Set<String> SPAN_TYPES = Set.of(
+            SPAN_QUEUE, SPAN_ROUTE, SPAN_EXPERT, SPAN_TOOL,
+            SPAN_FINAL_AUTHOR, SPAN_FORMAT, SPAN_VERIFY, SPAN_PERSIST);
+
+    public static final String SPAN_STARTED = "STARTED";
+    public static final String SPAN_SUCCEEDED = "SUCCEEDED";
+    public static final String SPAN_FAILED = "FAILED";
+    public static final String SPAN_SKIPPED = "SKIPPED";
+
+    public static final Set<String> SPAN_STATUSES = Set.of(
+            SPAN_STARTED, SPAN_SUCCEEDED, SPAN_FAILED, SPAN_SKIPPED);
+
     /** 摘要保留的最大字符数。 */
     public static final int SUMMARY_MAX_CHARS = 200;
 
@@ -114,6 +146,13 @@ public record AgentTrajectoryEvent(
     public static final String USAGE_ESTIMATE = "estimate";
 
     public AgentTrajectoryEvent {
+        // 先归一化新增 String 字段（历史 24 字段 JSON 反序列化会传入 null），再执行闭集校验。
+        spanType = spanType == null ? "" : spanType;
+        spanId = spanId == null ? "" : spanId;
+        parentSpanId = parentSpanId == null ? "" : parentSpanId;
+        status = status == null ? "" : status;
+        errorCategory = errorCategory == null ? "" : errorCategory;
+
         if (seq < 0) {
             throw new IllegalArgumentException("seq 不能为负: " + seq);
         }
@@ -135,11 +174,57 @@ public record AgentTrajectoryEvent(
                 && !USAGE_PROVIDER.equals(usageSource) && !USAGE_ESTIMATE.equals(usageSource)) {
             throw new IllegalArgumentException("usageSource 只能是 provider/estimate: " + usageSource);
         }
+        if (!spanType.isEmpty() && !SPAN_TYPES.contains(spanType)) {
+            throw new IllegalArgumentException("spanType 非法: " + spanType);
+        }
+        if (!status.isEmpty() && !SPAN_STATUSES.contains(status)) {
+            throw new IllegalArgumentException("status 非法: " + status);
+        }
+        if (startedAtMs != null && startedAtMs < 0L) {
+            throw new IllegalArgumentException("startedAtMs 不能为负: " + startedAtMs);
+        }
+        if (cachedTokens != null && cachedTokens < 0) {
+            throw new IllegalArgumentException("cachedTokens 不能为负: " + cachedTokens);
+        }
         decision = decision == null ? "" : decision;
         outputKey = outputKey == null ? "" : outputKey;
         systemPromptHash = systemPromptHash == null ? "" : systemPromptHash;
         summary = summary == null ? "" : summary;
         toolCalls = List.copyOf(toolCalls == null ? List.of() : toolCalls);
+    }
+
+    /**
+     * Compatibility constructor for the 24-component pre-span signature.
+     */
+    public AgentTrajectoryEvent(
+            int seq,
+            String event,
+            long runId,
+            String graphId,
+            String role,
+            String agent,
+            String model,
+            int turn,
+            int llmCallIndex,
+            String systemPromptHash,
+            String decision,
+            int inputChars,
+            String inputHash,
+            int outputChars,
+            String outputHash,
+            int promptTokens,
+            int completionTokens,
+            int totalTokens,
+            String usageSource,
+            String outputKey,
+            long durationMs,
+            String summary,
+            List<ToolCall> toolCalls,
+            boolean degraded) {
+        this(seq, event, runId, graphId, role, agent, model, turn, llmCallIndex, systemPromptHash,
+                decision, inputChars, inputHash, outputChars, outputHash, promptTokens,
+                completionTokens, totalTokens, usageSource, outputKey, durationMs, summary, toolCalls,
+                degraded, "", "", "", null, "", "", null);
     }
 
     /**

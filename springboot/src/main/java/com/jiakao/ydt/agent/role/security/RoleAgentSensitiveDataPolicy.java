@@ -19,6 +19,11 @@ public final class RoleAgentSensitiveDataPolicy {
                     "|sk-(?:[A-Za-z0-9][A-Za-z0-9_-]*)?" +
                     "|(?:jdbc|mongodb(?:\\+srv)?|redis):[^\\s]+" +
                     "|Authorization\\s*:\\s*Bearer\\s+[A-Za-z0-9._~+/=-]+" +
+                    "|\\bBearer\\s+[A-Za-z0-9._~+/=-]+" +
+                    "|###\\s*SQL:[^\\r\\n]*" +
+                    "|\\b(?:SELECT\\b[^\\r\\n;]*?\\bFROM\\b|INSERT\\s+INTO|UPDATE\\s+\\S+\\s+SET|DELETE\\s+FROM)\\b[^\\r\\n;]*" +
+                    "|\\bat\\s+[a-zA-Z0-9_.$]+\\([^)]*\\)" +
+                    "|Caused by:\\s*[^\\r\\n]*" +
                     ")");
 
     private RoleAgentSensitiveDataPolicy() {
