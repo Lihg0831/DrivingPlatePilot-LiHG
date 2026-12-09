@@ -1,5 +1,44 @@
 <template>
   <section class="role-agent-result" aria-live="polite">
+    <div
+      v-if="isAdmin"
+      role="tablist"
+      data-testid="role-agent-admin-tabs"
+      class="admin-result-tabs"
+      aria-label="管理员结果视图切换"
+    >
+      <button
+        type="button"
+        role="tab"
+        data-testid="admin-tab-report"
+        class="admin-tab-btn"
+        :class="{ 'is-active': activeTab === 'report' }"
+        :aria-selected="activeTab === 'report'"
+        @click="activeTab = 'report'"
+      >
+        业务报告
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="admin-tab-diagnostics"
+        class="admin-tab-btn"
+        :class="{ 'is-active': activeTab === 'diagnostics' }"
+        :aria-selected="activeTab === 'diagnostics'"
+        @click="activeTab = 'diagnostics'"
+      >
+        运行诊断可视化
+      </button>
+    </div>
+
+    <AdminRunDiagnostics
+      v-if="isAdmin && activeTab === 'diagnostics'"
+      :run-id="runId"
+      :fallback-orchestration="orchestration"
+      :fallback-trajectory="trajectory"
+    />
+
+    <template v-else>
     <!--
       U4：NO_DATA 收口为单一空态组件，展示范围、去重后的空态说明、覆盖 0 行与下一步提示，
       不重复渲染交付物空态 / 当前状态 / 摘要 / 优先级，也不在未启动图时渲染图轨迹。
@@ -220,10 +259,10 @@
       </section>
 
       <!--
-        编排摘要：图身份、轮次/模型调用/token、final author 与护栏降级原因（旧行没有就整段不渲染）。
+        编排摘要（仅 ADMIN 可见，FR-03-09 非管理员彻底隐藏）：图身份、轮次/模型调用/token、final author 与护栏降级原因。
         U5：degradedReason 同样经共享字典转中文，不直出 TIMEOUT / BUDGET_EXCEEDED 等内部英文标识。
       -->
-      <section v-if="orchestration" ref="orchestrationSectionRef" data-testid="role-agent-orchestration" class="result-section orchestration-section">
+      <section v-if="isAdmin && orchestration" ref="orchestrationSectionRef" data-testid="role-agent-orchestration" class="result-section orchestration-section">
         <h3>图编排摘要</h3>
         <dl class="orchestration-grid">
           <div v-if="orchestration.graphId" class="orchestration-item">
@@ -274,12 +313,14 @@
         </details>
       </section>
     </template>
+    </template>
   </section>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import AdminRunDiagnostics from './diagnostics/AdminRunDiagnostics.vue'
 import AgentDelivery from './AgentDelivery.vue'
 import AgentTrajectoryTimeline from './AgentTrajectoryTimeline.vue'
 import {
@@ -297,7 +338,19 @@ import {
 
 const props = defineProps({
   result: { type: Object, default: () => ({}) },
+  roleCode: { type: String, default: '' },
+  runId: { type: [Number, String], default: null },
 })
+
+const isAdmin = computed(() => props.roleCode === 'ADMIN')
+const activeTab = ref('report')
+
+watch(
+  () => props.roleCode,
+  () => {
+    if (!isAdmin.value) activeTab.value = 'report'
+  },
+)
 
 const deliverySectionRef = ref(null)
 const situationSectionRef = ref(null)
@@ -358,6 +411,7 @@ const noDataActions = computed(() => (
   situationActions.value.length ? situationActions.value : ['补充业务记录或调整分析周期后重新分析']
 ))
 const showTrajectory = computed(() => {
+  if (!isAdmin.value) return false
   if (trajectory.value.length > 0) return true
   if (isNoData.value) return false
   const orch = orchestration.value
@@ -493,8 +547,8 @@ const quickNavItems = computed(() => {
   if (showFacts.value) items.push({ key: 'facts', label: '事实依据' })
   if (showActionSection.value) items.push({ key: 'actions', label: topLevelActions.value.length ? '下一步行动' : '建议你先做' })
   if (warningItems.value.length) items.push({ key: 'warnings', label: '数据告警' })
-  if (orchestration.value) items.push({ key: 'orchestration', label: '图编排摘要' })
-  if (showTrajectory.value) items.push({ key: 'trajectory', label: '图轨迹' })
+  if (isAdmin.value && orchestration.value) items.push({ key: 'orchestration', label: '图编排摘要' })
+  if (isAdmin.value && showTrajectory.value) items.push({ key: 'trajectory', label: '图轨迹' })
   return items
 })
 
@@ -712,6 +766,39 @@ function formatDateTime(value) {
 <style scoped>
 .role-agent-result {
   min-width: 0;
+}
+
+.admin-result-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 10px;
+  border: 1px solid var(--ydt-border, #e5e7eb);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.admin-tab-btn {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ydt-text-secondary, #526071);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-tab-btn.is-active {
+  background: #fff;
+  color: var(--ydt-primary, #2563eb);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.admin-tab-btn:focus-visible {
+  outline: 2px solid var(--ydt-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .delivery-section :deep(.agent-delivery) {

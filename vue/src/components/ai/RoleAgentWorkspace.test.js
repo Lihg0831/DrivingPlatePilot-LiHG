@@ -46,9 +46,16 @@ const stubs = {
     template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
     props: ['modelValue'],
   },
-  RoleAgentResult: { template: '<div data-result>{{ result?.summary }}</div>', props: ['result'] },
+  RoleAgentResult: {
+    template: '<div data-result :data-role-code="roleCode" :data-run-id="runId">{{ result?.summary }}</div>',
+    props: ['result', 'roleCode', 'runId'],
+  },
+  AdminRunDiagnostics: {
+    template: '<div data-testid="admin-failed-diagnostics" :data-run-id="runId" />',
+    props: ['runId'],
+  },
   AgentRunHistory: {
-    template: '<div data-history-agent>{{ agentType }}<i data-history-refresh>{{ refreshKey }}</i><button data-history-select @click="$emit(\'select\', { resultState: \'ANALYZED\', summary: \'历史结果\' })">恢复</button></div>',
+    template: '<div data-history-agent>{{ agentType }}<i data-history-refresh>{{ refreshKey }}</i><button data-history-select @click="$emit(\'select-run\', 404); $emit(\'select\', { resultState: \'ANALYZED\', summary: \'历史结果\' })">恢复</button><button data-history-select-failed @click="$emit(\'select-failed\', { runId: 505, status: \'FAILED\', errorMessage: \'历史运行失败\' })">失败历史</button></div>',
     props: ['agentType', 'refreshKey', 'identity'],
   },
 }
@@ -526,5 +533,40 @@ describe('RoleAgentWorkspace graph entrances', () => {
     const failedPanel = main.get('[data-testid="role-agent-failed"]')
     expect(failedPanel.text()).toContain('当前队列已满，请稍后再试')
     expect(failedPanel.find('[data-testid="role-agent-retry"]').exists()).toBe(true)
+  })
+
+  it('FR-03-08 / FR-03-09: passes roleCode and out-of-band runId to RoleAgentResult and renders failed diagnostics for ADMIN only', async () => {
+    mocks.store.user = { id: 10, nickname: '管理员', roleCode: 'ADMIN' }
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 901, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 901,
+      status: 'SUCCEEDED',
+      result: { resultState: 'ANALYZED', summary: '管理员报告' },
+    })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const resultEl = wrapper.get('[data-result]')
+    expect(resultEl.attributes('data-role-code')).toBe('ADMIN')
+    expect(resultEl.attributes('data-run-id')).toBe('901')
+
+    // 选中历史成功行时，out-of-band runId 切换为选中的历史 runId
+    await wrapper.get('[data-history-select]').trigger('click')
+    expect(wrapper.get('[data-result]').attributes('data-run-id')).toBe('404')
+
+    // 选中历史失败行时，ADMIN 在 failed 面板中看到 AdminRunDiagnostics
+    await wrapper.get('[data-history-select-failed]').trigger('click')
+    expect(wrapper.get('[data-testid="role-agent-failed"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="admin-failed-diagnostics"]').attributes('data-run-id')).toBe('505')
+
+    // 切换为非 ADMIN 角色后，失败态绝不渲染 AdminRunDiagnostics
+    mocks.store.user = { id: 8, nickname: '教练', roleCode: 'COACH' }
+    await flush()
+    await wrapper.get('[data-history-select-failed]').trigger('click')
+    expect(wrapper.get('[data-testid="role-agent-failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="admin-failed-diagnostics"]').exists()).toBe(false)
   })
 })

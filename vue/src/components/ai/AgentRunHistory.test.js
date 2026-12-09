@@ -52,6 +52,7 @@ describe('AgentRunHistory', () => {
     for (const key of DETAIL_RUN_KEYS) {
       expect(payload[key]).toBeDefined()
     }
+    expect(wrapper.emitted('select-run')).toEqual([[91]])
   })
 
   it('loads student runs and emits the selected structured result', async () => {
@@ -267,6 +268,7 @@ describe('AgentRunHistory', () => {
     expect(wrapper.get('[data-run-id="91"]').classes()).not.toContain('selected')
     expect(wrapper.emitted('select')).toHaveLength(2)
     expect(wrapper.emitted('select')[1][0]).toBeNull()
+    expect(wrapper.emitted('select-run')).toEqual([[91], [null]])
   })
 
   it('keeps the displayed result when another row is deleted', async () => {

@@ -144,7 +144,7 @@ const props = defineProps({
   identity: { type: String, default: '' },
 })
 
-const emit = defineEmits(['select', 'select-failed', 'retry'])
+const emit = defineEmits(['select', 'select-failed', 'select-run', 'retry'])
 
 /**
  * 每页条数可切换。默认 8：历史区在宽屏是侧栏、在窄屏是列表上方的一段，
@@ -252,6 +252,7 @@ async function selectRun(run) {
     selectedStatus.value = detail?.status || run.status
     const payload = withGraphFields(detail)
     if (payload) {
+      emit('select-run', detail?.id ?? run.id)
       emit('select', payload)
       return
     }
@@ -301,6 +302,7 @@ async function handleDelete(run) {
     await deleteAgentRun(run.id)
     if (selectedRunId.value === run.id) {
       resetSelection()
+      emit('select-run', null)
       emit('select', null)
     }
     await loadRuns()

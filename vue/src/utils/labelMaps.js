@@ -225,6 +225,8 @@ const AGENT_NODE_LABELS = {
   tool_node: '工具执行节点',
   compat_formatter: '兼容格式化节点',
   guardrail: '安全护栏',
+  async_queue: '异步排队',
+  run_store: '结果持久化',
   FINISH: '完成调度',
 }
 
@@ -264,9 +266,31 @@ const RESULT_STATE_LABELS = {
 
 const USAGE_SOURCE_LABELS = {
   provider: '模型返回',
+  PROVIDER: '模型返回',
   estimate: '本地估算',
+  ESTIMATE: '本地估算',
+  mixed: '混合口径',
+  MIXED: '混合口径',
   none: '无',
   unknown: '未知',
+}
+
+const SPAN_TYPE_LABELS = {
+  QUEUE: '异步排队',
+  ROUTE: '调度路由',
+  EXPERT: '专家分析',
+  TOOL: '工具调用',
+  FINAL_AUTHOR: '终稿撰写',
+  FORMAT: '兼容格式化',
+  VERIFY: '事实核验',
+  PERSIST: '结果落库',
+}
+
+const SPAN_STATUS_LABELS = {
+  STARTED: '已开始',
+  SUCCEEDED: '成功',
+  FAILED: '失败',
+  SKIPPED: '已跳过',
 }
 
 const OUTPUT_KEY_LABELS = {
@@ -399,6 +423,24 @@ export function formatUsageSource(source, emptyMarker = '-') {
   return HAS_CJK_RE.test(text) ? text : '未知'
 }
 
+export function formatSpanType(spanType, emptyMarker = '未知') {
+  if (spanType === null || spanType === undefined) return emptyMarker
+  const text = String(spanType).trim()
+  if (!text) return emptyMarker
+  const mapped = lookupCaseInsensitive(SPAN_TYPE_LABELS, text)
+  if (mapped) return mapped
+  return HAS_CJK_RE.test(text) ? text : '未知阶段'
+}
+
+export function formatSpanStatus(status, emptyMarker = '未知') {
+  if (status === null || status === undefined) return emptyMarker
+  const text = String(status).trim()
+  if (!text) return emptyMarker
+  const mapped = lookupCaseInsensitive(SPAN_STATUS_LABELS, text)
+  if (mapped) return mapped
+  return HAS_CJK_RE.test(text) ? text : '未知状态'
+}
+
 export function formatOutputKey(key, emptyMarker = '-') {
   if (key === null || key === undefined) return emptyMarker
   const text = String(key).trim()
@@ -490,6 +532,14 @@ export function resultStateLabelMap() {
 
 export function usageSourceLabelMap() {
   return USAGE_SOURCE_LABELS
+}
+
+export function spanTypeLabelMap() {
+  return SPAN_TYPE_LABELS
+}
+
+export function spanStatusLabelMap() {
+  return SPAN_STATUS_LABELS
 }
 
 export function outputKeyLabelMap() {
