@@ -261,4 +261,36 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>golden-eval</id>
+            <properties>
+                <golden.dataset>v1</golden.dataset>
+                <golden.concurrency>1</golden.concurrency>
+                <golden.mode>auto</golden.mode>
+                <golden.outputDir>target/golden-eval</golden.outputDir>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>-Djdk.attach.allowAttachSelf=true -Xmx448m</argLine>
+                            <includes>
+                                <include>**/GoldenSetEvaluationIT.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <golden.dataset>${golden.dataset}</golden.dataset>
+                                <golden.concurrency>${golden.concurrency}</golden.concurrency>
+                                <golden.mode>${golden.mode}</golden.mode>
+                                <golden.outputDir>${golden.outputDir}</golden.outputDir>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
