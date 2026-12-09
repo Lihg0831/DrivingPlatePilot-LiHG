@@ -6,12 +6,12 @@
 
 1. `docs/项目重构计划书.md`（v1.6）
 2. `docs/refactor-specs/README.md`（v2.0）
-3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`
-4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `04-阶段3-观测与黄金评测.md` v2.0；随后依次为 `05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`）
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`
+4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `05-阶段4-Agent极速编排与角色通俗化视图.md` v2.0；随后依次为 `06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`；阶段 3 基线与观测规范见 `04-阶段3-观测与黄金评测.md` v2.0）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态（2026-12-07 更新）
+## 当前状态（2026-12-09 更新）
 
 - **已完成阶段**：
   - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)）。回滚标签 `pre-agent-model-config`（`9625af3`）。
@@ -20,9 +20,14 @@
   - **阶段 2A（SPEC-02A：Agent 正确性、结果页与安全加固）**：已完成 `T2A-1`–`T2A-11`，以 `--no-ff` 合并至 `main`（`5e75a91`），打标签 `post-stage-2a` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-07-stage2a-verification.md`：
     - 后端回归：**1310 tests**（0F/0E/14 外部环境跳过）+ MySQL 8.0.46 实库 Flyway 12 版本全链 **9/9** 通过（零模式漂移，本地开发库已同步 `V20261207`）+ `mvn package` 成功；
     - 前端回归：**59 files / 794 tests** 与 `npm run build` 全绿（含结果页 U1–U5 改造与全量中文标签映射）。
+  - **阶段 3（SPEC-03 v2.0：观测、黄金评测集与管理员诊断可视化）**：已完成 `T3-1`–`T3-10`，随 `chore/agent-observability-eval` `--no-ff` 合并至 `main`，打标签 `post-stage-3` 并推送 `origin`。验收证据与基线见 `docs/superpowers/evidence/2026-12-09-stage3-verification.md` 与 `docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`：
+    - 交付内容：`V20261208` / `R20261208`（`biz_ai_agent_run` 10 列可空观测指标，历史行保持 `NULL`）、单调时钟分段 Span、`PROVIDER`/`ESTIMATE` 分口径 Token 账本、仅 `ADMIN` 可读 `GET /admin/agent-observability/runs/{runId}`、纯合成黄金集 `v1`（104 条，四角色各 26 条，零 PII）、`-Xmx448m` `GoldenSetEvaluationIT` + `JvmResourceSampler` 资源采样基线、管理员纯 SVG/CSS 可视化诊断台（零新增图表依赖）及非管理员（`STUDENT`/`COACH`/`SCHOOL`）彻底隐藏图编排与图轨迹；
+    - 后端回归：**1334 tests**（0F/0E/14 外部环境跳过）+ MySQL 8.0.46 实库 Flyway 13 版本全链 **9/9** 通过（零模式漂移，本地开发库已同步至 `V20261208`）+ `mvn package` 成功；
+    - 前端回归：**60 files / 813 tests** 与 `npm run build` 全绿（`vue/package.json` 零新增依赖）；
+    - 黄金集与 448m 资源基线：`c=1` 与 `c=4` 均 **104/104** 通过（堆峰值 `68.3 MB / 14.54%` 与 `114.6 MB / 24.40%`，`postRunActiveModelCallThreads = 0`，`oomObserved = false`；因未配置隔离评测库与实跑预算，真实模型状态诚实记为 `"未执行"`）。
 - **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 顺延依赖升级 POC，阶段 6 收敛双层视图契约）。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **下一阶段**：进入 **阶段 3（`SPEC-03` v2.0：观测、黄金评测集与管理员诊断可视化）**。
+- **下一阶段**：进入 **阶段 4（`SPEC-04` v2.0：Agent 极速编排与角色通俗化视图，分支 `refactor/agent-l2-and-ux`）**。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -58,10 +63,10 @@
 6. **数据库变更**：同时提供正向与回滚脚本，并在真实 MySQL 8 隔离临时库演练。
 7. **阶段收尾强制更新交接入口**：每个阶段全部验收通过后，必须在 `docs/superpowers/evidence/` 落盘该阶段验收证据文档，并同步刷新 `AGENTS.md` 与 `CODEBUDDY.md`（当前状态、已完成证据链接、回滚标签、下一阶段启动要求），随 `--no-ff` 合并进 `main` 并推送 `origin`，保证新会话开场自动无损衔接。
 
-## 下一阶段启动要求（阶段 3）
+## 下一阶段启动要求（阶段 4）
 
-新会话接手阶段 3 时，请：
+新会话接手阶段 4 时，请：
 
-1. 确认当前处于最新 `main`（含标签 `post-stage-2b` 与 `post-stage-2a`）且工作区干净；
-2. 阅读 `docs/refactor-specs/04-阶段3-观测与黄金评测.md`（v2.0），重点关注新增的 `FR-03-08`（管理员纯 SVG/CSS 可视化诊断台）与 `FR-03-09`（学员/教练/驾校彻底隐藏图编排与图轨迹），以及 448m 资源基线与黄金评测集；
-3. 从最新 `main` 切出 `chore/agent-observability-eval` 分支开工，测试验收全部通过后落盘验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main` 并推送 `origin`。
+1. 确认当前处于最新 `main`（含标签 `post-stage-2b`、`post-stage-2a` 与 `post-stage-3`）且工作区干净；
+2. 阅读 `docs/refactor-specs/05-阶段4-Agent极速编排与角色通俗化视图.md`（v2.0）及阶段 3 基线报告 `docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`，严格遵守 448m 资源基线给出的并发/扇出上限（单次运行确定性取证 `CompletableFuture` 扇出 `<= 2`，`AgentGraphAsyncExecutor` 保持 `4` worker + `8` queue）与 A/B 对比规则；
+3. 从最新 `main` 切出 `refactor/agent-l2-and-ux` 分支开工，按阶段 3 黄金集 `v1`（`c=1` 与 `c=4`）执行小步门禁验证；全部验收通过后落盘阶段 4 验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main`、打标签并推送 `origin`。
