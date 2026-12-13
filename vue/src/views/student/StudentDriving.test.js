@@ -27,7 +27,23 @@ const agentApi = vi.hoisted(() => ({
   aiAgentRuns: vi.fn(),
   aiAgentRun: vi.fn(),
   aiRecentAgentRun: vi.fn(),
+  streamAgentRunEvents: vi.fn(),
 }))
+
+const FORBIDDEN_STUDENT_TERMS = [
+  '交付物',
+  '只读分析',
+  '只读业务事实',
+  '覆盖事实',
+  '图编排',
+  '终稿节点',
+  '轮次',
+  'Token',
+  '护栏',
+  '图轨迹',
+  '工具执行轨迹',
+  '查看执行轨迹',
+]
 
 vi.mock('@/api/biz', () => api)
 vi.mock('@/api/ai', () => agentApi)
@@ -225,6 +241,7 @@ describe('StudentDriving graph entrances', () => {
     agentApi.aiAgentRuns.mockResolvedValue({ items: [], total: 0 })
     agentApi.aiRecentAgentRun.mockResolvedValue({ items: [], total: 0 })
     agentApi.aiAgentRun.mockResolvedValue({ id: 501, status: 'RUNNING' })
+    agentApi.streamAgentRunEvents.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -384,6 +401,7 @@ describe('StudentDriving graph entrances', () => {
     await flush()
 
     expect(wrapper.text()).toContain('当前任务队列已满，请稍后重试')
+    expect(wrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('已返回基础计划')
     expect(wrapper.text()).not.toContain('部分 AI 服务不可用')
     expect(wrapper.get('[data-testid="driving-agent-async"]').attributes('disabled')).toBeUndefined()
@@ -406,25 +424,20 @@ describe('StudentDriving graph entrances', () => {
     await flush()
     await advancePoll()
 
-    // DEGRADED 仍然算结果：交付物照常渲染，学员页不渲染图轨迹组件（FR-03-09）。
+    // DEGRADED 仍然算结果：完整练习计划折叠在 HighlightActionList 内，状态横幅给出通俗降级提示。
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
     expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('部分 AI 服务不可用，已返回结构化建议')
-    // 降级标记才是用户要看的信号；被压平的 advice 投影（此处 10 个字）不再进入阅读路径。
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    // 降级标记才是用户要看的信号；被压平的 advice 投影不再进入阅读路径。
     expect(wrapper.text()).not.toContain('本次仅返回结构化建议')
   })
 
-  it('renders no reading path at all when a degraded run carries neither delivery nor projection', async () => {
-    // Critical 1 的代价面：拿掉 advice 投影之后，万一某次降级运行**连 delivery 都没有**，
-    // 页面上不能再靠投影兜底。本文件把 AgentDelivery 换成纯文本 stub，因此这里能断言的
-    // 只有"没有可渲染的交付物"这一事实；真实组件在同一输入下渲染 `agent-delivery-empty`
-    // 空态，那一条由 AgentDelivery.test.js 自己的空态用例钉住（它逐条覆盖 undefined/null/空串）。
+  it('keeps dashboard readable and omits full-report disclosure when a degraded run has empty delivery', async () => {
     agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 781, status: 'RUNNING' })
     agentApi.aiAgentRun.mockResolvedValueOnce({
       id: 781,
       status: 'DEGRADED',
-      // 注意：SYNC_RESULT 自带 delivery，这里必须整个换掉，否则测的是那份夹具。
       result: { degraded: true, advice: '本次仅返回结构化建议' },
       delivery: '',
       orchestration: SYNC_RESULT.orchestration,
@@ -436,8 +449,10 @@ describe('StudentDriving graph entrances', () => {
     await flush()
     await advancePoll()
 
-    expect(wrapper.get('[data-delivery]').text()).toBe('')
-    expect(wrapper.text()).toContain('部分 AI 服务不可用，已返回结构化建议')
+    expect(wrapper.find('[data-testid="dashboard-status-banner"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.find('[data-testid="dashboard-full-report"]').exists()).toBe(false)
+    expect(wrapper.find('[data-delivery]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('本次仅返回结构化建议')
   })
 
@@ -628,22 +643,169 @@ describe('StudentDriving graph entrances', () => {
 
     expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
     expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    expect(wrapper.find('.summary-grid').exists()).toBe(false)
+    expect(wrapper.find('.trace-section').exists()).toBe(false)
     const text = wrapper.text()
-    expect(text).not.toContain('图编排摘要')
-    expect(text).not.toContain('图轨迹')
+    for (const term of FORBIDDEN_STUDENT_TERMS) {
+      expect(text, `学员端不得出现技术术语「${term}」`).not.toContain(term)
+    }
     expect(text).not.toContain('BUDGET_EXCEEDED')
     expect(text).not.toContain('超出运行预算')
     expect(text).not.toContain('模型调用上限')
     expect(text).not.toContain('maxLlmCalls')
     expect(text).not.toContain('student_driving_graph')
     expect(text).not.toContain('study_plan_author')
-    // 保留学员核心业务块：指标卡、交付物、薄弱章节/题型、题库依据、历史任务、降级提示
-    expect(wrapper.find('.summary-grid').exists()).toBe(true)
+    // 保留学员核心通俗看板与折叠完整练习计划
+    expect(wrapper.find('[data-testid="dashboard-status-banner"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dashboard-metric-strip"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dashboard-highlight-actions"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="dashboard-full-report"]').attributes('open')).toBeUndefined()
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
     expect(text).toContain('安全驾驶')
-    expect(text).toContain('多选题')
-    expect(wrapper.find('.trace-section').exists()).toBe(true)
     expect(wrapper.find('[data-history]').exists()).toBe(true)
-    expect(text).toContain('部分 AI 服务不可用，已返回结构化建议')
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+  })
+
+  // ------------------------------------------------------------------
+  // Stage 4 T4-9 (AC-04-09 / AC-04-12 / AC-04-13): 学员「3 秒看懂」看板 + SSE 进度 + 旧历史兼容
+  // ------------------------------------------------------------------
+
+  it('AC-04-12 / AC-04-13: renders backend BusinessDashboardView with pure SVG/CSS charts, collapsed full report, and zero technical jargon', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 960, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 960,
+      status: 'SUCCEEDED',
+      result: {
+        ...SYNC_RESULT,
+        delivery: '## 完整练习计划\n\n- 每天先刷错题再模拟。',
+        dashboard: {
+          statusBadge: {
+            level: 'ATTENTION',
+            label: '需要补强薄弱章节',
+            headline: '科目一近 30 天平均分 84 分，优先攻克高速公路与标志标线错题',
+          },
+          metricCards: [
+            { key: 'exam_count', label: '模拟次数', value: '6', unit: '次', tone: 'info', hint: '近 30 天记录' },
+            { key: 'avg_score', label: '平均分', value: '84', unit: '分', tone: 'warning', hint: '距 90 分及格线差 6 分' },
+            { key: 'pass_rate', label: '通过率', value: '83.3', unit: '%', tone: 'good', hint: '' },
+            { key: 'wrong_count', label: '错题数', value: '24', unit: '道', tone: 'danger', hint: '集中在 2 个章节' },
+          ],
+          chartSeries: [
+            {
+              type: 'horizontal-bar',
+              title: '薄弱章节错题分布',
+              items: [
+                { label: '高速公路', value: 15, unit: '题', ratio: 0.63, tone: 'danger' },
+                { label: '标志标线', value: 9, unit: '题', ratio: 0.37, tone: 'warning' },
+              ],
+            },
+          ],
+          highlights: [
+            {
+              title: '高速公路',
+              level: 'HIGH',
+              levelLabel: '重点补强',
+              reason: '近 30 天错题 15 道，占比最高',
+              action: '先专项刷完高速公路错题再做模拟卷',
+            },
+          ],
+          plainActions: [
+            '先刷完「高速公路」15 道错题',
+            '重点记忆标志标线易混图形',
+            '完成 1 套科目一全真模拟检验成绩',
+          ],
+        },
+      },
+      delivery: '## 完整练习计划\n\n- 每天先刷错题再模拟。',
+      orchestration: SYNC_RESULT.orchestration,
+      trajectory: [{ seq: 0, event: 'route', agent: 'student_supervisor' }],
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    expect(wrapper.get('[data-testid="dashboard-status-banner"]').text()).toContain('需要补强薄弱章节')
+    expect(wrapper.get('[data-testid="status-banner-headline"]').text()).toContain('优先攻克高速公路')
+    expect(wrapper.findAll('[data-testid="dashboard-metric-card"]')).toHaveLength(4)
+    expect(wrapper.get('[data-testid="dashboard-bar-chart"]').text()).toContain('薄弱章节错题分布')
+    expect(wrapper.get('[data-testid="dashboard-bar-chart"]').text()).toContain('高速公路')
+    expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('薄弱专项提醒')
+    expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('今天先练这 3 件事')
+    const fullReport = wrapper.get('[data-testid="dashboard-full-report"]')
+    expect(fullReport.attributes('open')).toBeUndefined()
+    expect(fullReport.get('summary').text()).toContain('查看完整练习计划')
+    expect(fullReport.get('[data-delivery]').text()).toContain('每天先刷错题再模拟')
+    // 参考交规要点默认折叠
+    const refs = wrapper.get('[data-testid="driving-agent-references"]')
+    expect(refs.attributes('open')).toBeUndefined()
+    expect(refs.text()).toContain('参考交规要点')
+    // 严禁技术黑话与执行轨迹 DOM
+    expect(wrapper.find('.trace-section').exists()).toBe(false)
+    expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
+    const fullText = wrapper.text()
+    for (const term of FORBIDDEN_STUDENT_TERMS) {
+      expect(fullText, `学员端不得出现「${term}」`).not.toContain(term)
+    }
+  })
+
+  it('AC-04-12: gracefully renders legacy historical student runs without a dashboard field', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 961, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 961,
+      status: 'SUCCEEDED',
+      result: {
+        subject: 4,
+        examCount: 5,
+        averageScore: 92,
+        latestScore: 94,
+        passRate: 100,
+        wrongQuestionCount: 3,
+        trend: '持续稳定',
+        weakChapters: ['安全文明驾驶常识'],
+      },
+      delivery: '## 科目四练习建议\n\n保持冲刺节奏。',
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    expect(wrapper.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('GOOD')
+    expect(wrapper.findAll('[data-testid="dashboard-metric-card"]')).toHaveLength(4)
+    expect(wrapper.get('[data-testid="dashboard-metric-strip"]').text()).toContain('92')
+    expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('安全文明驾驶常识')
+    expect(wrapper.get('[data-testid="dashboard-full-report"]').attributes('open')).toBeUndefined()
+    expect(wrapper.get('[data-delivery]').text()).toContain('保持冲刺节奏')
+  })
+
+  it('AC-04-09: displays live plain-language SSE progress label and milestones while loading', async () => {
+    let emitEvent
+    agentApi.streamAgentRunEvents.mockImplementation(async (_runId, { onEvent }) => {
+      emitEvent = onEvent
+      await new Promise(() => {})
+    })
+    agentApi.drivingAgentAdviceAsync.mockResolvedValue({ runId: 962, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValue({ id: 962, status: 'RUNNING' })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    const loading = wrapper.get('[data-testid="driving-agent-loading"]')
+    expect(loading.get('[data-testid="driving-agent-progress-label"]').text()).toContain('正在整理你的学习数据')
+
+    emitEvent({ event: 'node.started', data: { seq: 1, label: '正在核对模拟考试与错题记录' } })
+    emitEvent({ event: 'author.started', data: { seq: 2, label: '正在为你整理练习计划' } })
+    await nextTick()
+
+    expect(loading.get('[data-testid="driving-agent-progress-label"]').text()).toBe('正在为你整理练习计划')
+    const eventsEl = loading.get('[data-testid="driving-agent-progress-events"]')
+    expect(eventsEl.text()).toContain('正在核对模拟考试与错题记录')
+    expect(eventsEl.text()).toContain('正在为你整理练习计划')
+    expect(loading.text()).not.toContain('study_plan_author')
   })
 })

@@ -3,7 +3,7 @@
     <div class="panel-head">
       <div>
         <h2 id="driving-agent-title">驾考练习建议</h2>
-        <p>结合模拟考试、错题本和题库依据生成科目一/四练习计划</p>
+        <p>结合模拟考试、错题本和交规题库生成科目一/四练习计划</p>
       </div>
       <el-tag type="info" effect="plain">数据仅限本人</el-tag>
     </div>
@@ -83,19 +83,10 @@
         </div>
       </template>
     </el-alert>
-    <el-alert
-      v-if="result?.degraded"
-      class="agent-alert"
-      type="warning"
-      show-icon
-      :closable="false"
-      :title="result.baseline ? '当前数据不足，已返回基础计划' : '部分 AI 服务不可用，已返回结构化建议'"
-    />
 
     <!--
-      两栏版式（用户 2026-09-20）：历史区原来是表单上方的一整块，20 条两列网格把视口占满，
-      真正要读的结论被挤到折叠线以下。1200px 以上分两栏（侧栏 320px、吸附），以下自动回落单栏，
-      且历史栏在 DOM 里**排在主列之后**，视觉顺序与读屏顺序一致。
+      两栏版式：1200px 以上分两栏（侧栏 320px、吸附），以下自动回落单栏，
+      历史栏在 DOM 中排在主列之后，视觉顺序与读屏顺序一致。
     -->
     <div data-testid="driving-agent-layout" class="agent-layout">
       <div data-testid="driving-agent-main" class="agent-layout-main">
@@ -106,107 +97,80 @@
           aria-live="polite"
         >
           <h3>正在生成个性化练习建议…</h3>
-          <p>系统正在结合您的模拟考试成绩、错题本和题库依据进行分析，请稍候。</p>
+          <p data-testid="driving-agent-progress-label" class="progress-label">
+            {{ loadingProgressLabel }}
+          </p>
+          <ul
+            v-if="recentProgressEvents.length"
+            data-testid="driving-agent-progress-events"
+            class="progress-steps"
+          >
+            <li
+              v-for="evt in recentProgressEvents"
+              :key="`student-progress-${evt.seq}`"
+              class="progress-step-pill"
+            >
+              {{ evt.label }}
+            </li>
+          </ul>
         </section>
 
-        <template v-else-if="mainState === 'result'">
-          <div class="summary-grid">
-            <div class="summary-item">
-              <span>模拟次数</span>
-              <strong>{{ result.examCount }}</strong>
-            </div>
-            <div class="summary-item">
-              <span>平均分</span>
-              <strong>{{ score(result.averageScore) }}</strong>
-            </div>
-            <div class="summary-item">
-              <span>最近分数</span>
-              <strong>{{ result.latestScore ?? '—' }}</strong>
-            </div>
-            <div class="summary-item">
-              <span>错题数</span>
-              <strong>{{ result.wrongQuestionCount }}</strong>
-            </div>
-            <div class="summary-item">
-              <span>通过率</span>
-              <strong>{{ percent(result.passRate) }}</strong>
-            </div>
-            <div class="summary-item">
-              <span>趋势</span>
-              <strong class="trend">{{ result.trend || '数据不足' }}</strong>
-            </div>
-          </div>
-    
-          <!--
-            这里**刻意不再**渲染 `result.advice`（2026-09-20 最终评审 Critical 1）。
+        <div
+          v-else-if="mainState === 'result'"
+          data-testid="driving-agent-dashboard"
+          class="dashboard-stack"
+        >
+          <StatusBannerCard
+            :badge="dashboard.statusBadge"
+            :subtitle="studentSubtitle"
+            :degraded="Boolean(result?.degraded)"
+          />
 
-            服务端的 `advice` 是 `delivery` 的**投影**，不是另一份内容：`summarize()`
-            （AgentGraphExecutionService:1440-1443）先把换行压成空格，再按
-            `MAX_ADVICE_PROJECTION_CODE_POINTS = 160` 硬截（:200）。
-            实测 40 条学员落库行里 28 条的 `advice` 正好 160 码点、**0 个换行**，
-            run 454 的尾巴是 `…ect 8  高速 19   ## 针对性练习`——截在一半的章节标题上。
+          <MetricCardStrip :cards="dashboard.metricCards" />
 
-            这一段曾被渲染成「练习建议」，于是用户看到的正是"输出没有换行 / 一长条 /
-            最后被截断"：症状出在这个投影上，不在 `delivery`（后者从来没有一行过：
-            run 432 = 16 个换行，452/453/454 = 29/31/37 个换行）。完整交付物在下面由
-            AgentDelivery 按章节渲染，那才是唯一的阅读路径。DTO 字段为兼容保留，不在此渲染。
-          -->
+          <template
+            v-for="(series, index) in dashboard.chartSeries"
+            :key="`student-chart-${series.type}-${series.title}-${index}`"
+          >
+            <RiskSegmentBar
+              v-if="series.type === 'risk-segment'"
+              :title="series.title"
+              :items="series.items"
+            />
+            <SimpleBarChart
+              v-else
+              :title="series.title"
+              :items="series.items"
+            />
+          </template>
 
-          <!-- 完整交付物：唯一权威来源，安全 Markdown 由 AgentDelivery 渲染。 -->
-          <div class="delivery-section">
-            <AgentDelivery :delivery="deliveryText" title="完整练习计划" />
-          </div>
+          <HighlightActionList
+            :highlights="dashboard.highlights"
+            highlights-title="薄弱专项提醒"
+            :plain-actions="dashboard.plainActions"
+            actions-title="今天先练这 3 件事"
+            :delivery="deliveryText"
+            delivery-title="查看完整练习计划"
+          />
 
-          <el-row :gutter="18" class="detail-row">
-            <el-col :xs="24" :md="12">
-              <div class="detail-section">
-                <div class="section-title">薄弱章节</div>
-                <div v-if="result.weakChapters?.length" class="tag-list">
-                  <el-tag v-for="item in result.weakChapters" :key="item" type="warning" effect="plain">{{ item }}</el-tag>
-                </div>
-                <span v-else class="muted">暂无足够数据</span>
-              </div>
-            </el-col>
-            <el-col :xs="24" :md="12">
-              <div class="detail-section">
-                <div class="section-title">薄弱题型</div>
-                <div v-if="result.weakQuestionTypes?.length" class="tag-list">
-                  <el-tag v-for="item in result.weakQuestionTypes" :key="item" type="info" effect="plain">{{ item }}</el-tag>
-                </div>
-                <span v-else class="muted">暂无足够数据</span>
-              </div>
-            </el-col>
-          </el-row>
-    
-          <div class="source-section">
-            <div class="section-title">题库依据</div>
-            <el-table v-if="result.sources?.length" :data="result.sources" size="small" border>
-              <el-table-column prop="questionId" label="题目 ID" width="100" />
-              <el-table-column prop="subject" label="科目" width="80">
-                <template #default="{ row }">{{ row.subject === 4 ? '科目四' : '科目一' }}</template>
-              </el-table-column>
-              <el-table-column prop="chapter" label="章节" min-width="150" />
-              <el-table-column label="相关度" width="100">
-                <template #default="{ row }">{{ score(row.score) }}</template>
-              </el-table-column>
-            </el-table>
-            <span v-else class="muted">本次没有检索到题库依据，建议以错题和模拟成绩为准。</span>
-          </div>
-    
-          <el-collapse class="trace-section">
-            <el-collapse-item title="查看执行轨迹" name="trace">
-              <el-table :data="result.steps || []" size="small">
-                <el-table-column label="步骤" width="180">
-                  <template #default="{ row }">{{ formatToolName(row.tool) }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="100">
-                  <template #default="{ row }">{{ formatStepStatus(row.status) }}</template>
-                </el-table-column>
-                <el-table-column prop="error" label="备注" show-overflow-tooltip />
-              </el-table>
-            </el-collapse-item>
-          </el-collapse>
-        </template>
+          <details
+            v-if="referenceSources.length"
+            data-testid="driving-agent-references"
+            class="references-details"
+          >
+            <summary class="references-summary">参考交规要点</summary>
+            <ul class="references-list">
+              <li
+                v-for="(item, index) in referenceSources"
+                :key="`student-ref-${index}`"
+                class="references-item"
+              >
+                <span class="ref-subject">{{ item.subjectLabel }}</span>
+                <span class="ref-chapter">{{ item.chapter }}</span>
+              </li>
+            </ul>
+          </details>
+        </div>
 
         <section
           v-else-if="mainState === 'failed'"
@@ -234,6 +198,7 @@
 
         <el-empty v-else description="提交练习目标后生成个性化建议" :image-size="76" />
       </div>
+
       <aside data-testid="driving-agent-side" class="agent-layout-side">
         <AgentRunHistory
           agent-type="STUDENT_DRIVING"
@@ -251,13 +216,16 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { MagicStick, Refresh } from '@element-plus/icons-vue'
 
-import AgentDelivery from '@/components/ai/AgentDelivery.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
+import HighlightActionList from '@/components/ai/dashboard/HighlightActionList.vue'
+import MetricCardStrip from '@/components/ai/dashboard/MetricCardStrip.vue'
+import RiskSegmentBar from '@/components/ai/dashboard/RiskSegmentBar.vue'
+import SimpleBarChart from '@/components/ai/dashboard/SimpleBarChart.vue'
+import StatusBannerCard from '@/components/ai/dashboard/StatusBannerCard.vue'
+import { resolveStudentDashboard } from '@/components/ai/dashboard/dashboardFallback'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
-import {
-  formatStepStatus,
-  formatToolName,
-} from '@/utils/labelMaps'
+
+const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
 
 const form = reactive({
   subject: 1,
@@ -273,7 +241,6 @@ const historyFailure = ref('')
 const session = useAgentRunSession({
   agentType: STUDENT_DRIVING_AGENT_TYPE,
   pageKey: 'student-driving',
-  // 终态（成功/降级/失败）都让历史列表重新拉取一次。
   onHistoryRefresh: () => {
     historyRefreshKey.value += 1
   },
@@ -284,12 +251,13 @@ const entrancesLocked = computed(() => session.isActive.value || session.recover
 const isActive = session.isActive
 const errorMessage = session.error
 
-/**
- * 展示对象只有一个真值来源：
- * - 会话（提交 / 轮询 / 恢复）每产出一个新的结果就清掉历史覆盖，切回当前运行；
- * - 历史行被显式选中时临时覆盖为历史载荷（详情已经带上 delivery/orchestration/trajectory）。
- * 会话结果本身是只读引用，绝不被就地改写（就地写会静默失效）。
- */
+const loadingProgressLabel = computed(() => (
+  session.progressLabel?.value || DEFAULT_LOADING_LABEL
+))
+const recentProgressEvents = computed(() => (
+  Array.isArray(session.progressEvents?.value) ? session.progressEvents.value.slice(-4) : []
+))
+
 const shownResult = ref(null)
 watch(
   () => session.result.value,
@@ -310,7 +278,36 @@ const mainState = computed(() => {
   return 'idle'
 })
 
+const dashboard = computed(() => resolveStudentDashboard(result.value))
 const deliveryText = computed(() => (typeof result.value?.delivery === 'string' ? result.value.delivery : ''))
+
+const studentSubtitle = computed(() => {
+  const subjectNum = Number(result.value?.subject ?? form.subject)
+  const subjectLabel = subjectNum === 4 ? '科目四' : '科目一'
+  const days = Number(result.value?.windowDays ?? form.windowDays)
+  const windowText = Number.isFinite(days) && days > 0 ? `近 ${days} 天` : '近期'
+  return `${subjectLabel} · ${windowText}学习概览`
+})
+
+const referenceSources = computed(() => {
+  const raw = Array.isArray(result.value?.sources) ? result.value.sources : []
+  const seen = new Set()
+  const list = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const chapter = typeof entry.chapter === 'string' ? entry.chapter.trim() : ''
+    const title = typeof entry.title === 'string' ? entry.title.trim() : ''
+    const display = chapter || title
+    if (!display) continue
+    const subjectLabel = Number(entry.subject) === 4 ? '科目四' : '科目一'
+    const key = `${subjectLabel}:${display}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    list.push({ subjectLabel, chapter: display })
+    if (list.length >= 6) break
+  }
+  return list
+})
 
 /** 学生请求的公开字段集固定为四项：身份、工具与重试字段一律由服务端推导。 */
 function buildPayload() {
@@ -322,17 +319,6 @@ function buildPayload() {
   }
 }
 
-/**
- * <strong>唯一入口：异步生成建议</strong>（2026-09-18 切到异步，2026-09-20 去掉同步按钮）。
- *
- * <p>为什么走异步：一次完整图运行（4 个专家的 ReAct 工具循环 + 路由 + final author +
- * 兼容格式化）实测需要 25~55 秒，而同步道整份预算是 40 秒——真实运行因此反复以
- * {@code maxDeadline} 收场，或者让 final author 拿不到额度、交付物只剩兜底文案。异步道是
- * 120 秒（设计 §12.1 自己写的"长链路的主要推荐路径"）；验收实测同步道四个角色全部降级，
- * 异步道四个角色全部成功，因此不再向用户暴露同步按钮。{@code session.submitSync} 仍保留为
- * 模块级能力（见 useAgentRunSession）。提交只返回运行句柄，结果由每秒轮询落到同一个会话结果上，
- * 用户看到的是"分析中…"而不是 40 秒后的一次降级。</p>
- */
 async function generateAsync() {
   if (entrancesLocked.value) return
   historyResult.value = null
@@ -356,14 +342,12 @@ async function retryRun() {
   }
 }
 
-/** 历史行选中：直接展示详情载荷（含图字段），不触发任何提交。 */
 function restoreHistoryResult(historyPayload) {
   if (session.isActive.value) return
   historyFailure.value = ''
   historyResult.value = historyPayload || null
 }
 
-/** 历史失败行选中（无载荷）：在主列切到显式失败态并给出重试入口。 */
 function showHistoryFailure(detail) {
   if (session.isActive.value) return
   historyResult.value = null
@@ -374,16 +358,6 @@ function showHistoryFailure(detail) {
 onMounted(() => {
   void session.restore()
 })
-
-function score(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—'
-  return Number(value).toFixed(1)
-}
-
-function percent(value) {
-  const formatted = score(value)
-  return formatted === '—' ? formatted : `${formatted}%`
-}
 </script>
 
 <style scoped>
@@ -446,18 +420,11 @@ function percent(value) {
     align-items: start;
   }
 
-  /* 侧栏吸附：长报告滚动时历史与编排摘要仍在视野内。 */
   .agent-layout-side {
     position: sticky;
     top: 16px;
   }
 
-  /*
-   * 侧栏只有 320px：历史区若维持两列，每张卡片分到 ~143px，扣掉删除按钮、间距、内边距和
-   * 时间/状态那一列之后，nowrap + ellipsis 的标题只剩 ~20px —— 两个字，正好把"卡片没有信息量"
-   * 这件事做得更绝。组件里那条"窄屏回落单列"的媒体查询按**视口**判断，在 320px 的侧栏里
-   * 永远不会触发，所以由宿主把它压成单列（只有宿主知道自己的栏宽）。
-   */
   .agent-layout-side :deep(.run-list) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -468,10 +435,15 @@ function percent(value) {
   min-width: 0;
 }
 
+.dashboard-stack {
+  display: grid;
+  gap: 14px;
+}
+
 .agent-state-card {
   padding: 20px;
   border: 1px solid var(--ydt-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: #f8fafc;
 }
 
@@ -488,6 +460,30 @@ function percent(value) {
   line-height: 1.7;
 }
 
+.progress-label {
+  color: var(--el-color-primary, #2563eb) !important;
+  font-weight: 500;
+}
+
+.progress-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-step-pill {
+  padding: 3px 10px;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .agent-state-card--failed {
   border-color: #f3c6c6;
   background: #fff7f7;
@@ -502,92 +498,55 @@ function percent(value) {
   margin-top: 14px;
 }
 
-.summary-grid {
+.references-details {
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 10px;
+  background: var(--el-bg-color, #ffffff);
+}
+
+.references-summary {
+  padding: 12px 16px;
+  color: var(--el-text-color-regular, #475569);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  list-style-position: inside;
+}
+
+.references-list {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px 14px;
+  list-style: none;
+  border-top: 1px solid var(--el-border-color-lighter, #eef2f6);
+}
+
+.references-item {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  margin-top: 20px;
+  padding-top: 8px;
+  font-size: 13px;
 }
 
-.summary-item {
-  min-height: 74px;
-  padding: 12px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 8px;
-  background: #f8fafc;
-}
-
-.summary-item span {
-  color: var(--ydt-text-secondary);
-  font-size: 12px;
-}
-
-.summary-item strong {
-  display: block;
-  margin-top: 6px;
-  color: var(--ydt-text);
-  font-size: 20px;
-  line-height: 1.1;
-}
-
-.summary-item .trend {
-  color: #1450aa;
-  font-size: 16px;
-}
-
-.delivery-section,
-.source-section,
-.trace-section {
-  margin-top: 20px;
-}
-
-.detail-row {
-  margin-top: 18px;
-}
-
-.detail-section {
-  height: 100%;
-  padding: 14px 16px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 8px;
-}
-
-.section-title {
-  margin-bottom: 10px;
-  color: var(--ydt-text);
-  font-size: 14px;
+.ref-subject {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 11px;
   font-weight: 600;
 }
 
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.muted {
-  color: var(--ydt-text-muted);
-  font-size: 13px;
-}
-
-.trace-section :deep(.el-collapse-item__header) {
-  color: var(--ydt-text-secondary);
-  font-size: 13px;
-}
-
-@media (max-width: 900px) {
-  .summary-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.ref-chapter {
+  color: var(--el-text-color-primary, #1e293b);
 }
 
 @media (max-width: 560px) {
   .panel-head {
     flex-direction: column;
-  }
-
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

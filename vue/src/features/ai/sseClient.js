@@ -33,13 +33,23 @@ async function responseError(response) {
   } catch {
     // The server may return an empty body or a non-JSON gateway response.
   }
-  throw new Error(message)
+  const error = new Error(message)
+  if (typeof response?.status === 'number') error.httpStatus = response.status
+  throw error
 }
 
-export async function consumeSse(response, onEvent = () => {}) {
+const DEFAULT_TERMINAL_EVENTS = Object.freeze(['complete', 'partial'])
+
+export async function consumeSse(response, onEvent = () => {}, options = {}) {
   if (!response?.ok) return responseError(response)
   const reader = response.body?.getReader?.()
   if (!reader) throw new Error('浏览器不支持流式响应')
+
+  const terminalSet = new Set(
+    Array.isArray(options?.terminalEvents) && options.terminalEvents.length > 0
+      ? options.terminalEvents
+      : DEFAULT_TERMINAL_EVENTS,
+  )
 
   const decoder = new TextDecoder()
   let buffer = ''
@@ -67,7 +77,7 @@ export async function consumeSse(response, onEvent = () => {}) {
       throw new Error(parsed.data?.message || 'AI 服务暂时不可用，请稍后重试')
     }
     onEvent(parsed)
-    if (parsed.event === 'complete' || parsed.event === 'partial') notifyTerminal(parsed)
+    if (terminalSet.has(parsed.event)) notifyTerminal(parsed)
   }
 
   function processBuffer(flush = false) {
