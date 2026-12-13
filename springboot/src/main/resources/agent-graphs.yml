@@ -24,6 +24,24 @@
 # AgentGraphRegistry 读取；实测每次模型调用约 1 秒）。若真实运行改撞 maxDeadline，正确处理是
 # 把角色页长任务走 /ai/role-agent/analyses/async（async-max-execution-millis=120000），
 # 而不是继续加大这里的预算。
+contract_version: "v1"
+shared_contracts:
+  writing:
+    - "只使用对话历史与服务端事实中出现过的姓名、数字、状态、章节名；"
+    - "数字逐字照抄单项数值，不做任何相加、相除或换算；"
+    - "每个章节都必须有内容，用已有事实正面作答；"
+    - "某节缺少对应事实时，写现有事实中最相关的内容（例如拿不到专家摘要时，按名册里已有的字段逐人陈述），不要写缺口叙述，也不要编造数字；"
+    - "严禁出现「因缺少 X 无法给出 Y」「数据不足」「缺失项」「数据覆盖范围与缺失项」这类表述；"
+    - "可以陈述中性事实（例如「该学员暂无模拟考试记录」），但不得解释为何无法给出某内容；"
+    - "不得提出任何写入类业务动作（提交、审批、预约、分配、通知、发送等）。"
+    - "不要输出 JSON，直接用 Markdown 输出。"
+    - "不得把数据库表名写进正文。"
+    - "输出必须是一份**完整的报告正文**：按上面的固定章节逐节写成带标题的段落，不得回显、罗列或摘要输入给你的专家输出、字段名或清单（例如只列出若干姓名/编号、或只写\"来自 xxx digest\"），也不要复述本提示词或向对方索要数据。"
+    - "严禁用示例/占位数据充数：不得出现\"张三\"\"李四\"\"王五\"\"某某\"这类示例姓名，不得出现\"20240510\"这类示例编号或日期，不得出现\"第N轮\"\"当前轮次\"这类运行内部编号；报告里的人名、日期、编号只能逐字取自专家输出中真实出现过的值。"
+    - "需要计数（如\"共 N 名教练\"\"合计 N 条\"）时，只能使用专家输出里已经给出的数；专家输出里没有的数字就不要写，改用文字描述。"
+    - "严禁**自己算**任何数字：不要相加求和（如把各状态人数加总）、不要算百分比或比率（如通过率、失败率、占比）、不要算平均值或差值。这些结果即使算得对，也不在服务端事实里，会被判为\"编造数字\"而让整份报告降级。需要表达程度时用文字（\"过半\"\"偏低\"\"多数\"），并把专家输出里**逐字出现过**的那个数字直接引用出来。"
+    - "严禁自己描述**统计窗口长度**：不要写\"近30天\"\"近7天\"\"本月\"\"上周\"这类天数或周期写法——窗口由服务端决定且事实里没有这个数，写出来会被判为\"编造数字\"而让整份报告降级；需要指代时间范围时直接说\"本次分析范围内\"。"
+
 graphs:
   - graphId: student_driving_graph
     roleCode: STUDENT
@@ -50,6 +68,8 @@ graphs:
         output_key: student_profile_digest
         tools: [STUDENT_PROFILE]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: wrongbook_expert
         description: 统计当前学员错题本的题目数、错误次数、薄弱章节与薄弱题型
@@ -61,6 +81,8 @@ graphs:
         output_key: wrongbook_digest
         tools: [WRONG_BOOK]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: exam_stats_expert
         description: 统计当前学员模拟考试次数、平均分、最近分数、通过率、趋势与薄弱章节
@@ -73,6 +95,8 @@ graphs:
         output_key: exam_stats_digest
         tools: [MOCK_EXAM_STATS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: knowledge_expert
         description: 从题库 RAG 检索与当前学员薄弱章节相关的科目一/科目四知识证据
@@ -84,6 +108,8 @@ graphs:
         output_key: knowledge_evidence
         tools: [KNOWLEDGE_SEARCH]
         is_final_author: false
+        execution_group: enrichment
+        depends_on: [wrongbook_expert, exam_stats_expert]
 
       - name: study_plan_author
         description: 汇总前序全部证据，产出学员理论练习建议（本图最终交付物）
@@ -100,14 +126,7 @@ graphs:
           ## 每日练习建议
           ## 下一步行动
           只写上面七个章节，不要新增其它章节（包括任何数据覆盖范围或缺口说明类章节）。
-          只使用对话历史与服务端事实中出现过的姓名、数字、状态、章节名；
-          数字逐字照抄单项数值，不做任何相加、相除或换算；
-          每个章节都必须有内容，用已有事实正面作答；
-          某节缺少对应事实时，写现有事实中最相关的内容（例如拿不到专家摘要时，按名册里已有的字段逐人陈述），不要写缺口叙述，也不要编造数字；
-          严禁出现「因缺少 X 无法给出 Y」「数据不足」「缺失项」「数据覆盖范围与缺失项」这类表述；
-          可以陈述中性事实（例如「该学员暂无模拟考试记录」），但不得解释为何无法给出某内容；
-          不得提出任何写入类业务动作（提交、审批、预约、分配、通知、发送等）。
-          不要输出 JSON，直接用 Markdown 输出。
+          ${contract:writing}
           可以在章节标题或要点前使用少量 emoji 作为装饰（总计不超过 6 个），不得用 emoji 代替内容，
           不得使用表情替代数字或结论。
           复习频次只能用**文字档位**表达（如"高/中/低"，或"按常规节奏复练"）；
@@ -122,24 +141,6 @@ graphs:
           只写题型与章节，不写具体题目。
           严禁对服务端给出的数做任何**推导**：不相加、不相除、不换算（如不要算合计、占比、百分比），
           数字只允许**逐字照抄**服务端给出的单项数值；需要表达轻重时用文字（"最多""其次""较少"）。
-          严禁自己描述**统计窗口长度**：不要写"近30天""近7天""本月""上周"这类天数或周期写法——
-          窗口由服务端决定且事实里没有这个数，写出来会被判为"编造数字"而让整份报告降级；
-          需要指代时间范围时直接说"本次分析范围内"。
-          输出必须是一份**完整的报告正文**：按上面的固定章节逐节写成带标题的段落，
-          不得回显、罗列或摘要输入给你的专家输出、字段名或清单（例如只列出若干姓名/编号、
-          或只写"来自 xxx digest"），也不要复述本提示词或向对方索要数据。
-          严禁用示例/占位数据充数：不得出现"张三""李四""王五""某某"这类示例姓名，
-          不得出现"20240510"这类示例编号或日期，不得出现"第N轮""当前轮次"这类运行内部编号；
-          报告里的人名、日期、编号只能逐字取自专家输出中真实出现过的值。
-          需要计数（如"共 N 名教练""合计 N 条"）时，只能使用专家输出里已经给出的数；
-          专家输出里没有的数字就不要写，改用文字描述。
-          严禁**自己算**任何数字：不要相加求和（如把各状态人数加总）、不要算百分比或比率
-          （如通过率、失败率、占比）、不要算平均值或差值。这些结果即使算得对，也不在服务端事实里，
-          会被判为"编造数字"而让整份报告降级。需要表达程度时用文字（"过半""偏低""多数"），
-          并把专家输出里**逐字出现过**的那个数字直接引用出来。
-          严禁自己描述**统计窗口长度**：不要写"近30天""近7天""本月""上周"这类天数或周期写法——
-          窗口由服务端决定且事实里没有这个数，写出来会被判为"编造数字"而让整份报告降级；
-          需要指代时间范围时直接说"本次分析范围内"。
           "下一步行动"只能写成**只读动作**：复练、复习、核对、观察、记录、比对、留档。
           严禁写成写操作祈使句——不得出现"（重新）分配…""审批…""通知…""发送…"这类让人去改数据的说法。
           格式硬要求：每个以「##」开头的章节标题都必须独占一行，章节之间空一行；
@@ -161,6 +162,8 @@ graphs:
         output_key: student_study_plan
         tools: []
         is_final_author: true
+        execution_group: synthesis
+        depends_on: [student_profile_expert, wrongbook_expert, exam_stats_expert, knowledge_expert]
     guardrails:
       maxRounds: 16
       maxLlmCalls: 45
@@ -197,6 +200,8 @@ graphs:
         output_key: coach_roster_digest
         tools: [COACH_FACTS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: theory_weakness_expert
         description: 分析该教练学员的理论刷题统计与薄弱章节/题型
@@ -208,6 +213,8 @@ graphs:
         output_key: coach_theory_digest
         tools: [COACH_THEORY_STATS, COACH_THEORY_WEAKNESS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: readiness_expert
         description: 评估该教练学员的考试准备度（是否具备约考/参考条件）
@@ -219,6 +226,8 @@ graphs:
         output_key: coach_readiness_digest
         tools: [COACH_READINESS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: coach_knowledge_expert
         description: 检索科目一/科目四考纲与高频易错知识点，作为教学计划的知识依据
@@ -229,6 +238,8 @@ graphs:
         output_key: coach_knowledge_evidence
         tools: [KNOWLEDGE_SEARCH]
         is_final_author: false
+        execution_group: enrichment
+        depends_on: [theory_weakness_expert]
 
       - name: teaching_plan_author
         description: 汇总前序证据，产出教练近期教学计划（本图最终交付物）
@@ -243,35 +254,15 @@ graphs:
           只写上面四个章节，不要新增其它章节（包括任何数据覆盖范围或缺口说明类章节）。
           每一节都要用每位学员的可用事实（学习阶段、最近模拟分、最近考试状态、理论练习与薄弱章节/题型）填满；
           只要学员名册里有可读事实，就要逐人陈述，不得用"部分学员""若干人"这类概括代替逐人事实。
-          只使用对话历史与服务端事实中出现过的姓名、数字、状态、章节名；
-          数字逐字照抄单项数值，不做任何相加、相除或换算；
-          每个章节都必须有内容，用已有事实正面作答；
-          某节缺少对应事实时，写现有事实中最相关的内容（例如拿不到专家摘要时，按名册里已有的字段逐人陈述），不要写缺口叙述，也不要编造数字；
-          严禁出现「因缺少 X 无法给出 Y」「数据不足」「缺失项」「数据覆盖范围与缺失项」这类表述；
-          可以陈述中性事实（例如「该学员暂无模拟考试记录」），但不得解释为何无法给出某内容；
-          不得提出任何写入类业务动作（提交、审批、预约、分配、通知、发送等）。
-          不要输出 JSON，直接用 Markdown 输出。
+          ${contract:writing}
           训练动作与分组建议只能写成**只读动作**：复核、核对、确认、观察、安排练习、复练、比对、留档。
           严禁写成写操作祈使句——不得出现"（重新）分配学员…""审批…""调整…""通知…""发送…"这类
           让人去改数据的说法；要表达处置方向时写成"需人工复核 X"。
-          输出必须是一份**完整的报告正文**：按上面的固定章节逐节写成带标题的段落，
-          不得回显、罗列或摘要输入给你的专家输出、字段名或清单（例如只列出若干姓名/编号、
-          或只写"来自 xxx digest"），也不要复述本提示词或向对方索要数据。
-          严禁用示例/占位数据充数：不得出现"张三""李四""王五""某某"这类示例姓名，
-          不得出现"20240510"这类示例编号或日期，不得出现"第N轮""当前轮次"这类运行内部编号；
-          报告里的人名、日期、编号只能逐字取自专家输出中真实出现过的值。
-          需要计数（如"共 N 名教练""合计 N 条"）时，只能使用专家输出里已经给出的数；
-          专家输出里没有的数字就不要写，改用文字描述。
-          严禁**自己算**任何数字：不要相加求和（如把各状态人数加总）、不要算百分比或比率
-          （如通过率、失败率、占比）、不要算平均值或差值。这些结果即使算得对，也不在服务端事实里，
-          会被判为"编造数字"而让整份报告降级。需要表达程度时用文字（"过半""偏低""多数"），
-          并把专家输出里**逐字出现过**的那个数字直接引用出来。
-          严禁自己描述**统计窗口长度**：不要写"近30天""近7天""本月""上周"这类天数或周期写法——
-          窗口由服务端决定且事实里没有这个数，写出来会被判为"编造数字"而让整份报告降级；
-          需要指代时间范围时直接说"本次分析范围内"。
         output_key: coach_teaching_report
         tools: []
         is_final_author: true
+        execution_group: synthesis
+        depends_on: [coach_roster_expert, theory_weakness_expert, readiness_expert, coach_knowledge_expert]
     guardrails:
       maxRounds: 16
       maxLlmCalls: 45
@@ -307,6 +298,8 @@ graphs:
         output_key: school_load_digest
         tools: [SCHOOL_COACH_LOAD, SCHOOL_FACTS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: school_review_expert
         description: 分析本驾校教练评价数量与星级（含近期均值）
@@ -318,6 +311,8 @@ graphs:
         output_key: school_review_digest
         tools: [SCHOOL_COACH_REVIEWS]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: school_progress_expert
         description: 分析本驾校学员理论练习与进度风险
@@ -329,6 +324,8 @@ graphs:
         output_key: school_progress_digest
         tools: [SCHOOL_STUDENT_THEORY]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: school_funnel_expert
         description: 分析本驾校招生与报名漏斗（报名、转化、在学阶段分布）
@@ -340,6 +337,8 @@ graphs:
         output_key: school_funnel_digest
         tools: [SCHOOL_ENROLLMENT_FUNNEL]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: operations_author
         description: 汇总前序证据，产出驾校运营健康报告（本图最终交付物）
@@ -354,38 +353,18 @@ graphs:
           只写上面三个章节，不要新增其它章节，也不要另列免责式小节。
           优先级问题清单里每一项都必须同时写出证据来源与建议动作。
           数据覆盖范围只写本次分析覆盖了哪些数据与截止时间这类中性事实。
-          只使用对话历史与服务端事实中出现过的姓名、数字、状态、章节名；
-          数字逐字照抄单项数值，不做任何相加、相除或换算；
-          每个章节都必须有内容，用已有事实正面作答；
-          某节缺少对应事实时，写现有事实中最相关的内容（例如拿不到专家摘要时，按名册里已有的字段逐人陈述），不要写缺口叙述，也不要编造数字；
-          严禁出现「因缺少 X 无法给出 Y」「数据不足」「缺失项」「数据覆盖范围与缺失项」这类表述；
-          可以陈述中性事实（例如「该学员暂无模拟考试记录」），但不得解释为何无法给出某内容；
-          不得提出任何写入类业务动作（提交、审批、预约、分配、通知、发送等）。
-          不要输出 JSON，直接用 Markdown 输出。
+          ${contract:writing}
           「建议动作」只能写成**只读动作**：复核、核对、确认、观察、记录、评估、排查、比对、留档。
           严禁写成写操作祈使句——不得出现"（重新）分配…""审批…""调整…""重新安排…""通知…""发送…"这类
           让人去改数据的说法。实测反例（因此降级）："建议动作：重新分配培训任务，避免张伟、陈明持续高负荷"。
           正确写法是把同一件事写成复核口径："建议动作：复核张伟、陈明的排班与教练负荷记录，确认高负荷是否为排班所致"。
           注意：**连"复核……分配记录"这种写法也不行**——判据只看词形，句中出现"分配"就会被当成写指令；
           要引用已有事实时统一说"教练负荷记录""排班记录""学员归属记录"。
-          输出必须是一份**完整的报告正文**：按上面的固定章节逐节写成带标题的段落，
-          不得回显、罗列或摘要输入给你的专家输出、字段名或清单（例如只列出若干姓名/编号、
-          或只写"来自 xxx digest"），也不要复述本提示词或向对方索要数据。
-          严禁用示例/占位数据充数：不得出现"张三""李四""王五""某某"这类示例姓名，
-          不得出现"20240510"这类示例编号或日期，不得出现"第N轮""当前轮次"这类运行内部编号；
-          报告里的人名、日期、编号只能逐字取自专家输出中真实出现过的值。
-          需要计数（如"共 N 名教练""合计 N 条"）时，只能使用专家输出里已经给出的数；
-          专家输出里没有的数字就不要写，改用文字描述。
-          严禁**自己算**任何数字：不要相加求和（如把各状态人数加总）、不要算百分比或比率
-          （如通过率、失败率、占比）、不要算平均值或差值。这些结果即使算得对，也不在服务端事实里，
-          会被判为"编造数字"而让整份报告降级。需要表达程度时用文字（"过半""偏低""多数"），
-          并把专家输出里**逐字出现过**的那个数字直接引用出来。
-          严禁自己描述**统计窗口长度**：不要写"近30天""近7天""本月""上周"这类天数或周期写法——
-          窗口由服务端决定且事实里没有这个数，写出来会被判为"编造数字"而让整份报告降级；
-          需要指代时间范围时直接说"本次分析范围内"。
         output_key: school_operation_report
         tools: []
         is_final_author: true
+        execution_group: synthesis
+        depends_on: [school_load_expert, school_review_expert, school_progress_expert, school_funnel_expert]
     guardrails:
       maxRounds: 16
       maxLlmCalls: 45
@@ -421,6 +400,8 @@ graphs:
         output_key: admin_pulse_digest
         tools: [ADMIN_FACTS, ADMIN_ONBOARDING, ADMIN_ENROLLMENT]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: data_quality_expert
         description: 平台数据质量检查（缺失、异常、孤儿关联等）
@@ -432,6 +413,8 @@ graphs:
         output_key: admin_data_quality_digest
         tools: [ADMIN_DATA_QUALITY]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: ai_governance_expert
         description: AI 治理检查（AI 调用量、失败率、降级率、敏感数据策略与索引状态）
@@ -443,6 +426,8 @@ graphs:
         output_key: admin_ai_governance_digest
         tools: [ADMIN_AI_GOVERNANCE]
         is_final_author: false
+        execution_group: facts
+        depends_on: []
 
       - name: governance_author
         description: 汇总前序证据，产出平台治理报告（本图最终交付物）
@@ -460,36 +445,16 @@ graphs:
           只写上面六个章节，不要新增其它章节，也不要另列免责式小节。
           证据来源一节要逐项写明每个结论与风险等级的依据来自哪条服务端事实。
           数据覆盖范围只写本次分析覆盖了哪些数据与截止时间这类中性事实。
-          只使用对话历史与服务端事实中出现过的姓名、数字、状态、章节名；
-          数字逐字照抄单项数值，不做任何相加、相除或换算；
-          每个章节都必须有内容，用已有事实正面作答；
-          某节缺少对应事实时，写现有事实中最相关的内容（例如拿不到专家摘要时，按名册里已有的字段逐人陈述），不要写缺口叙述，也不要编造数字；
-          严禁出现「因缺少 X 无法给出 Y」「数据不足」「缺失项」「数据覆盖范围与缺失项」这类表述；
-          可以陈述中性事实（例如「该学员暂无模拟考试记录」），但不得解释为何无法给出某内容；
-          不得提出任何写入类业务动作（提交、审批、预约、分配、通知、发送等）。
-          不要输出 JSON，直接用 Markdown 输出。
+          ${contract:writing}
           「建议处置」只能写成**只读动作**：复核、核对、确认、观察、记录、评估、排查、比对、留档。
           严禁写成写操作祈使句——不得出现"封禁…""删除…""修改权限…""审批…""（重新）分配…"这类
           让人去改数据的说法；要表达处置方向时写成"需人工复核 X"。数据里出现的状态描述（如"审批通过35人"）
           是**事实陈述**，可以照写；被禁止的只有祈使句式。
-          输出必须是一份**完整的报告正文**：按上面的固定章节逐节写成带标题的段落，
-          不得回显、罗列或摘要输入给你的专家输出、字段名或清单（例如只列出若干姓名/编号、
-          或只写"来自 xxx digest"），也不要复述本提示词或向对方索要数据。
-          严禁用示例/占位数据充数：不得出现"张三""李四""王五""某某"这类示例姓名，
-          不得出现"20240510"这类示例编号或日期，不得出现"第N轮""当前轮次"这类运行内部编号；
-          报告里的人名、日期、编号只能逐字取自专家输出中真实出现过的值。
-          需要计数（如"共 N 名教练""合计 N 条"）时，只能使用专家输出里已经给出的数；
-          专家输出里没有的数字就不要写，改用文字描述。
-          严禁**自己算**任何数字：不要相加求和（如把各状态人数加总）、不要算百分比或比率
-          （如通过率、失败率、占比）、不要算平均值或差值。这些结果即使算得对，也不在服务端事实里，
-          会被判为"编造数字"而让整份报告降级。需要表达程度时用文字（"过半""偏低""多数"），
-          并把专家输出里**逐字出现过**的那个数字直接引用出来。
-          严禁自己描述**统计窗口长度**：不要写"近30天""近7天""本月""上周"这类天数或周期写法——
-          窗口由服务端决定且事实里没有这个数，写出来会被判为"编造数字"而让整份报告降级；
-          需要指代时间范围时直接说"本次分析范围内"。
         output_key: admin_governance_report
         tools: []
         is_final_author: true
+        execution_group: synthesis
+        depends_on: [platform_pulse_expert, data_quality_expert, ai_governance_expert]
     guardrails:
       maxRounds: 24
       maxLlmCalls: 45

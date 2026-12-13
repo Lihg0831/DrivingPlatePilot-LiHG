@@ -45,6 +45,7 @@ public final class AgentGraphConfigurationValidator {
     /** 公开题库知识证据，不参与业务事实工具归属表（设计 §4.1）。 */
     private static final Set<String> PUBLIC_EVIDENCE_TOOLS = Set.of(DrivingKnowledgeTool.NAME);
 
+    private static final Pattern CONTRACT_PLACEHOLDER = Pattern.compile("\\$\\{contract:[^}]*}");
     private static final Pattern PROMPT_PLACEHOLDER = Pattern.compile("\\{[^{}]+}");
 
     private final Set<String> drivingToolNames;
@@ -92,6 +93,7 @@ public final class AgentGraphConfigurationValidator {
         validateIdentity(definition);
         validateClosedTargets(definition);
         validateFinalAuthor(definition);
+        validateDagDependencies(definition);
         validateOutputKeys(definition);
         validatePrompts(definition);
         validateTools(definition);
@@ -182,6 +184,80 @@ public final class AgentGraphConfigurationValidator {
         }
     }
 
+    /**
+     * SPEC-04 §7: 校验专家 DAG（execution_group / depends_on）：
+     * 1) depends_on 只能引用本图内已声明专家，禁止空依赖、重复依赖与自依赖；
+     * 2) 最终作者必须位于最后阶段，不能被任何其他专家依赖；
+     * 3) 依赖图必须为无环 DAG（检测到环即启动期 fail-fast）。
+     */
+    private void validateDagDependencies(AgentGraphDefinition definition) {
+        String graphId = definition.graphId();
+        Map<String, AgentGraphDefinition.Expert> byName = new LinkedHashMap<>();
+        String finalAuthorName = null;
+        for (AgentGraphDefinition.Expert expert : definition.experts()) {
+            byName.put(expert.name(), expert);
+            if (expert.finalAuthor()) {
+                finalAuthorName = expert.name();
+            }
+        }
+
+        for (int index = 0; index < definition.experts().size(); index++) {
+            AgentGraphDefinition.Expert expert = definition.experts().get(index);
+            if (expert.executionGroup() != null && expert.executionGroup().isBlank()) {
+                throw fail(graphId, expertPath(index, "execution_group"), "配置时不能为空白字符串");
+            }
+            List<String> deps = expert.effectiveDependsOn();
+            Set<String> seen = new LinkedHashSet<>();
+            for (String dep : deps) {
+                if (isBlank(dep)) {
+                    throw fail(graphId, expertPath(index, "depends_on"), "存在空依赖");
+                }
+                if (!seen.add(dep)) {
+                    throw fail(graphId, expertPath(index, "depends_on"), "存在重复依赖: " + dep);
+                }
+                if (dep.equals(expert.name())) {
+                    throw fail(graphId, expertPath(index, "depends_on"), "不能依赖自身: " + dep);
+                }
+                if (!byName.containsKey(dep)) {
+                    throw fail(graphId, expertPath(index, "depends_on"), "引用了本图不存在的专家: " + dep);
+                }
+                if (dep.equals(finalAuthorName)) {
+                    throw fail(graphId, expertPath(index, "depends_on"),
+                            "不能依赖最终作者 " + finalAuthorName + "（最终作者必须位于最后阶段）");
+                }
+            }
+        }
+
+        // 3-color DFS cycle detection: 0=unvisited, 1=visiting, 2=visited
+        Map<String, Integer> state = new LinkedHashMap<>();
+        for (AgentGraphDefinition.Expert expert : definition.experts()) {
+            state.put(expert.name(), 0);
+        }
+        for (AgentGraphDefinition.Expert expert : definition.experts()) {
+            if (state.get(expert.name()) == 0) {
+                detectCycle(graphId, expert.name(), byName, state);
+            }
+        }
+    }
+
+    private void detectCycle(String graphId,
+                             String current,
+                             Map<String, AgentGraphDefinition.Expert> byName,
+                             Map<String, Integer> state) {
+        state.put(current, 1);
+        for (String dep : byName.get(current).effectiveDependsOn()) {
+            Integer depState = state.get(dep);
+            if (depState != null && depState == 1) {
+                throw fail(graphId, "graphs[].experts[].depends_on",
+                        "存在循环依赖: " + current + " -> " + dep);
+            }
+            if (depState != null && depState == 0) {
+                detectCycle(graphId, dep, byName, state);
+            }
+        }
+        state.put(current, 2);
+    }
+
     private void validateOutputKeys(AgentGraphDefinition definition) {
         String graphId = definition.graphId();
         Map<String, Integer> seen = new LinkedHashMap<>();
@@ -258,6 +334,10 @@ public final class AgentGraphConfigurationValidator {
     private void requirePrompt(String graphId, String path, String prompt) {
         if (isBlank(prompt)) {
             throw fail(graphId, path, "不能为空");
+        }
+        Matcher contractPlaceholder = CONTRACT_PLACEHOLDER.matcher(prompt);
+        if (contractPlaceholder.find()) {
+            throw fail(graphId, path, "存在未解析的共享契约占位符: " + contractPlaceholder.group());
         }
         Matcher placeholder = PROMPT_PLACEHOLDER.matcher(prompt);
         if (placeholder.find()) {

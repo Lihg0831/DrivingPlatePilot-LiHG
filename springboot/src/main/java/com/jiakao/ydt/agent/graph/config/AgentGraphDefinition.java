@@ -3,6 +3,7 @@ package com.jiakao.ydt.agent.graph.config;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 强类型图合同，逐字对应 {@code classpath:agent-graphs.yml}。
@@ -36,7 +37,46 @@ public record AgentGraphDefinition(
                          @JsonProperty("system_prompt") String systemPrompt,
                          @JsonProperty("output_key") String outputKey,
                          List<String> tools,
-                         @JsonProperty("is_final_author") boolean finalAuthor) {
+                         @JsonProperty("is_final_author") boolean finalAuthor,
+                         @JsonProperty("execution_group") String executionGroup,
+                         @JsonProperty("depends_on") List<String> dependsOn) {
+
+        public static final String GROUP_FACTS = "facts";
+        public static final String GROUP_ENRICHMENT = "enrichment";
+        public static final String GROUP_SYNTHESIS = "synthesis";
+
+        public Expert {
+            if (dependsOn == null) {
+                dependsOn = List.of();
+            } else if (dependsOn.stream().noneMatch(Objects::isNull)) {
+                dependsOn = List.copyOf(dependsOn);
+            }
+        }
+
+        /** 向后兼容的 6 参构造器（旧图未配置 execution_group / depends_on）。 */
+        public Expert(String name,
+                      String description,
+                      String systemPrompt,
+                      String outputKey,
+                      List<String> tools,
+                      boolean finalAuthor) {
+            this(name, description, systemPrompt, outputKey, tools, finalAuthor, null, List.of());
+        }
+
+        /**
+         * 有效执行阶段组：省略时非最终作者默认为 {@code "facts"}，最终作者默认为 {@code "synthesis"}。
+         */
+        public String effectiveExecutionGroup() {
+            if (executionGroup != null && !executionGroup.isBlank()) {
+                return executionGroup.trim();
+            }
+            return finalAuthor ? GROUP_SYNTHESIS : GROUP_FACTS;
+        }
+
+        /** 有效前置依赖列表（永不为 null）。 */
+        public List<String> effectiveDependsOn() {
+            return dependsOn == null ? List.of() : dependsOn;
+        }
     }
 
     /**
