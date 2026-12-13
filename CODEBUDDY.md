@@ -6,8 +6,8 @@
 
 1. `docs/项目重构计划书.md`（v1.6）
 2. `docs/refactor-specs/README.md`（v2.0）
-3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`
-4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `06-阶段5-依赖升级POC.md` v2.0；随后为 `07-阶段6-契约统一与结构收敛.md` v2.0；阶段 3/4 基线与设计见 `04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md` v2.0）
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`
+4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `07-阶段6-契约统一与结构收敛.md` v2.0；阶段 3/4/5 基线与设计见 `04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md` v2.0）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
@@ -30,9 +30,12 @@
     - 后端回归：**1402 tests**（0F/0E/14 外部环境跳过）+ `Stage4RollbackAndTieringDrillTest` **7/7** + MySQL 8.0.46 实库 Flyway 13 版本全链 **9/9** 通过（零模式漂移，阶段 4 零表结构变更）+ `mvn package` 成功；
     - 前端回归：**62 files / 822 tests** 与 `npm run build` 全绿（`vue/package.json` 零新增依赖）；
     - 黄金集 `v1` A/B 与 448m 资源门禁：`supervisor` vs `l2` 在 `c=1` 与 `c=4` 各 2 轮共 8 轮均 **104/104** 通过（事实一致/章节齐全/空态正确均 `100%`、越权 `0`；平均 LLM 调用 `11.43 → 1.0`、`-91.25%`；`ESTIMATE` 总 Token `4025.21 → 1170.15`、`-70.93%`；降级率 `14.29% → 7.14%`；`c=4` 堆峰值 `24.53% → 10.64%` / `~50 MB`，`postRunActiveModelCallThreads = 0`，`oomObserved = false`；真实模型状态诚实记为 `"未执行"`）。
-- **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 顺延依赖升级 POC，阶段 6 收敛双层视图契约）。
+  - **阶段 5（SPEC-05 v2.0：依赖升级 POC）**：已签字 **`GO`**，随 `chore/saa-1.1.2-upgrade` `--no-ff` 合并至 `main`，打标签 `pre-saa-upgrade`（`0bca4a6`）、`post-saa-upgrade` 与 `post-stage-5` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-13-stage5-verification.md`：
+    - 依赖底座与适配：`Spring Boot 3.5.16` + `Spring AI 1.1.2` + `Spring AI Alibaba 1.1.2.4-security-fix` + `SAA Extensions 1.1.2.4-security-fix`（`Java 17`），零 RC2 残留；`mybatis-plus:3.5.6`（`mybatis-spring:3.0.3`）、`flyway-core/mysql:11.7.2`、`spring-ai-deepseek:1.1.2`、`spring-ai-openai:1.1.2`（仅核心库，无 OpenAI autoconfigure）；`GraphExpertFactory` 适配 `InstructionAgentHook`/`AgentInstructionMessage.rendered(true)` 与 `AgentToolNode` 异常单层传播；
+    - Workaround 处置与回归：移除 `<jackson-bom.version>2.19.4</jackson-bom.version>`（Boot 原生 `Jackson 2.21.4`）、保留 6 处 MCP exclusion（防 `0.14.0`/`0.17.0` 分裂）、保留 `@Primary RestClient.Builder` 180s 超时并修复 `spring.ai.retry.*` 绑定（+ `AgentGraphHttpClientConfigurationTest`）；后端 **1413** tests + MySQL 8 Flyway 13 版本 & `MybatisPlusTransactionalRollbackIT` **11/11** + `-Xmx448m` 独立 JAR（`12.741s`–`14.467s`、G1 堆 `~51.6 MB`、`/api/actuator/health` `200 UP`）+ `-Xmx448m` 黄金集 `v1`（`supervisor`/`l2`，`c=1`/`c=4`）**104/104** 全过（零 OOM，真实模型 `"未执行"`）；L1 并行图评估 **`DEFER_TO_STAGE_6`**（`parallel-graph-enabled=false`）。
+- **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 完成受控依赖升级 POC，阶段 6 收敛双层视图契约与巨型类结构）。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **下一阶段**：进入 **阶段 5（`SPEC-05` v2.0：依赖升级 POC —— Boot 3.5.x + Spring AI 1.1.2 + SAA 1.1.2.x，分支 `chore/saa-1.1.2-upgrade`）**。
+- **下一阶段**：进入 **阶段 6（`SPEC-06` v2.0：契约统一与结构收敛，分支 `refactor/contracts-and-structure`）**。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -68,10 +71,10 @@
 6. **数据库变更**：同时提供正向与回滚脚本，并在真实 MySQL 8 隔离临时库演练。
 7. **阶段收尾强制更新交接入口**：每个阶段全部验收通过后，必须在 `docs/superpowers/evidence/` 落盘该阶段验收证据文档，并同步刷新 `AGENTS.md` 与 `CODEBUDDY.md`（当前状态、已完成证据链接、回滚标签、下一阶段启动要求），随 `--no-ff` 合并进 `main` 并推送 `origin`，保证新会话开场自动无损衔接。
 
-## 下一阶段启动要求（阶段 5）
+## 下一阶段启动要求（阶段 6）
 
-新会话接手阶段 5 时，请：
+新会话接手阶段 6 时，请：
 
-1. 确认当前处于最新 `main`（含标签 `post-stage-2b`、`post-stage-2a`、`post-stage-3` 与 `post-stage-4`）且工作区干净；
-2. 阅读 `docs/refactor-specs/06-阶段5-依赖升级POC.md`（v2.0）、阶段 3 基线报告 `docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md` 与阶段 4 A/B 报告 `docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`，以黄金集 `v1`（`supervisor` 与 `l2` 双模）+ `-Xmx448m` 资源门禁（`c=1` 与 `c=4`）作为升级回归底线（不跨 Spring Boot 4 / SAA 2.x）；
-3. 从最新 `main` 切出 `chore/saa-1.1.2-upgrade` 分支开工，验证 Spring Boot 3.5.x + Spring AI 1.1.2 + SAA 1.1.2.x 依赖矩阵、MyBatis-Plus 兼容性、Workaround 清理与 L1 并行图能力，给出明确 go/no-go 结论；全部验收通过后落盘阶段 5 验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main`、打标签并推送 `origin`。
+1. 确认当前处于最新 `main`（含标签 `post-stage-2b`、`post-stage-2a`、`post-stage-3`、`post-stage-4`、`pre-saa-upgrade`、`post-saa-upgrade` 与 `post-stage-5`）且工作区干净；
+2. 阅读 `docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（v2.0）、阶段 4 验收与 A/B 报告（`2026-12-13-stage4-verification.md`、`2026-12-13-stage4-ab-report.md`）及阶段 5 验收证据 `docs/superpowers/evidence/2026-12-13-stage5-verification.md`（含 L1 并行图评估前置条件与 `DEFER_TO_STAGE_6` 结论）；
+3. 从最新 `main` 切出 `refactor/contracts-and-structure` 分支开工，按子域分批收敛 `BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约、拆分千行核心类、清理已确认退役类/死配置/第二套 axios 并统一前端路由与标签映射单一来源；全部验收通过后落盘阶段 6 验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main`、打标签并推送 `origin`。
