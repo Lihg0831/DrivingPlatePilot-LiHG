@@ -64,16 +64,28 @@ public final class AgentModelTieringPolicy {
         Objects.requireNonNull(nodeRole, "nodeRole");
 
         String pinnedModel = pinned.modelName();
+        String effectiveModel = resolveModelName(pinnedModel, tiering, roleCode, nodeRole);
+        boolean tiered = !Objects.equals(effectiveModel, pinnedModel);
+        return new TieringDecision(effectiveModel, pinnedModel, tiered, nodeRole, pinned);
+    }
+
+    /**
+     * 仅解析同供应商下的节点级有效模型名（{@link NodeRole#ROUTER} 在开启分层且该角色配置了路由模型时
+     * 返回路由模型名，否则返回原锁定模型名）。
+     */
+    public String resolveModelName(String pinnedModelName,
+                                   AiAgentProperties.Graph.ModelTiering tiering,
+                                   String roleCode,
+                                   NodeRole nodeRole) {
+        Objects.requireNonNull(nodeRole, "nodeRole");
         if (nodeRole != NodeRole.ROUTER || tiering == null || !tiering.isEnabled()) {
-            return new TieringDecision(pinnedModel, pinnedModel, false, nodeRole, pinned);
+            return pinnedModelName;
         }
-
         String routerOverride = tiering.routerModelFor(roleCode);
-        if (routerOverride == null || routerOverride.isBlank() || routerOverride.equals(pinnedModel)) {
-            return new TieringDecision(pinnedModel, pinnedModel, false, nodeRole, pinned);
+        if (routerOverride == null || routerOverride.isBlank() || routerOverride.equals(pinnedModelName)) {
+            return pinnedModelName;
         }
-
-        return new TieringDecision(routerOverride, pinnedModel, true, nodeRole, pinned);
+        return routerOverride;
     }
 
     /**

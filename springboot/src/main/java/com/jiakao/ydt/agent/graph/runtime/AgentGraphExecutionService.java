@@ -1,7 +1,11 @@
 package com.jiakao.ydt.agent.graph.runtime;
 
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardAssembler;
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
+import com.jiakao.ydt.agent.graph.config.AgentGraphDefinition;
 import com.jiakao.ydt.agent.graph.config.AgentGraphModelConfiguration;
 import com.jiakao.ydt.agent.graph.async.AgentGraphAsyncExecutor;
+import com.jiakao.ydt.agent.graph.l2.L2GraphExecutionPipeline;
 import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentGraphResult;
@@ -34,8 +38,11 @@ import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeTemplates;
 import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeVerifier;
 import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
+import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
+import com.jiakao.ydt.agent.sse.AgentRunEventHub;
+import com.jiakao.ydt.agent.sse.AgentRunSseEvent;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.DrivingKnowledgeTool;
@@ -221,10 +228,83 @@ public class AgentGraphExecutionService {
     private final AgentModelResolver modelResolver;
     private final AgentModelClientCache modelClientCache;
     private final TrajectoryStructuredLogger structuredLogger;
+    private final L2GraphExecutionPipeline l2Pipeline;
+    private final BusinessDashboardAssembler dashboardAssembler;
+    private final RoleAgentToolRegistry roleTools;
+    private final AgentRunEventHub eventHub;
     private final RoleAgentNarrativeVerifier verifier = new RoleAgentNarrativeVerifier();
     private final RoleAgentNarrativeTemplates templates = new RoleAgentNarrativeTemplates();
 
     @Autowired
+    public AgentGraphExecutionService(
+            AiAgentProperties properties,
+            AgentGraphRegistry registry,
+            @Qualifier(AgentGraphModelConfiguration.AGENT_GRAPH_CHAT_MODEL_BEAN) ChatModel graphChatModel,
+            RoleAgentProfileRegistry profileRegistry,
+            AgentScopeResolver agentScopeResolver,
+            StudentAgentScopeResolver studentScopeResolver,
+            DrivingAgentToolRegistry drivingTools,
+            RoleAgentFactCollector factCollector,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            AiAgentRunService runService,
+            AgentModelResolver modelResolver,
+            AgentModelClientCache modelClientCache,
+            ObjectProvider<TrajectoryStructuredLogger> structuredLogger,
+            ObjectProvider<L2GraphExecutionPipeline> l2Pipeline,
+            ObjectProvider<BusinessDashboardAssembler> dashboardAssembler,
+            ObjectProvider<RoleAgentToolRegistry> roleTools,
+            ObjectProvider<AgentRunEventHub> eventHub) {
+        this(properties, registry, graphChatModel, profileRegistry, agentScopeResolver,
+                studentScopeResolver, drivingTools, factCollector, roleResultAssembler,
+                ragContextAssembler, runService,
+                modelResolver,
+                modelClientCache,
+                structuredLogger == null ? null : structuredLogger.getIfAvailable(),
+                l2Pipeline == null ? null : l2Pipeline.getIfAvailable(),
+                dashboardAssembler == null ? null : dashboardAssembler.getIfAvailable(),
+                roleTools == null ? null : roleTools.getIfAvailable(),
+                eventHub == null ? null : eventHub.getIfAvailable(),
+                modelResolver != null || modelClientCache != null);
+    }
+
+    /**
+     * 兼容构造器（SPEC-04 T4-6 之前已注入 L2 流水线、业务看板与角色工具的调用方/单测）。
+     */
+    public AgentGraphExecutionService(
+            AiAgentProperties properties,
+            AgentGraphRegistry registry,
+            @Qualifier(AgentGraphModelConfiguration.AGENT_GRAPH_CHAT_MODEL_BEAN) ChatModel graphChatModel,
+            RoleAgentProfileRegistry profileRegistry,
+            AgentScopeResolver agentScopeResolver,
+            StudentAgentScopeResolver studentScopeResolver,
+            DrivingAgentToolRegistry drivingTools,
+            RoleAgentFactCollector factCollector,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            AiAgentRunService runService,
+            AgentModelResolver modelResolver,
+            AgentModelClientCache modelClientCache,
+            ObjectProvider<TrajectoryStructuredLogger> structuredLogger,
+            ObjectProvider<L2GraphExecutionPipeline> l2Pipeline,
+            ObjectProvider<BusinessDashboardAssembler> dashboardAssembler,
+            ObjectProvider<RoleAgentToolRegistry> roleTools) {
+        this(properties, registry, graphChatModel, profileRegistry, agentScopeResolver,
+                studentScopeResolver, drivingTools, factCollector, roleResultAssembler,
+                ragContextAssembler, runService,
+                modelResolver,
+                modelClientCache,
+                structuredLogger == null ? null : structuredLogger.getIfAvailable(),
+                l2Pipeline == null ? null : l2Pipeline.getIfAvailable(),
+                dashboardAssembler == null ? null : dashboardAssembler.getIfAvailable(),
+                roleTools == null ? null : roleTools.getIfAvailable(),
+                null,
+                modelResolver != null || modelClientCache != null);
+    }
+
+    /**
+     * 兼容构造器（SPEC-04 之前已注入动态模型固定与结构化日志的调用方/单测）。
+     */
     public AgentGraphExecutionService(
             AiAgentProperties properties,
             AgentGraphRegistry registry,
@@ -246,6 +326,7 @@ public class AgentGraphExecutionService {
                 Objects.requireNonNull(modelResolver, "modelResolver"),
                 Objects.requireNonNull(modelClientCache, "modelClientCache"),
                 structuredLogger == null ? null : structuredLogger.getIfAvailable(),
+                null, null, null, null,
                 true);
     }
 
@@ -267,7 +348,7 @@ public class AgentGraphExecutionService {
             AiAgentRunService runService) {
         this(properties, registry, graphChatModel, profileRegistry, agentScopeResolver,
                 studentScopeResolver, drivingTools, factCollector, roleResultAssembler,
-                ragContextAssembler, runService, null, null, null, false);
+                ragContextAssembler, runService, null, null, null, null, null, null, null, false);
     }
 
     private AgentGraphExecutionService(
@@ -285,6 +366,10 @@ public class AgentGraphExecutionService {
             AgentModelResolver modelResolver,
             AgentModelClientCache modelClientCache,
             TrajectoryStructuredLogger structuredLogger,
+            L2GraphExecutionPipeline l2Pipeline,
+            BusinessDashboardAssembler dashboardAssembler,
+            RoleAgentToolRegistry roleTools,
+            AgentRunEventHub eventHub,
             boolean modelPinningActive) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.registry = Objects.requireNonNull(registry, "registry");
@@ -300,6 +385,10 @@ public class AgentGraphExecutionService {
         this.modelResolver = modelPinningActive ? Objects.requireNonNull(modelResolver, "modelResolver") : null;
         this.modelClientCache = modelPinningActive ? Objects.requireNonNull(modelClientCache, "modelClientCache") : null;
         this.structuredLogger = structuredLogger;
+        this.l2Pipeline = l2Pipeline;
+        this.dashboardAssembler = dashboardAssembler != null ? dashboardAssembler : new BusinessDashboardAssembler();
+        this.roleTools = roleTools;
+        this.eventHub = eventHub;
     }
 
     /** 角色 Agent 类型 -> 生产图 ID 的唯一映射（客户端不能选择）。 */
@@ -664,9 +753,15 @@ public class AgentGraphExecutionService {
      */
     public void abandon(Prepared prepared) {
         Objects.requireNonNull(prepared, "prepared");
-        runService.fail(prepared.user(), prepared.runId(),
-                AiAgentRunService.FAILURE_INTERRUPTED, AiAgentRunService.MESSAGE_INTERRUPTED,
-                List.of(), prepared.graphId(), null);
+        try {
+            runService.fail(prepared.user(), prepared.runId(),
+                    AiAgentRunService.FAILURE_INTERRUPTED, AiAgentRunService.MESSAGE_INTERRUPTED,
+                    List.of(), prepared.graphId(), null);
+        } finally {
+            publishFailed(prepared.runId(),
+                    prepared.user() == null ? null : prepared.user().getRoleCode(),
+                    prepared.graphId(), AiAgentRunService.MESSAGE_INTERRUPTED);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -677,36 +772,50 @@ public class AgentGraphExecutionService {
                           long runId, String requestId, long deadlineNanos,
                           LocalDateTime factCutoffAt, ResolvedAgentModelConfig modelSnapshot,
                           Long enqueuedNanos, Long queueWaitMs) {
+        long runStartNanos = System.nanoTime();
+        String effectiveRoleCode = roleAgentType == null ? "STUDENT" : roleCodeOf(roleAgentType);
         AgentTrajectoryRecorder recorder = createRunRecorder(
                 request, user, roleAgentType, runId, requestId, enqueuedNanos, queueWaitMs);
         try {
             checkDeadline(deadlineNanos);
             AgentScope roleScope = null;
             RoleAgentAnalysisType analysis = null;
+            StudentAgentScopeResolver.StudentScope studentScope = null;
             if (roleAgentType != null) {
                 roleScope = requireRoleScope(user, roleAgentType);
                 // 只求值一次（review fix round 2，Minor 1）：目录校验、事实读取与结果装配共用它。
                 analysis = requireAnalysis(request, roleAgentType);
             } else {
                 // 学生身份由服务端解析器复核：非学生/未启用在这里就是边界错误。
-                studentScopeResolver.resolve(user, request.periodDays());
+                studentScope = studentScopeResolver.resolve(user, request.periodDays());
             }
             checkDeadline(deadlineNanos);
 
+            if (l2Pipeline != null && properties.getGraph() != null
+                    && properties.getGraph().isDeterministicFactsEnabledFor(effectiveRoleCode)) {
+                return executeViaL2(user, request, roleAgentType, roleScope, analysis, studentScope,
+                        runId, deadlineNanos, factCutoffAt, modelSnapshot, recorder, runStartNanos);
+            }
+
+            publishStage(runId, effectiveRoleCode, request.graphId(),
+                    AgentRunSseEvent.STAGE_COLLECTING_FACTS, "server_facts", null);
             ServerFacts facts = roleAgentType == null
                     ? readStudentFacts(user, request, deadlineNanos)
                     : readRoleFacts(roleScope, analysis, request, deadlineNanos, factCutoffAt);
             checkDeadline(deadlineNanos);
 
             if (roleAgentType != null && hasNoUsableFacts(roleScope, facts.bundle())) {
-                return noDataExecution(user, request, roleScope, analysis, facts, runId, recorder);
+                return noDataExecution(user, request, roleScope, analysis, facts, runId, recorder, runStartNanos);
             }
 
             TracedChatModel runModel = resolveRunModel(modelSnapshot);
+            publishAuthorStarted(runId, effectiveRoleCode, request.graphId(), "graph_supervisor");
             AgentGraphRegistry.TracedRun traced = registry.runTraced(
                     request, user, requireRemaining(deadlineNanos), facts.knowledgeInputs(), runId,
                     requestId, factCutoffAt, runModel, recorder);
             AgentTrajectoryRecorder activeRecorder = traced.recorder();
+            publishStage(runId, effectiveRoleCode, request.graphId(),
+                    AgentRunSseEvent.STAGE_VERIFYING, traced.result().orchestration().finalAuthor(), null);
             AgentGraphResultAssembler.Assembly assembly = assemble(request, traced, facts, runModel);
 
             if (roleAgentType == null) {
@@ -722,6 +831,9 @@ public class AgentGraphExecutionService {
                         response.isDegraded(),
                         subjectLabel(request.subject()) + "：" + summarize(response.getAdvice()),
                         request.graphId(), assembly.run().orchestration(), persistedEvents, metrics);
+                publishCompleted(runId, effectiveRoleCode, request.graphId(),
+                        response.isDegraded() ? "DEGRADED" : "SUCCEEDED",
+                        response.isDegraded(), elapsedMillisSince(runStartNanos));
                 return new Execution(runId, request.graphId(), request.agentType(), assembly.run(),
                         assembly, activeRecorder, facts.bundle(), response, null);
             }
@@ -732,6 +844,9 @@ public class AgentGraphExecutionService {
                 baseline = markPartial(baseline);
             }
             RoleAgentAnalysisResponse response = assembler(null).attachDelivery(baseline, assembly);
+            BusinessDashboardView roleDashboard = dashboardAssembler.assembleRole(
+                    roleScope.agentType(), analysis, facts.bundle(), response, "", List.of());
+            response = response.withDashboard(roleDashboard);
             String reasonCode = resolveDegradedReasonCode(
                     response.degraded(), assembly, traced.result(), facts);
             AgentTrajectoryRecorder.SpanHandle persistSpan = activeRecorder.beginSpan(
@@ -742,6 +857,9 @@ public class AgentGraphExecutionService {
             completeRunSafely(user, runId, response, traceOf(activeRecorder),
                     response.degraded(), response.summary(),
                     request.graphId(), assembly.run().orchestration(), persistedEvents, metrics);
+            publishCompleted(runId, effectiveRoleCode, request.graphId(),
+                    response.degraded() ? "DEGRADED" : "SUCCEEDED",
+                    response.degraded(), elapsedMillisSince(runStartNanos));
             return new Execution(runId, request.graphId(), request.agentType(), assembly.run(),
                     assembly, activeRecorder, facts.bundle(), null, response);
         }
@@ -754,10 +872,83 @@ public class AgentGraphExecutionService {
             List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
             List<AiAgentToolTrace> traces = traceOf(recorder);
             // 终态只写一次：图的身份 + recorder 已经产生的事件（图内抛出时也带上部分轨迹）。
-            failRunSafely(user, runId, classified.code(), classified.message(),
-                    traces, request.graphId(), persistedEvents, metrics);
+            try {
+                failRunSafely(user, runId, classified.code(), classified.message(),
+                        traces, request.graphId(), persistedEvents, metrics);
+            } finally {
+                publishFailed(runId, effectiveRoleCode, request.graphId(), classified.message());
+            }
             throw failure;
         }
+    }
+
+    /**
+     * SPEC-04 FR-04-01 / T4-4 / T4-5：L2 确定性取证 + 单次结构化作者执行通道。
+     * 共享同一套 Scope、Model Pin、RunId、Recorder、Metrics 与持久化契约。
+     */
+    private Execution executeViaL2(
+            SecurityUser user,
+            AgentGraphRequest request,
+            RoleAgentType roleAgentType,
+            AgentScope roleScope,
+            RoleAgentAnalysisType analysis,
+            StudentAgentScopeResolver.StudentScope studentScope,
+            long runId,
+            long deadlineNanos,
+            LocalDateTime factCutoffAt,
+            ResolvedAgentModelConfig modelSnapshot,
+            AgentTrajectoryRecorder recorder,
+            long runStartNanos) {
+        TracedChatModel runModel = resolveRunModel(modelSnapshot);
+        AgentGraphDefinition definition = registry.definition(request.graphId());
+        String contractVersion = registry.contractVersion();
+        List<String> sharedContract = registry.sharedWritingContract();
+
+        if (roleAgentType == null) {
+            L2GraphExecutionPipeline.L2Outcome outcome = l2Pipeline.executeStudent(
+                    runId, user, request, studentScope, definition, drivingTools, runModel,
+                    recorder, deadlineNanos, factCutoffAt, contractVersion, sharedContract);
+            DrivingAgentResponse response = outcome.studentResponse();
+            AgentTrajectoryRecorder.SpanHandle persistSpan = recorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化运行结果");
+            recorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化运行结果");
+            AgentRunMetrics metrics = collectMetricsSafely(
+                    runId, recorder, response.isDegraded(), outcome.degradedReasonCode());
+            List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
+            completeRunSafely(user, runId, response, traceOf(recorder),
+                    response.isDegraded(),
+                    subjectLabel(request.subject()) + "：" + summarize(response.getAdvice()),
+                    request.graphId(), outcome.graphResult().orchestration(), persistedEvents, metrics);
+            publishCompleted(runId, "STUDENT", request.graphId(),
+                    response.isDegraded() ? "DEGRADED" : "SUCCEEDED",
+                    response.isDegraded(), elapsedMillisSince(runStartNanos));
+            return new Execution(runId, request.graphId(), request.agentType(), outcome.graphResult(),
+                    outcome.assembly(), recorder, outcome.facts(), response, null);
+        }
+
+        L2GraphExecutionPipeline.L2Outcome outcome = l2Pipeline.executeRole(
+                runId, roleScope, analysis, request, definition, roleTools, factCollector, runModel,
+                recorder, deadlineNanos, factCutoffAt, contractVersion, sharedContract);
+        RoleAgentAnalysisResponse response = outcome.roleResponse();
+        String roleCode = roleCodeOf(roleScope.agentType());
+        AgentOrchestration orchestration = outcome.graphResult() != null
+                ? outcome.graphResult().orchestration()
+                : new AgentOrchestration(request.graphId(), roleCode,
+                0, 0, 0L, 0L, 0L, "", "", response.degraded(), "");
+        AgentTrajectoryRecorder.SpanHandle persistSpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化运行结果");
+        recorder.endSpan(persistSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", "持久化运行结果");
+        AgentRunMetrics metrics = collectMetricsSafely(
+                runId, recorder, response.degraded(), outcome.degradedReasonCode());
+        List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
+        completeRunSafely(user, runId, response, traceOf(recorder),
+                response.degraded(), response.summary(),
+                request.graphId(), orchestration, persistedEvents, metrics);
+        publishCompleted(runId, roleCode, request.graphId(),
+                response.degraded() ? "DEGRADED" : "SUCCEEDED",
+                response.degraded(), elapsedMillisSince(runStartNanos));
+        return new Execution(runId, request.graphId(), request.agentType(), outcome.graphResult(),
+                outcome.assembly(), recorder, outcome.facts(), null, response);
     }
 
     private AgentTrajectoryRecorder createRunRecorder(
@@ -893,12 +1084,15 @@ public class AgentGraphExecutionService {
      */
     private Execution noDataExecution(SecurityUser user, AgentGraphRequest request, AgentScope scope,
                                       RoleAgentAnalysisType analysis, ServerFacts facts, long runId,
-                                      AgentTrajectoryRecorder recorder) {
+                                      AgentTrajectoryRecorder recorder, long runStartNanos) {
         RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
                 runId, scope, analysis, facts.bundle(), List.of());
         RoleAgentAnalysisResponse response = facts.partial() ? markPartial(baseline) : baseline;
+        response = response.withDashboard(dashboardAssembler.assembleRole(
+                scope.agentType(), analysis, facts.bundle(), response, "", List.of()));
+        String roleCode = roleCodeOf(scope.agentType());
         AgentOrchestration orchestration = new AgentOrchestration(
-                request.graphId(), roleCodeOf(scope.agentType()), 0, 0, 0L, 0L, 0L,
+                request.graphId(), roleCode, 0, 0, 0L, 0L, 0L,
                 "", "", false, "");
         AgentTrajectoryRecorder.SpanHandle persistSpan = recorder.beginSpan(
                 AgentTrajectoryEvent.SPAN_PERSIST, "run_store", "", "持久化无数据结果");
@@ -909,8 +1103,41 @@ public class AgentGraphExecutionService {
         completeRunSafely(user, runId, response, List.of(),
                 response.degraded(), response.summary(),
                 request.graphId(), orchestration, persistedEvents, metrics);
+        publishCompleted(runId, roleCode, request.graphId(),
+                response.degraded() ? "DEGRADED" : "SUCCEEDED",
+                response.degraded(), elapsedMillisSince(runStartNanos));
         return new Execution(runId, request.graphId(), request.agentType(), null, null, recorder,
                 facts.bundle(), null, response);
+    }
+
+    private void publishStage(long runId, String roleCode, String graphId,
+                              String stage, String internalNode, Long durationMs) {
+        if (eventHub != null) {
+            eventHub.publishStageProgress(runId, roleCode, graphId, stage, internalNode, durationMs);
+        }
+    }
+
+    private void publishAuthorStarted(long runId, String roleCode, String graphId, String authorNode) {
+        if (eventHub != null) {
+            eventHub.publishAuthorStarted(runId, roleCode, graphId, authorNode);
+        }
+    }
+
+    private void publishCompleted(long runId, String roleCode, String graphId,
+                                  String status, boolean degraded, long durationMs) {
+        if (eventHub != null) {
+            eventHub.publishCompleted(runId, roleCode, graphId, status, degraded, durationMs);
+        }
+    }
+
+    private void publishFailed(long runId, String roleCode, String graphId, String safeMessage) {
+        if (eventHub != null) {
+            eventHub.publishFailed(runId, roleCode, graphId, safeMessage);
+        }
+    }
+
+    private static long elapsedMillisSince(long startNanos) {
+        return Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
     }
 
     /**
@@ -1657,8 +1884,13 @@ public class AgentGraphExecutionService {
                 knowledge == null ? "NOT_EXECUTED" : knowledge.status());
         // 编排摘要挂在同一个响应上（设计 §8.3）：它已经在手里（traced.result().orchestration()），
         // 因此同步响应不需要为了这个字段再查一次运行记录。
-        return assembler(null).attachDelivery(baseline, assembly).attachRunId(runId)
+        DrivingAgentResponse assembled = assembler(null).attachDelivery(baseline, assembly).attachRunId(runId)
                 .attachOrchestration(traced.result().orchestration());
+        BusinessDashboardView dashboard = dashboardAssembler.assembleStudent(
+                stats, wrongBook, assembled.isDegraded(),
+                request.subject() == null ? 1 : request.subject(),
+                "", List.of());
+        return assembled.attachDashboard(dashboard);
     }
 
     private static List<DrivingAgentStep> stepsOf(AgentTrajectoryRecorder recorder) {
@@ -1725,7 +1957,7 @@ public class AgentGraphExecutionService {
                 response.scopeLabel(), response.generatedAt(), response.summary(), response.priorities(),
                 response.recommendations(), response.actions(), List.copyOf(caveats), response.sources(),
                 response.steps(), response.situation(), response.facts(), response.coverage(),
-                response.warnings(), response.delivery(), response.orchestration());
+                response.warnings(), response.delivery(), response.orchestration(), response.dashboard());
     }
 
     // ------------------------------------------------------------------

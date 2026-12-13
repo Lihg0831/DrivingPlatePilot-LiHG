@@ -141,6 +141,14 @@ public class TracedChatModel implements ChatModel {
     }
 
     /**
+     * SPEC-04 FR-04-08：返回带节点级模型名覆写的作用域视图；严格复用同一 {@code delegate} 与
+     * {@code provider}，绝不自动切换供应商。
+     */
+    public ChatModel scoped(AgentModelCallScope scope, String modelNameOverride) {
+        return new ScopedChatModel(this, Objects.requireNonNull(scope, "scope").withModelNameOverride(modelNameOverride));
+    }
+
+    /**
      * 一次阻塞调用的完整记账路径：护栏检查 -> deadline 保留 -> 固定模型 -> provider ->
      * 归还余量 -> 轨迹事件。
      *
@@ -164,7 +172,8 @@ public class TracedChatModel implements ChatModel {
         }
         declareGraphModel(scope);
 
-        Prompt pinned = pinModel(prompt);
+        String effectiveModel = effectiveModelName(scope);
+        Prompt pinned = pinModel(prompt, effectiveModel);
         long startedAt = System.nanoTime();
         ChatResponse response;
         try {
@@ -196,7 +205,7 @@ public class TracedChatModel implements ChatModel {
         if (reservation != null) {
             runContext.release(reservation, consumed);
         }
-        recordModel(scope, prompt, response, consumed, textOf(response));
+        recordModel(scope, effectiveModel, prompt, response, consumed, textOf(response));
         // token 护栏只能在记账之后判：token 来自刚写下的那条 route/model 事件。
         checkTokenGuardrailAfterCall(scope);
         return response;
@@ -250,7 +259,8 @@ public class TracedChatModel implements ChatModel {
         }
         declareGraphModel(scope);
 
-        Prompt pinned = pinModel(prompt);
+        String effectiveModel = effectiveModelName(scope);
+        Prompt pinned = pinModel(prompt, effectiveModel);
         StringBuilder aggregated = new StringBuilder();
         long startedAt = System.nanoTime();
         AgentGraphRunContext.Reservation held = reservation;
@@ -267,7 +277,7 @@ public class TracedChatModel implements ChatModel {
                     if (held != null && context != null) {
                         context.release(held, consumed);
                     }
-                    recordModel(scope, prompt, null, consumed, aggregated.toString());
+                    recordModel(scope, effectiveModel, prompt, null, consumed, aggregated.toString());
                     // token 护栏与阻塞路径同点：记账之后判定。
                     checkTokenGuardrailAfterCall(scope);
                 })
@@ -363,7 +373,7 @@ public class TracedChatModel implements ChatModel {
      * 而且每行的时间戳就是这次调用的时间。{@code requestId} 用 recorder 上绑定的值
      * （入口线程捕获），不是"发射点的线程恰好带着 MDC"。</p>
      */
-    private void recordModel(AgentModelCallScope scope, Prompt prompt, ChatResponse response,
+    private void recordModel(AgentModelCallScope scope, String effectiveModel, Prompt prompt, ChatResponse response,
                              Duration consumed, String output) {
         if (scope == null) {
             return;
@@ -372,7 +382,7 @@ public class TracedChatModel implements ChatModel {
         String input = instructionText(prompt);
         AgentTrajectoryRecorder.UsageReport usage = usageOf(prompt, response, output);
         AgentTrajectoryRecorder recorder = scope.recorder();
-        AgentTrajectoryEvent event = recorder.recordModel(scope.event(), scope.agent(), modelName,
+        AgentTrajectoryEvent event = recorder.recordModel(scope.event(), scope.agent(), effectiveModel,
                 systemPrompt, input, output, usage, consumed.toMillis(), null,
                 recorder.outputKey());
         if (structuredLogger != null
@@ -380,6 +390,13 @@ public class TracedChatModel implements ChatModel {
                         || AgentTrajectoryEvent.MODEL.equals(event.event()))) {
             structuredLogger.logModelCall(recorder.runId(), recorder.requestId(), event);
         }
+    }
+
+    private String effectiveModelName(AgentModelCallScope scope) {
+        if (scope != null && scope.modelNameOverride() != null && !scope.modelNameOverride().isBlank()) {
+            return scope.modelNameOverride().trim();
+        }
+        return modelName;
     }
 
     /**
@@ -558,8 +575,8 @@ public class TracedChatModel implements ChatModel {
         return delegate;
     }
 
-    private Prompt pinModel(Prompt prompt) {
-        return new Prompt(prompt.getInstructions(), pinOptions(prompt.getOptions()));
+    private Prompt pinModel(Prompt prompt, String targetModelName) {
+        return new Prompt(prompt.getInstructions(), pinOptions(prompt.getOptions(), targetModelName));
     }
 
     /**
@@ -569,13 +586,17 @@ public class TracedChatModel implements ChatModel {
      * defaults are never mutated.
      */
     private ChatOptions pinOptions(ChatOptions source) {
-        if (provider == AgentModelProvider.OPENAI_COMPATIBLE) {
-            return pinOpenAiOptions(source);
-        }
-        return pinDashScopeOptions(source);
+        return pinOptions(source, modelName);
     }
 
-    private DashScopeChatOptions pinDashScopeOptions(ChatOptions source) {
+    private ChatOptions pinOptions(ChatOptions source, String targetModelName) {
+        if (provider == AgentModelProvider.OPENAI_COMPATIBLE) {
+            return pinOpenAiOptions(source, targetModelName);
+        }
+        return pinDashScopeOptions(source, targetModelName);
+    }
+
+    private DashScopeChatOptions pinDashScopeOptions(ChatOptions source, String targetModelName) {
         DashScopeChatOptions pinned;
         if (source == null) {
             pinned = new DashScopeChatOptions();
@@ -592,11 +613,11 @@ public class TracedChatModel implements ChatModel {
             pinned = ModelOptionsUtils.copyToTarget(source, ChatOptions.class, DashScopeChatOptions.class);
             copyPortableOptions(source, pinned);
         }
-        pinned.setModel(modelName);
+        pinned.setModel(targetModelName);
         return pinned;
     }
 
-    private OpenAiChatOptions pinOpenAiOptions(ChatOptions source) {
+    private OpenAiChatOptions pinOpenAiOptions(ChatOptions source, String targetModelName) {
         OpenAiChatOptions pinned;
         if (source == null) {
             pinned = new OpenAiChatOptions();
@@ -614,7 +635,7 @@ public class TracedChatModel implements ChatModel {
             pinned = ModelOptionsUtils.copyToTarget(source, ChatOptions.class, OpenAiChatOptions.class);
             copyPortableOptions(source, pinned);
         }
-        pinned.setModel(modelName);
+        pinned.setModel(targetModelName);
         return pinned;
     }
 

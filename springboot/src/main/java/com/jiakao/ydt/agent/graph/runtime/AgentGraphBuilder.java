@@ -72,6 +72,7 @@ public final class AgentGraphBuilder {
     private GraphToolCallbackFactory graphToolCallbackFactory;
     private int messageWindow = DEFAULT_GRAPH_PROPERTIES.getMessageWindow();
     private int maxPromptTokens = DEFAULT_GRAPH_PROPERTIES.getMaxPromptTokens();
+    private AiAgentProperties.Graph.ModelTiering modelTiering;
 
     /** §12.1 的运行预算；{@code null} 表示用同步缺省。 */
     private Duration deadline;
@@ -142,6 +143,12 @@ public final class AgentGraphBuilder {
         return this;
     }
 
+    /** SPEC-04 FR-04-08：注入节点级模型分层配置（仅作用于 Supervisor 路由节点，绝不切换供应商）。 */
+    public AgentGraphBuilder withModelTiering(AiAgentProperties.Graph.ModelTiering modelTiering) {
+        this.modelTiering = modelTiering;
+        return this;
+    }
+
     /** 编译本图；坏拓扑在这里就失败，不会留到运行时。 */
     public CompiledGraph build() throws GraphStateException {
         Duration budget = deadline == null ? AgentGraphRunContext.SYNC_DEADLINE : deadline;
@@ -167,8 +174,12 @@ public final class AgentGraphBuilder {
 
         graph.addEdge(StateGraph.START, TRANSPARENT_NODE);
         graph.addEdge(TRANSPARENT_NODE, SUPERVISOR_NODE);
+        String routerModel = new AgentModelTieringPolicy().resolveModelName(
+                chatModel.getModelName(), modelTiering, definition.roleCode(),
+                AgentModelTieringPolicy.NodeRole.ROUTER);
+        String routerOverride = Objects.equals(routerModel, chatModel.getModelName()) ? null : routerModel;
         graph.addConditionalEdges(SUPERVISOR_NODE,
-                new TracedSupervisorEdgeAction(definition, chatModel, recorder, guardrail),
+                new TracedSupervisorEdgeAction(definition, chatModel, recorder, guardrail, routerOverride),
                 targetMapping());
         for (AgentGraphDefinition.Expert expert : experts) {
             graph.addEdge(expert.name(), SUPERVISOR_NODE);

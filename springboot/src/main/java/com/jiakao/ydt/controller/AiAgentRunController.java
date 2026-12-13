@@ -1,16 +1,24 @@
 package com.jiakao.ydt.controller;
 
+import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.ai.history.AiAgentRunService;
 import com.jiakao.ydt.common.R;
+import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunDetail;
 import com.jiakao.ydt.dto.aihistory.AiAgentRunListResponse;
+import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Agent 运行历史（设计 §8.4）：列表（含页面恢复用的状态过滤）、运行详情与删除（设计 §5-W6）。
@@ -25,9 +33,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiAgentRunController {
 
     private final AiAgentRunService service;
+    private final AiAgentProperties properties;
+    private final AgentRunEventHub eventHub;
+
+    @Autowired
+    public AiAgentRunController(
+            AiAgentRunService service,
+            @Nullable AiAgentProperties properties,
+            @Nullable AgentRunEventHub eventHub) {
+        this.service = service;
+        this.properties = properties;
+        this.eventHub = eventHub;
+    }
 
     public AiAgentRunController(AiAgentRunService service) {
-        this.service = service;
+        this(service, null, null);
     }
 
     /**
@@ -52,6 +72,34 @@ public class AiAgentRunController {
     @GetMapping("/{id}")
     public R<AiAgentRunDetail> detail(@PathVariable Long id) {
         return R.ok(service.detail(SecurityUtils.requireUser(), id));
+    }
+
+    /**
+     * 单次运行的 SSE 实时进度流（SPEC-04 FR-04-07 / §14.1）：仅承载安全进度事件与终态唤醒，
+     * 最终权威结果仍由 {@link #detail(Long)} 读取。
+     */
+    @GetMapping(value = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter events(@PathVariable Long id) {
+        SecurityUser user = SecurityUtils.requireUser();
+        if (!isStreamProgressEnabled() || eventHub == null) {
+            throw new BusinessException(503, "实时进度流未开启，请使用轮询查看进度");
+        }
+        AiAgentRunDetail detail = service.detail(user, id);
+        return eventHub.subscribe(
+                detail.id(),
+                user.getId(),
+                user.getRoleCode(),
+                detail.status(),
+                detail.degraded(),
+                detail.durationMs(),
+                detail.graphId(),
+                detail.errorMessage());
+    }
+
+    private boolean isStreamProgressEnabled() {
+        return properties != null
+                && properties.getGraph() != null
+                && properties.getGraph().isStreamProgressEnabled();
     }
 
     /**

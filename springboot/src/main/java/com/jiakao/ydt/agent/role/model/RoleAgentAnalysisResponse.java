@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.role.model;
 
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.dto.AiSource;
@@ -39,10 +40,42 @@ public record RoleAgentAnalysisResponse(
         RoleAgentCoverage coverage,
         List<String> warnings,
         String delivery,
-        AgentOrchestration orchestration
+        AgentOrchestration orchestration,
+        BusinessDashboardView dashboard
 ) {
     private static final int MAX_ACTIONS = 10;
     private static final int MAX_ALERTS = 10;
+
+    /**
+     * Compatibility constructor for the pre-dashboard 20-component signature: the business
+     * dashboard view is an additive field (SPEC-04 FR-04-10 / AC-04-12), so every caller written
+     * against the previous shape keeps compiling and behaving identically (dashboard defaults to null).
+     */
+    public RoleAgentAnalysisResponse(
+            Long runId,
+            String agentType,
+            String analysisType,
+            String resultState,
+            boolean degraded,
+            String scopeLabel,
+            LocalDateTime generatedAt,
+            String summary,
+            List<RoleAgentPriority> priorities,
+            List<RoleAgentRecommendation> recommendations,
+            List<String> actions,
+            List<String> dataCaveats,
+            List<AiSource> sources,
+            List<AiAgentToolTrace> steps,
+            RoleAgentSituation situation,
+            RoleAgentPublicFacts facts,
+            RoleAgentCoverage coverage,
+            List<String> warnings,
+            String delivery,
+            AgentOrchestration orchestration) {
+        this(runId, agentType, analysisType, resultState, degraded, scopeLabel, generatedAt,
+                summary, priorities, recommendations, actions, dataCaveats, sources, steps,
+                situation, facts, coverage, warnings, delivery, orchestration, null);
+    }
 
     /**
      * Compatibility constructor for the pre-orchestration 19-component signature: the sync
@@ -181,6 +214,16 @@ public record RoleAgentAnalysisResponse(
         // 交付物原文<strong>不做</strong>长度截断与换行压平：它是完整 Markdown 报告，
         // 任何截断都会破坏 §10.1.1 的"超过 180 字且含换行的合法 delivery 保持原样"。
         delivery = delivery == null ? "" : delivery;
+    }
+
+    public RoleAgentAnalysisResponse withDashboard(BusinessDashboardView newDashboard) {
+        if (newDashboard == null) {
+            return this;
+        }
+        return new RoleAgentAnalysisResponse(
+                runId, agentType, analysisType, resultState, degraded, scopeLabel, generatedAt,
+                summary, priorities, recommendations, actions, dataCaveats, sources, steps,
+                situation, facts, coverage, warnings, delivery, orchestration, newDashboard);
     }
 
     private static List<String> normalizeActions(

@@ -3,6 +3,7 @@ package com.jiakao.ydt.agent.graph.async;
 import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
+import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.security.SecurityUser;
 import jakarta.annotation.PreDestroy;
@@ -102,6 +103,7 @@ public class AgentGraphAsyncExecutor {
     private final AgentGraphExecutionService executionService;
     private final ThreadPoolExecutor workers;
     private final AgentAsyncSubmitDeduplicator deduplicator;
+    private final AgentRunEventHub eventHub;
 
     /** 总容量 = 工作线程数 + 排队任务数；准入令牌是该界的唯一实现。 */
     private final Semaphore capacity;
@@ -117,13 +119,20 @@ public class AgentGraphAsyncExecutor {
     @Autowired
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties,
+                                   @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator,
+                                   @org.springframework.lang.Nullable AgentRunEventHub eventHub) {
+        this(executionService, sizingOf(properties), null, deduplicator, eventHub);
+    }
+
+    public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
+                                   AiAgentProperties properties,
                                    @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator) {
-        this(executionService, sizingOf(properties), null, deduplicator);
+        this(executionService, sizingOf(properties), null, deduplicator, null);
     }
 
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties) {
-        this(executionService, sizingOf(properties), null, null);
+        this(executionService, sizingOf(properties), null, null, null);
     }
 
     /**
@@ -143,14 +152,16 @@ public class AgentGraphAsyncExecutor {
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService, int workerCount,
                                    int queueCapacity, ThreadPoolExecutor workers) {
         this(executionService, new ExecutorSizing(workerCount, queueCapacity),
-                Objects.requireNonNull(workers, "workers"), null);
+                Objects.requireNonNull(workers, "workers"), null, null);
     }
 
     private AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                     ExecutorSizing sizing, ThreadPoolExecutor pool,
-                                    AgentAsyncSubmitDeduplicator deduplicator) {
+                                    AgentAsyncSubmitDeduplicator deduplicator,
+                                    AgentRunEventHub eventHub) {
         this.executionService = Objects.requireNonNull(executionService, "executionService");
         this.deduplicator = deduplicator;
+        this.eventHub = eventHub;
         this.workerCount = sizing.workers();
         this.queueCapacity = sizing.queueCapacity();
         this.capacity = new Semaphore(sizing.totalCapacity());
@@ -233,6 +244,12 @@ public class AgentGraphAsyncExecutor {
         catch (Throwable notAccepted) {
             capacity.release();
             throw notAccepted;
+        }
+        if (eventHub != null) {
+            eventHub.publishAccepted(
+                    prepared.runId(),
+                    user == null ? null : user.getRoleCode(),
+                    prepared.graphId());
         }
         // 第 3 步：交接（采样入队单调时间戳）。
         long enqueuedNanos = System.nanoTime();

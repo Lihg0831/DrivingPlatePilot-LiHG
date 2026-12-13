@@ -69,6 +69,8 @@ public class AgentGraphRegistry {
     private static final int CAUSE_CHAIN_LIMIT = 16;
 
     private final Map<String, AgentGraphDefinition> definitions;
+    private final String contractVersion;
+    private final Map<String, List<String>> sharedContracts;
     private final TracedChatModel chatModel;
     private final StudentAgentScopeResolver studentScopeResolver;
     private final AgentScopeResolver agentScopeResolver;
@@ -165,7 +167,8 @@ public class AgentGraphRegistry {
         // 配置类改缺省值时，图链路的缺省行为自动跟随。
         this.graphProperties = graphProperties == null ? new AiAgentProperties.Graph() : graphProperties;
 
-        List<AgentGraphDefinition> loaded = loader.load();
+        AgentGraphConfigurationLoader.LoadedGraphRegistry loadedRegistry = loader.loadRegistry();
+        List<AgentGraphDefinition> loaded = loadedRegistry.graphs();
         validator.validate(loaded);
         Map<String, AgentGraphDefinition> byId = new LinkedHashMap<>();
         for (AgentGraphDefinition definition : loaded) {
@@ -175,6 +178,9 @@ public class AgentGraphRegistry {
             }
         }
         this.definitions = Collections.unmodifiableMap(byId);
+        this.contractVersion = loadedRegistry.contractVersion();
+        this.sharedContracts = loadedRegistry.sharedContracts() == null
+                ? Map.of() : loadedRegistry.sharedContracts();
         this.deadlineOverride = null;
     }
 
@@ -186,6 +192,8 @@ public class AgentGraphRegistry {
      */
     private AgentGraphRegistry(AgentGraphRegistry source, Duration deadlineOverride) {
         this.definitions = source.definitions;
+        this.contractVersion = source.contractVersion;
+        this.sharedContracts = source.sharedContracts;
         this.chatModel = source.chatModel;
         this.studentScopeResolver = source.studentScopeResolver;
         this.agentScopeResolver = source.agentScopeResolver;
@@ -197,6 +205,16 @@ public class AgentGraphRegistry {
     /** 已注册的图 ID（不可变，顺序与 YAML 一致）。 */
     public Set<String> ids() {
         return definitions.keySet();
+    }
+
+    /** YAML 顶层契约版本（例如 {@code "v1"}），未配置时返回 {@code null}。 */
+    public String contractVersion() {
+        return contractVersion;
+    }
+
+    /** YAML {@code shared_contracts.writing} 共享写作契约（单一来源，绝不在 Java 复制）。 */
+    public List<String> sharedWritingContract() {
+        return sharedContracts.getOrDefault("writing", List.of());
     }
 
     /**
@@ -491,7 +509,8 @@ public class AgentGraphRegistry {
                         windowDays))
                 .withGraphToolCallbackFactory(graphToolCallbackFactory)
                 .withContextBudget(messageWindow(), maxPromptTokens())
-                .withDeadline(deadline);
+                .withDeadline(deadline)
+                .withModelTiering(graphProperties.getModelTiering());
 
         CompiledGraph graph;
         try {

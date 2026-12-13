@@ -27,7 +27,8 @@ public record AgentModelCallScope(
         String agent,
         String event,
         AgentTrajectoryRecorder recorder,
-        com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail guardrail) {
+        com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail guardrail,
+        String modelNameOverride) {
 
     public AgentModelCallScope {
         Objects.requireNonNull(graphId, "graphId");
@@ -35,6 +36,15 @@ public record AgentModelCallScope(
         Objects.requireNonNull(agent, "agent");
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(recorder, "recorder");
+        modelNameOverride = (modelNameOverride == null || modelNameOverride.isBlank())
+                ? null : modelNameOverride.trim();
+    }
+
+    /** 兼容 6 参构造器：不覆盖模型名，使用本次运行锁定的高质量模型。 */
+    public AgentModelCallScope(String graphId, String roleCode, String agent, String event,
+                               AgentTrajectoryRecorder recorder,
+                               com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail guardrail) {
+        this(graphId, roleCode, agent, event, recorder, guardrail, null);
     }
 
     /**
@@ -42,6 +52,11 @@ public record AgentModelCallScope(
      */
     public AgentModelCallScope(String graphId, String roleCode, String agent, String event,
                                AgentTrajectoryRecorder recorder) {
-        this(graphId, roleCode, agent, event, recorder, null);
+        this(graphId, roleCode, agent, event, recorder, null, null);
+    }
+
+    /** SPEC-04 FR-04-08：同供应商内节点级模型名覆写（仅用于路由分层，绝不切换供应商）。 */
+    public AgentModelCallScope withModelNameOverride(String override) {
+        return new AgentModelCallScope(graphId, roleCode, agent, event, recorder, guardrail, override);
     }
 }

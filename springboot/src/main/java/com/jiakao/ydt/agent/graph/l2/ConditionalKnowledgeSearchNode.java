@@ -9,6 +9,7 @@ import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
+import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingKnowledgeTool;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
@@ -105,6 +106,20 @@ public class ConditionalKnowledgeSearchNode {
             DrivingKnowledgeTool knowledgeTool,
             RagContextAssembler ragContextAssembler,
             AgentTrajectoryRecorder recorder) {
+        return evaluateForStudentTool(user, subject, periodDays, topK, goal, facts,
+                knowledgeTool, ragContextAssembler, recorder);
+    }
+
+    public Result evaluateForStudentTool(
+            SecurityUser user,
+            int subject,
+            int periodDays,
+            int topK,
+            String goal,
+            DeterministicFactSnapshot.StudentFactsSnapshot facts,
+            DrivingAgentTool knowledgeTool,
+            RagContextAssembler ragContextAssembler,
+            AgentTrajectoryRecorder recorder) {
         Objects.requireNonNull(user, "user");
         int normalizedSubject = (subject == 4) ? 4 : 1;
         int normalizedTopK = (topK < 1 || topK > 10) ? DEFAULT_TOP_K : topK;
@@ -131,7 +146,8 @@ public class ConditionalKnowledgeSearchNode {
                     new DrivingAgentRequest(normalizedSubject, Math.max(1, Math.min(365, periodDays)),
                             query, normalizedTopK),
                     Map.of("query", query));
-            DrivingKnowledgeTool.Result toolResult = knowledgeTool.execute(ctx);
+            Object rawResult = knowledgeTool.execute(ctx);
+            DrivingKnowledgeTool.Result toolResult = rawResult instanceof DrivingKnowledgeTool.Result r ? r : null;
             if (toolResult == null) {
                 finishFailedSpan(recorder, span, query, STATUS_RAG_UNAVAILABLE, "TOOL_ERROR");
                 return Result.unavailable(STATUS_RAG_UNAVAILABLE, query);

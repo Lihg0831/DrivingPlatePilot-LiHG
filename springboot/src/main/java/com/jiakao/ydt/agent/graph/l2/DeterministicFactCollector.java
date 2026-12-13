@@ -13,7 +13,9 @@ import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolContext;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
+import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
+import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.StudentProfileTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
@@ -146,15 +148,53 @@ public class DeterministicFactCollector {
     public DeterministicFactSnapshot.StudentFactsSnapshot collectStudentFacts(
             StudentAgentScopeResolver.StudentScope scope,
             DrivingAgentToolContext ctx,
+            DrivingAgentToolRegistry toolRegistry,
+            AgentTrajectoryRecorder recorder,
+            long remainingTimeoutMillis,
+            LocalDateTime factCutoffAt) {
+        Objects.requireNonNull(toolRegistry, "toolRegistry");
+        Supplier<StudentProfileTool.Result> profileSupplier = toolRegistry.names().contains(StudentProfileTool.NAME)
+                ? () -> (StudentProfileTool.Result) toolRegistry.require(StudentProfileTool.NAME).execute(ctx)
+                : null;
+        Supplier<MockExamStatsTool.Stats> examSupplier = () ->
+                (MockExamStatsTool.Stats) toolRegistry.require(MockExamStatsTool.NAME).execute(ctx);
+        Supplier<WrongBookTool.Result> wrongBookSupplier = toolRegistry.names().contains(WrongBookTool.NAME)
+                ? () -> (WrongBookTool.Result) toolRegistry.require(WrongBookTool.NAME).execute(ctx)
+                : null;
+        return collectStudentFactsInternal(scope, ctx, profileSupplier, examSupplier, wrongBookSupplier,
+                recorder, remainingTimeoutMillis, factCutoffAt);
+    }
+
+    public DeterministicFactSnapshot.StudentFactsSnapshot collectStudentFacts(
+            StudentAgentScopeResolver.StudentScope scope,
+            DrivingAgentToolContext ctx,
             StudentProfileTool profileTool,
             MockExamStatsTool examTool,
             WrongBookTool wrongBookTool,
             AgentTrajectoryRecorder recorder,
             long remainingTimeoutMillis,
             LocalDateTime factCutoffAt) {
+        Objects.requireNonNull(examTool, "examTool");
+        return collectStudentFactsInternal(
+                scope, ctx,
+                profileTool == null ? null : () -> profileTool.execute(ctx),
+                () -> examTool.execute(ctx),
+                wrongBookTool == null ? null : () -> wrongBookTool.execute(ctx),
+                recorder, remainingTimeoutMillis, factCutoffAt);
+    }
+
+    private DeterministicFactSnapshot.StudentFactsSnapshot collectStudentFactsInternal(
+            StudentAgentScopeResolver.StudentScope scope,
+            DrivingAgentToolContext ctx,
+            Supplier<StudentProfileTool.Result> profileSupplier,
+            Supplier<MockExamStatsTool.Stats> examSupplier,
+            Supplier<WrongBookTool.Result> wrongBookSupplier,
+            AgentTrajectoryRecorder recorder,
+            long remainingTimeoutMillis,
+            LocalDateTime factCutoffAt) {
         Objects.requireNonNull(scope, "scope");
         Objects.requireNonNull(ctx, "ctx");
-        Objects.requireNonNull(examTool, "examTool");
+        Objects.requireNonNull(examSupplier, "examSupplier");
         Objects.requireNonNull(factCutoffAt, "factCutoffAt");
 
         verifyStudentScope(scope, ctx);
@@ -172,17 +212,17 @@ public class DeterministicFactCollector {
         // Submit 3 independent read-only branches bounded by per-run Semaphore(<= 2)
         BranchHandle<StudentProfileTool.Result> profileHandle = submitBranch(
                 StudentProfileTool.NAME,
-                profileTool == null ? null : () -> profileTool.execute(ctx),
+                profileSupplier,
                 runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
 
         BranchHandle<MockExamStatsTool.Stats> examHandle = submitBranch(
                 MockExamStatsTool.NAME,
-                () -> examTool.execute(ctx),
+                examSupplier,
                 runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
 
         BranchHandle<WrongBookTool.Result> wrongBookHandle = submitBranch(
                 WrongBookTool.NAME,
-                wrongBookTool == null ? null : () -> wrongBookTool.execute(ctx),
+                wrongBookSupplier,
                 runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
 
         // Await required MOCK_EXAM_STATS first so slow optional branches never starve it
