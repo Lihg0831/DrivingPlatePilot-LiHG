@@ -1,5 +1,7 @@
 package com.jiakao.ydt.agent.role.service;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
+import com.jiakao.ydt.agent.assembly.FactGate;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisResponse;
@@ -27,7 +29,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Builds the public result entirely from bounded, scope-filtered facts.
@@ -54,167 +55,6 @@ public class RoleAgentResultAssembler {
     private static final int MAX_TEXT = 512;
     private static final int MAX_EVIDENCE = 256;
     private static final String ADMIN_CAVEAT = "管理员结果仅保留平台聚合事实，不含个人明细。";
-    private static final Set<String> SAFE_AGGREGATE_CATEGORIES = Set.of(
-            "school_onboarding", "coach_onboarding", "student_onboarding", "student_enrollment",
-            "school_count", "coach_count",
-            "user_count", "enrollment_status", "appointment_status", "exam_status",
-            "training_subject", "question_count", "student_without_school",
-            "student_without_coach", "stale_enrollment", "stale_enrollment_total", "stale_threshold_days",
-            "rag_index_status", "ai_degraded",
-            "ai_request_status", "报名状态",
-            // 2026-09-19（线上 runs 279/283）：服务端自己算出来的**派生聚合**必须留在白名单里。
-            // 类别名不在白名单时会被静默改写成「聚合事项」——{@code count} 还在（数字仍可核验），
-            // 但报告与页面再也看不到"报名总数 / AI 调用总量 / 失败率 / 降级率"这几个指标本身，
-            // 用户看到的是 50 条一模一样的「聚合事项」。这些行由
-            // {@code RoleAgentFactMapper} 的 {@code ENROLLMENT_TOTAL_AGGREGATE_SQL} 与
-            // {@code AI_GOVERNANCE_DERIVED_AGGREGATE_SQL} 产出，与其它聚合行同样只来自服务端 SQL。
-            "enrollment_total", "ai_request_total", "ai_failure_total", "ai_degraded_total",
-            "ai_failure_rate", "ai_degraded_rate",
-            // 2026-09-19（线上 runs 305/325）：平台治理报告要写「报名环节共处理80人
-            // （待审核30人、已通过35人、已拒绝15人），审批通过率43.8%」——这个比率是模型
-            // 自己拿 35/80 算的，而事实门禁按 BigDecimal 精确归一（43.8 != 43.75），
-            // 四舍五入过的数永远不可能命中，于是 run 305 以「第4行的数字 43.8 不在服务端
-            // 事实中」、run 325 以「第8行的数字 56.25」降级。服务端本来就能权威地算出这两个
-            // 比率（MySQL 实测 43.75% / 56.25%），它们由 {@code RoleAgentFactMapper} 的
-            // {@code ENROLLMENT_APPROVAL_AGGREGATE_SQL} 产出，必须与 enrollment_total 一样
-            // 留在白名单里，否则类别名被改写成「聚合事项」，报告与页面再也看不到这两个指标本身。
-            "enrollment_approval_rate", "enrollment_non_approved_rate",
-            // 2026-09-19（本次线上验证 runs 327/329）：模型抄对 43.75%/56.25% 之后，紧接着又写
-            // 「Pending 占比37.5%」「待审与驳回合计45人」——同一族的派生数，同样必须留在白名单里，
-            // 否则类别名被改写成「聚合事项」（见 ENROLLMENT_COMPOSITION_AGGREGATE_SQL）。
-            "enrollment_non_approved_total", "enrollment_pending_rate", "enrollment_rejected_rate");
-    private static final Set<String> SAFE_AGGREGATE_VALUES = Set.of(
-            "active", "inactive", "pending", "approved", "rejected", "cancelled",
-            "completed", "submitted", "passed", "failed", "missing", "all", "normal",
-            "degraded", "success", "succeeded", "ready", "indexed", "running", "timeout",
-            "error", "partial", "student", "coach", "school", "admin", "enabled", "disabled",
-            "open", "closed",
-            // 失败桶的中文标签：交付物的状态词门禁只认**事实 value 派生出的**状态词
-            // （{@code RoleAgentNarrativeVerifier#deliveryStatusTokens}），而 AI 治理专家卡的系统提示词
-            // 逐字要求输出「失败率」，最终作者必然照写。事实里没有"失败"标签时，即使失败率数值本身
-            // 已经可核验，整句仍会以「第N行的状态词 失败 未被服务端事实支持」降级——
-            // 于是这个服务端自己算出来的指标永远无法出现在报告里。
-            "失败");
-
-    /**
-     * 服务端派生的<strong>比率字面量</strong>（{@code 4.56%} / {@code 58.25%}）。
-     *
-     * <p>比率是唯一装不进 {@code AggregateRow.count}（{@code long}）的派生指标，只能装在
-     * {@code value} 里；而 {@link #safeAggregateValue} 原本把一切非状态词改写成「异常状态」，
-     * 数值<strong>连同数字一起</strong>从事实集里消失（线上 run 283 的 4.68%、run 279 的 4.74%
-     * 就是这样既"算得出"又"引不得"）。</p>
-     *
-     * <p>判据刻意收窄到"1–3 位整数 + 最多 2 位小数 + 一个百分号"：它不可能是姓名、手机号、
-     * 身份证、邮箱或任意文本（{@code 13800138000} 这类手机号形状不匹配，仍照旧落成「异常状态」），
-     * 因此白名单的闭集语义没有被放宽，只是补上了服务端自己产出的那一种数值形状。</p>
-     */
-    private static final Pattern RATE_LITERAL = Pattern.compile("\\d{1,3}(?:\\.\\d{1,2})?%");
-
-    /**
-     * 聚合<strong>类别内部键</strong> → 用户可读中文。
-     *
-     * <p><b>用户 2026-09-20：所有数据库字段和英文字段全部口语化。</b>白名单
-     * （{@link #SAFE_AGGREGATE_CATEGORIES}）保证"只有已知类别可以出现"，但它保留的是内部键名，
-     * 于是用户最先读到的那条常规跟进项会写成
-     * {@code 建议：关注student_enrollment：ACTIVE，按常规节奏跟进周期复核}、
-     * 证据写成 {@code 聚合类别 student_enrollment：ACTIVE，数量 7}。</p>
-     *
-     * <p><strong>本映射是一层纯展示映射，白名单判定一字未动</strong>：先照旧过
-     * {@link #safeAggregateCategory(String)}（不在白名单 →「聚合事项」），再查这张表；
-     * 未命中的键原样透出（不吞掉事实、不改数量）。</p>
-     */
-    private static final Map<String, String> AGGREGATE_CATEGORY_LABELS = Map.ofEntries(
-            Map.entry("school_onboarding", "驾校入驻"),
-            Map.entry("coach_onboarding", "教练入驻"),
-            Map.entry("student_onboarding", "学员入驻"),
-            Map.entry("student_enrollment", "学员报名"),
-            Map.entry("school_count", "驾校数量"),
-            Map.entry("coach_count", "教练数量"),
-            Map.entry("user_count", "用户数量"),
-            Map.entry("enrollment_status", "报名状态"),
-            Map.entry("appointment_status", "预约状态"),
-            Map.entry("exam_status", "考试状态"),
-            Map.entry("training_subject", "培训科目"),
-            Map.entry("question_count", "题目数量"),
-            Map.entry("student_without_school", "未绑定驾校学员"),
-            Map.entry("student_without_coach", "未绑定教练学员"),
-            Map.entry("stale_enrollment", "长期未更新报名"),
-            Map.entry("stale_enrollment_total", "长期未更新报名总数"),
-            Map.entry("stale_threshold_days", "滞留判定阈值天数"),
-            Map.entry("rag_index_status", "知识库索引状态"),
-            Map.entry("ai_degraded", "AI 降级"),
-            Map.entry("ai_request_status", "AI 请求状态"),
-            Map.entry("enrollment_total", "报名总数"),
-            Map.entry("ai_request_total", "AI 调用总量"),
-            Map.entry("ai_failure_total", "AI 失败总量"),
-            Map.entry("ai_degraded_total", "AI 降级总量"),
-            Map.entry("ai_failure_rate", "AI 失败率"),
-            Map.entry("ai_degraded_rate", "AI 降级率"),
-            Map.entry("enrollment_approval_rate", "报名审批通过率"),
-            Map.entry("enrollment_non_approved_rate", "报名未通过率"),
-            Map.entry("enrollment_non_approved_total", "报名未通过总量"),
-            Map.entry("enrollment_pending_rate", "报名待审核率"),
-            Map.entry("enrollment_rejected_rate", "报名驳回率"));
-
-    /**
-     * 聚合<strong>值</strong>（状态词 / 科目 / 范围词）→ 用户可读中文。
-     *
-     * <p>取值刻意与事实门禁自己的授权口径对齐（{@code RoleAgentNarrativeVerifier#addStatusLabels}
-     * 与 {@code STATUS_WORDS}）：门禁只对<strong>固定的一组中文状态词</strong>做核验
-     * （{@code 待处理/已提交/已批准/已完成/正常/异常/未通过/失败}）。服务端如果对同一个值印出
-     * "另一套说法"，就会出现"服务端自己印的字自己过不了门禁"的自相矛盾。因此选择规则是：</p>
-     * <ul>
-     *   <li>该值在门禁里授权的说法<strong>落在那组被核验的词里</strong> → 用门禁授权的说法
-     *       （{@code PENDING→待处理}、{@code APPROVED→已批准}、{@code ACTIVE→正常}…）；</li>
-     *   <li>不落在那组词里 → 用最自然的中文（「停用」「缺失」「超时」…）：门禁对它
-     *       既无授权也无要求，因此不产生违规，也就不需要为它放宽门禁；</li>
-     *   <li>{@code REJECTED} 必须<strong>带类别</strong>：门禁只对考试类授权「未通过」，
-     *       报名侧驳回是「已拒绝」——与门禁的 {@code addRejectedLabels} 同一口径。</li>
-     * </ul>
-     *
-     * <p>比率字面量（{@code 43.75%}）刻意<strong>不进这张表</strong>：它是数字事实本身，
-     * 换成中文会让最终作者再也引不得（门禁按字面数字核验）。</p>
-     */
-    private static final Map<String, String> AGGREGATE_VALUE_LABELS = Map.ofEntries(
-            Map.entry("ACTIVE", "正常"),
-            Map.entry("NORMAL", "正常"),
-            Map.entry("INACTIVE", "停用"),
-            Map.entry("DISABLED", "已停用"),
-            Map.entry("CLOSED", "关闭"),
-            Map.entry("OPEN", "开放"),
-            Map.entry("ENABLED", "已启用"),
-            Map.entry("PENDING", "待处理"),
-            Map.entry("RUNNING", "运行中"),
-            Map.entry("SUBMITTED", "已提交"),
-            Map.entry("APPROVED", "已批准"),
-            Map.entry("CANCELLED", "已取消"),
-            Map.entry("COMPLETED", "已完成"),
-            Map.entry("SUCCESS", "成功"),
-            Map.entry("SUCCEEDED", "成功"),
-            Map.entry("PASSED", "已通过"),
-            Map.entry("FAILED", "未通过"),
-            Map.entry("ERROR", "异常"),
-            Map.entry("TIMEOUT", "超时"),
-            Map.entry("DEGRADED", "已降级"),
-            Map.entry("MISSING", "缺失"),
-            Map.entry("PARTIAL", "部分完成"),
-            Map.entry("READY", "就绪"),
-            Map.entry("INDEXED", "已建立索引"),
-            Map.entry("ALL", "全部"),
-            Map.entry("STUDENT", "学员"),
-            Map.entry("COACH", "教练"),
-            Map.entry("SCHOOL", "驾校"),
-            Map.entry("ADMIN", "管理员"),
-            Map.entry("SUBJECT1", "科目一"),
-            Map.entry("SUBJECT2", "科目二"),
-            Map.entry("SUBJECT3", "科目三"),
-            Map.entry("SUBJECT4", "科目四"),
-            // 值本身就是中文（SAFE_AGGREGATE_VALUES 里刻意保留的失败桶标签）。
-            Map.entry("失败", "失败"));
-
-    /** 考试类状态的类别写法（{@code REJECTED} 在这两类里是「未通过」，不是「已拒绝」）。 */
-    private static final Set<String> EXAM_STATUS_CATEGORY_KEYS =
-            Set.of("exam_status", "latestexamstatus");
 
     private final RoleAgentSituationAssembler situationAssembler;
 
@@ -340,7 +180,7 @@ public class RoleAgentResultAssembler {
         if (facts.analysisType() != type) {
             throw new IllegalArgumentException("事实分析类型与分析类型不一致");
         }
-        if (hasNoUsableFacts(scope, facts)) {
+        if (FactGate.hasNoUsableFacts(scope, facts)) {
             RoleAgentSituation situation = situationAssembler.assemble(scope, type, facts, List.of());
             return response(runId, scope, type, "NO_DATA", false,
                     "当前范围暂无可分析数据", List.of(), List.of(), facts.caveats(),
@@ -512,20 +352,7 @@ public class RoleAgentResultAssembler {
     private RoleAgentCoverage coverage(
             RoleAgentPublicFacts facts,
             LocalDateTime dataAsOf) {
-        int subjectOneRows = (int) facts.theoryPractice().stream()
-                .filter(row -> row.subject() == 1).count();
-        int subjectFourRows = (int) facts.theoryPractice().stream()
-                .filter(row -> row.subject() == 4).count();
-        return new RoleAgentCoverage(
-                facts.studentRisks().size(), facts.coachLoads().size(), facts.aggregates().size(),
-                facts.theoryPractice().size(), facts.coachReviews().size(),
-                subjectOneRows, subjectFourRows, dataAsOf);
-    }
-
-    private boolean hasNoUsableFacts(AgentScope scope, RoleAgentFactBundle facts) {
-        return scope.agentType() == RoleAgentType.ADMIN_GOVERNANCE
-                ? facts.aggregates().isEmpty()
-                : facts.isEmpty();
+        return FactGate.coverage(facts, dataAsOf);
     }
 
     /**
@@ -989,55 +816,12 @@ public class RoleAgentResultAssembler {
         return safeText("聚合类别 " + displayAggregateName(row) + "，数量 " + row.count(), MAX_EVIDENCE);
     }
 
-    /**
-     * 聚合行 → 用户可读的对象名（类别名：值）。
-     *
-     * <p>安全链一字未动：{@link #safeAggregateCategory(String)}（白名单，未命中 →「聚合事项」）→
-     * {@link #safeAggregateValue(String)}（值白名单/比率字面量）→ <strong>再</strong>套展示映射
-     * {@link #AGGREGATE_CATEGORY_LABELS}/{@link #AGGREGATE_VALUE_LABELS}。</p>
-     */
     private String displayAggregateName(RoleAgentFactRows.AggregateRow row) {
-        String category = displayAggregateCategory(safeAggregateCategory(row.category()));
-        String value = displayAggregateValue(row.category(), safeAggregateValue(row.value()));
-        return safeText(value.isBlank() ? category : category + "：" + value, MAX_TEXT);
+        return AggregateLabelCatalog.displayAggregateName(row);
     }
 
-    /** 类别展示名：白名单**之后**的纯展示映射；未命中的键原样透出。 */
-    private String displayAggregateCategory(String safeCategory) {
-        return AGGREGATE_CATEGORY_LABELS.getOrDefault(safeCategory, safeCategory);
-    }
-
-    /**
-     * 值展示名：白名单**之后**的纯展示映射；{@code REJECTED} 按类别区分（考试「未通过」／
-     * 其它「已拒绝」），比率字面量与未命中值原样透出。
-     */
-    private String displayAggregateValue(String category, String safeValue) {
-        if (safeValue == null || safeValue.isBlank()) {
-            return safeValue == null ? "" : safeValue;
-        }
-        String normalized = safeValue.toUpperCase(Locale.ROOT);
-        if ("REJECTED".equals(normalized)) {
-            return isExamStatusCategory(category) ? "未通过" : "已拒绝";
-        }
-        return AGGREGATE_VALUE_LABELS.getOrDefault(normalized, safeValue);
-    }
-
-    /** 人员事实行里的状态枚举（如 {@code latestExamStatus}）同样只以中文出现。 */
     private String displayStatusValue(String safeValue) {
-        if (safeValue == null || safeValue.isBlank()) {
-            return safeValue == null ? "" : safeValue;
-        }
-        String normalized = safeValue.toUpperCase(Locale.ROOT);
-        if ("REJECTED".equals(normalized)) {
-            // 学员风险行读到的状态字段是**考试**状态（与 deliveryStatusTokens 同一口径）。
-            return "未通过";
-        }
-        return AGGREGATE_VALUE_LABELS.getOrDefault(normalized, safeValue);
-    }
-
-    private static boolean isExamStatusCategory(String category) {
-        return category != null
-                && EXAM_STATUS_CATEGORY_KEYS.contains(category.trim().toLowerCase(Locale.ROOT));
+        return AggregateLabelCatalog.displayStatusValue(safeValue);
     }
 
     private void addSafeAdminAggregates(
@@ -1057,33 +841,11 @@ public class RoleAgentResultAssembler {
     }
 
     private String safeAggregateCategory(String value) {
-        String category = safeText(value, 64);
-        if (category.isBlank()) {
-            return "聚合事项";
-        }
-        String normalized = category.toLowerCase(Locale.ROOT);
-        return SAFE_AGGREGATE_CATEGORIES.contains(normalized) || "报名状态".equals(category)
-                ? category : "聚合事项";
+        return AggregateLabelCatalog.safeCategory(value);
     }
 
     private String safeAggregateValue(String value) {
-        String safe = safeText(value, 128);
-        if (safe.isBlank()) {
-            return "";
-        }
-        String normalized = safe.toLowerCase(Locale.ROOT);
-        if (SAFE_AGGREGATE_VALUES.contains(normalized)) {
-            return safe.toUpperCase(Locale.ROOT);
-        }
-        if (normalized.matches("subject[1-4]")) {
-            return normalized.toUpperCase(Locale.ROOT);
-        }
-        // 服务端派生的比率字面量原样保留（见 RATE_LITERAL）：改写成「异常状态」会把数值本身
-        // 从事实集里删掉，使服务端自己算出的失败率/降级率永远无法被报告引用。
-        if (RATE_LITERAL.matcher(safe).matches()) {
-            return safe;
-        }
-        return "异常状态";
+        return AggregateLabelCatalog.safeValue(value);
     }
 
     private String safeAdminCaveat(String caveat) {
