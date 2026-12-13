@@ -1,11 +1,6 @@
 package com.jiakao.ydt.agent.observability;
 
-import com.jiakao.ydt.agent.graph.runtime.AgentProviderFailureException;
-import com.jiakao.ydt.agent.graph.runtime.DeadlineExceededException;
-import com.jiakao.ydt.agent.graph.runtime.GraphRoutingException;
-import com.jiakao.ydt.agent.graph.runtime.GuardrailTripException;
-import com.jiakao.ydt.agent.role.scope.ScopeUnavailableException;
-import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.agent.failure.FailureClassifier;
 
 import java.util.Locale;
 import java.util.Map;
@@ -98,40 +93,6 @@ public final class DegradedReasonCodeMapper {
         if (failure == null) {
             return "UNKNOWN";
         }
-        Throwable current = failure;
-        for (int depth = 0; current != null && depth < 16; depth++) {
-            if (current instanceof DeadlineExceededException) {
-                return "TIMEOUT";
-            }
-            if (current instanceof GuardrailTripException) {
-                return "GUARDRAIL";
-            }
-            if (current instanceof AgentProviderFailureException) {
-                return "PROVIDER_ERROR";
-            }
-            if (current instanceof GraphRoutingException) {
-                return "ROUTING";
-            }
-            if (current instanceof ScopeUnavailableException) {
-                return "VALIDATION";
-            }
-            if (current instanceof SecurityException || current instanceof IllegalArgumentException) {
-                return "VALIDATION";
-            }
-            if (current instanceof BusinessException biz) {
-                if (biz.getCode() == 504) {
-                    return "TIMEOUT";
-                }
-                if (biz.getCode() == 502) {
-                    return "TOOL_ERROR";
-                }
-                return "VALIDATION";
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return "UNKNOWN";
+        return FailureClassifier.classify(failure).spanErrorCategory();
     }
 }

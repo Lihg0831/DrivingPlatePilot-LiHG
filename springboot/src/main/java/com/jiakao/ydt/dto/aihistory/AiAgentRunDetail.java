@@ -1,6 +1,7 @@
 package com.jiakao.ydt.dto.aihistory;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jiakao.ydt.agent.contract.AdminDiagnosticView;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 
@@ -58,7 +59,37 @@ public record AiAgentRunDetail(
         AgentOrchestration orchestration,
         List<AgentTrajectoryEvent> trajectory,
         String modelName,
-        AiAgentRunModelAudit modelAudit) {
+        AiAgentRunModelAudit modelAudit,
+        AdminDiagnosticView adminDiagnostics) {
+
+    /**
+     * Compatibility constructor for the pre-Stage-6 20-component signature (adminDiagnostics defaults to null).
+     */
+    public AiAgentRunDetail(
+            Long id,
+            String agentType,
+            String title,
+            String status,
+            boolean degraded,
+            JsonNode request,
+            JsonNode result,
+            List<AiAgentToolTrace> toolTrace,
+            String summary,
+            String errorType,
+            String errorMessage,
+            LocalDateTime startedAt,
+            LocalDateTime completedAt,
+            long durationMs,
+            String delivery,
+            String graphId,
+            AgentOrchestration orchestration,
+            List<AgentTrajectoryEvent> trajectory,
+            String modelName,
+            AiAgentRunModelAudit modelAudit) {
+        this(id, agentType, title, status, degraded, request, result, toolTrace, summary,
+                errorType, errorMessage, startedAt, completedAt, durationMs, delivery, graphId,
+                orchestration, trajectory, modelName, modelAudit, null);
+    }
 
     /**
      * Compatibility constructor for the pre-model-pinning 18-component signature.
