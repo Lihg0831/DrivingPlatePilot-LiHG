@@ -6,23 +6,8 @@ server:
 spring:
   application:
     name: jiakao-ydt-server
-  # 2026-09-18：Spring AI 对 dashScopeChatModel 自带重试（SpringAiRetryAutoConfiguration），
-  # 而**每一次超时尝试都会永久吃掉自己那份运行预算**：AgentGraphRunContext.release 只在调用
-  # 成功返回时归还"没用到"的部分，超时/失败的调用按已消耗处理。实测一次 provider 超时加重试
-  # 可吃掉 20~30 秒预算，于是图在 45 秒墙钟时就报"预算不足"（run 99/100/102 都是这个形状）。
-  # 重试已由图的护栏与 final author 汇总重试覆盖，不该在 transport 层反复重打；
-  # 这里收紧为"最多 2 次尝试（= 1 次重试）+ 短退避"，把预算留给真正的推理。
-  retry:
-    max-attempts: 2
-    initial-interval: 250ms
-    multiplier: 1.5
-    max-interval: 1000ms
-  # 2026-09-18：provider 的 HTTP 读超时。Spring AI 的 DashScopeChatAutoConfiguration 通过
-  # ObjectProvider<RestClient.Builder> 取构建器（见 DashScopeChatAutoConfiguration#dashScopeChatModel），
-  # 而 Spring Boot 自动配置的那个 Builder 会应用这里的超时设置——因此这是不用写 Bean 就能调它的seam。
-  # 实测症状：qwen-plus 的每次生成常需 ~10 秒，而默认读超时把调用掐断并触发重试，一轮 24 次调用里
-  # 有 8 次尝试被超时杀死，白白吃掉 30.8 秒运行预算（run 117：墙钟 54.8 秒，其中 model+route 只占
-  # 24 秒），于是图在 120 秒预算里只跑 54 秒就报 maxDeadline。
+  # 2026-09-18：HTTP 客户端基础超时（Boot 3.5 HttpClientProperties；DashScope 模型主链路另由
+  # AgentGraphHttpClientConfiguration 的 @Primary RestClient.Builder 显式配置 180s 四项 OkHttp 超时）。
   http:
     client:
       connect-timeout: 10s
@@ -53,6 +38,14 @@ spring:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
   ai:
+    # SpringAiRetryProperties 前缀为 spring.ai.retry（SPEC-05 M4 核实：旧 spring.retry.* 未绑定，
+    # 会静默回落到 Spring AI 默认 10 次重试；且 Backoff.multiplier 为 int，需使用整数 2）。
+    retry:
+      max-attempts: 2
+      backoff:
+        initial-interval: 250ms
+        multiplier: 2
+        max-interval: 1000ms
     dashscope:
       api-key: ${DASHSCOPE_API_KEY:}
       chat:
