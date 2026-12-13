@@ -11,6 +11,7 @@ import com.jiakao.ydt.agent.graph.model.AgentModelCallScope;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.graph.runtime.AgentCompatibilityFormatter;
+import com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphRegistry;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
 import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
@@ -142,13 +143,15 @@ class RealDashScopeGraphAcceptanceTest {
     private static final String COMPLETED = AgentGraphResult.STATUS_COMPLETED;
     private static final String DEGRADED = AgentGraphResult.STATUS_DEGRADED;
 
-    /** 轨迹事件类型的封闭集合（§11.2）；出现集合外的类型就是契约破坏。 */
+    /** 轨迹事件类型的封闭集合（§11.2 + 阶段 2A EXPERT_ROUND_LIMIT + 阶段 3 span）；出现集合外的类型就是契约破坏。 */
     private static final Set<String> EVENT_VOCABULARY = Set.of(
             AgentTrajectoryEvent.ROUTE,
             AgentTrajectoryEvent.MODEL,
             AgentTrajectoryEvent.TOOL,
             AgentTrajectoryEvent.GUARDRAIL,
-            AgentTrajectoryEvent.FINALIZE);
+            AgentTrajectoryEvent.FINALIZE,
+            AgentTrajectoryEvent.SPAN,
+            AgentGraphGuardrail.EXPERT_ROUND_LIMIT);
 
     /** 学生本人的服务端身份（与既有图测试同一形状：id + 角色码 + enabled）。 */
     private static final long STUDENT_ID = 42L;
