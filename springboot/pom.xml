@@ -28,15 +28,6 @@
         <spring-ai-alibaba-extensions.version>1.1.2.4-security-fix</spring-ai-alibaba-extensions.version>
         <milvus.version>2.6.10</milvus.version>
         <dashscope-sdk.version>2.17.0</dashscope-sdk.version>
-        <!--
-          Spring AI Alibaba Graph/Agent 1.1.0.0-RC2 的 Jackson 状态序列化器调用
-          ObjectMapper.treeToValue(TreeNode, TypeReference)（SerializationHelper#deserializeMetadata）。
-          该重载在 Spring Boot 3.2.5 默认管理的 jackson-databind 2.15.4 中不存在，
-          因此任何图运行都会在 CompiledGraph.cloneState 抛 NoSuchMethodError。
-          RC2 自带的是 2.18.3；本机离线仓库可用的是 2.19.4（core/annotations/databind 齐全，
-          2.18.x/2.20+ 不完整），故按 Spring Boot 官方支持的方式覆盖 jackson-bom 版本属性。
-        -->
-        <jackson-bom.version>2.19.4</jackson-bom.version>
     </properties>
 
     <dependencyManagement>
