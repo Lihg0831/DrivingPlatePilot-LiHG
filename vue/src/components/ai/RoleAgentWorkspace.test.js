@@ -10,7 +10,22 @@ const mocks = vi.hoisted(() => ({
   aiAgentRun: vi.fn(),
   aiAgentRuns: vi.fn(),
   aiRecentAgentRun: vi.fn(),
+  streamAgentRunEvents: vi.fn(),
 }))
+
+const FORBIDDEN_WORKSPACE_TERMS = [
+  '交付物',
+  '只读分析',
+  '只读业务事实',
+  '覆盖事实',
+  '图编排',
+  '终稿节点',
+  '轮次',
+  'Token',
+  '护栏',
+  '图轨迹',
+  '工具执行轨迹',
+]
 
 vi.mock('vue-router', () => ({
   useRoute: () => mocks.route,
@@ -26,6 +41,7 @@ vi.mock('@/api/ai', () => ({
   aiAgentRun: (...args) => mocks.aiAgentRun(...args),
   aiAgentRuns: (...args) => mocks.aiAgentRuns(...args),
   aiRecentAgentRun: (...args) => mocks.aiRecentAgentRun(...args),
+  streamAgentRunEvents: (...args) => mocks.streamAgentRunEvents(...args),
 }))
 
 import RoleAgentWorkspace from './RoleAgentWorkspace.vue'
@@ -116,6 +132,7 @@ describe('RoleAgentWorkspace', () => {
     mocks.aiAgentRun.mockReset().mockResolvedValue({ id: 1, status: 'RUNNING' })
     mocks.aiAgentRuns.mockReset().mockResolvedValue({ items: [], total: 0 })
     mocks.aiRecentAgentRun.mockReset().mockResolvedValue({ items: [], total: 0 })
+    mocks.streamAgentRunEvents.mockReset().mockResolvedValue(undefined)
   })
 
   it.each([
@@ -313,6 +330,7 @@ describe('RoleAgentWorkspace graph entrances', () => {
     mocks.aiAgentRun.mockReset().mockResolvedValue({ id: 1, status: 'RUNNING' })
     mocks.aiAgentRuns.mockReset().mockResolvedValue({ items: [], total: 0 })
     mocks.aiRecentAgentRun.mockReset().mockResolvedValue({ items: [], total: 0 })
+    mocks.streamAgentRunEvents.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -568,5 +586,64 @@ describe('RoleAgentWorkspace graph entrances', () => {
     await wrapper.get('[data-history-select-failed]').trigger('click')
     expect(wrapper.get('[data-testid="role-agent-failed"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="admin-failed-diagnostics"]').exists()).toBe(false)
+  })
+
+  // ------------------------------------------------------------------
+  // Stage 4 T4-9 (AC-04-09 / AC-04-13): 通俗化工作台文案与 SSE 实时进度展示
+  // ------------------------------------------------------------------
+
+  it.each(['COACH', 'SCHOOL'])(
+    'AC-04-13: removes all forbidden engineering jargon from the %s workspace chrome in idle and loading states',
+    async (roleCode) => {
+      mocks.store.user = { id: 18, nickname: roleCode, roleCode }
+      mocks.roleAgentAnalysisAsync.mockResolvedValue({ runId: 910, status: 'RUNNING' })
+      mocks.aiAgentRun.mockResolvedValue({ id: 910, status: 'RUNNING' })
+
+      const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+      await settle()
+
+      const idleText = wrapper.text()
+      for (const term of FORBIDDEN_WORKSPACE_TERMS) {
+        expect(idleText, `${roleCode} 空闲态不得包含「${term}」`).not.toContain(term)
+      }
+
+      await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+      await flush()
+
+      const loadingText = wrapper.text()
+      for (const term of FORBIDDEN_WORKSPACE_TERMS) {
+        expect(loadingText, `${roleCode} 加载态不得包含「${term}」`).not.toContain(term)
+      }
+      expect(wrapper.get('[data-testid="role-agent-progress-label"]').text()).toContain('正在分析业务数据')
+    },
+  )
+
+  it('AC-04-09: renders live plain-language SSE progress label and milestones while loading', async () => {
+    let emitEvent
+    mocks.streamAgentRunEvents.mockImplementation(async (_runId, { onEvent }) => {
+      emitEvent = onEvent
+      await new Promise(() => {})
+    })
+    mocks.roleAgentAnalysisAsync.mockResolvedValue({ runId: 911, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValue({ id: 911, status: 'RUNNING' })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const loading = wrapper.get('[data-testid="role-agent-loading"]')
+    expect(loading.get('[data-testid="role-agent-progress-label"]').text()).toContain('正在分析业务数据')
+
+    emitEvent({ event: 'node.started', data: { seq: 1, node: 'coach_roster_expert', label: '正在核对带教学员近况' } })
+    emitEvent({ event: 'author.started', data: { seq: 2, node: 'teaching_plan_author', label: '正在整理重点带教建议' } })
+    await nextTick()
+
+    expect(loading.get('[data-testid="role-agent-progress-label"]').text()).toBe('正在整理重点带教建议')
+    const eventsEl = loading.get('[data-testid="role-agent-progress-events"]')
+    expect(eventsEl.text()).toContain('正在核对带教学员近况')
+    expect(eventsEl.text()).toContain('正在整理重点带教建议')
+    expect(loading.text()).not.toContain('coach_roster_expert')
+    expect(loading.text()).not.toContain('teaching_plan_author')
   })
 })

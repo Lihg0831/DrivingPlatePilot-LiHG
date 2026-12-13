@@ -6,6 +6,14 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * Runtime guardrails for the in-process driving advice Agent.
  */
@@ -16,6 +24,7 @@ import org.springframework.context.annotation.Configuration;
 public class AiAgentProperties {
 
     private boolean enabled = false;
+    private boolean goldenGateEnabled = false;
     private int maxToolCalls = 6;
     private int maxReplans = 1;
     private long maxExecutionMillis = 15000;
@@ -80,6 +89,100 @@ public class AiAgentProperties {
         private int messageWindow = 8;
         private Trajectory trajectory = new Trajectory(true, false, "logs/agent-trajectory.jsonl");
         private Executor executor = new Executor(4, 8);
+
+        /** SPEC-04 / AC-04-11: 448m resource baseline concurrency bounds. */
+        public static final int MIN_STAGE4_CONCURRENCY = 1;
+        public static final int MAX_STAGE4_CONCURRENCY = 2;
+
+        private boolean deterministicFactsEnabled = false;
+        private List<String> deterministicFactsRoles = new ArrayList<>();
+        private int deterministicFactsConcurrency = MAX_STAGE4_CONCURRENCY;
+        private boolean parallelGraphEnabled = false;
+        private List<String> parallelRoles = new ArrayList<>();
+        private int parallelMaxConcurrency = MAX_STAGE4_CONCURRENCY;
+        private boolean streamProgressEnabled = true;
+        private boolean structuredAuthorEnabled = true;
+        private boolean toolDistillationEnabled = true;
+        private ModelTiering modelTiering = new ModelTiering();
+
+        public boolean isDeterministicFactsEnabledFor(String roleCode) {
+            return isRoleEnabled(deterministicFactsEnabled, deterministicFactsRoles, roleCode);
+        }
+
+        public int effectiveDeterministicFactsConcurrency() {
+            return clampConcurrency(deterministicFactsConcurrency);
+        }
+
+        public boolean isParallelGraphEnabledFor(String roleCode) {
+            return isRoleEnabled(parallelGraphEnabled, parallelRoles, roleCode);
+        }
+
+        public int effectiveParallelMaxConcurrency() {
+            return clampConcurrency(parallelMaxConcurrency);
+        }
+
+        private static int clampConcurrency(int configured) {
+            return Math.max(MIN_STAGE4_CONCURRENCY, Math.min(MAX_STAGE4_CONCURRENCY, configured));
+        }
+
+        private static boolean isRoleEnabled(boolean masterSwitch, List<String> configuredRoles, String roleCode) {
+            if (!masterSwitch || roleCode == null || roleCode.isBlank()) {
+                return false;
+            }
+            Set<String> normalized = normalizeRoles(configuredRoles);
+            if (normalized.isEmpty()) {
+                return true;
+            }
+            return normalized.contains(roleCode.trim().toUpperCase(Locale.ROOT));
+        }
+
+        private static Set<String> normalizeRoles(List<String> rawRoles) {
+            if (rawRoles == null || rawRoles.isEmpty()) {
+                return Set.of();
+            }
+            Set<String> result = new LinkedHashSet<>();
+            for (String entry : rawRoles) {
+                if (entry == null || entry.isBlank()) {
+                    continue;
+                }
+                for (String token : entry.split(",")) {
+                    String trimmed = token.trim();
+                    if (!trimmed.isEmpty()) {
+                        result.add(trimmed.toUpperCase(Locale.ROOT));
+                    }
+                }
+            }
+            return result;
+        }
+
+        @Getter
+        @Setter
+        public static class ModelTiering {
+
+            private boolean enabled = false;
+            private Map<String, String> routerModels = new LinkedHashMap<>();
+
+            /**
+             * Returns the trimmed non-blank router model configured for {@code roleCode}
+             * (case-insensitive), or {@code null} when none is configured.
+             */
+            public String routerModelFor(String roleCode) {
+                if (roleCode == null || roleCode.isBlank() || routerModels == null || routerModels.isEmpty()) {
+                    return null;
+                }
+                String target = roleCode.trim().toUpperCase(Locale.ROOT);
+                for (Map.Entry<String, String> entry : routerModels.entrySet()) {
+                    if (entry.getKey() != null && entry.getKey().trim().toUpperCase(Locale.ROOT).equals(target)) {
+                        String value = entry.getValue();
+                        if (value != null && !value.isBlank()) {
+                            return value.trim();
+                        }
+                        return null;
+                    }
+                }
+                return null;
+            }
+        }
 
         @Getter
         @Setter

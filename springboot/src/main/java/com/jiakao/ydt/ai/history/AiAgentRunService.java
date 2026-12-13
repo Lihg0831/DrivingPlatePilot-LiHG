@@ -236,6 +236,10 @@ public class AiAgentRunService {
         }
     }
 
+    public static AgentRunMetrics currentPendingMetrics() {
+        return PENDING_METRICS.get();
+    }
+
     public static void withPendingMetrics(AgentRunMetrics metrics, Runnable action) {
         AgentRunMetrics previous = PENDING_METRICS.get();
         if (metrics == null) {

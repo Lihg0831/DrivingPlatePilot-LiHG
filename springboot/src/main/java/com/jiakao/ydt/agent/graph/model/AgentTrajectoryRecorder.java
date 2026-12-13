@@ -58,7 +58,7 @@ public final class AgentTrajectoryRecorder {
     private final List<AgentTrajectoryEvent> events = new ArrayList<>();
     private final List<AgentTrajectoryEvent> spanEvents = new ArrayList<>();
     private final List<AgentTrajectoryEvent> combinedEvents = new ArrayList<>();
-    private final ThreadLocal<Deque<String>> activeSpanStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<String>> activeSpanStack = new ThreadLocal<>();
 
     private volatile long timelineOriginNanos = System.nanoTime();
     private volatile long workerStartNanos = this.timelineOriginNanos;
@@ -199,7 +199,7 @@ public final class AgentTrajectoryRecorder {
     /** 当前正在执行的阶段 Span ID（供嵌套 TOOL Span 绑定 parentSpanId）。 */
     public synchronized String currentSpanId() {
         Deque<String> stack = activeSpanStack.get();
-        String top = stack.peek();
+        String top = stack == null ? null : stack.peek();
         if (top != null && !top.isEmpty()) {
             return top;
         }
@@ -227,6 +227,10 @@ public final class AgentTrajectoryRecorder {
         long offsetMs = monotonicOffsetMs(nowNanos);
 
         Deque<String> stack = activeSpanStack.get();
+        if (stack == null) {
+            stack = new ArrayDeque<>();
+            activeSpanStack.set(stack);
+        }
         stack.push(spanId);
         if (AgentTrajectoryEvent.SPAN_EXPERT.equals(spanType)
                 || AgentTrajectoryEvent.SPAN_FINAL_AUTHOR.equals(spanType)
@@ -246,15 +250,19 @@ public final class AgentTrajectoryRecorder {
             return;
         }
         Deque<String> stack = activeSpanStack.get();
-        if (!stack.isEmpty()) {
+        if (stack != null && !stack.isEmpty()) {
             if (handle.spanId().equals(stack.peek())) {
                 stack.pop();
             } else {
                 stack.remove(handle.spanId());
             }
+            if (stack.isEmpty()) {
+                activeSpanStack.remove();
+            }
         }
         if (handle.spanId().equals(this.activeEnclosingSpanId)) {
-            this.activeEnclosingSpanId = stack.peek() == null ? "" : stack.peek();
+            Deque<String> remaining = activeSpanStack.get();
+            this.activeEnclosingSpanId = (remaining == null || remaining.peek() == null) ? "" : remaining.peek();
             this.activeSpanType = "";
         }
 
@@ -764,7 +772,7 @@ public final class AgentTrajectoryRecorder {
      * 记录单专家工具调用轮次超限事件（SPEC-02A FR-2A-06 / §9）。
      * 不含敏感信息、不记录工具入参原文。
      */
-    public AgentTrajectoryEvent recordExpertRoundLimit(String expertName, int rounds, int maxRounds) {
+    public synchronized AgentTrajectoryEvent recordExpertRoundLimit(String expertName, int rounds, int maxRounds) {
         String decision = "EXPERT_ROUND_LIMIT rounds=" + rounds + "/" + maxRounds;
         String detail = "专家 " + expertName + " 工具调用轮次达到上限（" + maxRounds + "），已收敛返回。";
         return append("EXPERT_ROUND_LIMIT", expertName, "", "", "", detail, null, 0L, decision,

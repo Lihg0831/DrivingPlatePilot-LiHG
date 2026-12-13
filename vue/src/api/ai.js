@@ -92,6 +92,42 @@ export function aiAgentRun(id) {
   return request.get(`/ai/agent-runs/${id}`)
 }
 
+export const AGENT_RUN_TERMINAL_EVENTS = Object.freeze(['run.completed', 'run.failed'])
+
+/**
+ * 订阅单次 Agent 运行的 SSE 实时进度流（SPEC-04 §14）。
+ * 使用 fetch + Bearer 认证头 + ReadableStream，复用 {@link consumeSse} 解析事件帧；
+ * 仅推送安全元数据与大白话阶段文案，最终权威结果仍由运行详情接口读取。
+ */
+export async function streamAgentRunEvents(runId, { onEvent, signal } = {}) {
+  const store = useUserStore()
+  const headers = {
+    Accept: 'text/event-stream',
+  }
+  if (store?.token) headers.Authorization = `Bearer ${store.token}`
+
+  const response = await fetch(`/api/ai/agent-runs/${runId}/events`, {
+    method: 'GET',
+    headers,
+    signal,
+  })
+
+  if (!response?.ok) {
+    let message = `AI 进度流连接失败（${response?.status || '网络'}）`
+    try {
+      const body = await response.json()
+      if (body?.message) message = body.message
+    } catch {
+      // The server may return an empty body or a non-JSON gateway response.
+    }
+    const err = new Error(message)
+    if (typeof response?.status === 'number') err.httpStatus = response.status
+    throw err
+  }
+
+  return consumeSse(response, onEvent, { terminalEvents: AGENT_RUN_TERMINAL_EVENTS })
+}
+
 export function adminAgentRunObservability(runId) {
   return request.get(`/admin/agent-observability/runs/${runId}`)
 }

@@ -9,6 +9,7 @@ import {
   runRoleAgentAnalysis,
 } from '@/api/ai'
 import { DETAIL_RUN_KEYS } from '@/features/agent/runDetailKeys'
+import { useAgentRunEvents } from '@/features/agent/useAgentRunEvents'
 
 /**
  * 页面单活动任务、1 秒轮询与刷新恢复（设计 §9.3）。
@@ -187,6 +188,20 @@ export function useAgentRunSession(options = {}) {
   /** 恢复查询进行中：页面应把 isActive || recovering 作为两个入口的禁用条件。 */
   const recovering = computed(() => recoveryCount.value > 0)
 
+  // SSE 实时进度与终态唤醒：失败/断线时自动保持 1 秒轮询兜底，绝不拖垮任务。
+  const runEventsOptions = {
+    onTerminal() {
+      if (stopped || !isActive.value || activeRunId.value === null) return
+      clearTimer()
+      void pollOnce()
+    },
+  }
+  if (options.streamEvents !== undefined) {
+    runEventsOptions.streamFn =
+      typeof options.streamEvents === 'function' ? options.streamEvents : null
+  }
+  const runEvents = useAgentRunEvents(runEventsOptions)
+
   // 每次提交/恢复尝试都会推进的世代号：在途的旧尝试回来后据此放弃写入，
   // 避免恢复查询覆盖用户刚刚发起的提交（或刚完成的同步结果）。
   let sessionToken = 0
@@ -217,6 +232,7 @@ export function useAgentRunSession(options = {}) {
   /** 解锁并清掉本次运行的痕迹；mode 保留为"最后一次提交走的入口"，供手动重试复用。 */
   function release() {
     clearTimer()
+    runEvents.disconnect()
     activeRunId.value = null
     status.value = RUN_STATUS.IDLE
     result.value = null
@@ -226,9 +242,10 @@ export function useAgentRunSession(options = {}) {
     if (isActive.value) throw new Error(RUN_ACTIVE_MESSAGE)
   }
 
-  /** 终态：停表、暴露结果、触发历史刷新，并且永不自动重新提交。 */
+  /** 终态：停表、断开 SSE、暴露结果、触发历史刷新，并且永不自动重新提交。 */
   function finish(nextStatus, detail) {
     clearTimer()
+    runEvents.disconnect()
     status.value = nextStatus
     if (nextStatus === RUN_STATUS.FAILED) {
       // 失败也可能已经产出部分 delivery/trajectory/orchestration：保留它们，同时给出失败文案。
@@ -266,7 +283,7 @@ export function useAgentRunSession(options = {}) {
     try {
       detail = unwrapEnvelope(await aiAgentRun(runId), '运行详情读取失败')
     } catch (pollError) {
-      if (stopped || token !== sessionToken) return null
+      if (stopped || token !== sessionToken || !isActive.value) return null
       if (isDeterministicBoundary(boundaryCodeOf(pollError))) {
         finish(RUN_STATUS.FAILED, { errorMessage: messageOf(pollError, '运行详情读取失败') })
         return null
@@ -275,7 +292,7 @@ export function useAgentRunSession(options = {}) {
       schedulePoll()
       return null
     }
-    if (stopped || token !== sessionToken) return null
+    if (stopped || token !== sessionToken || !isActive.value) return null
     if (!detail || typeof detail !== 'object') {
       error.value = '运行详情响应为空'
       schedulePoll()
@@ -322,6 +339,7 @@ export function useAgentRunSession(options = {}) {
     result.value = null
     error.value = null
     clearTimer()
+    runEvents.reset()
     try {
       const response = unwrapEnvelope(await call(), '任务提交失败')
       if (runMode === RUN_MODE.ASYNC) {
@@ -333,6 +351,9 @@ export function useAgentRunSession(options = {}) {
         if (!isCurrentAttempt(token)) return response
         activeRunId.value = runId
         await pollOnce()
+        if (isCurrentAttempt(token) && isActive.value) {
+          void runEvents.connect(runId)
+        }
       } else {
         // 同步响应的 data 一定是结果对象：空响应是契约偏差，不能伪装成一次成功。
         if (!response || typeof response !== 'object') throw new Error('同步提交未返回结果')
@@ -405,7 +426,11 @@ export function useAgentRunSession(options = {}) {
       status.value = RUN_STATUS.RUNNING
       result.value = null
       error.value = null
+      runEvents.reset()
       await pollOnce()
+      if (isCurrentAttempt(token) && isActive.value) {
+        void runEvents.connect(runId)
+      }
       return latest
     } finally {
       recoveryCount.value = Math.max(0, recoveryCount.value - 1)
@@ -428,6 +453,14 @@ export function useAgentRunSession(options = {}) {
   function stop() {
     stopped = true
     release()
+  }
+
+  function reset() {
+    beginAttempt()
+    release()
+    mode.value = null
+    error.value = null
+    runEvents.reset()
   }
 
   if (getCurrentScope()) onScopeDispose(stop)
@@ -458,10 +491,16 @@ export function useAgentRunSession(options = {}) {
     error: readonly(error),
     isActive,
     recovering,
+    progressLabel: runEvents.progressLabel,
+    progressStage: runEvents.stage,
+    progressEvents: runEvents.events,
+    sseConnected: runEvents.connected,
+    sseFallback: runEvents.fallbackActive,
     submitSync,
     submitAsync,
     restore,
     retry,
     stop,
+    reset,
   }
 }

@@ -140,6 +140,22 @@ ai:
       executor:
         workers: 4
         queue-capacity: 8
+      deterministic-facts-enabled: ${AI_AGENT_DETERMINISTIC_FACTS_ENABLED:false}
+      deterministic-facts-roles: ${AI_AGENT_DETERMINISTIC_FACTS_ROLES:}
+      deterministic-facts-concurrency: ${AI_AGENT_DETERMINISTIC_FACTS_CONCURRENCY:2}
+      parallel-graph-enabled: ${AI_AGENT_PARALLEL_GRAPH_ENABLED:false}
+      parallel-roles: ${AI_AGENT_PARALLEL_ROLES:}
+      parallel-max-concurrency: ${AI_AGENT_PARALLEL_MAX_CONCURRENCY:2}
+      stream-progress-enabled: ${AI_AGENT_STREAM_PROGRESS_ENABLED:true}
+      structured-author-enabled: ${AI_AGENT_STRUCTURED_AUTHOR_ENABLED:true}
+      tool-distillation-enabled: ${AI_AGENT_TOOL_DISTILLATION_ENABLED:true}
+      model-tiering:
+        enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:false}
+        router-models:
+          STUDENT: ${AI_AGENT_ROUTER_MODEL_STUDENT:}
+          COACH: ${AI_AGENT_ROUTER_MODEL_COACH:}
+          SCHOOL: ${AI_AGENT_ROUTER_MODEL_SCHOOL:}
+          ADMIN: ${AI_AGENT_ROUTER_MODEL_ADMIN:}
     model:
       config-enabled: ${AI_AGENT_MODEL_CONFIG_ENABLED:false}
       master-key: ${AI_AGENT_CONFIG_MASTER_KEY:}

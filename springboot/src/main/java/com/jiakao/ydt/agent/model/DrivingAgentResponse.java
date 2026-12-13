@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.model;
 
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
@@ -53,6 +54,8 @@ public class DrivingAgentResponse {
      * 不是第二份真相。</p>
      */
     private AgentOrchestration orchestration;
+    /** SPEC-04 FR-04-10 / AC-04-12：面向业务的通俗化看板视图（可选加性字段，旧历史行反序列化为 null）。 */
+    private BusinessDashboardView dashboard;
 
     public DrivingAgentResponse(
             Integer subject,
@@ -148,6 +151,17 @@ public class DrivingAgentResponse {
     public DrivingAgentResponse attachOrchestration(AgentOrchestration orchestration) {
         if (orchestration != null) {
             this.orchestration = orchestration;
+        }
+        return this;
+    }
+
+    /**
+     * 挂上服务端确定性装配的业务看板视图（SPEC-04 FR-04-10 / AC-04-12）。
+     * {@code null} 不会清空已有值。
+     */
+    public DrivingAgentResponse attachDashboard(BusinessDashboardView dashboard) {
+        if (dashboard != null) {
+            this.dashboard = dashboard;
         }
         return this;
     }

@@ -212,6 +212,7 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
 
     private final String supervisorName;
     private final String finalAuthorName;
+    private final String routerModelOverride;
 
     /**
      * 纯路由测试用的装配缝：不做护栏检查。
@@ -223,7 +224,7 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
     public TracedSupervisorEdgeAction(AgentGraphDefinition definition,
                                       TracedChatModel chatModel,
                                       AgentTrajectoryRecorder recorder) {
-        this(definition, chatModel, recorder, null);
+        this(definition, chatModel, recorder, null, null);
     }
 
     /**
@@ -237,10 +238,20 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
                                       TracedChatModel chatModel,
                                       AgentTrajectoryRecorder recorder,
                                       AgentGraphGuardrail guardrail) {
+        this(definition, chatModel, recorder, guardrail, null);
+    }
+
+    public TracedSupervisorEdgeAction(AgentGraphDefinition definition,
+                                      TracedChatModel chatModel,
+                                      AgentTrajectoryRecorder recorder,
+                                      AgentGraphGuardrail guardrail,
+                                      String routerModelOverride) {
         this.definition = Objects.requireNonNull(definition, "definition");
         this.chatModel = Objects.requireNonNull(chatModel, "chatModel");
         this.recorder = Objects.requireNonNull(recorder, "recorder");
         this.guardrail = guardrail;
+        this.routerModelOverride = (routerModelOverride == null || routerModelOverride.isBlank())
+                ? null : routerModelOverride.trim();
         this.supervisorName = Objects.requireNonNull(definition.supervisor().name(), "supervisor.name");
         this.finalAuthorName = definition.experts().stream()
                 .filter(AgentGraphDefinition.Expert::finalAuthor)
@@ -283,7 +294,7 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
             String userContext = userContext(state);
             int trajectoryCursor = recorder.size();
             AgentModelCallScope scope = new AgentModelCallScope(definition.graphId(), definition.roleCode(),
-                    supervisorName, AgentTrajectoryEvent.ROUTE, recorder, guardrail);
+                    supervisorName, AgentTrajectoryEvent.ROUTE, recorder, guardrail, routerModelOverride);
 
             String previousInvalidValue = null;
             String lastOutput = "";

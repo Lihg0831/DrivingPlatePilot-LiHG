@@ -191,7 +191,7 @@ class RoleAgentContractTest {
         assertThat(responseJson.fieldNames()).toIterable().containsExactly(
                 "runId", "agentType", "analysisType", "resultState", "degraded", "scopeLabel",
                 "generatedAt", "summary", "priorities", "recommendations", "actions", "dataCaveats", "sources", "steps",
-                "situation", "facts", "coverage", "warnings", "delivery", "orchestration");
+                "situation", "facts", "coverage", "warnings", "delivery", "orchestration", "dashboard");
         assertThat(responseJson.path("priorities").get(0).fieldNames()).toIterable().containsExactly(
                 "displayName", "priority", "evidence", "dataAsOf", "recommendation");
         assertThat(responseJson.path("recommendations").get(0).fieldNames()).toIterable().containsExactly(

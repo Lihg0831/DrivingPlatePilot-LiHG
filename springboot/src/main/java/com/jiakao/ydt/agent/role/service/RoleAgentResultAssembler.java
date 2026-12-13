@@ -401,7 +401,8 @@ public class RoleAgentResultAssembler {
                 base.facts(), base.coverage(), base.warnings(), base.delivery(),
                 // 兼容投影重建记录时保留图编排摘要（设计 §8.3）：它不是这一步的输入，但丢掉它
                 // 会让"叙事降级"顺带清空编排信息。
-                base.orchestration());
+                base.orchestration(),
+                base.dashboard());
     }
 
     private RoleAgentAnalysisResponse response(

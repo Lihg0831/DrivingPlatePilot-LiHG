@@ -5,7 +5,7 @@
         <h1>智能助手</h1>
         <p>{{ workspace.scopeLabel }}</p>
       </div>
-      <el-tag type="info" effect="plain">只读分析</el-tag>
+      <el-tag type="info" effect="plain">{{ scopeBadgeLabel }}</el-tag>
     </header>
 
     <section class="analysis-controls" aria-labelledby="analysis-controls-title">
@@ -79,7 +79,22 @@
           aria-live="polite"
         >
           <h3>正在分析中，请稍候…</h3>
-          <p>系统正在读取当前身份允许的只读业务事实并生成分析报告，完成后将自动展示在此处。</p>
+          <p data-testid="role-agent-progress-label" class="progress-label">
+            {{ loadingProgressLabel }}
+          </p>
+          <ul
+            v-if="recentProgressEvents.length"
+            data-testid="role-agent-progress-events"
+            class="progress-steps"
+          >
+            <li
+              v-for="evt in recentProgressEvents"
+              :key="`role-progress-${evt.seq}`"
+              class="progress-step-pill"
+            >
+              {{ evt.label }}
+            </li>
+          </ul>
         </section>
 
         <RoleAgentResult
@@ -117,7 +132,7 @@
         </section>
 
         <section v-else data-testid="role-agent-idle" class="workspace-state-card workspace-state-card--idle">
-          <p>选择任务类型与分析周期后，点击「开始分析」生成只读报告。</p>
+          <p>选择任务类型与分析周期后，点击「开始分析」即可查看经营与教学概览。</p>
         </section>
       </div>
       <aside data-testid="role-agent-side" class="workspace-layout-side">
@@ -169,6 +184,11 @@ const historyRefresh = ref(0)
 
 const roleCode = computed(() => store.user?.roleCode || '')
 const workspace = computed(() => resolveWorkspace(roleCode.value))
+const scopeBadgeLabel = computed(() => ({
+  COACH: '本人带教范围',
+  SCHOOL: '本驾校范围',
+  ADMIN: '平台汇总视角',
+}[roleCode.value] || '当前权限范围'))
 const identityKey = computed(() => {
   const user = store.user || {}
   const identity = user.id ?? user.userId ?? user.username ?? user.loginName ?? 'anonymous'
@@ -193,6 +213,12 @@ const session = useAgentRunSession({
 // 唯一入口的活动锁：只要有任务在跑或正在恢复，按钮就禁用。
 const entrancesLocked = computed(() => session.isActive.value || session.recovering.value)
 const isActive = session.isActive
+const loadingProgressLabel = computed(() => (
+  session.progressLabel?.value || '正在分析业务数据，请稍候…'
+))
+const recentProgressEvents = computed(() => (
+  Array.isArray(session.progressEvents?.value) ? session.progressEvents.value.slice(-4) : []
+))
 
 /**
  * 展示对象与身份世代：
@@ -511,6 +537,30 @@ function showHistoryFailure(detail) {
   color: var(--ydt-text-secondary);
   font-size: 14px;
   line-height: 1.7;
+}
+
+.progress-label {
+  color: var(--el-color-primary, #2563eb) !important;
+  font-weight: 500;
+}
+
+.progress-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-step-pill {
+  padding: 3px 10px;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .workspace-state-card--failed {

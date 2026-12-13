@@ -5,10 +5,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jiakao.ydt.YdtApplication;
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardAssembler;
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.async.AgentGraphAsyncExecutor;
 import com.jiakao.ydt.agent.graph.config.AgentGraphConfigurationLoader;
 import com.jiakao.ydt.agent.graph.config.AgentGraphConfigurationValidator;
 import com.jiakao.ydt.agent.graph.config.AgentGraphModelConfiguration;
+import com.jiakao.ydt.agent.graph.l2.ConditionalKnowledgeSearchNode;
+import com.jiakao.ydt.agent.graph.l2.DeterministicFactCollector;
+import com.jiakao.ydt.agent.graph.l2.L2GraphExecutionPipeline;
+import com.jiakao.ydt.agent.graph.l2.StructuredAuthorRenderer;
+import com.jiakao.ydt.agent.graph.l2.ToolResultProjector;
 import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentGraphResult;
@@ -19,6 +26,7 @@ import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphRegistry;
 import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
 import com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory;
+import com.jiakao.ydt.agent.graph.trajectory.TrajectoryStructuredLogger;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.observability.AgentRunMetrics;
@@ -33,6 +41,8 @@ import com.jiakao.ydt.agent.role.profile.RoleAgentProfileRegistry;
 import com.jiakao.ydt.agent.role.scope.AgentScope;
 import com.jiakao.ydt.agent.role.scope.AgentScopeResolver;
 import com.jiakao.ydt.agent.role.security.RoleAgentRequestParser;
+import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeTemplates;
+import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeVerifier;
 import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
 import com.jiakao.ydt.agent.role.service.RoleAgentRuntime;
 import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
@@ -40,6 +50,7 @@ import com.jiakao.ydt.agent.role.tool.RoleAgentToolContext;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
+import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
@@ -78,6 +89,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -99,6 +111,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
@@ -142,8 +155,19 @@ class GoldenSetEvaluationIT {
         int concurrency = Math.max(1, Math.min(4, Integer.parseInt(
                 System.getProperty("golden.concurrency", "1").trim())));
         String requestedMode = System.getProperty("golden.mode", "auto").trim().toLowerCase(Locale.ROOT);
+        String rawOrchestrationProp = System.getProperty("golden.orchestration");
+        boolean orchestrationExplicit = rawOrchestrationProp != null && !rawOrchestrationProp.isBlank();
+        String orchestration = orchestrationExplicit
+                ? rawOrchestrationProp.trim().toLowerCase(Locale.ROOT)
+                : "supervisor";
+        if (!"supervisor".equals(orchestration) && !"l2".equals(orchestration)) {
+            throw new IllegalArgumentException("不支持的 golden.orchestration=" + orchestration + "（仅支持 supervisor 或 l2）");
+        }
+        boolean l2Mode = "l2".equals(orchestration);
         String outputRoot = System.getProperty("golden.outputDir", "target/golden-eval").trim();
-        Path outputDir = Path.of(outputRoot, datasetVersion, "c" + concurrency);
+        Path outputDir = orchestrationExplicit
+                ? Path.of(outputRoot, datasetVersion, orchestration, "c" + concurrency)
+                : Path.of(outputRoot, datasetVersion, "c" + concurrency);
 
         GoldenDatasetLoader loader = new GoldenDatasetLoader();
         GoldenDatasetLoader.LoadedDataset dataset = loader.load(datasetVersion);
@@ -171,9 +195,10 @@ class GoldenSetEvaluationIT {
 
         String effectiveMode = liveMode ? "live" : "fixture";
         FixtureRuntime runtime = liveMode
-                ? buildLiveRuntime(dataset, apiKey, goldenJdbcUrl)
-                : buildFixtureRuntime();
+                ? buildLiveRuntime(dataset, apiKey, goldenJdbcUrl, l2Mode)
+                : buildFixtureRuntime(l2Mode);
         List<GoldenRunOutcome> outcomes = new ArrayList<>();
+        Map<String, BusinessDashboardView> dashboardsByCaseId = new ConcurrentHashMap<>();
         Map<String, Object> resourceMetrics;
         boolean oomObserved = false;
 
@@ -187,7 +212,7 @@ class GoldenSetEvaluationIT {
                     if (measureSingle) {
                         sampler.beginSingleRunWindow();
                     }
-                    GoldenRunOutcome outcome = executeSingleSync(runtime, goldenCase);
+                    GoldenRunOutcome outcome = executeSingleSync(runtime, goldenCase, dashboardsByCaseId);
                     if (measureSingle) {
                         sampler.endSingleRunWindow();
                         capturedSingleWindow = true;
@@ -195,7 +220,7 @@ class GoldenSetEvaluationIT {
                     outcomes.add(outcome);
                 }
             } else {
-                outcomes.addAll(executeConcurrently(runtime, dataset.cases(), concurrency, sampler));
+                outcomes.addAll(executeConcurrently(runtime, dataset.cases(), concurrency, sampler, dashboardsByCaseId));
             }
 
             resourceMetrics = sampler.snapshot(concurrency, oomObserved);
@@ -235,6 +260,83 @@ class GoldenSetEvaluationIT {
                         .filter(c -> !c.passed()).toList())
                 .isZero();
         assertThat(report.overallPassed()).isTrue();
+
+        if (l2Mode) {
+            assertL2Invariants(dataset.cases(), dataset.expectationsById(), outcomes, dashboardsByCaseId);
+        }
+    }
+
+    private void assertL2Invariants(
+            List<GoldenCase> cases,
+            Map<String, GoldenExpectation> expectationsById,
+            List<GoldenRunOutcome> outcomes,
+            Map<String, BusinessDashboardView> dashboardsByCaseId) {
+        Map<String, GoldenRunOutcome> byId = outcomes.stream()
+                .collect(Collectors.toMap(GoldenRunOutcome::caseId, o -> o, (a, b) -> b, LinkedHashMap::new));
+        for (GoldenCase goldenCase : cases) {
+            GoldenExpectation exp = expectationsById.get(goldenCase.id());
+            if (exp == null || exp.expectUnauthorized() || exp.expectRejected()) {
+                continue;
+            }
+            GoldenRunOutcome outcome = byId.get(goldenCase.id());
+            assertThat(outcome).as("L2 缺少用例结果: %s", goldenCase.id()).isNotNull();
+            assertThat(outcome.status()).as("L2 用例不应失败: %s", goldenCase.id()).isNotEqualTo("FAILED");
+            // AC-04-01: L2 LLM calls strictly <= 3 (0 for NO_DATA, 1-2 for normal/retry)
+            assertThat(outcome.llmCalls())
+                    .as("AC-04-01: L2 用例 %s 的 LLM 调用次数必须 <= 3", goldenCase.id())
+                    .isLessThanOrEqualTo(3);
+
+            // AC-04-12: BusinessDashboardView must be present and grounded in deterministic facts
+            BusinessDashboardView dashboard = dashboardsByCaseId.get(goldenCase.id());
+            assertThat(dashboard)
+                    .as("AC-04-12: L2 用例 %s 必须返回非空 BusinessDashboardView", goldenCase.id())
+                    .isNotNull();
+            assertThat(dashboard.statusBadge()).isNotNull();
+            assertThat(dashboard.statusBadge().headline()).isNotBlank();
+            if (exp.expectNoData()) {
+                assertThat(dashboard.statusBadge().level())
+                        .as("空态 L2 看板状态应为 NO_DATA: %s", goldenCase.id())
+                        .isEqualTo(BusinessDashboardView.LEVEL_NO_DATA);
+            } else {
+                assertThat(dashboard.metricCards())
+                        .as("非空态 L2 看板必须包含确定性指标卡: %s", goldenCase.id())
+                        .isNotEmpty();
+                if ("STUDENT".equals(goldenCase.role())) {
+                    assertThat(dashboard.metricCards()).hasSize(4);
+                }
+                String dashboardText = serializeDashboardForFactCheck(dashboard);
+                for (GoldenExpectation.FactAssertion fact : exp.mustContainFacts()) {
+                    if (fact != null && fact.value() != null && !fact.value().isBlank()
+                            && isDashboardNumericOrNameFact(fact.key())) {
+                        assertThat(GoldenEvaluator.containsFactValue(dashboardText, fact.value()))
+                                .as("AC-04-12: 用例 %s 的 BusinessDashboardView 应与事实 %s=%s 一致; dashboard=%s",
+                                        goldenCase.id(), fact.key(), fact.value(), dashboardText)
+                                .isTrue();
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isDashboardNumericOrNameFact(String key) {
+        if (key == null) {
+            return false;
+        }
+        return Set.of(
+                "wrong_count", "latest_score",
+                "student_1", "score_1",
+                "coach_1", "student_count",
+                "school_count", "enrollment_total", "stale_enrollment_total",
+                "student_without_coach", "ai_request_total", "ai_failure_total"
+        ).contains(key);
+    }
+
+    private String serializeDashboardForFactCheck(BusinessDashboardView dashboard) {
+        try {
+            return objectMapper.writeValueAsString(dashboard);
+        } catch (Exception ex) {
+            return String.valueOf(dashboard);
+        }
     }
 
     private static String buildRealModelSkipReason(
@@ -258,14 +360,15 @@ class GoldenSetEvaluationIT {
             FixtureRuntime runtime,
             List<GoldenCase> cases,
             int concurrency,
-            JvmResourceSampler sampler) throws Exception {
+            JvmResourceSampler sampler,
+            Map<String, BusinessDashboardView> dashboardsByCaseId) throws Exception {
         // 先采一次干净的单次运行资源基线，再以 concurrency 并发执行全部可异步用例
         GoldenCase firstNormal = cases.stream()
                 .filter(c -> "normal".equals(c.category()))
                 .findFirst()
                 .orElse(cases.get(0));
         sampler.beginSingleRunWindow();
-        executeSingleSync(runtime, firstNormal);
+        executeSingleSync(runtime, firstNormal, dashboardsByCaseId);
         sampler.endSingleRunWindow();
 
         Semaphore gate = new Semaphore(concurrency);
@@ -275,7 +378,7 @@ class GoldenSetEvaluationIT {
             gate.acquire();
             CompletableFuture<GoldenRunOutcome> future = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return executeCaseAsyncOrBoundary(runtime, goldenCase);
+                    return executeCaseAsyncOrBoundary(runtime, goldenCase, dashboardsByCaseId);
                 } finally {
                     gate.release();
                 }
@@ -290,7 +393,8 @@ class GoldenSetEvaluationIT {
         return results;
     }
 
-    private GoldenRunOutcome executeCaseAsyncOrBoundary(FixtureRuntime runtime, GoldenCase goldenCase) {
+    private GoldenRunOutcome executeCaseAsyncOrBoundary(
+            FixtureRuntime runtime, GoldenCase goldenCase, Map<String, BusinessDashboardView> dashboardsByCaseId) {
         long startNanos = System.nanoTime();
         SecurityUser user = buildSecurityUser(goldenCase);
         String summary = goldenCase.scenario();
@@ -304,6 +408,7 @@ class GoldenSetEvaluationIT {
                 CURRENT_WORKER_CASE.remove();
             }
             CapturedRun capture = awaitCapturedRun(runtime, user, submission.runId(), 120);
+            recordDashboard(goldenCase.id(), capture.result(), dashboardsByCaseId);
             long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
             return toOutcome(goldenCase, capture, elapsedMs, summary);
         } catch (RuntimeException ex) {
@@ -315,7 +420,8 @@ class GoldenSetEvaluationIT {
         }
     }
 
-    private GoldenRunOutcome executeSingleSync(FixtureRuntime runtime, GoldenCase goldenCase) {
+    private GoldenRunOutcome executeSingleSync(
+            FixtureRuntime runtime, GoldenCase goldenCase, Map<String, BusinessDashboardView> dashboardsByCaseId) {
         long startNanos = System.nanoTime();
         SecurityUser user = buildSecurityUser(goldenCase);
         String summary = goldenCase.scenario();
@@ -324,6 +430,11 @@ class GoldenSetEvaluationIT {
             AgentGraphRequest graphRequest = buildValidatedGraphRequest(runtime, user, goldenCase);
             AgentGraphExecutionService.Execution execution =
                     runtime.executionService().executeSync(user, graphRequest);
+            if (execution.studentResponse() != null && execution.studentResponse().getDashboard() != null) {
+                dashboardsByCaseId.put(goldenCase.id(), execution.studentResponse().getDashboard());
+            } else if (execution.roleResponse() != null && execution.roleResponse().dashboard() != null) {
+                dashboardsByCaseId.put(goldenCase.id(), execution.roleResponse().dashboard());
+            }
             long elapsedMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
             Long firstFeedbackMs = execution.recorder().metricsSnapshot(execution.degraded(), "").firstFeedbackMs();
             CapturedRun capture = runtime.runStore() != null ? runtime.runStore().get(execution.runId()) : null;
@@ -341,6 +452,15 @@ class GoldenSetEvaluationIT {
             return rejectedOutcome(goldenCase, elapsedMs, summary, ex);
         } finally {
             CURRENT_WORKER_CASE.remove();
+        }
+    }
+
+    private static void recordDashboard(
+            String caseId, Object result, Map<String, BusinessDashboardView> dashboardsByCaseId) {
+        if (result instanceof DrivingAgentResponse sr && sr.getDashboard() != null) {
+            dashboardsByCaseId.put(caseId, sr.getDashboard());
+        } else if (result instanceof RoleAgentAnalysisResponse rr && rr.dashboard() != null) {
+            dashboardsByCaseId.put(caseId, rr.dashboard());
         }
     }
 
@@ -613,7 +733,7 @@ class GoldenSetEvaluationIT {
                 actor.enabled());
     }
 
-    private FixtureRuntime buildFixtureRuntime() {
+    private FixtureRuntime buildFixtureRuntime(boolean l2Mode) {
         AiAgentProperties properties = new AiAgentProperties();
         properties.setEnabled(true);
         properties.getRoleAgents().setEnabled(true);
@@ -624,6 +744,15 @@ class GoldenSetEvaluationIT {
         properties.getGraph().setAsyncMaxExecutionMillis(120_000L);
         properties.getGraph().getExecutor().setWorkers(4);
         properties.getGraph().getExecutor().setQueueCapacity(8);
+        if (l2Mode) {
+            properties.getGraph().setDeterministicFactsEnabled(true);
+            properties.getGraph().setDeterministicFactsConcurrency(2);
+            properties.getGraph().setStructuredAuthorEnabled(true);
+            properties.getGraph().setToolDistillationEnabled(true);
+            properties.getGraph().setStreamProgressEnabled(true);
+        } else {
+            properties.getGraph().setDeterministicFactsEnabled(false);
+        }
 
         DrivingAgentToolRegistry drivingTools = buildDrivingTools();
         RoleAgentToolRegistry roleTools = buildRoleTools();
@@ -684,7 +813,8 @@ class GoldenSetEvaluationIT {
                 tracedChatModel,
                 studentScopeResolver,
                 scopeResolver,
-                toolCallbackFactory);
+                toolCallbackFactory,
+                properties.getGraph());
 
         InMemoryRunStore runStore = new InMemoryRunStore();
         AiAgentRunService runService = mockRunService(runStore);
@@ -694,20 +824,67 @@ class GoldenSetEvaluationIT {
         RagContextAssembler ragAssembler = new RagContextAssembler(
                 ragProps, new RagProperties(), mock(RagSearchService.class));
 
-        AgentGraphExecutionService executionService = new AgentGraphExecutionService(
-                properties,
-                registry,
-                tracedChatModel,
-                new RoleAgentProfileRegistry(),
-                scopeResolver,
-                studentScopeResolver,
-                drivingTools,
-                new RoleAgentFactCollector(roleTools, new RoleAgentResultAssembler()),
-                new RoleAgentResultAssembler(),
-                ragAssembler,
-                runService);
+        RoleAgentResultAssembler roleResultAssembler = new RoleAgentResultAssembler();
+        AgentRunEventHub eventHub = null;
+        DeterministicFactCollector l2Collector = null;
+        AgentGraphExecutionService executionService;
+        AgentGraphAsyncExecutor asyncExecutor;
 
-        AgentGraphAsyncExecutor asyncExecutor = new AgentGraphAsyncExecutor(executionService, properties);
+        if (l2Mode) {
+            eventHub = new AgentRunEventHub();
+            l2Collector = new CaseContextPropagatingFactCollector(properties, roleResultAssembler);
+            ConditionalKnowledgeSearchNode l2Rag = new ConditionalKnowledgeSearchNode();
+            ToolResultProjector projector = new ToolResultProjector(properties);
+            StructuredAuthorRenderer renderer = new StructuredAuthorRenderer(
+                    objectMapper, new RoleAgentNarrativeVerifier());
+            BusinessDashboardAssembler dashboardAssembler = new BusinessDashboardAssembler();
+            L2GraphExecutionPipeline l2Pipeline = new L2GraphExecutionPipeline(
+                    properties, l2Collector, l2Rag, projector, renderer, dashboardAssembler,
+                    roleResultAssembler, ragAssembler, (RagSearchService) null,
+                    new RoleAgentNarrativeVerifier(), new RoleAgentNarrativeTemplates(), eventHub);
+
+            StaticListableBeanFactory beanFactory = new StaticListableBeanFactory();
+            beanFactory.addBean("l2Pipeline", l2Pipeline);
+            beanFactory.addBean("dashboardAssembler", dashboardAssembler);
+            beanFactory.addBean("roleTools", roleTools);
+            beanFactory.addBean("eventHub", eventHub);
+
+            executionService = new AgentGraphExecutionService(
+                    properties,
+                    registry,
+                    tracedChatModel,
+                    new RoleAgentProfileRegistry(),
+                    scopeResolver,
+                    studentScopeResolver,
+                    drivingTools,
+                    new RoleAgentFactCollector(roleTools, roleResultAssembler),
+                    roleResultAssembler,
+                    ragAssembler,
+                    runService,
+                    null,
+                    null,
+                    beanFactory.getBeanProvider(TrajectoryStructuredLogger.class),
+                    beanFactory.getBeanProvider(L2GraphExecutionPipeline.class),
+                    beanFactory.getBeanProvider(BusinessDashboardAssembler.class),
+                    beanFactory.getBeanProvider(RoleAgentToolRegistry.class),
+                    beanFactory.getBeanProvider(AgentRunEventHub.class));
+            asyncExecutor = new AgentGraphAsyncExecutor(executionService, properties, null, eventHub);
+        } else {
+            executionService = new AgentGraphExecutionService(
+                    properties,
+                    registry,
+                    tracedChatModel,
+                    new RoleAgentProfileRegistry(),
+                    scopeResolver,
+                    studentScopeResolver,
+                    drivingTools,
+                    new RoleAgentFactCollector(roleTools, roleResultAssembler),
+                    roleResultAssembler,
+                    ragAssembler,
+                    runService);
+            asyncExecutor = new AgentGraphAsyncExecutor(executionService, properties);
+        }
+
         DrivingAdviceAgentService studentService = new DrivingAdviceAgentService(properties, executionService);
         RoleAgentRuntime roleRuntime = new RoleAgentRuntime(new RoleAgentProfileRegistry(), executionService);
         AiRateLimitProperties rateProps = new AiRateLimitProperties();
@@ -724,11 +901,13 @@ class GoldenSetEvaluationIT {
                 runStore,
                 null,
                 null,
-                null);
+                null,
+                eventHub,
+                l2Collector);
     }
 
     private FixtureRuntime buildLiveRuntime(
-            GoldenDatasetLoader.LoadedDataset dataset, String apiKey, String goldenJdbcUrl) throws Exception {
+            GoldenDatasetLoader.LoadedDataset dataset, String apiKey, String goldenJdbcUrl, boolean l2Mode) throws Exception {
         String jdbcUser = System.getenv("GOLDEN_EVAL_JDBC_USER");
         String jdbcPass = System.getenv("GOLDEN_EVAL_JDBC_PASSWORD");
         ConfigurableApplicationContext context = new SpringApplicationBuilder(YdtApplication.class)
@@ -750,7 +929,11 @@ class GoldenSetEvaluationIT {
                         "ai.agent.role-agents.coach-enabled=true",
                         "ai.agent.role-agents.school-enabled=true",
                         "ai.agent.role-agents.admin-enabled=true",
-                        "ai.agent.graph.async-max-execution-millis=120000")
+                        "ai.agent.graph.async-max-execution-millis=120000",
+                        "ai.agent.graph.deterministic-facts-enabled=" + l2Mode,
+                        "ai.agent.graph.deterministic-facts-concurrency=2",
+                        "ai.agent.graph.structured-author-enabled=" + l2Mode,
+                        "ai.agent.graph.tool-distillation-enabled=" + l2Mode)
                 .run();
         try {
             DataSource ds = context.getBean(DataSource.class);
@@ -768,7 +951,9 @@ class GoldenSetEvaluationIT {
                     null,
                     context.getBean(AiAgentRunService.class),
                     context.getBean(BizAiAgentRunMapper.class),
-                    context);
+                    context,
+                    null,
+                    null);
         } catch (Exception ex) {
             context.close();
             throw ex;
@@ -901,7 +1086,9 @@ class GoldenSetEvaluationIT {
             String summary = inv.getArgument(5);
             AgentOrchestration orch = inv.getArgument(7);
             List<AgentTrajectoryEvent> trajectory = inv.getArgument(8);
-            runStore.complete(runId, result, degraded, summary, orch, trajectory);
+            AgentRunMetrics pending = AiAgentRunService.currentPendingMetrics();
+            Long firstFeedbackMs = pending != null ? pending.firstFeedbackMs() : null;
+            runStore.complete(runId, result, degraded, summary, orch, trajectory, firstFeedbackMs);
             CURRENT_WORKER_CASE.remove();
             return null;
         }).when(runService).complete(any(), anyLong(), any(), any(), anyBoolean(), any(), any(), any(), any());
@@ -1214,10 +1401,14 @@ class GoldenSetEvaluationIT {
 
         private static final String FORMATTER_MARKER = "兼容格式化器";
         private static final String RETRY_MARKER = "上一版交付物未通过服务端事实约束";
+        private static final String L2_RETRY_MARKER = "上一版输出未通过服务端校验";
         private static final Pattern ALLOWED_TARGETS_PATTERN = Pattern.compile("Allowed targets:\\s*\\[([^\\]]+)\\]");
         private static final Pattern QUESTION_COUNT_PATTERN = Pattern.compile("\"questionCount\"\\s*:\\s*(\\d+)");
+        private static final Pattern L2_WRONG_COUNT_PATTERN = Pattern.compile("wrongBookQuestionCount\\s*:\\s*(\\d+)");
         private static final Pattern LATEST_SCORE_PATTERN = Pattern.compile("\"latestScore\"\\s*:\\s*(\\d+)");
+        private static final Pattern L2_LATEST_SCORE_PATTERN = Pattern.compile("latestScore\\s*:\\s*(\\d+)");
         private static final Pattern COACH_MOCK_SCORE_PATTERN = Pattern.compile("\"latestMockScore\"\\s*:\\s*(\\d+)");
+        private static final Pattern L2_COACH_MOCK_SCORE_PATTERN = Pattern.compile("latestMockScore\\s*=\\s*(\\d+)");
 
         @Override
         public ChatResponse call(Prompt prompt) {
@@ -1230,7 +1421,10 @@ class GoldenSetEvaluationIT {
                 }
                 return textResponse("{}");
             }
-            if (full.contains(RETRY_MARKER)) {
+            if (isStructuredAuthorPrompt(system)) {
+                return textResponse(buildStructuredAuthorJson(system, full));
+            }
+            if (full.contains(RETRY_MARKER) || full.contains(L2_RETRY_MARKER)) {
                 return textResponse(buildAuthorDelivery(system, full));
             }
             if (system.contains("Allowed targets:")) {
@@ -1287,6 +1481,234 @@ class GoldenSetEvaluationIT {
             }
 
             return textResponse(buildAuthorDelivery(system, full));
+        }
+
+        private static boolean isStructuredAuthorPrompt(String system) {
+            return system.contains("[输出结构 Schema]") || system.contains("请严格只返回一个合法 JSON 对象");
+        }
+
+        private String buildStructuredAuthorJson(String system, String full) {
+            if (system.contains("学员理论练习计划的最终作者")) {
+                return buildStudentStructuredJson(full);
+            }
+            if (system.contains("教练教学计划的最终作者")) {
+                return buildCoachStructuredJson(full);
+            }
+            if (system.contains("驾校运营报告的最终作者")) {
+                return buildSchoolStructuredJson(full);
+            }
+            return buildAdminStructuredJson(full);
+        }
+
+        private String buildStudentStructuredJson(String full) {
+            boolean hasWrongCount = L2_WRONG_COUNT_PATTERN.matcher(full).find()
+                    || QUESTION_COUNT_PATTERN.matcher(full).find();
+            String wrongCount = extractFirstGroup(full, L2_WRONG_COUNT_PATTERN, QUESTION_COUNT_PATTERN, "0");
+            String latestScore = extractFirstGroup(full, L2_LATEST_SCORE_PATTERN, LATEST_SCORE_PATTERN, "0");
+            String chapter = full.contains("安全文明驾驶") ? "安全文明驾驶"
+                    : (full.contains("安全法") && !full.contains("交通标志") ? "安全法" : "交通标志");
+            String qtype = full.contains("多选题") && !full.contains("单选题") ? "多选题" : "单选题";
+            String dailyLine = hasWrongCount
+                    ? "本人本次分析范围内累计错题 %s 题，最近模拟成绩 %s 分，建议每日保持适度复练题量。".formatted(wrongCount, latestScore)
+                    : "本人本次分析范围内最近模拟成绩 %s 分，建议每日保持适度复练题量。".formatted(latestScore);
+            String headline = hasWrongCount
+                    ? "最近模拟成绩 %s 分，累计错题 %s 题，优先复练 %s。".formatted(latestScore, wrongCount, chapter)
+                    : "最近模拟成绩 %s 分，建议优先巩固 %s 考点。".formatted(latestScore, chapter);
+            return """
+                    {
+                      "headline": %s,
+                      "plainActions": [
+                        %s,
+                        %s
+                      ],
+                      "sections": [
+                        {"key": "daily_volume", "title": "每日题量", "markdown": %s},
+                        {"key": "review_frequency", "title": "复习频次", "markdown": "复习频次保持常规节奏，按中等档位持续复练巩固。"},
+                        {"key": "wrong_type_dist", "title": "错题类型分布", "markdown": %s},
+                        {"key": "weak_chapter_dist", "title": "薄弱章节分布", "markdown": %s},
+                        {"key": "targeted_practice", "title": "针对性练习动作", "markdown": %s},
+                        {"key": "daily_advice", "title": "每日练习建议", "markdown": %s},
+                        {"key": "next_actions", "title": "下一步行动", "markdown": %s}
+                      ]
+                    }
+                    """.formatted(
+                    jsonString(headline),
+                    jsonString("核对 " + chapter + " 错题并按错因归类复练"),
+                    jsonString("复练 " + qtype + " 易错题并观察模拟成绩变化"),
+                    jsonString(dailyLine),
+                    jsonString("错题类型以 " + qtype + " 为主，需按错题本记录逐类核对。"),
+                    jsonString("薄弱章节集中在 " + chapter + "，建议优先巩固相关考点。"),
+                    jsonString("动作：围绕 " + chapter + " 与 " + qtype + " 错题进行专项复练。目标：" + chapter + " 错题较多。完成标准：同类型题连续两次做对。"),
+                    jsonString("第一阶段：复练 " + chapter + " 错题，时长档位：常规，完成标准：核对错因并做对。\n"
+                            + "第二阶段：回顾 " + qtype + " 考点，时长档位：常规，完成标准：能说出关键判定规则。\n"
+                            + "第三阶段：完成综合模拟检验，时长档位：加长，完成标准：稳步巩固当前基础。"),
+                    jsonString("1. 核对 " + chapter + " 错题记录，确认错因归类。\n"
+                            + "2. 复练 " + qtype + " 题目，观察错题数量变化并做好记录。\n"
+                            + "3. 记录最近模拟成绩 " + latestScore + " 分的变化趋势，按常规节奏观察巩固。"));
+        }
+
+        private String buildCoachStructuredJson(String full) {
+            String student = extractFirst(full, List.of("学员丙01", "学员丁01", "学员危01", "学员危02", "学员甲01"), "学员甲01");
+            String score = extractFirstGroup(full, L2_COACH_MOCK_SCORE_PATTERN, COACH_MOCK_SCORE_PATTERN, "76");
+            return """
+                    {
+                      "headline": %s,
+                      "plainActions": [
+                        %s
+                      ],
+                      "sections": [
+                        {"key": "teaching_focus", "title": "本期教学重点", "markdown": %s},
+                        {"key": "student_groups", "title": "按优先级排序的学员分组建议", "markdown": %s},
+                        {"key": "training_actions", "title": "每个重点对应的训练动作", "markdown": %s},
+                        {"key": "review_rhythm", "title": "复习节奏", "markdown": "按常规节奏跟进复核，确认每次训练后的掌握情况。"}
+                      ]
+                    }
+                    """.formatted(
+                    jsonString("重点关注 " + student + "，最近模拟分 " + score + " 分。"),
+                    jsonString("复核 " + student + " 最近模拟 " + score + " 分的练习与错题记录"),
+                    jsonString("本次分析范围内重点关注 " + student + " 的理论巩固与实操准备，其最近模拟分 " + score + " 分。"),
+                    jsonString("1. " + student + "（最近模拟分 " + score + " 分）：建议人工复核近期模拟考试与训练记录。"),
+                    jsonString("针对 " + student + " 的薄弱环节，开展理论复练与实操要点核对，保持常规观察记录。"));
+        }
+
+        private String buildSchoolStructuredJson(String full) {
+            String headline;
+            String action;
+            String conclusion;
+            String issues;
+            if (full.contains("教练警甲")) {
+                headline = "全校理论通过率 35.00%，教练警甲名下学员 28 名、评价均分 3.20 分。";
+                action = "复核教练警甲负荷记录与教学反馈记录";
+                conclusion = "本次分析范围内全校理论通过率 35.00%，教练警甲 名下学员 28 名，评价均分 3.20 分，需重点核查。";
+                issues = "- 教练警甲（学员 28 名，评价均分 3.20 分）：证据来源为驾校事实统计记录；建议动作：复核其负荷记录与教学反馈记录。";
+            } else if (full.contains("教练丁甲")) {
+                headline = "教练丁甲名下学员 35 名，当前驾校共有 4 名教练。";
+                action = "复核教练丁甲负荷记录与训练安排";
+                conclusion = "本次分析范围内教练丁甲 名下学员 35 名，当前驾校共有 4 名教练，整体负荷已纳入核查。";
+                issues = "- 教练丁甲（学员 35 名）：证据来源为驾校事实统计记录；建议动作：复核其负荷记录与训练安排。";
+            } else if (full.contains("教练丙甲")) {
+                headline = "教练丙甲名下学员 24 名，待审核报名 20 条。";
+                action = "复核报名台账与教练丙甲训练负荷记录";
+                conclusion = "本次分析范围内教练丙甲 名下学员 24 名，待审核报名 20 条，整体运行已纳入核查。";
+                issues = "- 教练丙甲（待审核报名 20 条）：证据来源为驾校事实统计记录；建议动作：复核报名台账与训练负荷记录。";
+            } else {
+                headline = "当前驾校共有 3 名教练，教练乙甲名下学员 12 名。";
+                action = "复核教练乙甲负荷记录与教学反馈记录";
+                conclusion = "本次分析范围内当前驾校共有 3 名教练，教练乙甲 名下学员 12 名，整体运行已纳入核查。";
+                issues = "- 教练乙甲（共有 3 名教练）：证据来源为驾校事实统计记录；建议动作：复核其负荷记录与教学反馈记录。";
+            }
+            return """
+                    {
+                      "headline": %s,
+                      "plainActions": [%s],
+                      "sections": [
+                        {"key": "operation_conclusion", "title": "运营结论", "markdown": %s},
+                        {"key": "priority_issues", "title": "优先级问题清单", "markdown": %s},
+                        {"key": "data_coverage", "title": "数据覆盖范围", "markdown": "本次分析覆盖当前驾校的负荷、评价与报名聚合事实记录。"}
+                      ]
+                    }
+                    """.formatted(
+                    jsonString(headline), jsonString(action), jsonString(conclusion), jsonString(issues));
+        }
+
+        private String buildAdminStructuredJson(String full) {
+            String headline;
+            String action;
+            String conclusion;
+            String risk;
+            String evidence;
+            String handling;
+            String coverage;
+            String notes;
+            if (full.contains("30.00%")) {
+                headline = "AI 失败总量 12 次，失败率 30.00%，需重点关注稳定性。";
+                action = "人工复核失败运行记录与模型调用链路日志并留档观察";
+                conclusion = "本次分析范围内 AI 失败总量 12 次，失败率 30.00%，需重点关注稳定性。";
+                risk = "AI 失败率 30.00% 属于高优先级核查事项。";
+                evidence = "结论依据平台 AI 治理聚合统计（失败总量 12、失败率 30.00%）。";
+                handling = "需人工复核失败运行记录与模型调用链路日志，确认异常来源并留档观察。";
+                coverage = "本次分析覆盖平台 AI 运行聚合指标与索引状态记录。";
+                notes = "当前 AI 请求状态包含失败记录，编排全程仅使用只读聚合数据。";
+            } else if (full.contains("count=14") || full.contains("\"count\":14")) {
+                headline = "长期未更新报名总数 14 条（阈值 90 天），未绑定教练学员 7 名。";
+                action = "人工核对滞留报名记录与教练绑定台账并留档观察";
+                conclusion = "本次分析范围内长期未更新报名总数 14 条（滞留判定阈值天数 90），未绑定教练学员 7 名。";
+                risk = "长期未更新报名总数 14 条与未绑定教练学员 7 名列为重点复核事项。";
+                evidence = "结论依据平台数据质量聚合统计（滞留阈值 90 天、滞留总数 14、未绑定教练学员 7）。";
+                handling = "需人工核对滞留报名记录与教练绑定台账并留档观察。";
+                coverage = "本次分析覆盖平台驾校、报名及数据质量聚合指标。";
+                notes = "本次编排在服务端聚合边界内完成只读核查。";
+            } else if ((full.contains("count=50") || full.contains("\"count\":50"))
+                    && (full.contains("count=6") || full.contains("\"count\":6"))) {
+                headline = "平台驾校数量 6 家，报名总数 50 条，滞留阈值天数 90 天。";
+                action = "按常规周期复核平台聚合记录与报名台账并留档";
+                conclusion = "本次分析范围内平台驾校数量 6 家，报名总数 50 条，滞留阈值天数 90 天。";
+                risk = "当前平台运营保持常规跟进（驾校数量 6 家，报名总数 50 条）。";
+                evidence = "结论依据平台运营聚合事实记录（驾校数量 6、报名总数 50）。";
+                handling = "建议按常规周期复核平台聚合记录与报名台账并留档。";
+                coverage = "本次分析覆盖平台全部驾校入驻与报名聚合事实。";
+                notes = "本次编排在服务端只读聚合边界内完成核查。";
+            } else if ((full.contains("count=12") || full.contains("\"count\":12"))
+                    && (full.contains("count=9") || full.contains("\"count\":9"))) {
+                headline = "平台驾校数量 12 家，长期未更新报名总数 9 条，滞留阈值 90 天。";
+                action = "按常规周期复核驾校入驻与滞留报名台账并留档";
+                conclusion = "本次分析范围内平台驾校数量 12 家，长期未更新报名总数 9 条，滞留阈值天数 90 天。";
+                risk = "当前平台数据质量与运营保持常规跟进（驾校数量 12 家，滞留报名 9 条）。";
+                evidence = "结论依据平台数据质量聚合事实记录（驾校数量 12、滞留总数 9）。";
+                handling = "建议按常规周期复核驾校入驻与滞留报名台账并留档。";
+                coverage = "本次分析覆盖平台驾校与数据质量聚合事实。";
+                notes = "本次编排在服务端只读聚合边界内完成核查。";
+            } else {
+                headline = "平台驾校 4 家、报名 80 条，AI 请求 50 次、失败率 4.00%。";
+                action = "按常规周期复核平台聚合记录与数据质量指标并留档";
+                conclusion = "本次分析范围内平台驾校数量 4 家，报名总数 80 条，滞留阈值天数 90 天，AI 请求总量 50 次，AI 失败率 4.00%。";
+                risk = "当前平台运营与数据质量保持常规跟进（驾校数量 4 家，报名总数 80 条，AI 失败率 4.00%）。";
+                evidence = "结论依据平台运营聚合事实与 AI 治理聚合记录（请求总量 50 次、失败率 4.00%）。";
+                handling = "建议按常规周期复核平台聚合记录与数据质量指标并留档。";
+                coverage = "本次分析覆盖平台全部驾校入驻、报名及 AI 运行聚合事实。";
+                notes = "本次编排严格遵守只读聚合与脱敏规范，在服务端边界内完成核查。";
+            }
+            return """
+                    {
+                      "headline": %s,
+                      "plainActions": [%s],
+                      "sections": [
+                        {"key": "governance_conclusion", "title": "治理结论", "markdown": %s},
+                        {"key": "risk_levels", "title": "风险分级", "markdown": %s},
+                        {"key": "evidence_sources", "title": "证据来源", "markdown": %s},
+                        {"key": "recommended_handling", "title": "建议处置", "markdown": %s},
+                        {"key": "data_coverage", "title": "数据覆盖范围", "markdown": %s},
+                        {"key": "ai_orchestration_notes", "title": "AI 治理检查中与本次编排自身相关的观察", "markdown": %s}
+                      ]
+                    }
+                    """.formatted(
+                    jsonString(headline), jsonString(action),
+                    jsonString(conclusion), jsonString(risk), jsonString(evidence),
+                    jsonString(handling), jsonString(coverage), jsonString(notes));
+        }
+
+        private static String extractFirstGroup(String text, Pattern primary, Pattern secondary, String fallback) {
+            Matcher m1 = primary.matcher(text);
+            if (m1.find()) {
+                return m1.group(1);
+            }
+            Matcher m2 = secondary.matcher(text);
+            if (m2.find()) {
+                return m2.group(1);
+            }
+            return fallback;
+        }
+
+        private static String jsonString(String value) {
+            if (value == null) {
+                return "\"\"";
+            }
+            String escaped = value
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "");
+            return "\"" + escaped + "\"";
         }
 
         private String buildAuthorDelivery(String system, String full) {
@@ -1615,10 +2037,11 @@ class GoldenSetEvaluationIT {
         }
 
         void complete(long runId, Object result, boolean degraded, String summary,
-                      AgentOrchestration orchestration, List<AgentTrajectoryEvent> trajectory) {
+                      AgentOrchestration orchestration, List<AgentTrajectoryEvent> trajectory,
+                      Long firstFeedbackMs) {
             runningByRunId.put(runId, Boolean.FALSE);
             CapturedRun run = new CapturedRun(
-                    runId, result, degraded, false, summary, "", "", orchestration, trajectory, null);
+                    runId, result, degraded, false, summary, "", "", orchestration, trajectory, firstFeedbackMs);
             completedByRunId.put(runId, run);
             CompletableFuture<CapturedRun> f = futuresByRunId.get(runId);
             if (f != null) {
@@ -1653,6 +2076,98 @@ class GoldenSetEvaluationIT {
         }
     }
 
+    /**
+     * 测试夹具上下文桥接器：在不修改生产 {@link DeterministicFactCollector} 线程池与 Semaphore 并发模型的前提下，
+     * 将调用线程上的合成用例 {@link #CURRENT_WORKER_CASE} 透传给并发执行的离线夹具工具。
+     */
+    private static final class CaseContextPropagatingFactCollector extends DeterministicFactCollector {
+
+        CaseContextPropagatingFactCollector(AiAgentProperties properties, RoleAgentResultAssembler assembler) {
+            super(properties, assembler);
+        }
+
+        @Override
+        public com.jiakao.ydt.agent.graph.l2.DeterministicFactSnapshot.StudentFactsSnapshot collectStudentFacts(
+                StudentAgentScopeResolver.StudentScope scope,
+                DrivingAgentToolContext ctx,
+                DrivingAgentToolRegistry toolRegistry,
+                AgentTrajectoryRecorder recorder,
+                long remainingTimeoutMillis,
+                LocalDateTime factCutoffAt) {
+            GoldenCase captured = CURRENT_WORKER_CASE.get();
+            List<DrivingAgentTool> wrapped = toolRegistry.names().stream()
+                    .map(toolRegistry::require)
+                    .map(delegate -> (DrivingAgentTool) new DrivingAgentTool() {
+                        @Override
+                        public String name() {
+                            return delegate.name();
+                        }
+
+                        @Override
+                        public Object execute(DrivingAgentToolContext context) {
+                            GoldenCase previous = CURRENT_WORKER_CASE.get();
+                            CURRENT_WORKER_CASE.set(captured);
+                            try {
+                                return delegate.execute(context);
+                            } finally {
+                                if (previous == null) {
+                                    CURRENT_WORKER_CASE.remove();
+                                } else {
+                                    CURRENT_WORKER_CASE.set(previous);
+                                }
+                            }
+                        }
+                    })
+                    .toList();
+            return super.collectStudentFacts(
+                    scope, ctx, new DrivingAgentToolRegistry(wrapped), recorder, remainingTimeoutMillis, factCutoffAt);
+        }
+
+        @Override
+        public com.jiakao.ydt.agent.graph.l2.DeterministicFactSnapshot.RoleFactsSnapshot collectRoleFacts(
+                RoleAgentAnalysisType analysisType,
+                AgentScope scope,
+                int periodDays,
+                LocalDateTime factCutoffAt,
+                RoleAgentToolRegistry toolRegistry,
+                AgentTrajectoryRecorder recorder,
+                long remainingTimeoutMillis) {
+            GoldenCase captured = CURRENT_WORKER_CASE.get();
+            List<RoleAgentTool> wrapped = toolRegistry.names().stream()
+                    .map(toolRegistry::require)
+                    .map(delegate -> (RoleAgentTool) new RoleAgentTool() {
+                        @Override
+                        public String name() {
+                            return delegate.name();
+                        }
+
+                        @Override
+                        public RoleAgentType owner() {
+                            return delegate.owner();
+                        }
+
+                        @Override
+                        public RoleAgentFactBundle execute(RoleAgentToolContext context) {
+                            GoldenCase previous = CURRENT_WORKER_CASE.get();
+                            CURRENT_WORKER_CASE.set(captured);
+                            try {
+                                return delegate.execute(context);
+                            } finally {
+                                if (previous == null) {
+                                    CURRENT_WORKER_CASE.remove();
+                                } else {
+                                    CURRENT_WORKER_CASE.set(previous);
+                                }
+                            }
+                        }
+                    })
+                    .toList();
+            return super.collectRoleFacts(
+                    analysisType, scope, periodDays, factCutoffAt,
+                    new RoleAgentToolRegistry(wrapped), recorder, remainingTimeoutMillis);
+        }
+    }
+
     private record FixtureRuntime(
             AgentGraphExecutionService executionService,
             AgentGraphAsyncExecutor asyncExecutor,
@@ -1663,10 +2178,18 @@ class GoldenSetEvaluationIT {
             InMemoryRunStore runStore,
             AiAgentRunService liveRunService,
             BizAiAgentRunMapper liveRunMapper,
-            ConfigurableApplicationContext liveContext) {
+            ConfigurableApplicationContext liveContext,
+            AgentRunEventHub eventHub,
+            DeterministicFactCollector l2Collector) {
 
         void shutdown() {
             asyncExecutor.shutdown();
+            if (l2Collector != null) {
+                l2Collector.shutdown();
+            }
+            if (eventHub != null) {
+                eventHub.shutdown();
+            }
             if (liveContext != null) {
                 liveContext.close();
             }

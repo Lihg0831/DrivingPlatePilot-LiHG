@@ -874,3 +874,149 @@ describe('graph run API wrappers', () => {
     })
   })
 })
+
+describe('useAgentRunSession SSE integration and polling fallback', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.resetAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('connects SSE on async submission, updates plain-language progress, and triggers immediate detail fetch on terminal event', async () => {
+    let emitEvent
+    let capturedSignal
+    const streamPending = deferred()
+    const streamEvents = vi.fn((_runId, { onEvent, signal }) => {
+      emitEvent = onEvent
+      capturedSignal = signal
+      return streamPending.promise
+    })
+
+    api.roleAgentAnalysisAsync.mockResolvedValue({
+      runId: 201,
+      status: 'RUNNING',
+      graphId: 'coach_teaching_graph',
+    })
+    api.aiAgentRun
+      .mockResolvedValueOnce({ id: 201, status: 'RUNNING' })
+      .mockResolvedValueOnce({ id: 201, status: 'SUCCEEDED', result: { advice: '极速完成' } })
+
+    const onHistoryRefresh = vi.fn()
+    const session = useAgentRunSession({
+      agentType: 'COACH_TEACHING',
+      pollMs: 1000,
+      streamEvents,
+      onHistoryRefresh,
+    })
+
+    await session.submitAsync(payload)
+
+    expect(streamEvents).toHaveBeenCalledTimes(1)
+    expect(streamEvents.mock.calls[0][0]).toBe(201)
+    expect(session.sseConnected.value).toBe(true)
+    expect(session.sseFallback.value).toBe(false)
+    expect(api.aiAgentRun).toHaveBeenCalledTimes(1)
+
+    emitEvent({
+      event: 'stage.progress',
+      data: { runId: 201, stage: 'COLLECTING_FACTS', label: '正在整理学员风险记录', seq: 2 },
+    })
+    expect(session.progressStage.value).toBe('ANALYZING')
+    expect(session.progressLabel.value).toBe('正在整理学员风险记录')
+    expect(session.progressEvents.value).toHaveLength(1)
+
+    // Only advance 200ms (well before 1000ms poll timer) and fire SSE terminal event
+    await vi.advanceTimersByTimeAsync(200)
+    expect(api.aiAgentRun).toHaveBeenCalledTimes(1)
+
+    emitEvent({
+      event: 'run.completed',
+      data: { runId: 201, status: 'SUCCEEDED', degraded: false, seq: 5 },
+    })
+    await flushMicrotasks()
+
+    // Detail fetch happened IMMEDIATELY without waiting the remaining 800ms
+    expect(api.aiAgentRun).toHaveBeenCalledTimes(2)
+    expect(session.status.value).toBe('SUCCEEDED')
+    expect(session.result.value).toEqual({ advice: '极速完成' })
+    expect(session.isActive.value).toBe(false)
+    expect(session.pollingTimer.value).toBeNull()
+    expect(session.sseConnected.value).toBe(false)
+    expect(capturedSignal.aborted).toBe(true)
+    expect(onHistoryRefresh).toHaveBeenCalledTimes(1)
+
+    // No extra polling fires after terminal
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(api.aiAgentRun).toHaveBeenCalledTimes(2)
+  })
+
+  it('falls back seamlessly to 1s polling without failing the run when SSE rejects', async () => {
+    const streamEvents = vi.fn().mockRejectedValue(
+      Object.assign(new Error('SSE 不可用'), { httpStatus: 503 }),
+    )
+
+    api.roleAgentAnalysisAsync.mockResolvedValue({
+      runId: 202,
+      status: 'RUNNING',
+      graphId: 'coach_teaching_graph',
+    })
+    api.aiAgentRun
+      .mockResolvedValueOnce({ id: 202, status: 'RUNNING' })
+      .mockResolvedValueOnce({ id: 202, status: 'SUCCEEDED', result: { advice: '轮询兜底成功' } })
+
+    const session = useAgentRunSession({
+      agentType: 'COACH_TEACHING',
+      pollMs: 1000,
+      streamEvents,
+    })
+
+    await session.submitAsync(payload)
+    await flushMicrotasks()
+
+    expect(session.isActive.value).toBe(true)
+    expect(session.status.value).toBe('RUNNING')
+    expect(session.error.value).toBeNull()
+    expect(session.sseConnected.value).toBe(false)
+    expect(session.sseFallback.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(session.status.value).toBe('SUCCEEDED')
+    expect(session.result.value).toEqual({ advice: '轮询兜底成功' })
+    expect(session.isActive.value).toBe(false)
+  })
+
+  it('connects SSE on restore() when adopting a RUNNING run and aborts on stop() / reset()', async () => {
+    let capturedSignal
+    const streamEvents = vi.fn((_runId, { signal }) => {
+      capturedSignal = signal
+      return new Promise(() => {})
+    })
+
+    api.aiRecentAgentRun.mockResolvedValue({ items: [{ id: 203, status: 'RUNNING' }] })
+    api.aiAgentRun.mockResolvedValue({ id: 203, status: 'RUNNING' })
+
+    const session = useAgentRunSession({
+      agentType: 'COACH_TEACHING',
+      streamEvents,
+    })
+
+    await session.restore()
+    expect(streamEvents).toHaveBeenCalledTimes(1)
+    expect(streamEvents.mock.calls[0][0]).toBe(203)
+    expect(session.sseConnected.value).toBe(true)
+    expect(capturedSignal.aborted).toBe(false)
+
+    session.stop()
+    expect(capturedSignal.aborted).toBe(true)
+    expect(session.sseConnected.value).toBe(false)
+
+    session.reset()
+    expect(session.progressStage.value).toBe('IDLE')
+    expect(session.progressLabel.value).toBe('')
+    expect(session.progressEvents.value).toEqual([])
+  })
+})

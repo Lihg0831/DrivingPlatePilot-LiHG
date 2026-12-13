@@ -1,0 +1,289 @@
+<template>
+  <section
+    data-testid="dashboard-risk-bar"
+    class="risk-bar-card"
+    :aria-label="chartAriaLabel"
+  >
+    <header v-if="cleanTitle" class="risk-head">
+      <h4 class="risk-title">{{ cleanTitle }}</h4>
+    </header>
+
+    <template v-if="hasPositiveData">
+      <div
+        data-testid="risk-bar-track"
+        class="risk-track"
+        role="img"
+        :aria-label="chartAriaLabel"
+      >
+        <span
+          v-for="segment in visibleSegments"
+          :key="segment.key"
+          data-testid="risk-bar-segment"
+          class="risk-segment"
+          :class="`risk-segment--${segment.tone}`"
+          :data-tone="segment.tone"
+          :style="{ width: `${segment.visualPct}%` }"
+          :title="segment.tooltip"
+        />
+      </div>
+
+      <ul data-testid="risk-bar-legend" class="risk-legend">
+        <li
+          v-for="item in normalizedItems"
+          :key="item.key"
+          class="risk-legend-item"
+        >
+          <span class="risk-dot" :class="`risk-dot--${item.tone}`" aria-hidden="true" />
+          <span class="risk-legend-label">{{ item.label }}</span>
+          <strong class="risk-legend-count">{{ item.countText }}</strong>
+          <span class="risk-legend-pct">({{ item.percentText }})</span>
+        </li>
+      </ul>
+    </template>
+
+    <p v-else data-testid="risk-bar-empty" class="risk-empty">
+      {{ emptyText }}
+    </p>
+  </section>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+
+const VALID_TONES = new Set(['danger', 'warning', 'good', 'info', 'neutral'])
+const MIN_VISIBLE_SEGMENT_PCT = 4
+
+const props = defineProps({
+  title: {
+    type: String,
+    default: '学员风险分布',
+  },
+  items: {
+    type: Array,
+    default: () => [],
+  },
+  emptyText: {
+    type: String,
+    default: '暂无分布数据',
+  },
+})
+
+function finiteNonNegative(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, value)
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : 0
+  }
+  return 0
+}
+
+function finiteRatioOrNull(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, Math.min(1, value))
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : null
+  }
+  return null
+}
+
+const cleanTitle = computed(() => (typeof props.title === 'string' ? props.title.trim() : ''))
+
+const normalizedItems = computed(() => {
+  if (!Array.isArray(props.items)) return []
+  const valid = props.items
+    .filter((item) => item && typeof item === 'object' && !Array.isArray(item) && typeof item.label === 'string' && item.label.trim())
+    .map((item, index) => {
+      const value = finiteNonNegative(item.value)
+      const explicitRatio = finiteRatioOrNull(item.ratio)
+      const rawTone = String(item.tone || 'neutral').trim().toLowerCase()
+      const tone = VALID_TONES.has(rawTone) ? rawTone : 'neutral'
+      const unit = typeof item.unit === 'string' ? item.unit.trim() : ''
+      return {
+        key: `${item.label.trim()}-${index}`,
+        label: item.label.trim(),
+        value,
+        explicitRatio,
+        tone,
+        unit,
+      }
+    })
+
+  const totalValue = valid.reduce((sum, item) => sum + item.value, 0)
+  const rawList = valid.map((item) => {
+    const ratio = item.explicitRatio !== null
+      ? item.explicitRatio
+      : (totalValue > 0 ? item.value / totalValue : 0)
+    const exactPct = ratio * 100
+    const roundedPct = Math.round(exactPct)
+    return {
+      ...item,
+      ratio,
+      exactPct,
+      countText: `${item.value}${item.unit}`,
+      percentText: `${roundedPct}%`,
+      tooltip: `${item.label}：${item.value}${item.unit}（${roundedPct}%）`,
+    }
+  })
+
+  // Apply minimum visual width floor for non-zero segments, then normalize to 100%
+  const positiveIndices = rawList
+    .map((item, idx) => (item.ratio > 0 ? idx : -1))
+    .filter((idx) => idx >= 0)
+
+  const visualWeights = rawList.map((item) => (
+    item.ratio > 0 ? Math.max(MIN_VISIBLE_SEGMENT_PCT, item.exactPct) : 0
+  ))
+  const totalWeight = visualWeights.reduce((sum, w) => sum + w, 0)
+
+  return rawList.map((item, idx) => ({
+    ...item,
+    visualPct: totalWeight > 0 && positiveIndices.includes(idx)
+      ? Number(((visualWeights[idx] / totalWeight) * 100).toFixed(2))
+      : 0,
+  }))
+})
+
+const visibleSegments = computed(() => normalizedItems.value.filter((item) => item.visualPct > 0))
+const hasPositiveData = computed(() => visibleSegments.value.length > 0)
+
+const chartAriaLabel = computed(() => {
+  const titlePart = cleanTitle.value || '风险分布'
+  if (!hasPositiveData.value) return `${titlePart}：${props.emptyText}`
+  const detail = normalizedItems.value
+    .map((item) => `${item.label} ${item.countText}（${item.percentText}）`)
+    .join('，')
+  return `${titlePart}：${detail}`
+})
+</script>
+
+<style scoped>
+.risk-bar-card {
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 10px;
+  background: var(--el-bg-color, #ffffff);
+}
+
+.risk-head {
+  margin-bottom: 10px;
+}
+
+.risk-title {
+  margin: 0;
+  color: var(--el-text-color-primary, #172033);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.risk-track {
+  display: flex;
+  width: 100%;
+  height: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--el-fill-color-light, #eef2f6);
+}
+
+.risk-segment {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.risk-segment + .risk-segment {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.85);
+}
+
+.risk-segment--danger {
+  background: var(--el-color-danger, #dc2626);
+}
+
+.risk-segment--warning {
+  background: var(--el-color-warning, #e6a23c);
+}
+
+.risk-segment--good {
+  background: var(--el-color-success, #16a34a);
+}
+
+.risk-segment--info {
+  background: var(--el-color-primary, #2563eb);
+}
+
+.risk-segment--neutral {
+  background: var(--el-color-info, #94a3b8);
+}
+
+.risk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.risk-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.risk-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.risk-dot--danger {
+  background: var(--el-color-danger, #dc2626);
+}
+
+.risk-dot--warning {
+  background: var(--el-color-warning, #e6a23c);
+}
+
+.risk-dot--good {
+  background: var(--el-color-success, #16a34a);
+}
+
+.risk-dot--info {
+  background: var(--el-color-primary, #2563eb);
+}
+
+.risk-dot--neutral {
+  background: var(--el-color-info, #94a3b8);
+}
+
+.risk-legend-label {
+  color: var(--el-text-color-regular, #475569);
+}
+
+.risk-legend-count {
+  color: var(--el-text-color-primary, #172033);
+  font-weight: 600;
+}
+
+.risk-legend-pct {
+  color: var(--el-text-color-secondary, #64748b);
+  font-size: 12px;
+}
+
+.risk-empty {
+  margin: 0;
+  color: var(--el-text-color-secondary, #64748b);
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .risk-bar-card {
+    padding: 12px 14px;
+  }
+
+  .risk-legend {
+    gap: 8px 12px;
+  }
+}
+</style>

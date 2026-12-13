@@ -1,0 +1,1013 @@
+package com.jiakao.ydt.agent.graph.l2;
+
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardAssembler;
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
+import com.jiakao.ydt.agent.graph.config.AgentGraphDefinition;
+import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
+import com.jiakao.ydt.agent.graph.model.AgentGraphResult;
+import com.jiakao.ydt.agent.graph.model.AgentGraphRunContext;
+import com.jiakao.ydt.agent.graph.model.AgentModelCallScope;
+import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
+import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
+import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
+import com.jiakao.ydt.agent.graph.prompt.StablePrefixPromptBuilder;
+import com.jiakao.ydt.agent.graph.runtime.AgentCompatibilityFormatter;
+import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
+import com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail;
+import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
+import com.jiakao.ydt.agent.graph.runtime.AgentProviderFailureException;
+import com.jiakao.ydt.agent.graph.runtime.DeadlineExceededException;
+import com.jiakao.ydt.agent.graph.runtime.GuardrailTripException;
+import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
+import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.model.DrivingAgentResponse;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
+import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
+import com.jiakao.ydt.agent.role.facts.RoleAgentFactCollector;
+import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
+import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisResponse;
+import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
+import com.jiakao.ydt.agent.role.model.RoleAgentType;
+import com.jiakao.ydt.agent.role.scope.AgentScope;
+import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
+import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeTemplates;
+import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeVerifier;
+import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
+import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
+import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
+import com.jiakao.ydt.agent.sse.AgentRunEventHub;
+import com.jiakao.ydt.agent.sse.AgentRunSseEvent;
+import com.jiakao.ydt.agent.tool.DrivingAgentTool;
+import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
+import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
+import com.jiakao.ydt.agent.tool.DrivingKnowledgeTool;
+import com.jiakao.ydt.agent.tool.MockExamStatsTool;
+import com.jiakao.ydt.agent.tool.StudentProfileTool;
+import com.jiakao.ydt.agent.tool.WrongBookTool;
+import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.rag.service.RagContextAssembler;
+import com.jiakao.ydt.rag.service.RagSearchService;
+import com.jiakao.ydt.security.SecurityUser;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * SPEC-04 FR-04-01 / FR-04-06 / FR-04-10 / T4-4 / T4-5：L2 确定性取证极速编排流水线。
+ *
+ * <p>执行拓扑：</p>
+ * <pre>
+ * deterministic_facts (Java 有界并发 ≤ 2, 0 LLM, &lt;500ms)
+ *   -&gt; empty_short_circuit (NO_DATA -&gt; 0 LLM)
+ *   -&gt; conditional_rag (0–1 调用)
+ *   -&gt; tool_result_distillation (ToolResultProjector)
+ *   -&gt; stable_prefix_prompt (StablePrefixPromptBuilder)
+ *   -&gt; single_structured_author (1 次 LLM, 违规最多重试 1 次, 双失败优雅降级非空中文报告)
+ *   -&gt; deterministic_dashboard (BusinessDashboardAssembler, 数值 100% 来源于服务端事实)
+ * </pre>
+ */
+@Slf4j
+@Component
+public class L2GraphExecutionPipeline {
+
+    private static final String LEGACY_NO_JSON_LINE = "不要输出 JSON，直接用 Markdown 输出。";
+    private static final List<String> FACT_NAME_PREFIXES =
+            List.of("学员", "教练", "老师", "家长", "校长", "驾校");
+
+    private final AiAgentProperties properties;
+    private final DeterministicFactCollector deterministicFactCollector;
+    private final ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode;
+    private final ToolResultProjector toolResultProjector;
+    private final StructuredAuthorRenderer structuredAuthorRenderer;
+    private final BusinessDashboardAssembler businessDashboardAssembler;
+    private final RoleAgentResultAssembler roleResultAssembler;
+    private final RagContextAssembler ragContextAssembler;
+    private final RagSearchService ragSearchService;
+    private final RoleAgentNarrativeVerifier verifier;
+    private final RoleAgentNarrativeTemplates templates;
+    private final AgentRunEventHub eventHub;
+    private final StablePrefixPromptBuilder promptBuilder = new StablePrefixPromptBuilder();
+
+    @Autowired
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            ObjectProvider<RagSearchService> ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            ObjectProvider<AgentRunEventHub> eventHub) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler,
+                ragSearchService == null ? null : ragSearchService.getIfAvailable(),
+                verifier, templates,
+                eventHub == null ? null : eventHub.getIfAvailable());
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            ObjectProvider<RagSearchService> ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler,
+                ragSearchService == null ? null : ragSearchService.getIfAvailable(),
+                verifier, templates, null);
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            RagSearchService ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates, null);
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            RagSearchService ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            AgentRunEventHub eventHub) {
+        this.properties = Objects.requireNonNull(properties, "properties");
+        this.deterministicFactCollector = Objects.requireNonNull(deterministicFactCollector, "deterministicFactCollector");
+        this.conditionalKnowledgeSearchNode = Objects.requireNonNull(conditionalKnowledgeSearchNode, "conditionalKnowledgeSearchNode");
+        this.toolResultProjector = Objects.requireNonNull(toolResultProjector, "toolResultProjector");
+        this.structuredAuthorRenderer = Objects.requireNonNull(structuredAuthorRenderer, "structuredAuthorRenderer");
+        this.businessDashboardAssembler = Objects.requireNonNull(businessDashboardAssembler, "businessDashboardAssembler");
+        this.roleResultAssembler = Objects.requireNonNull(roleResultAssembler, "roleResultAssembler");
+        this.ragContextAssembler = Objects.requireNonNull(ragContextAssembler, "ragContextAssembler");
+        this.ragSearchService = ragSearchService;
+        this.verifier = verifier == null ? new RoleAgentNarrativeVerifier() : verifier;
+        this.templates = templates == null ? new RoleAgentNarrativeTemplates() : templates;
+        this.eventHub = eventHub;
+    }
+
+    public record L2Outcome(
+            AgentGraphResult graphResult,
+            AgentGraphResultAssembler.Assembly assembly,
+            RoleAgentFactBundle facts,
+            DrivingAgentResponse studentResponse,
+            RoleAgentAnalysisResponse roleResponse,
+            String degradedReasonCode) {
+    }
+
+    // ------------------------------------------------------------------
+    // STUDENT L2 pipeline
+    // ------------------------------------------------------------------
+
+    public L2Outcome executeStudent(
+            long runId,
+            SecurityUser user,
+            AgentGraphRequest request,
+            StudentAgentScopeResolver.StudentScope studentScope,
+            AgentGraphDefinition definition,
+            DrivingAgentToolRegistry drivingTools,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos,
+            LocalDateTime factCutoffAt,
+            String contractVersion,
+            List<String> sharedWritingContract) {
+        int subject = request.subject() == null ? 1 : request.subject();
+        int periodDays = request.periodDays() == null
+                ? AgentGraphExecutionService.DEFAULT_PERIOD_DAYS : request.periodDays();
+        int topK = request.topK() == null ? AgentGraphExecutionService.DEFAULT_TOP_K : request.topK();
+        String goal = (request.input() == null || request.input().isBlank())
+                ? (request.goal() == null ? "" : request.goal()) : request.input();
+
+        DrivingAgentToolContext toolCtx = new DrivingAgentToolContext(
+                user, new DrivingAgentRequest(subject, periodDays, goal, topK), Map.of());
+
+        publishStage(runId, "STUDENT", definition.graphId(),
+                AgentRunSseEvent.STAGE_COLLECTING_FACTS, "deterministic_facts", null);
+        Duration remainingBeforeFacts = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        DeterministicFactSnapshot.StudentFactsSnapshot snapshot = deterministicFactCollector.collectStudentFacts(
+                studentScope, toolCtx, drivingTools, recorder, remainingBeforeFacts.toMillis(), factCutoffAt);
+
+        RoleAgentFactBundle factBundle = buildStudentFactBundle(user, subject, snapshot);
+        AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
+
+        // Empty-facts short-circuit: 0 LLM calls
+        if (snapshot.empty()) {
+            String noDataMarkdown = buildStudentNoDataMarkdown(subject);
+            BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
+                    snapshot, subject, "", List.of());
+            AgentOrchestration orch = new AgentOrchestration(
+                    definition.graphId(), "STUDENT", 0, 0, 0L, 0L, 0L,
+                    finalAuthor.name(), "", snapshot.degraded(),
+                    snapshot.degraded() ? DeterministicFactCollector.PARTIAL_FACTS_CAVEAT : "");
+            AgentGraphResult graphResult = new AgentGraphResult(
+                    definition.graphId(),
+                    snapshot.degraded() ? AgentGraphResult.STATUS_DEGRADED : AgentGraphResult.STATUS_COMPLETED,
+                    noDataMarkdown, orch, recorder.events());
+            AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                    graphResult, AgentCompatibilityFormatter.Narrative.empty(), false, "");
+
+            DrivingAgentResponse response = new DrivingAgentResponse(
+                    subject,
+                    dashboard.statusBadge().headline(),
+                    snapshot.degraded(),
+                    true,
+                    snapshot.examStats(),
+                    snapshot.wrongBook(),
+                    List.of(),
+                    snapshot.steps(),
+                    0,
+                    ConditionalKnowledgeSearchNode.STATUS_SKIPPED_NOT_NEEDED);
+            response.attachDelivery(noDataMarkdown, dashboard.statusBadge().headline(), snapshot.degraded())
+                    .attachRunId(runId)
+                    .attachOrchestration(orch)
+                    .attachDashboard(dashboard);
+            return new L2Outcome(graphResult, assembly, factBundle, response, null,
+                    snapshot.degraded() ? "PARTIAL_FACTS" : null);
+        }
+
+        // Conditional RAG (0-1 call)
+        DrivingAgentTool knowledgeTool = drivingTools.names().contains(DrivingKnowledgeTool.NAME)
+                ? drivingTools.require(DrivingKnowledgeTool.NAME) : null;
+        if (!conditionalKnowledgeSearchNode.deriveStudentQuery(snapshot, goal).isBlank()) {
+            publishStage(runId, "STUDENT", definition.graphId(),
+                    AgentRunSseEvent.STAGE_KNOWLEDGE_SEARCH, DrivingKnowledgeTool.NAME, null);
+        }
+        ConditionalKnowledgeSearchNode.Result ragResult = conditionalKnowledgeSearchNode.evaluateForStudentTool(
+                user, subject, periodDays, topK, goal, snapshot, knowledgeTool, ragContextAssembler, recorder);
+        RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence = ragResult.snippets().isEmpty()
+                ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
+                : new RoleAgentNarrativeVerifier.KnowledgeEvidence(ragResult.snippets());
+
+        // Distillation (respecting toolDistillationEnabled)
+        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectStudentFacts(snapshot, ragResult);
+
+        // Author call (1-2 LLM calls max)
+        AuthorOutcome authorOutcome = invokeAuthor(
+                runId, definition, finalAuthor, "STUDENT",
+                goal, "本次分析范围内", factCutoffAt, "仅限当前登录学员本人的只读练习与错题数据",
+                distilled, ragResult, factBundle, knowledgeEvidence, periodDays,
+                contractVersion, sharedWritingContract,
+                () -> buildStudentFallbackMarkdown(subject, snapshot),
+                runModel, recorder, deadlineNanos);
+
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
+                snapshot, subject, authorOutcome.headline(), authorOutcome.plainActions());
+
+        boolean anyDegraded = snapshot.degraded() || ragResult.degraded() || authorOutcome.degraded();
+        String advice = !authorOutcome.headline().isBlank()
+                ? authorOutcome.headline() : dashboard.statusBadge().headline();
+
+        DrivingAgentResponse response = new DrivingAgentResponse(
+                subject,
+                advice,
+                anyDegraded,
+                !snapshot.examStats().hasHistory(),
+                snapshot.examStats(),
+                snapshot.wrongBook(),
+                ragResult.sources(),
+                snapshot.steps(),
+                1,
+                ragResult.knowledgeStatus());
+        response.attachDelivery(authorOutcome.delivery(), advice, anyDegraded)
+                .attachRunId(runId)
+                .attachOrchestration(authorOutcome.graphResult().orchestration())
+                .attachDashboard(dashboard);
+
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), ragResult.degraded());
+        return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), factBundle,
+                response, null, reasonCode);
+    }
+
+    // ------------------------------------------------------------------
+    // ROLE (COACH / SCHOOL / ADMIN) L2 pipeline
+    // ------------------------------------------------------------------
+
+    public L2Outcome executeRole(
+            long runId,
+            AgentScope roleScope,
+            RoleAgentAnalysisType analysisType,
+            AgentGraphRequest request,
+            AgentGraphDefinition definition,
+            RoleAgentToolRegistry roleToolRegistry,
+            RoleAgentFactCollector fallbackFactCollector,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos,
+            LocalDateTime factCutoffAt,
+            String contractVersion,
+            List<String> sharedWritingContract) {
+        int periodDays = request.periodDays() == null
+                ? AgentGraphExecutionService.DEFAULT_PERIOD_DAYS : request.periodDays();
+        String roleCode = definition.roleCode();
+        String focus = request.input() == null ? "" : request.input();
+
+        publishStage(runId, roleCode, definition.graphId(),
+                AgentRunSseEvent.STAGE_COLLECTING_FACTS, "deterministic_facts", null);
+        Duration remainingBeforeFacts = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        DeterministicFactSnapshot.RoleFactsSnapshot snapshot = roleToolRegistry != null
+                ? deterministicFactCollector.collectRoleFacts(
+                        analysisType, roleScope, periodDays, factCutoffAt, roleToolRegistry,
+                        recorder, remainingBeforeFacts.toMillis())
+                : deterministicFactCollector.collectRoleFacts(
+                        analysisType, roleScope, periodDays, factCutoffAt, fallbackFactCollector,
+                        recorder, remainingBeforeFacts.toMillis());
+
+        RoleAgentFactBundle bundle = snapshot.bundle();
+        AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
+        boolean noUsableFacts = roleScope.agentType() == RoleAgentType.ADMIN_GOVERNANCE
+                ? bundle.aggregates().isEmpty()
+                : bundle.isEmpty();
+
+        // Empty-facts short-circuit: 0 LLM calls
+        if (noUsableFacts) {
+            RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                    runId, roleScope, analysisType, bundle, snapshot.steps());
+            BusinessDashboardView dashboard = businessDashboardAssembler.assembleRole(
+                    roleScope.agentType(), analysisType, bundle, baseline, "", List.of());
+            RoleAgentAnalysisResponse response = baseline.withDashboard(dashboard);
+            AgentOrchestration orch = new AgentOrchestration(
+                    definition.graphId(), roleCode, 0, 0, 0L, 0L, 0L,
+                    "", "", response.degraded(), "");
+            return new L2Outcome(null, null, bundle, null, response,
+                    response.degraded() ? "PARTIAL_FACTS" : null);
+        }
+
+        // Conditional RAG (0-1 call; SCHOOL & ADMIN always skip)
+        if (analysisType.roleAgentType() == RoleAgentType.COACH_TEACHING
+                && (analysisType.usesKnowledge() || ConditionalKnowledgeSearchNode.containsDrivingKnowledgeKeyword(focus))) {
+            publishStage(runId, roleCode, definition.graphId(),
+                    AgentRunSseEvent.STAGE_KNOWLEDGE_SEARCH, DrivingKnowledgeTool.NAME, null);
+        }
+        ConditionalKnowledgeSearchNode.Result ragResult = conditionalKnowledgeSearchNode.evaluateForRole(
+                analysisType, focus, bundle, AgentGraphExecutionService.DEFAULT_TOP_K,
+                ragSearchService, ragContextAssembler, recorder);
+        RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence = ragResult.snippets().isEmpty()
+                ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
+                : new RoleAgentNarrativeVerifier.KnowledgeEvidence(ragResult.snippets());
+
+        // Distillation
+        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectRoleFacts(roleCode, bundle, ragResult);
+
+        // Author call (1-2 LLM calls max)
+        AuthorOutcome authorOutcome = invokeAuthor(
+                runId, definition, finalAuthor, roleCode,
+                focus, "本次分析范围内", factCutoffAt, roleScope.scopeLabel(),
+                distilled, ragResult, bundle, knowledgeEvidence, periodDays,
+                contractVersion, sharedWritingContract,
+                () -> buildRoleFallbackMarkdown(definition.graphId(), analysisType, bundle),
+                runModel, recorder, deadlineNanos);
+
+        RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                runId, roleScope, analysisType, bundle, snapshot.steps());
+        boolean anyDegraded = snapshot.degraded() || authorOutcome.degraded();
+
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleRole(
+                roleScope.agentType(), analysisType, bundle, baseline,
+                authorOutcome.headline(), authorOutcome.plainActions());
+
+        String summary = !authorOutcome.headline().isBlank() ? authorOutcome.headline() : baseline.summary();
+        String resultState = anyDegraded && "ANALYZED".equals(baseline.resultState())
+                ? "PARTIAL" : baseline.resultState();
+        List<String> caveats = mergeCaveats(baseline.dataCaveats(), snapshot.degraded());
+
+        RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
+                baseline.runId(),
+                baseline.agentType(),
+                baseline.analysisType(),
+                resultState,
+                baseline.degraded() || anyDegraded,
+                baseline.scopeLabel(),
+                baseline.generatedAt(),
+                summary,
+                baseline.priorities(),
+                baseline.recommendations(),
+                null,
+                caveats,
+                ragResult.sources().isEmpty() ? baseline.sources() : ragResult.sources(),
+                baseline.steps(),
+                baseline.situation(),
+                baseline.facts(),
+                baseline.coverage(),
+                baseline.warnings(),
+                authorOutcome.delivery(),
+                authorOutcome.graphResult().orchestration(),
+                dashboard);
+
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), false);
+        return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), bundle,
+                null, response, reasonCode);
+    }
+
+    // ------------------------------------------------------------------
+    // Core single-author execution + 1-retry + graceful degradation
+    // ------------------------------------------------------------------
+
+    private AuthorOutcome invokeAuthor(
+            long runId,
+            AgentGraphDefinition definition,
+            AgentGraphDefinition.Expert finalAuthor,
+            String roleCode,
+            String focusOrGoal,
+            String periodDescription,
+            LocalDateTime factCutoffAt,
+            String scopeNote,
+            ToolResultProjector.DistilledFacts distilled,
+            ConditionalKnowledgeSearchNode.Result ragResult,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            int periodDays,
+            String contractVersion,
+            List<String> sharedWritingContract,
+            java.util.function.Supplier<String> fallbackMarkdownSupplier,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos) {
+        Duration remaining = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        recorder.useRunContext(AgentGraphRunContext.of(remaining));
+        recorder.beginTurn(1);
+        recorder.useOutputKey(finalAuthor.outputKey());
+
+        AgentGraphGuardrail guardrail = AgentGraphGuardrail.of(definition, recorder);
+        AgentModelCallScope authorScope = new AgentModelCallScope(
+                definition.graphId(), roleCode, finalAuthor.name(),
+                AgentTrajectoryEvent.MODEL, recorder, guardrail);
+
+        boolean structuredMode = isStructuredAuthorEnabled()
+                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+
+        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildAuthorPrompt(
+                definition.graphId(), finalAuthor, structuredMode,
+                contractVersion, sharedWritingContract,
+                focusOrGoal, periodDescription, factCutoffAt, scopeNote,
+                distilled, ragResult);
+
+        String rawDraft = "";
+        String failureKind = "";
+        String failureReason = "";
+
+        AgentTrajectoryRecorder.SpanHandle authorSpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_FINAL_AUTHOR, finalAuthor.name(), "",
+                structuredMode ? "L2 结构化作者合成" : "L2 作者合成");
+        publishAuthorStarted(runId, roleCode, definition.graphId(), finalAuthor.name());
+        String authorSpanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        String authorSpanErr = "";
+        try {
+            ChatResponse firstResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+            recorder.markFirstFeedbackIfUnset();
+            rawDraft = extractText(firstResp);
+        } catch (RuntimeException ex) {
+            authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+            authorSpanErr = DegradedReasonCodeMapper.classifySpanError(ex);
+            failureKind = classifyExceptionKind(ex);
+            failureReason = classifyExceptionReason(ex);
+            log.warn("l2_author_first_call_failed graphId={} errorType={}",
+                    definition.graphId(), ex.getClass().getSimpleName());
+        } finally {
+            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 作者首次合成");
+        }
+
+        boolean retried = false;
+        StructuredAuthorRenderer.RenderResult renderResult = null;
+        String violation = "";
+
+        if (failureKind.isEmpty()) {
+            publishStage(runId, roleCode, definition.graphId(),
+                    AgentRunSseEvent.STAGE_VERIFYING, finalAuthor.name(), null);
+            AgentTrajectoryRecorder.SpanHandle verifySpan = recorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor.name(), "", "L2 事实门禁与渲染校验");
+            try {
+                renderResult = verifyOutput(structuredMode, definition.graphId(), rawDraft,
+                        factBundle, knowledgeEvidence, periodDays);
+                if (!renderResult.valid()) {
+                    violation = renderResult.violationReason();
+                    retried = true;
+                    String retryRaw = retryAuthorOnce(
+                            runModel, authorScope, stablePrompt, violation, rawDraft,
+                            factBundle, knowledgeEvidence, structuredMode);
+                    if (!retryRaw.isBlank()) {
+                        StructuredAuthorRenderer.RenderResult retryResult = verifyOutput(
+                                structuredMode, definition.graphId(), retryRaw,
+                                factBundle, knowledgeEvidence, periodDays);
+                        if (retryResult.valid()) {
+                            renderResult = retryResult;
+                            violation = "";
+                        } else {
+                            violation = retryResult.violationReason();
+                        }
+                    }
+                }
+                recorder.endSpan(verifySpan,
+                        violation.isEmpty() ? AgentTrajectoryEvent.SPAN_SUCCEEDED : AgentTrajectoryEvent.SPAN_FAILED,
+                        violation.isEmpty() ? "" : "VALIDATION",
+                        violation.isEmpty() ? "L2 校验通过" : "L2 校验未通过，触发降级");
+            } catch (RuntimeException ex) {
+                recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_FAILED,
+                        DegradedReasonCodeMapper.classifySpanError(ex), "L2 校验异常");
+                failureKind = classifyExceptionKind(ex);
+                failureReason = classifyExceptionReason(ex);
+            }
+        }
+
+        boolean degraded = !failureKind.isEmpty() || renderResult == null || !renderResult.valid();
+        String finalDelivery;
+        String headline = "";
+        List<String> plainActions = List.of();
+        String guardrailTripped = "";
+        String degradedReason = "";
+        String factConstraint = "";
+
+        if (!degraded) {
+            finalDelivery = renderResult.markdown();
+            headline = renderResult.headline();
+            plainActions = renderResult.plainActions();
+            AgentModelCallScope finalizeScope = new AgentModelCallScope(
+                    definition.graphId(), roleCode, finalAuthor.name(),
+                    AgentTrajectoryEvent.FINALIZE, recorder, guardrail);
+            runModel.recordFinalize(finalizeScope, finalDelivery);
+        } else {
+            if (!failureKind.isEmpty()) {
+                guardrailTripped = failureKind;
+                degradedReason = failureReason;
+            } else {
+                guardrailTripped = AgentGraphResultAssembler.DELIVERY_FACT_CONSTRAINT;
+                factConstraint = violation.isBlank() ? "结构化交付物校验未通过" : violation;
+                degradedReason = templates.deliveryFactConstraintFallback(factConstraint);
+            }
+            String fallbackBody = fallbackMarkdownSupplier.get();
+            finalDelivery = AgentGraphResult.DEGRADE_LABEL + degradedReason + "\n\n" + fallbackBody;
+            recorder.recordDegraded(
+                    AgentTrajectoryEvent.FINALIZE, finalAuthor.name(), runModel.getModelName(),
+                    "", finalDelivery, guardrailTripped);
+        }
+
+        long promptTokens = recorder.providerPromptTokens();
+        long completionTokens = recorder.providerCompletionTokens();
+        long totalTokens = promptTokens + completionTokens + recorder.estimatedTokens();
+
+        AgentOrchestration orchestration = new AgentOrchestration(
+                definition.graphId(),
+                roleCode,
+                1,
+                recorder.llmCallCount(),
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                finalAuthor.name(),
+                guardrailTripped,
+                degraded,
+                degradedReason);
+
+        AgentGraphResult graphResult = new AgentGraphResult(
+                definition.graphId(),
+                degraded ? AgentGraphResult.STATUS_DEGRADED : AgentGraphResult.STATUS_COMPLETED,
+                finalDelivery,
+                orchestration,
+                recorder.events());
+
+        AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                graphResult, AgentCompatibilityFormatter.Narrative.empty(), retried, factConstraint);
+
+        return new AuthorOutcome(
+                graphResult, assembly, finalDelivery, headline, plainActions,
+                degraded, guardrailTripped, degradedReason);
+    }
+
+    private StructuredAuthorRenderer.RenderResult verifyOutput(
+            boolean structuredMode,
+            String graphId,
+            String rawOutput,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            int periodDays) {
+        if (structuredMode) {
+            return structuredAuthorRenderer.renderAndVerify(
+                    graphId, rawOutput, factBundle, knowledgeEvidence, periodDays);
+        }
+        // Direct Markdown rollback mode (§16.2)
+        if (rawOutput == null || rawOutput.isBlank()) {
+            return StructuredAuthorRenderer.RenderResult.failed("交付物为空");
+        }
+        String cleaned = AgentGraphResultAssembler.normalizeDeliveryStructure(
+                RoleAgentSensitiveDataPolicy.readableTableNames(
+                        RoleAgentSensitiveDataPolicy.redactModelText(rawOutput)));
+        String violation = verifier.deliveryViolation(cleaned, factBundle, knowledgeEvidence, periodDays);
+        if (!violation.isEmpty()) {
+            return StructuredAuthorRenderer.RenderResult.failed(violation);
+        }
+        if (AgentGraphResultAssembler.isFencedBareList(cleaned)) {
+            return StructuredAuthorRenderer.RenderResult.failed("交付物不是完整报告");
+        }
+        if (StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && !AgentGraphResultAssembler.isCompleteReport(cleaned)) {
+            return StructuredAuthorRenderer.RenderResult.failed("学员交付物未写完整");
+        }
+        return StructuredAuthorRenderer.RenderResult.ok(cleaned, "", List.of());
+    }
+
+    private String retryAuthorOnce(
+            TracedChatModel runModel,
+            AgentModelCallScope scope,
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt,
+            String violation,
+            String previousRaw,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            boolean structuredMode) {
+        try {
+            String factDigest = AgentGraphResultAssembler.factDigestBlock(
+                    verifier.deliveryVocabulary(factBundle, knowledgeEvidence));
+            StringBuilder retryUser = new StringBuilder();
+            retryUser.append("上一版输出未通过服务端校验：").append(violation).append('\n');
+            if (structuredMode) {
+                retryUser.append("请严格修正并仅输出合法的完整 JSON 对象，包含全部必需 sections 且不得自创章节，")
+                        .append("所有数字逐字照抄服务端事实并保持键值成对匹配，仅使用只读动作。\n");
+            } else {
+                retryUser.append("请严格修正并输出完整 Markdown 报告，所有数字逐字照抄服务端事实，仅使用只读动作。\n");
+            }
+            if (!factDigest.isBlank()) {
+                retryUser.append('\n').append(factDigest).append('\n');
+            }
+            if (previousRaw != null && !previousRaw.isBlank()) {
+                String bounded = previousRaw.length() > 3000 ? previousRaw.substring(0, 3000) : previousRaw;
+                retryUser.append("\n上一版输出供修订参考：\n").append(bounded);
+            }
+
+            List<Message> messages = List.of(
+                    new SystemMessage(stablePrompt.staticSystemPrefix()),
+                    new UserMessage(stablePrompt.dynamicUserSuffix()),
+                    new UserMessage(retryUser.toString()));
+            ChatResponse retryResp = runModel.call(new Prompt(messages), scope);
+            return extractText(retryResp);
+        } catch (RuntimeException ex) {
+            log.warn("l2_author_retry_failed errorType={}", ex.getClass().getSimpleName());
+            return "";
+        }
+    }
+
+    private StablePrefixPromptBuilder.StablePrefixPrompt buildAuthorPrompt(
+            String graphId,
+            AgentGraphDefinition.Expert finalAuthor,
+            boolean structuredMode,
+            String contractVersion,
+            List<String> sharedWritingContract,
+            String focusOrGoal,
+            String periodDescription,
+            LocalDateTime factCutoffAt,
+            String scopeNote,
+            ToolResultProjector.DistilledFacts distilled,
+            ConditionalKnowledgeSearchNode.Result ragResult) {
+        String roleDef = finalAuthor.systemPrompt() == null ? "" : finalAuthor.systemPrompt();
+        List<String> effectiveContract = sharedWritingContract == null ? List.of() : sharedWritingContract;
+        if (structuredMode) {
+            roleDef = roleDef.replace(LEGACY_NO_JSON_LINE, "");
+            effectiveContract = effectiveContract.stream()
+                    .filter(line -> line != null && !line.contains("不要输出 JSON"))
+                    .toList();
+        }
+        String jsonSchema = structuredMode ? StructuredAuthorContract.jsonSchemaInstruction(graphId) : "";
+
+        Map<String, Object> factsMap = new LinkedHashMap<>();
+        factsMap.put("distilledFacts", distilled.promptText());
+
+        String ragText = ragResult == null || !ragResult.triggered() || ragResult.snippets().isEmpty()
+                ? ""
+                : String.join("\n", ragResult.snippets());
+        String alertNote = distilled.caveats().isEmpty() ? "" : String.join("；", distilled.caveats());
+
+        return promptBuilder.build(new StablePrefixPromptBuilder.BuildRequest(
+                contractVersion,
+                roleDef,
+                effectiveContract,
+                jsonSchema,
+                focusOrGoal,
+                periodDescription,
+                factCutoffAt == null ? "" : factCutoffAt.toString(),
+                scopeNote,
+                factsMap,
+                ragText,
+                alertNote));
+    }
+
+    // ------------------------------------------------------------------
+    // Student fact bundle & deterministic fallbacks
+    // ------------------------------------------------------------------
+
+    private RoleAgentFactBundle buildStudentFactBundle(
+            SecurityUser user,
+            int subject,
+            DeterministicFactSnapshot.StudentFactsSnapshot snapshot) {
+        MockExamStatsTool.Stats stats = snapshot.examStats();
+        WrongBookTool.Result wrongBook = snapshot.wrongBook();
+        StudentProfileTool.Result profile = snapshot.profile();
+        LocalDateTime asOf = snapshot.factCutoffAt();
+
+        List<RoleAgentFactRows.TheoryPracticeRow> theoryRows = new ArrayList<>();
+        theoryRows.add(studentTheoryRow(user, subject, stats, wrongBook,
+                AgentGraphExecutionService.STUDENT_FACT_DISPLAY_NAME, asOf));
+        String learnerName = learnerFactDisplayName(profile == null ? "" : profile.displayName());
+        if (!learnerName.isEmpty() && !learnerName.equalsIgnoreCase(AgentGraphExecutionService.STUDENT_FACT_DISPLAY_NAME)) {
+            theoryRows.add(studentTheoryRow(user, subject, stats, wrongBook, learnerName, asOf));
+        }
+
+        List<RoleAgentFactRows.AggregateRow> aggregates = new ArrayList<>();
+        if (wrongBook != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "wrong_book_question_count", "SUBJECT", wrongBook.questionCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "wrong_book_wrong_times", "SUBJECT", wrongBook.totalWrongTimes(), asOf));
+            wrongBook.typeCounts().forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    aggregates.add(new RoleAgentFactRows.AggregateRow("wrong_book_type_count", k, v, asOf));
+                }
+            });
+            wrongBook.chapterCounts().forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    aggregates.add(new RoleAgentFactRows.AggregateRow("wrong_book_chapter_count", k, v, asOf));
+                }
+            });
+        }
+
+        return new RoleAgentFactBundle(
+                RoleAgentAnalysisType.STUDENT_RISK_REVIEW,
+                List.of(), List.of(), aggregates, theoryRows, List.of(), snapshot.caveats(), asOf);
+    }
+
+    private static RoleAgentFactRows.TheoryPracticeRow studentTheoryRow(
+            SecurityUser user, int subject, MockExamStatsTool.Stats stats,
+            WrongBookTool.Result wrongBook, String displayName, LocalDateTime now) {
+        List<Integer> breakdown = new ArrayList<>();
+        if (wrongBook != null) {
+            wrongBook.typeCounts().values().stream().filter(Objects::nonNull).forEach(breakdown::add);
+            wrongBook.chapterCounts().values().stream().filter(Objects::nonNull).forEach(breakdown::add);
+        }
+        return new RoleAgentFactRows.TheoryPracticeRow(
+                user.getId(), displayName, subject,
+                stats.examCount(), BigDecimal.valueOf(stats.averageScore()), stats.latestScore(),
+                BigDecimal.valueOf(stats.passRate()),
+                wrongBook == null ? 0 : wrongBook.totalWrongTimes(),
+                wrongBook == null ? 0 : wrongBook.questionCount(),
+                breakdown, null, now);
+    }
+
+    private static String learnerFactDisplayName(String serverDisplayName) {
+        if (serverDisplayName == null || serverDisplayName.isBlank()) {
+            return "";
+        }
+        String redacted = RoleAgentSensitiveDataPolicy.redactModelText(serverDisplayName)
+                .replaceAll("[\\r\\n\\t\\s]+", " ").trim();
+        if (redacted.isEmpty() || redacted.contains("[已隐藏]")) {
+            return "";
+        }
+        for (String prefix : FACT_NAME_PREFIXES) {
+            if (redacted.startsWith(prefix)) {
+                return redacted;
+            }
+        }
+        return "学员" + redacted;
+    }
+
+    private static String buildStudentNoDataMarkdown(int subject) {
+        String subjectLabel = subject == 4 ? "科目四" : "科目一";
+        return """
+                ## 每日题量
+
+                当前%s暂无模拟考试与错题记录，建议从常规刷题与一次全真模拟起步，先定位薄弱章节。
+
+                ## 复习频次
+
+                建议保持常规复习节奏，每次模拟后及时核对错题。
+
+                ## 错题类型分布
+
+                当前错题本暂无错题记录，完成练习后系统将自动归类题型分布。
+
+                ## 薄弱章节分布
+
+                当前暂无薄弱章节记录，建议完成一次全真模拟考试以识别重点章节。
+
+                ## 针对性练习动作
+
+                动作：完成一次%s全真模拟并核对错题；目标：建立个人薄弱章节基线；完成标准：完成整套模拟并记录易错点。
+
+                ## 每日练习建议
+
+                第一阶段：按顺序熟悉教材核心考点，时长档位短，完成标准为理解基本交规概念。
+                第二阶段：完成专项刷题并将错题加入错题本，时长档位常规，完成标准为错题有明确复盘记录。
+                第三阶段：开展全真模拟并核对错因，时长档位常规，完成标准为连续两次稳定达标。
+
+                ## 下一步行动
+
+                1. 开展一次%s全真模拟考试，观察整体掌握情况。
+                2. 核对模拟中出现的错题并做好记录留档。
+                3. 针对薄弱章节持续复练并比对后续成绩变化。
+                """.formatted(subjectLabel, subjectLabel, subjectLabel).trim();
+    }
+
+    private static String buildStudentFallbackMarkdown(
+            int subject, DeterministicFactSnapshot.StudentFactsSnapshot snapshot) {
+        MockExamStatsTool.Stats stats = snapshot.examStats();
+        WrongBookTool.Result wrongBook = snapshot.wrongBook();
+        String subjectLabel = subject == 4 ? "科目四" : "科目一";
+        String chapters = wrongBook != null && !wrongBook.chapterCounts().isEmpty()
+                ? String.join("、", wrongBook.chapterCounts().keySet())
+                : (stats.weakChapters().isEmpty() ? "基础交规章节" : String.join("、", stats.weakChapters()));
+        String types = wrongBook != null && !wrongBook.typeCounts().isEmpty()
+                ? String.join("、", wrongBook.typeCounts().keySet())
+                : (stats.weakQuestionTypes().isEmpty() ? "常见题型" : String.join("、", stats.weakQuestionTypes()));
+        return """
+                ## 每日题量
+
+                本次分析范围内%s模拟考试共%d次，平均分%s分，通过率%s%%。
+
+                ## 复习频次
+
+                建议保持中档复习频次，按常规节奏分批复练并持续观察成绩趋势。
+
+                ## 错题类型分布
+
+                错题主要集中在%s，请按错题本逐类复练。
+
+                ## 薄弱章节分布
+
+                薄弱章节集中在%s，建议优先巩固高频出错章节。
+
+                ## 针对性练习动作
+
+                动作：复练%s相关错题；目标：优先巩固高频错题章节；完成标准：同类型题能连续两次做对。
+
+                ## 每日练习建议
+
+                第一阶段：复练薄弱章节错题，时长档位常规，完成标准为错题能独立答对。
+                第二阶段：复习易错题型考点，时长档位短，完成标准为易混概念不再混淆。
+                第三阶段：核对复练记录并观察模拟成绩变化，时长档位常规，完成标准为连续两次答对。
+
+                ## 下一步行动
+
+                1. 核对%s错题记录并确认错因归类。
+                2. 针对%s薄弱题型开展专项复练并观察正确率变化。
+                3. 持续记录后续模拟考试成绩并做好复盘留档。
+                """.formatted(
+                subjectLabel, stats.examCount(),
+                BigDecimal.valueOf(stats.averageScore()).stripTrailingZeros().toPlainString(),
+                BigDecimal.valueOf(stats.passRate()).stripTrailingZeros().toPlainString(),
+                types, chapters, chapters, chapters, types).trim();
+    }
+
+    private String buildRoleFallbackMarkdown(
+            String graphId, RoleAgentAnalysisType analysisType, RoleAgentFactBundle bundle) {
+        String baseSummary = templates.summary(analysisType, bundle);
+        List<StructuredAuthorContract.SectionSpec> specs = StructuredAuthorContract.sectionsFor(graphId);
+        if (specs.isEmpty()) {
+            return baseSummary;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < specs.size(); i++) {
+            if (i > 0) {
+                sb.append("\n\n");
+            }
+            sb.append("## ").append(specs.get(i).title()).append("\n\n");
+            if (i == 0) {
+                sb.append(baseSummary).append("。");
+            } else {
+                sb.append("本次分析已基于服务端只读事实降级汇总，建议人工复核对应业务记录并持续观察。");
+            }
+        }
+        return sb.toString();
+    }
+
+    private boolean isStructuredAuthorEnabled() {
+        AiAgentProperties.Graph graph = properties.getGraph();
+        return graph == null || graph.isStructuredAuthorEnabled();
+    }
+
+    private static AgentGraphDefinition.Expert finalAuthorOf(AgentGraphDefinition definition) {
+        return definition.experts().stream()
+                .filter(AgentGraphDefinition.Expert::finalAuthor)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("图 " + definition.graphId() + " 缺少 final author"));
+    }
+
+    private static String extractText(ChatResponse response) {
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
+            return "";
+        }
+        String text = response.getResult().getOutput().getText();
+        return text == null ? "" : text;
+    }
+
+    private static String classifyExceptionKind(RuntimeException ex) {
+        if (ex instanceof GuardrailTripException g) {
+            return g.guardrail();
+        }
+        if (ex instanceof DeadlineExceededException) {
+            return AgentGraphGuardrail.MAX_DEADLINE;
+        }
+        if (ex instanceof AgentProviderFailureException) {
+            return "provider";
+        }
+        return "provider";
+    }
+
+    private static String classifyExceptionReason(RuntimeException ex) {
+        if (ex instanceof GuardrailTripException g) {
+            return "护栏触发：" + g.reason();
+        }
+        if (ex instanceof DeadlineExceededException) {
+            return "运行预算不足，已切换降级汇总输出";
+        }
+        return "模型服务调用失败，已切换降级汇总输出";
+    }
+
+    private static List<String> mergeCaveats(List<String> existing, boolean partial) {
+        List<String> out = new ArrayList<>(existing == null ? List.of() : existing);
+        if (partial && !out.contains(DeterministicFactCollector.PARTIAL_FACTS_CAVEAT)) {
+            out.add(DeterministicFactCollector.PARTIAL_FACTS_CAVEAT);
+        }
+        return List.copyOf(out);
+    }
+
+    private static String resolveReasonCode(
+            boolean anyDegraded, AuthorOutcome authorOutcome, boolean partialFacts, boolean ragDegraded) {
+        if (!anyDegraded) {
+            return null;
+        }
+        if (authorOutcome != null && authorOutcome.guardrailTripped() != null
+                && !authorOutcome.guardrailTripped().isBlank()) {
+            return DegradedReasonCodeMapper.normalizeCode(authorOutcome.guardrailTripped());
+        }
+        if (partialFacts) {
+            return "PARTIAL_FACTS";
+        }
+        if (ragDegraded) {
+            return "RAG_UNAVAILABLE";
+        }
+        return "UNKNOWN";
+    }
+
+    private void publishStage(long runId, String roleCode, String graphId,
+                              String stage, String internalNode, Long durationMs) {
+        if (eventHub != null) {
+            eventHub.publishStageProgress(runId, roleCode, graphId, stage, internalNode, durationMs);
+        }
+    }
+
+    private void publishAuthorStarted(long runId, String roleCode, String graphId, String authorNode) {
+        if (eventHub != null) {
+            eventHub.publishAuthorStarted(runId, roleCode, graphId, authorNode);
+        }
+    }
+
+    private record AuthorOutcome(
+            AgentGraphResult graphResult,
+            AgentGraphResultAssembler.Assembly assembly,
+            String delivery,
+            String headline,
+            List<String> plainActions,
+            boolean degraded,
+            String guardrailTripped,
+            String degradedReason) {
+    }
+}

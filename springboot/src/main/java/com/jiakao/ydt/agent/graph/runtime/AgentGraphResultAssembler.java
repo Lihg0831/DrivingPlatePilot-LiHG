@@ -1112,7 +1112,8 @@ public final class AgentGraphResultAssembler {
                 warnings,
                 assembly.run().delivery(),
                 // 编排摘要与 delivery 同源（都在本次 assembly 里），因此兼容投影不会丢它。
-                assembly.run().orchestration());
+                assembly.run().orchestration(),
+                serverFacts.dashboard());
     }
 
     /**

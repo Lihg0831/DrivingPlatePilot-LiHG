@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 一次性读取 YAML 图注册表并绑定为不可变 {@link AgentGraphDefinition} 列表。
@@ -51,6 +53,20 @@ public final class AgentGraphConfigurationLoader {
             org.slf4j.LoggerFactory.getLogger(AgentGraphConfigurationLoader.class);
     private static final String REGISTRY_NAME = DEFAULT_RESOURCE_PATH;
     private static final String GRAPHS_KEY = "graphs";
+    private static final String CONTRACT_VERSION_KEY = "contract_version";
+    private static final String SHARED_CONTRACTS_KEY = "shared_contracts";
+    private static final Set<String> ALLOWED_ROOT_KEYS = Set.of(
+            GRAPHS_KEY, CONTRACT_VERSION_KEY, SHARED_CONTRACTS_KEY);
+    private static final Pattern CONTRACT_PLACEHOLDER = Pattern.compile("\\$\\{contract:([A-Za-z0-9_.-]+)}");
+
+    /**
+     * 加载结果快照：包含可选契约版本、共享契约字典与已展开提示词的图定义列表。
+     */
+    public record LoadedGraphRegistry(
+            String contractVersion,
+            Map<String, List<String>> sharedContracts,
+            List<AgentGraphDefinition> graphs) {
+    }
 
     /**
      * 严格绑定 mapper：未知属性、缺失 creator 属性、null 进基本类型都必须失败。
@@ -75,7 +91,21 @@ public final class AgentGraphConfigurationLoader {
      * @throws IllegalStateException 资源不可读、结构非法或绑定失败
      */
     public List<AgentGraphDefinition> load() {
+        return loadRegistry().graphs();
+    }
+
+    /**
+     * 读取完整注册表元数据（{@code contract_version}、{@code shared_contracts}）与图定义列表。
+     *
+     * @return 不可变的注册表快照
+     * @throws IllegalStateException 资源不可读、顶层键非法、契约结构非法或图绑定失败
+     */
+    public LoadedGraphRegistry loadRegistry() {
         Map<String, Object> root = readRoot();
+        rejectUnknownRootKeys(root);
+        String contractVersion = parseContractVersion(root.get(CONTRACT_VERSION_KEY));
+        Map<String, List<String>> sharedContracts = parseSharedContracts(root.get(SHARED_CONTRACTS_KEY));
+
         Object graphs = root.get(GRAPHS_KEY);
         if (!(graphs instanceof List<?> entries) || entries.isEmpty()) {
             throw new IllegalStateException(REGISTRY_NAME
@@ -83,9 +113,58 @@ public final class AgentGraphConfigurationLoader {
         }
         List<AgentGraphDefinition> definitions = new ArrayList<>(entries.size());
         for (int index = 0; index < entries.size(); index++) {
-            definitions.add(bind(entries.get(index), index));
+            definitions.add(bind(entries.get(index), index, sharedContracts));
         }
-        return List.copyOf(definitions);
+        return new LoadedGraphRegistry(contractVersion, sharedContracts, List.copyOf(definitions));
+    }
+
+    private static void rejectUnknownRootKeys(Map<String, Object> root) {
+        for (String key : root.keySet()) {
+            if (!ALLOWED_ROOT_KEYS.contains(key)) {
+                throw new IllegalStateException(REGISTRY_NAME + " 顶层存在未知键 " + key
+                        + "（允许的键: " + String.join(", ", ALLOWED_ROOT_KEYS) + "）");
+            }
+        }
+    }
+
+    private static String parseContractVersion(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (!(raw instanceof String text) || text.isBlank()) {
+            throw new IllegalStateException(REGISTRY_NAME + " contract_version 必须是非空字符串");
+        }
+        return text.trim();
+    }
+
+    private static Map<String, List<String>> parseSharedContracts(Object raw) {
+        if (raw == null) {
+            return Map.of();
+        }
+        if (!(raw instanceof Map<?, ?> rawMap)) {
+            throw new IllegalStateException(REGISTRY_NAME + " shared_contracts 必须是 YAML 映射");
+        }
+        Map<String, List<String>> parsed = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            String name = entry.getKey() == null ? "" : String.valueOf(entry.getKey()).trim();
+            if (name.isEmpty()) {
+                throw new IllegalStateException(REGISTRY_NAME + " shared_contracts 存在空契约名");
+            }
+            Object value = entry.getValue();
+            if (!(value instanceof List<?> rawLines) || rawLines.isEmpty()) {
+                throw new IllegalStateException(REGISTRY_NAME + " shared_contracts." + name + " 必须是非空字符串列表");
+            }
+            List<String> lines = new ArrayList<>(rawLines.size());
+            for (int i = 0; i < rawLines.size(); i++) {
+                Object item = rawLines.get(i);
+                if (!(item instanceof String line) || line.isBlank()) {
+                    throw new IllegalStateException(REGISTRY_NAME + " shared_contracts." + name + "[" + i + "] 必须是非空字符串");
+                }
+                lines.add(line);
+            }
+            parsed.put(name, List.copyOf(lines));
+        }
+        return Map.copyOf(parsed);
     }
 
     private Map<String, Object> readRoot() {
@@ -102,12 +181,12 @@ public final class AgentGraphConfigurationLoader {
         }
     }
 
-    private AgentGraphDefinition bind(Object node, int index) {
+    private AgentGraphDefinition bind(Object node, int index, Map<String, List<String>> sharedContracts) {
         if (!(node instanceof Map<?, ?> map)) {
             throw new IllegalStateException(REGISTRY_NAME + " graphs[" + index + "] 必须是 YAML 映射");
         }
         rejectUnknownKeys(map, AgentGraphDefinition.class, "graphs[" + index + "]");
-        Map<String, Object> normalized = normalizeOptionalGuardrailFields(map);
+        Map<String, Object> normalized = normalizeGraphNode(map, sharedContracts);
         try {
             AgentGraphDefinition def = STRICT_MAPPER.convertValue(normalized, AgentGraphDefinition.class);
             if (def.guardrails() != null && def.guardrails().usesLegacyReserve()) {
@@ -124,14 +203,41 @@ public final class AgentGraphConfigurationLoader {
     }
 
     /**
-     * 先于 Jackson 拒绝未知键：Jackson 的 {@code FAIL_ON_UNKNOWN_PROPERTIES} 要等 creator
-     * 填满之后才报告未知键，所以把整张卡写成 camelCase 时会先撞上"缺少 is_final_author"，
-     * 报错指向错误的键名。这里用 record 自身声明的键名（含 {@code @JsonProperty}）逐层检查，
-     * 保证报出来的是用户真正写错的那个键。
+     * 规范化可选字段（guardrails 可选字段、expert 的 execution_group/depends_on）并展开
+     * {@code ${contract:<name>}} 共享契约占位符。未在 {@code shared_contracts} 中找到的占位符
+     * 保持原样，交由 {@link AgentGraphConfigurationValidator} 在启动期 fail-fast 拒绝。
      */
-    private static Map<String, Object> normalizeOptionalGuardrailFields(Map<?, ?> rawGraph) {
+    private static Map<String, Object> normalizeGraphNode(Map<?, ?> rawGraph,
+                                                          Map<String, List<String>> sharedContracts) {
         Map<String, Object> copy = new LinkedHashMap<>();
         rawGraph.forEach((k, v) -> copy.put(String.valueOf(k), v));
+
+        Object supervisorObj = copy.get("supervisor");
+        if (supervisorObj instanceof Map<?, ?> rawSupervisor) {
+            Map<String, Object> s = new LinkedHashMap<>();
+            rawSupervisor.forEach((k, v) -> s.put(String.valueOf(k), v));
+            expandPromptField(s, sharedContracts);
+            copy.put("supervisor", s);
+        }
+
+        Object expertsObj = copy.get("experts");
+        if (expertsObj instanceof List<?> rawExperts) {
+            List<Object> normalizedExperts = new ArrayList<>(rawExperts.size());
+            for (Object item : rawExperts) {
+                if (item instanceof Map<?, ?> rawExpert) {
+                    Map<String, Object> e = new LinkedHashMap<>();
+                    rawExpert.forEach((k, v) -> e.put(String.valueOf(k), v));
+                    e.putIfAbsent("execution_group", null);
+                    e.putIfAbsent("depends_on", List.of());
+                    expandPromptField(e, sharedContracts);
+                    normalizedExperts.add(e);
+                } else {
+                    normalizedExperts.add(item);
+                }
+            }
+            copy.put("experts", normalizedExperts);
+        }
+
         Object guardrailsObj = copy.get("guardrails");
         if (guardrailsObj instanceof Map<?, ?> rawGuardrails) {
             Map<String, Object> g = new LinkedHashMap<>();
@@ -144,6 +250,28 @@ public final class AgentGraphConfigurationLoader {
             copy.put("guardrails", g);
         }
         return copy;
+    }
+
+    private static void expandPromptField(Map<String, Object> node,
+                                          Map<String, List<String>> sharedContracts) {
+        Object promptObj = node.get("system_prompt");
+        if (!(promptObj instanceof String prompt) || !prompt.contains("${contract:")) {
+            return;
+        }
+        Matcher matcher = CONTRACT_PLACEHOLDER.matcher(prompt);
+        StringBuffer expanded = new StringBuffer(prompt.length());
+        while (matcher.find()) {
+            String contractName = matcher.group(1);
+            List<String> lines = sharedContracts.get(contractName);
+            if (lines != null) {
+                matcher.appendReplacement(expanded, Matcher.quoteReplacement(String.join("\n", lines)));
+            } else {
+                // Keep unresolved placeholder intact so AgentGraphConfigurationValidator fails fast.
+                matcher.appendReplacement(expanded, Matcher.quoteReplacement(matcher.group(0)));
+            }
+        }
+        matcher.appendTail(expanded);
+        node.put("system_prompt", expanded.toString());
     }
 
     private void rejectUnknownKeys(Map<?, ?> node, Class<?> recordType, String path) {
