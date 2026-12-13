@@ -2,6 +2,18 @@ import { formatAggregateCategory, formatAggregateValue } from '@/utils/labelMaps
 
 const VALID_LEVELS = new Set(['GOOD', 'ATTENTION', 'WARNING', 'NO_DATA'])
 const MAX_PLAIN_ACTIONS = 3
+const AGENT_TYPE_TO_ROLE = {
+  STUDENT_DRIVING: 'STUDENT',
+  COACH_TEACHING: 'COACH',
+  SCHOOL_OPERATION: 'SCHOOL',
+  ADMIN_GOVERNANCE: 'ADMIN',
+}
+const GRAPH_ID_TO_ROLE = {
+  student_driving_graph: 'STUDENT',
+  coach_teaching_graph: 'COACH',
+  school_operation_graph: 'SCHOOL',
+  admin_governance_graph: 'ADMIN',
+}
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null
@@ -140,13 +152,7 @@ function studentWrongTone(count) {
   return 'danger'
 }
 
-/**
- * Resolve Student BusinessDashboardView:
- * - Uses backend `result.dashboard` verbatim when present.
- * - Deterministically builds a clean fallback view for legacy historical runs without `dashboard`.
- */
-export function resolveStudentDashboard(result) {
-  const safeResult = asObject(result) || {}
+function buildStudentDashboard(safeResult) {
   if (hasValidDashboard(safeResult.dashboard)) {
     return normalizeBackendDashboard(safeResult.dashboard)
   }
@@ -328,13 +334,7 @@ function mapPriorityToHighlight(item, index) {
   }
 }
 
-/**
- * Resolve Coach / School / Admin BusinessDashboardView:
- * - Uses backend `result.dashboard` verbatim when present.
- * - Deterministically builds a clean fallback view for legacy historical runs without `dashboard`.
- */
-export function resolveRoleDashboard(result, roleCode = '') {
-  const safeResult = asObject(result) || {}
+function buildRoleDashboard(safeResult, roleCode = '') {
   if (hasValidDashboard(safeResult.dashboard)) {
     return normalizeBackendDashboard(safeResult.dashboard)
   }
@@ -553,4 +553,124 @@ export function resolveRoleDashboard(result, roleCode = '') {
     highlights,
     plainActions,
   }
+}
+
+function unwrapRunDetail(raw) {
+  const obj = asObject(raw)
+  if (!obj) return { payload: {}, envelope: null }
+  const isEnvelope = Object.prototype.hasOwnProperty.call(obj, 'result')
+    && (Boolean(cleanString(obj.agentType)) || Boolean(cleanString(obj.status)) || obj.id !== undefined)
+  if (!isEnvelope) {
+    return { payload: obj, envelope: null }
+  }
+  const inner = asObject(obj.result)
+  if (!inner) {
+    return { payload: null, envelope: obj }
+  }
+  const merged = { ...inner }
+  const copyKeys = ['dashboard', 'delivery', 'graphId', 'summary', 'errorMessage', 'status', 'agentType', 'scopeLabel', 'dataAsOf', 'generatedAt', 'subject', 'windowDays']
+  for (const key of copyKeys) {
+    if (merged[key] === undefined && obj[key] !== undefined && obj[key] !== null) {
+      merged[key] = obj[key]
+    }
+  }
+  if (obj.degraded === true && merged.degraded === undefined) {
+    merged.degraded = true
+  }
+  return { payload: merged, envelope: obj }
+}
+
+function inferRoleCode(payload, envelope, explicitRole) {
+  const normalizedExplicit = cleanString(explicitRole).toUpperCase()
+  if (normalizedExplicit) return normalizedExplicit
+
+  const agentType = cleanString(envelope?.agentType || payload?.agentType).toUpperCase()
+  if (AGENT_TYPE_TO_ROLE[agentType]) return AGENT_TYPE_TO_ROLE[agentType]
+
+  const graphId = cleanString(envelope?.graphId || payload?.graphId)
+  if (GRAPH_ID_TO_ROLE[graphId]) return GRAPH_ID_TO_ROLE[graphId]
+
+  if (payload && (
+    payload.subject !== undefined
+    || payload.examCount !== undefined
+    || payload.wrongQuestionCount !== undefined
+    || Array.isArray(payload.weakChapters)
+  )) {
+    return 'STUDENT'
+  }
+  return ''
+}
+
+function buildEmptyEnvelopeDashboard(envelope, resolvedRole) {
+  const status = cleanString(envelope?.status).toUpperCase()
+  if (status === 'FAILED') {
+    return {
+      statusBadge: {
+        level: 'WARNING',
+        label: '分析未完成',
+        headline: cleanString(envelope.errorMessage) || cleanString(envelope.summary) || '本次分析未能完成',
+      },
+      metricCards: [],
+      chartSeries: [],
+      highlights: [],
+      plainActions: ['请稍后重试或调整统计范围后重新分析'],
+    }
+  }
+  if (status === 'NO_DATA') {
+    return {
+      statusBadge: {
+        level: 'NO_DATA',
+        label: '暂无数据',
+        headline: cleanString(envelope.summary) || '当前范围暂无可分析记录',
+      },
+      metricCards: [],
+      chartSeries: [],
+      highlights: [],
+      plainActions: ['补充近期业务记录或调整统计周期后重新查看'],
+    }
+  }
+  const isDegraded = Boolean(envelope?.degraded) || status === 'DEGRADED'
+  const defaultHeadline = resolvedRole === 'STUDENT' ? '已加载历史练习建议' : '已加载历史分析记录'
+  return {
+    statusBadge: {
+      level: isDegraded ? 'ATTENTION' : 'GOOD',
+      label: isDegraded ? '部分数据完成' : '历史概览',
+      headline: cleanString(envelope?.summary) || defaultHeadline,
+    },
+    metricCards: [],
+    chartSeries: [],
+    highlights: [],
+    plainActions: [],
+  }
+}
+
+/**
+ * Unified BusinessDashboardView normalizer across all 4 roles (T6-7):
+ * - Stage 4+ payloads carrying `dashboard`
+ * - Legacy DrivingAgentResponse (STUDENT)
+ * - Legacy RoleAgentAnalysisResponse (COACH / SCHOOL / ADMIN)
+ * - AiAgentRunDetail history rows
+ */
+export function toAgentDashboardView(result, roleCode = '') {
+  const { payload, envelope } = unwrapRunDetail(result)
+  const resolvedRole = inferRoleCode(payload, envelope, roleCode)
+
+  if (payload === null) {
+    return buildEmptyEnvelopeDashboard(envelope, resolvedRole)
+  }
+  if (hasValidDashboard(payload.dashboard)) {
+    return normalizeBackendDashboard(payload.dashboard)
+  }
+  if (resolvedRole === 'STUDENT') {
+    return buildStudentDashboard(payload)
+  }
+  return buildRoleDashboard(payload, resolvedRole)
+}
+
+export function resolveStudentDashboard(result) {
+  return toAgentDashboardView(result, 'STUDENT')
+}
+
+export function resolveRoleDashboard(result, roleCode = '') {
+  return toAgentDashboardView(result, roleCode)
 }

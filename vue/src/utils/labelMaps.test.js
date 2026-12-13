@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
+import * as labelMapsModule from './labelMaps'
 import {
+  ROLE_LABELS,
   formatAgentNode,
   formatDegradedReason,
   formatOutputKey,
   formatResultState,
+  formatRole,
   formatStepStatus,
   formatToolName,
   formatUsageSource,
@@ -78,5 +81,44 @@ describe('labelMaps U5 shared Chinese mappings', () => {
     expect(formatOutputKey('student_study_plan')).toBe('学员练习计划')
     expect(formatOutputKey('final_output')).toBe('终稿输出')
     expect(formatOutputKey('compat_output')).toBe('兼容输出')
+  })
+
+  it('provides shared ROLE_LABELS and formatRole dictionary and removes dead *LabelMap exports', () => {
+    expect(ROLE_LABELS).toEqual({
+      ADMIN: '管理员',
+      SCHOOL: '驾校',
+      COACH: '教练',
+      STUDENT: '学员',
+    })
+    expect(formatRole('ADMIN')).toBe('管理员')
+    expect(formatRole('school')).toBe('驾校')
+    expect(formatRole(' COACH ')).toBe('教练')
+    expect(formatRole('STUDENT')).toBe('学员')
+    expect(formatRole('GUEST')).toBe('GUEST')
+    expect(formatRole('')).toBe('—')
+    expect(formatRole(null)).toBe('—')
+
+    const removedDeadExports = [
+      'statusLabelMap',
+      'subjectLabelMap',
+      'graphIdLabelMap',
+      'finalAuthorLabelMap',
+      'guardrailKindLabelMap',
+      'priorityLevelLabelMap',
+      'aggregateCategoryLabelMap',
+      'aggregateValueLabelMap',
+      'stepStatusLabelMap',
+      'degradedReasonLabelMap',
+      'agentNodeLabelMap',
+      'toolNameLabelMap',
+      'resultStateLabelMap',
+      'usageSourceLabelMap',
+      'spanTypeLabelMap',
+      'spanStatusLabelMap',
+      'outputKeyLabelMap',
+    ]
+    for (const exportName of removedDeadExports) {
+      expect(labelMapsModule).not.toHaveProperty(exportName)
+    }
   })
 })

@@ -10,10 +10,13 @@ import { runRoleAgentAnalysis } from '@/api/ai'
 import {
   ANALYSES,
   ALLOWED_PERIOD_DAYS,
+  CAPABILITIES,
   WORKSPACES,
   parseWorkspaceQuery,
+  resolveCapabilities,
   resolveWorkspace,
 } from './catalog'
+import catalogSource from './catalog.js?raw'
 
 const expectedWorkspaces = {
   COACH: {
@@ -56,6 +59,34 @@ describe('role-agent catalog', () => {
       expect(Object.isFrozen(workspace.analyses)).toBe(true)
       expect(workspace.defaultAnalysisType).toBe(workspace.analyses[0])
     }
+  })
+
+  it('uses explicit CAPABILITIES metadata instead of hardcoded ROLE_KEYS exclusion', () => {
+    expect(catalogSource).not.toContain('ROLE_KEYS')
+    expect(Object.isFrozen(CAPABILITIES)).toBe(true)
+
+    expect(resolveCapabilities('STUDENT')).toEqual({
+      hasAnalysisCatalog: false,
+      hasSharedDashboard: true,
+      hasAdminDiagnostics: false,
+    })
+    expect(resolveCapabilities('COACH')).toEqual({
+      hasAnalysisCatalog: true,
+      hasSharedDashboard: true,
+      hasAdminDiagnostics: false,
+    })
+    expect(resolveCapabilities('SCHOOL')).toEqual({
+      hasAnalysisCatalog: true,
+      hasSharedDashboard: true,
+      hasAdminDiagnostics: false,
+    })
+    expect(resolveCapabilities('ADMIN')).toEqual({
+      hasAnalysisCatalog: true,
+      hasSharedDashboard: true,
+      hasAdminDiagnostics: true,
+    })
+    expect(resolveCapabilities('UNKNOWN')).toBeNull()
+    expect(resolveCapabilities('toString')).toBeNull()
   })
 
   it('returns no workspace for students and unknown roles', () => {

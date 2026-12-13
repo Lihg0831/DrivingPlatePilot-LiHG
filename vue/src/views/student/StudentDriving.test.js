@@ -808,4 +808,9 @@ describe('StudentDriving graph entrances', () => {
     expect(eventsEl.text()).toContain('正在为你整理练习计划')
     expect(loading.text()).not.toContain('study_plan_author')
   })
+
+  it('T6-7: delegates result dashboard rendering to AgentDashboardResult without AdminRunDiagnostics', () => {
+    expect(panelSource).toContain('AgentDashboardResult')
+    expect(panelSource).not.toContain('AdminRunDiagnostics')
+  })
 })

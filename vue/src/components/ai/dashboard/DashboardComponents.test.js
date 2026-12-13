@@ -11,7 +11,7 @@ import SimpleBarChart from './SimpleBarChart.vue'
 import simpleBarChartSource from './SimpleBarChart.vue?raw'
 import StatusBannerCard from './StatusBannerCard.vue'
 import statusBannerCardSource from './StatusBannerCard.vue?raw'
-import { resolveRoleDashboard, resolveStudentDashboard } from './dashboardFallback'
+import { resolveRoleDashboard, resolveStudentDashboard, toAgentDashboardView } from './dashboardFallback'
 import dashboardFallbackSource from './dashboardFallback.js?raw'
 
 const FORBIDDEN_JARGON = [
@@ -490,5 +490,63 @@ describe('dashboardFallback.js (AC-04-12)', () => {
     expect(noDataView.metricCards).toEqual([])
     expect(noDataView.highlights).toEqual([])
     expect(noDataView.plainActions.length).toBeGreaterThan(0)
+  })
+
+  it('toAgentDashboardView normalizes Stage 4+ dashboard, legacy student/role DTOs, and AiAgentRunDetail history rows uniformly', () => {
+    const studentFromRunDetail = toAgentDashboardView({
+      id: 101,
+      agentType: 'STUDENT_DRIVING',
+      status: 'SUCCEEDED',
+      degraded: false,
+      result: {
+        subject: 1,
+        examCount: 4,
+        averageScore: 86,
+        passRate: 75,
+        wrongQuestionCount: 10,
+        weakChapters: ['交通标志'],
+      },
+    })
+    expect(studentFromRunDetail.statusBadge.level).toBe('ATTENTION')
+    expect(studentFromRunDetail.metricCards.find((c) => c.key === 'avg_score')?.value).toBe('86')
+    expect(studentFromRunDetail.highlights[0].title).toBe('交通标志')
+
+    const coachFromRunDetail = toAgentDashboardView({
+      id: 102,
+      agentType: 'COACH_TEACHING',
+      status: 'SUCCEEDED',
+      result: {
+        resultState: 'ANALYZED',
+        dashboard: {
+          statusBadge: { level: 'GOOD', label: '带教平稳', headline: '全部学员状态稳定' },
+          metricCards: [{ key: 'total', label: '在培学员', value: '8', unit: '人', tone: 'good' }],
+          chartSeries: [],
+          highlights: [],
+          plainActions: ['保持现有练车频次'],
+        },
+      },
+    })
+    expect(coachFromRunDetail.statusBadge.level).toBe('GOOD')
+    expect(coachFromRunDetail.metricCards[0].value).toBe('8')
+    expect(coachFromRunDetail.plainActions).toEqual(['保持现有练车频次'])
+
+    const emptyLegacyHistory = toAgentDashboardView({
+      id: 103,
+      agentType: 'SCHOOL_OPERATION',
+      status: 'SUCCEEDED',
+      summary: '历史驾校概览摘要',
+      result: null,
+    }, 'SCHOOL')
+    expect(emptyLegacyHistory.statusBadge.headline).toContain('历史驾校概览摘要')
+
+    const failedHistory = toAgentDashboardView({
+      id: 104,
+      agentType: 'ADMIN_GOVERNANCE',
+      status: 'FAILED',
+      errorMessage: '模型服务暂时不可用',
+      result: null,
+    }, 'ADMIN')
+    expect(failedHistory.statusBadge.level).toBe('WARNING')
+    expect(failedHistory.statusBadge.headline).toContain('模型服务暂时不可用')
   })
 })
