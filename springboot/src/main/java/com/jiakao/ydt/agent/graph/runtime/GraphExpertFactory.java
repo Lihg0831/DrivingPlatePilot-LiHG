@@ -190,8 +190,10 @@ public final class GraphExpertFactory {
                 .description(expert.description())
                 .model(chatModel.scoped(scope))
                 .systemPrompt(expert.systemPrompt())
-                // final author 不注入轮次：它是运行内部编号，作者会照抄进用户可见的报告。
-                .instruction(expert.finalAuthor() ? authorInstruction() : defaultInstruction())
+                // SAA 1.1.2 的 InstructionAgentHook 会把 ReactAgent.instruction() 再次包装成未渲染的
+                // AgentInstructionMessage 并触发 StTemplateRenderer 严格校验，而子图状态不含父图变量；
+                // 本工厂已在 expertConversation() 中完成定点渲染并传入 AgentInstructionMessage，
+                // 因此不再向 ReactAgent.builder() 重复传入模板字符串。
                 .tools(guardedTools)
                 // 框架会把 provider 异常吞成 "Exception: …" 文本；这个拦截器把它重新变成异常，
                 // 否则失败会以成功的形式写进 output key（含 final author 的最终交付物）。
@@ -515,7 +517,10 @@ public final class GraphExpertFactory {
             matcher.appendReplacement(rendered, Matcher.quoteReplacement(replacement));
         }
         matcher.appendTail(rendered);
-        return AgentInstructionMessage.builder().text(rendered.toString()).build();
+        return AgentInstructionMessage.builder()
+                .text(rendered.toString())
+                .rendered(true)
+                .build();
     }
 
     /** 从最旧的 messages 开始丢弃，直到估算不超预算；至少保留最新一条，绝不丢 output key。 */
