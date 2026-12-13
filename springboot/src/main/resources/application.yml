@@ -157,7 +157,7 @@ ai:
       provider: ${AI_AGENT_MODEL_PROVIDER:DASHSCOPE_NATIVE}
       base-url: ${AI_AGENT_MODEL_BASE_URL:https://dashscope.aliyuncs.com}
       api-key: ${AI_AGENT_MODEL_API_KEY:${DASHSCOPE_API_KEY:}}
-      model: ${AI_AGENT_MODEL_NAME:qwen-plus}
+      model: ${AI_AGENT_MODEL_NAME:${AI_CHAT_MODEL:qwen-plus}}
   rag:
     # 本地默认开启；可用 AI_RAG_ENABLED=false 显式关闭。
     enabled: ${AI_RAG_ENABLED:true}
