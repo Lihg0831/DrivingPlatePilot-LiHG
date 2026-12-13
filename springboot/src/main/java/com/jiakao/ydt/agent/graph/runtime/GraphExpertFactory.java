@@ -16,6 +16,10 @@ import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.execution.DefaultToolExecutionExceptionProcessor;
+import org.springframework.ai.tool.execution.ToolExecutionException;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -194,7 +198,12 @@ public final class GraphExpertFactory {
                 // AgentInstructionMessage 并触发 StTemplateRenderer 严格校验，而子图状态不含父图变量；
                 // 本工厂已在 expertConversation() 中完成定点渲染并传入 AgentInstructionMessage，
                 // 因此不再向 ReactAgent.builder() 重复传入模板字符串。
-                .tools(guardedTools)
+                .tools(propagatingToolCallbacks(guardedTools))
+                // SAA 1.1.2 的 AgentToolNode.executeSyncTool 会吞掉非 ToolExecutionException 异常
+                // 并用 DefaultToolExecutionExceptionProcessor(alwaysThrow=false) 把工具异常转成文本回喂 LLM；
+                // 显式包装为 ToolExecutionException 且 alwaysThrow=true，确保门 4 SecurityException、
+                // 缺失服务端科目的失败、护栏与轮次上限都能像 RC2 一样真实冒泡到 expertAction。
+                .toolExecutionExceptionProcessor(new DefaultToolExecutionExceptionProcessor(true))
                 // 框架会把 provider 异常吞成 "Exception: …" 文本；这个拦截器把它重新变成异常，
                 // 否则失败会以成功的形式写进 output key（含 final author 的最终交付物）。
                 .interceptors(List.of(new ProviderFailureInterceptor(expert.name())))
@@ -521,6 +530,58 @@ public final class GraphExpertFactory {
                 .text(rendered.toString())
                 .rendered(true)
                 .build();
+    }
+
+    private static List<ToolCallback> propagatingToolCallbacks(List<ToolCallback> tools) {
+        if (tools == null || tools.isEmpty()) {
+            return List.of();
+        }
+        return tools.stream()
+                .map(tool -> (ToolCallback) new ExceptionPropagatingToolCallback(tool))
+                .toList();
+    }
+
+    private record ExceptionPropagatingToolCallback(ToolCallback delegate) implements ToolCallback {
+
+        private ExceptionPropagatingToolCallback {
+            Objects.requireNonNull(delegate, "delegate");
+        }
+
+        @Override
+        public ToolDefinition getToolDefinition() {
+            return delegate.getToolDefinition();
+        }
+
+        @Override
+        public ToolMetadata getToolMetadata() {
+            return delegate.getToolMetadata();
+        }
+
+        @Override
+        public String call(String toolInput) {
+            try {
+                return delegate.call(toolInput);
+            }
+            catch (ToolExecutionException ex) {
+                throw ex;
+            }
+            catch (RuntimeException ex) {
+                throw new ToolExecutionException(delegate.getToolDefinition(), ex);
+            }
+        }
+
+        @Override
+        public String call(String toolInput, org.springframework.ai.chat.model.ToolContext toolContext) {
+            try {
+                return delegate.call(toolInput, toolContext);
+            }
+            catch (ToolExecutionException ex) {
+                throw ex;
+            }
+            catch (RuntimeException ex) {
+                throw new ToolExecutionException(delegate.getToolDefinition(), ex);
+            }
+        }
     }
 
     /** 从最旧的 messages 开始丢弃，直到估算不超预算；至少保留最新一条，绝不丢 output key。 */
