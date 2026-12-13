@@ -233,7 +233,7 @@ public class BusinessDashboardAssembler {
                     BusinessDashboardView.LEVEL_NO_DATA,
                     "暂无练习记录",
                     pickHeadline(verifiedHeadline,
-                            subjectName + "暂无模拟考试与错题记录，建议先完成1次全真模拟了解薄弱项"));
+                            subjectName + "暂无模拟考试与错题记录，建议先完成一次全真模拟了解薄弱项"));
         } else if (hasHistory && (examStats.averageScore() < 80.0 || examStats.passRate() < 60.0)) {
             badge = new BusinessDashboardView.StatusBadge(
                     BusinessDashboardView.LEVEL_WARNING,
@@ -856,7 +856,7 @@ public class BusinessDashboardAssembler {
             boolean degraded) {
         List<String> actions = new ArrayList<>();
         if (noData) {
-            actions.add("先完成1次" + subjectName + "全真模拟考试，定位薄弱章节");
+            actions.add("先完成一次" + subjectName + "全真模拟考试，定位薄弱章节");
             actions.add("练习过程中将易错题加入错题本，便于后续针对性复练");
             return actions;
         }
