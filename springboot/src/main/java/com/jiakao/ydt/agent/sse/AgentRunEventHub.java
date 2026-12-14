@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.sse;
 
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.common.exception.BusinessException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -187,7 +188,16 @@ public class AgentRunEventHub {
 
     public void publishAuthorStarted(Long runId, String roleCode, String graphId, String authorNode) {
         publishEvent(runId, AgentRunSseEvent.EVENT_AUTHOR_STARTED, roleCode, graphId,
-                AgentRunSseEvent.STAGE_GENERATING_REPORT, authorNode, null, null, null, "", false);
+                AgentRunSseEvent.STAGE_GENERATING_REPORT, authorNode, null, null, null, "", false, null);
+    }
+
+    public void publishDashboardPreview(Long runId, String roleCode, String graphId,
+                                        BusinessDashboardView preview) {
+        if (preview == null) {
+            return;
+        }
+        publishEvent(runId, AgentRunSseEvent.EVENT_DASHBOARD_PREVIEW, roleCode, graphId,
+                AgentRunSseEvent.STAGE_GENERATING_REPORT, "", null, null, null, "", false, preview);
     }
 
     public void publishCompleted(Long runId, String roleCode, String graphId,
@@ -273,6 +283,23 @@ public class AgentRunEventHub {
             Long durationMs,
             String message,
             boolean terminal) {
+        publishEvent(runId, eventName, roleCode, graphId, stage, internalNode,
+                status, degraded, durationMs, message, terminal, null);
+    }
+
+    private void publishEvent(
+            Long runId,
+            String eventName,
+            String roleCode,
+            String graphId,
+            String stage,
+            String internalNode,
+            String status,
+            Boolean degraded,
+            Long durationMs,
+            String message,
+            boolean terminal,
+            BusinessDashboardView dashboardPreview) {
         if (runId == null || runId <= 0 || closed.get()) {
             return;
         }
@@ -290,7 +317,8 @@ public class AgentRunEventHub {
                 long seq = state.seq.incrementAndGet();
                 event = new AgentRunSseEvent(
                         eventName, runId, roleCode, graphId, stage, internalNode,
-                        status, degraded, durationMs, message, seq, Instant.now().toString());
+                        status, degraded, durationMs, message, seq, Instant.now().toString(),
+                        dashboardPreview);
                 state.lastTouchedNanos = System.nanoTime();
                 appendBounded(state.buffer, event);
                 targets = List.copyOf(state.subscribers);

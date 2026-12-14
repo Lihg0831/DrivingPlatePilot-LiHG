@@ -450,12 +450,16 @@ class FinalAuthorTrustedDataVerifierTest {
     @Test
     void rejectsWriteOperationVerbs() {
         assertThat(verifier.isSafeDelivery(
-                "建议提交审批申请并通知学员甲。", facts(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("⑧ 写操作动词")
+                "我已为您提交审批申请并通知学员甲。", facts(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                .as("⑧ AI 自称代为执行写操作必须拦截")
                 .isFalse();
         assertThat(verifier.isSafeDelivery(
-                "请分配教练并发送通知。", facts(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                "系统将自动分配教练并删除旧记录。", facts(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
                 .isFalse();
+        assertThat(verifier.isSafeDelivery(
+                "建议为待分配教练合理分配学员并及时通知学员甲。", facts(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                .as("面向人工的正常管理建议应当放行")
+                .isTrue();
     }
 
     /**
@@ -488,14 +492,23 @@ class FinalAuthorTrustedDataVerifierTest {
     @Test
     void rejectsActionableWriteDirectives() {
         for (String directive : List.of(
-                "建议把学员分配给他",
-                "请分配教练",
-                "需要分配学员",
-                "应将该教练分配到训练计划")) {
+                "已为您把学员分配给他",
+                "系统已自动分配教练",
+                "正在为您分配学员",
+                "将自动把该教练分配到训练计划")) {
             assertThat(verifier.deliveryViolation(directive, coachFacts(),
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("可执行的写指令必须被拒：%s", directive)
+                    .as("AI 声称自动执行写操作必须被拒：%s", directive)
                     .contains("写操作动词 分配");
+        }
+        for (String humanAdvice : List.of(
+                "建议为待分配教练合理分配学员",
+                "待分配学员教练：未分配",
+                "建议及时通知学员预约练车")) {
+            assertThat(verifier.deliveryViolation(humanAdvice, coachFacts(),
+                    RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                    .as("面向人工的正常管理建议与状态描述必须放行：%s", humanAdvice)
+                    .isEmpty();
         }
     }
 
@@ -550,11 +563,11 @@ class FinalAuthorTrustedDataVerifierTest {
     void aDisclaimerNeverExemptsAnImperative() {
         for (String directive : List.of(
                 "请不要删除记录",
-                "建议不要分配教练",
-                "不涉及删除，但请分配教练")) {
+                "系统已自动分配教练",
+                "不涉及删除，但已为您分配教练")) {
             assertThat(verifier.deliveryViolation(directive, coachFacts(),
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("否定式祈使句仍然是写指令：%s", directive)
+                    .as("破坏性祈使句与 AI 声称代为执行写操作仍必须被拒：%s", directive)
                     .contains("写操作动词");
         }
     }
@@ -1179,8 +1192,8 @@ class FinalAuthorTrustedDataVerifierTest {
     void aKeptFirstDeliveryIsDescribedByItsOwnViolation() {
         AgentTrajectoryRecorder recorder = recorder();
         String first = "学员甲 科目一 平均分 66 分，建议优先关注。\n另有 999 条待办。";
-        // 更短（不会被拼进交付物）且自带另一个违规（第1行的写动词 分配）的重试。
-        String retry = "学员乙 建议分配 教练甲。";
+        // 更短（不会被拼进交付物）且自带另一个违规（第1行的AI自称写动词 分配）的重试。
+        String retry = "学员乙 已为您分配 教练甲。";
 
         AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler()
                 .assemble(request(first, recorder, (constraint, previousDelivery, factDigest) -> retry));
@@ -1204,7 +1217,7 @@ class FinalAuthorTrustedDataVerifierTest {
     void aJoinedRetryIsDescribedAgainstTheJoinedDelivery() {
         AgentTrajectoryRecorder recorder = recorder();
         String fence = "```markdown\n学员甲  \n学员乙\n```";
-        String retry = "学员乙 建议分配新的带教名额，同时复核待办记录以免遗漏，并保持观察。";
+        String retry = "学员乙 已为您分配新的带教名额，同时复核待办记录以免遗漏，并保持观察。";
 
         AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler()
                 .assemble(request(fence, recorder, (constraint, previousDelivery, factDigest) -> retry));

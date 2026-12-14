@@ -132,7 +132,7 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     const metricStrip = wrapper.get('[data-testid="dashboard-metric-strip"]')
     expect(banner.element.compareDocumentPosition(riskBar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(riskBar.element.compareDocumentPosition(metricStrip.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
     expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('张三')
     expect(wrapper.get('[data-delivery]').text()).toContain('重点回访张三')
   })
@@ -198,5 +198,29 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     expect(failedWithEmptyResult.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('WARNING')
     expect(failedWithEmptyResult.get('[data-testid="status-banner-label"]').text()).toBe('分析未完成')
     expect(failedWithEmptyResult.get('[data-testid="status-banner-headline"]').text()).toContain('模型服务暂时不可用')
+  })
+
+  it('renders instant deterministic KPIs and charts with AI advice skeleton when streamingAdvice is true', () => {
+    const wrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'SCHOOL',
+        streamingAdvice: true,
+        progressLabel: '正在生成驾校运营概览',
+        result: {
+          dashboard: {
+            statusBadge: { level: 'ATTENTION', label: '运营有待关注事项', headline: '实时数据已汇总' },
+            metricCards: [{ key: 'coaches', label: '在编教练', value: '5', unit: '名', tone: 'primary' }],
+            chartSeries: [],
+            highlights: [{ title: '待分配教练', subtitle: '2名', tone: 'warning' }],
+            plainActions: [],
+          },
+        },
+      },
+      global: { stubs },
+    })
+
+    expect(wrapper.get('[data-testid="dashboard-metric-strip"]').text()).toContain('在编教练')
+    expect(wrapper.get('[data-testid="dashboard-ai-streaming"]').text()).toContain('正在生成驾校运营概览')
+    expect(wrapper.get('[data-testid="dashboard-ai-streaming"]').text()).toContain('近期运营建议')
   })
 })

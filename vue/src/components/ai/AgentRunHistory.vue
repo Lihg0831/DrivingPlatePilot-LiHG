@@ -333,10 +333,14 @@ function changePageSize() {
   loadRuns()
 }
 
+function isAdminHistory() {
+  return props.agentType === 'ADMIN_GOVERNANCE'
+}
+
 function statusLabel(status) {
   return {
     SUCCEEDED: '已完成',
-    DEGRADED: '已降级',
+    DEGRADED: isAdminHistory() ? '已降级' : '基础报告',
     FAILED: '失败',
     RUNNING: '执行中',
   }[status] || status || '未知'
@@ -345,7 +349,7 @@ function statusLabel(status) {
 function statusType(status) {
   return {
     SUCCEEDED: 'success',
-    DEGRADED: 'warning',
+    DEGRADED: isAdminHistory() ? 'warning' : 'info',
     FAILED: 'danger',
     RUNNING: 'info',
   }[status] || 'info'

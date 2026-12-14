@@ -1,5 +1,7 @@
 package com.jiakao.ydt.agent.sse;
 
+import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
+
 import java.time.Instant;
 import java.util.Objects;
 
@@ -21,10 +23,12 @@ public record AgentRunSseEvent(
         Long durationMs,
         String message,
         long seq,
-        String at) {
+        String at,
+        BusinessDashboardView dashboardPreview) {
 
     public static final String EVENT_RUN_ACCEPTED = "run.accepted";
     public static final String EVENT_STAGE_PROGRESS = "stage.progress";
+    public static final String EVENT_DASHBOARD_PREVIEW = "dashboard.preview";
     public static final String EVENT_NODE_STARTED = "node.started";
     public static final String EVENT_NODE_COMPLETED = "node.completed";
     public static final String EVENT_AUTHOR_STARTED = "author.started";
@@ -39,6 +43,23 @@ public record AgentRunSseEvent(
     public static final String STAGE_VERIFYING = "VERIFYING";
     public static final String STAGE_COMPLETED = "COMPLETED";
     public static final String STAGE_FAILED = "FAILED";
+
+    public AgentRunSseEvent(
+            String eventName,
+            long runId,
+            String roleCode,
+            String graphId,
+            String stage,
+            String internalNode,
+            String status,
+            Boolean degraded,
+            Long durationMs,
+            String message,
+            long seq,
+            String at) {
+        this(eventName, runId, roleCode, graphId, stage, internalNode,
+                status, degraded, durationMs, message, seq, at, null);
+    }
 
     public AgentRunSseEvent {
         Objects.requireNonNull(eventName, "eventName");

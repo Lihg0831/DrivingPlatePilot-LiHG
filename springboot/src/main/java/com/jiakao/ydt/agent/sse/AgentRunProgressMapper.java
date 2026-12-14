@@ -84,6 +84,9 @@ public final class AgentRunProgressMapper {
         payload.put("label", labelFor(effectiveRole, stage));
         payload.put("seq", event.seq());
         payload.put("at", event.at());
+        if (event.dashboardPreview() != null) {
+            payload.put("dashboardPreview", event.dashboardPreview());
+        }
 
         if (adminViewer) {
             String safeGraphId = sanitizeAdminIdentifier(event.graphId());
@@ -136,7 +139,8 @@ public final class AgentRunProgressMapper {
         }
         return switch (event.eventName()) {
             case AgentRunSseEvent.EVENT_RUN_ACCEPTED -> AgentRunSseEvent.STAGE_ACCEPTED;
-            case AgentRunSseEvent.EVENT_AUTHOR_STARTED -> AgentRunSseEvent.STAGE_GENERATING_REPORT;
+            case AgentRunSseEvent.EVENT_DASHBOARD_PREVIEW, AgentRunSseEvent.EVENT_AUTHOR_STARTED ->
+                    AgentRunSseEvent.STAGE_GENERATING_REPORT;
             case AgentRunSseEvent.EVENT_RUN_COMPLETED -> AgentRunSseEvent.STAGE_COMPLETED;
             case AgentRunSseEvent.EVENT_RUN_FAILED -> AgentRunSseEvent.STAGE_FAILED;
             default -> AgentRunSseEvent.STAGE_COLLECTING_FACTS;

@@ -344,6 +344,7 @@ class L2GraphExecutionPipelineTest {
             order.verify(spyHub).publishAccepted(501L, "STUDENT", "student_driving_graph");
             order.verify(spyHub).publishStageProgress(501L, "STUDENT", "student_driving_graph",
                     AgentRunSseEvent.STAGE_COLLECTING_FACTS, "deterministic_facts", null);
+            order.verify(spyHub).publishDashboardPreview(eq(501L), eq("STUDENT"), eq("student_driving_graph"), any());
             order.verify(spyHub).publishStageProgress(501L, "STUDENT", "student_driving_graph",
                     AgentRunSseEvent.STAGE_KNOWLEDGE_SEARCH, DrivingKnowledgeTool.NAME, null);
             order.verify(spyHub).publishAuthorStarted(501L, "STUDENT", "student_driving_graph", "study_plan_author");

@@ -270,6 +270,10 @@ public class L2GraphExecutionPipeline {
                     snapshot.degraded() ? "PARTIAL_FACTS" : null);
         }
 
+        // Instant deterministic KPI & chart preview over SSE (<100ms after SQL facts, before LLM call)
+        publishDashboardPreview(runId, "STUDENT", definition.graphId(),
+                businessDashboardAssembler.assembleStudent(snapshot, subject, "", List.of()));
+
         // Conditional RAG (0-1 call)
         DrivingAgentTool knowledgeTool = drivingTools.names().contains(DrivingKnowledgeTool.NAME)
                 ? drivingTools.require(DrivingKnowledgeTool.NAME) : null;
@@ -375,6 +379,13 @@ public class L2GraphExecutionPipeline {
                     response.degraded() ? "PARTIAL_FACTS" : null);
         }
 
+        // Assemble deterministic baseline once and push instant KPI & chart preview over SSE (<100ms)
+        RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                runId, roleScope, analysisType, bundle, snapshot.steps());
+        publishDashboardPreview(runId, roleCode, definition.graphId(),
+                businessDashboardAssembler.assembleRole(
+                        roleScope.agentType(), analysisType, bundle, baseline, "", List.of()));
+
         // Conditional RAG (0-1 call; SCHOOL & ADMIN always skip)
         if (analysisType.roleAgentType() == RoleAgentType.COACH_TEACHING
                 && (analysisType.usesKnowledge() || ConditionalKnowledgeSearchNode.containsDrivingKnowledgeKeyword(focus))) {
@@ -400,8 +411,6 @@ public class L2GraphExecutionPipeline {
                 () -> buildRoleFallbackMarkdown(definition.graphId(), analysisType, bundle),
                 runModel, recorder, deadlineNanos);
 
-        RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
-                runId, roleScope, analysisType, bundle, snapshot.steps());
         boolean anyDegraded = snapshot.degraded() || authorOutcome.degraded();
 
         BusinessDashboardView dashboard = businessDashboardAssembler.assembleRole(
@@ -1031,6 +1040,13 @@ public class L2GraphExecutionPipeline {
     private void publishAuthorStarted(long runId, String roleCode, String graphId, String authorNode) {
         if (eventHub != null) {
             eventHub.publishAuthorStarted(runId, roleCode, graphId, authorNode);
+        }
+    }
+
+    private void publishDashboardPreview(long runId, String roleCode, String graphId,
+                                         BusinessDashboardView preview) {
+        if (eventHub != null && preview != null) {
+            eventHub.publishDashboardPreview(runId, roleCode, graphId, preview);
         }
     }
 

@@ -428,7 +428,7 @@ describe('StudentDriving graph entrances', () => {
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
     expect(wrapper.find('[data-trajectory]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="driving-agent-orchestration"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
     // 降级标记才是用户要看的信号；被压平的 advice 投影不再进入阅读路径。
     expect(wrapper.text()).not.toContain('本次仅返回结构化建议')
   })
@@ -450,7 +450,7 @@ describe('StudentDriving graph entrances', () => {
     await advancePoll()
 
     expect(wrapper.find('[data-testid="dashboard-status-banner"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
     expect(wrapper.find('[data-testid="dashboard-full-report"]').exists()).toBe(false)
     expect(wrapper.find('[data-delivery]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('本次仅返回结构化建议')
@@ -663,7 +663,7 @@ describe('StudentDriving graph entrances', () => {
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
     expect(text).toContain('安全驾驶')
     expect(wrapper.find('[data-history]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
   })
 
   // ------------------------------------------------------------------
