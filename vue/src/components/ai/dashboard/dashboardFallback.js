@@ -152,9 +152,61 @@ function studentWrongTone(count) {
   return 'danger'
 }
 
+function buildFailedDashboard(source) {
+  return {
+    statusBadge: {
+      level: 'WARNING',
+      label: '分析未完成',
+      headline: cleanString(source?.errorMessage) || cleanString(source?.summary) || '本次分析未能完成',
+    },
+    metricCards: [],
+    chartSeries: [],
+    highlights: [],
+    plainActions: ['请稍后重试或调整统计范围后重新分析'],
+  }
+}
+
+export function hasAgentReportPayload(payload, { ignoreSummary = false } = {}) {
+  const obj = asObject(payload)
+  if (!obj) return false
+  if (hasValidDashboard(obj.dashboard)) return true
+  if (cleanString(obj.delivery)) return true
+  if (cleanString(obj.advice)) return true
+  if (!ignoreSummary && cleanString(obj.summary)) return true
+
+  const resultState = cleanString(obj.resultState).toUpperCase()
+  if (['ANALYZED', 'NO_DATA', 'PARTIAL', 'OK'].includes(resultState)) return true
+
+  const situation = asObject(obj.situation)
+  if (situation && Object.keys(situation).length > 0) return true
+  if (Array.isArray(obj.priorities) && obj.priorities.length > 0) return true
+
+  const facts = asObject(obj.facts)
+  if (facts && Object.values(facts).some((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v)))) {
+    return true
+  }
+  if (Array.isArray(obj.actions) && obj.actions.length > 0) return true
+  if (Array.isArray(obj.recommendations) && obj.recommendations.length > 0) return true
+
+  const hasStudentMetrics = finiteNumberOrNull(obj.examCount) !== null
+    || finiteNumberOrNull(obj.averageScore) !== null
+    || finiteNumberOrNull(obj.latestScore) !== null
+    || finiteNumberOrNull(obj.passRate) !== null
+    || finiteNumberOrNull(obj.wrongQuestionCount) !== null
+    || (Array.isArray(obj.weakChapters) && obj.weakChapters.length > 0)
+    || Boolean(cleanString(obj.trend))
+  return hasStudentMetrics
+}
+
 function buildStudentDashboard(safeResult) {
   if (hasValidDashboard(safeResult.dashboard)) {
     return normalizeBackendDashboard(safeResult.dashboard)
+  }
+
+  const runStatus = cleanString(safeResult.status).toUpperCase()
+  const resultState = cleanString(safeResult.resultState).toUpperCase()
+  if ((runStatus === 'FAILED' || resultState === 'FAILED') && !hasAgentReportPayload(safeResult, { ignoreSummary: true })) {
+    return buildFailedDashboard(safeResult)
   }
 
   const subjectLabel = Number(safeResult.subject) === 4 ? '科目四' : '科目一'
@@ -178,7 +230,7 @@ function buildStudentDashboard(safeResult) {
       statusBadge: {
         level: 'NO_DATA',
         label: '暂无练习记录',
-        headline: `${subjectLabel}暂无足够模拟与错题记录，建议先完成 1 次全真模拟`,
+        headline: cleanString(safeResult.summary) || `${subjectLabel}暂无足够模拟与错题记录，建议先完成 1 次全真模拟`,
       },
       metricCards: [
         { key: 'exam_count', label: '模拟次数', value: rawNumberString(examCount ?? 0), unit: '次', tone: 'neutral', hint: '完成模拟后即可生成成绩趋势' },
@@ -340,13 +392,16 @@ function buildRoleDashboard(safeResult, roleCode = '') {
   }
 
   const normalizedRole = cleanString(roleCode).toUpperCase()
+  const runStatus = cleanString(safeResult.status).toUpperCase()
+  const resultState = cleanString(safeResult.resultState).toUpperCase()
   const situation = asObject(safeResult.situation)
   const facts = asObject(safeResult.facts) || {}
   const priorities = Array.isArray(safeResult.priorities)
     ? safeResult.priorities.filter((item) => Boolean(asObject(item)))
     : []
 
-  const isNoData = safeResult.resultState === 'NO_DATA'
+  const isNoData = resultState === 'NO_DATA'
+    || runStatus === 'NO_DATA'
     || cleanString(situation?.status).toUpperCase() === 'NO_DATA'
 
   if (isNoData) {
@@ -366,6 +421,10 @@ function buildRoleDashboard(safeResult, roleCode = '') {
       highlights: [],
       plainActions: noDataActions.length ? noDataActions : ['补充近期业务记录或调整统计周期后重新查看'],
     }
+  }
+
+  if ((runStatus === 'FAILED' || resultState === 'FAILED') && !hasAgentReportPayload(safeResult, { ignoreSummary: true })) {
+    return buildFailedDashboard(safeResult)
   }
 
   const badgeBase = mapSituationStatus(situation?.status, priorities)
@@ -564,7 +623,7 @@ function unwrapRunDetail(raw) {
     return { payload: obj, envelope: null }
   }
   const inner = asObject(obj.result)
-  if (!inner) {
+  if (!inner || Object.keys(inner).length === 0) {
     return { payload: null, envelope: obj }
   }
   const merged = { ...inner }
@@ -604,17 +663,7 @@ function inferRoleCode(payload, envelope, explicitRole) {
 function buildEmptyEnvelopeDashboard(envelope, resolvedRole) {
   const status = cleanString(envelope?.status).toUpperCase()
   if (status === 'FAILED') {
-    return {
-      statusBadge: {
-        level: 'WARNING',
-        label: '分析未完成',
-        headline: cleanString(envelope.errorMessage) || cleanString(envelope.summary) || '本次分析未能完成',
-      },
-      metricCards: [],
-      chartSeries: [],
-      highlights: [],
-      plainActions: ['请稍后重试或调整统计范围后重新分析'],
-    }
+    return buildFailedDashboard(envelope)
   }
   if (status === 'NO_DATA') {
     return {

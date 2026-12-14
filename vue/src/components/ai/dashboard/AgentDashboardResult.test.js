@@ -159,4 +159,44 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     expect(noData.text()).toContain('当前范围暂无可分析记录')
     expect(noData.text()).toContain('补充近期业务记录后重新查看')
   })
+
+  it('regression: maps status=NO_DATA with empty/flat result to NO_DATA instead of GOOD', () => {
+    const noDataWithEmptyResult = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'COACH',
+        result: {
+          id: 501,
+          agentType: 'COACH_TEACHING',
+          status: 'NO_DATA',
+          summary: '近30天暂无带教记录',
+          result: {},
+        },
+      },
+      global: { stubs },
+    })
+
+    const noDataShell = noDataWithEmptyResult.get('[data-testid="role-agent-no-data"]')
+    expect(noDataShell.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('NO_DATA')
+    expect(noDataShell.get('[data-testid="status-banner-label"]').text()).toBe('暂无数据')
+  })
+
+  it('regression: maps status=FAILED with empty/flat result to WARNING instead of GOOD', () => {
+    const failedWithEmptyResult = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'COACH',
+        result: {
+          id: 502,
+          agentType: 'COACH_TEACHING',
+          status: 'FAILED',
+          errorMessage: '模型服务暂时不可用',
+          result: {},
+        },
+      },
+      global: { stubs },
+    })
+
+    expect(failedWithEmptyResult.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('WARNING')
+    expect(failedWithEmptyResult.get('[data-testid="status-banner-label"]').text()).toBe('分析未完成')
+    expect(failedWithEmptyResult.get('[data-testid="status-banner-headline"]').text()).toContain('模型服务暂时不可用')
+  })
 })

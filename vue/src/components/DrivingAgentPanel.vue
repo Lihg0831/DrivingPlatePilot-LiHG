@@ -189,6 +189,7 @@ import { MagicStick, Refresh } from '@element-plus/icons-vue'
 
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
+import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
 
 const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
@@ -239,7 +240,7 @@ const result = computed(() => historyResult.value || shownResult.value)
 const failureMessage = computed(() => historyFailure.value || errorMessage.value || '')
 const mainState = computed(() => {
   if (isActive.value) return 'loading'
-  if (result.value) return 'result'
+  if (result.value && (!failureMessage.value || hasAgentReportPayload(result.value))) return 'result'
   if (failureMessage.value) return 'failed'
   return 'idle'
 })

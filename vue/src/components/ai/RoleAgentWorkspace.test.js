@@ -646,4 +646,27 @@ describe('RoleAgentWorkspace graph entrances', () => {
     expect(loading.text()).not.toContain('coach_roster_expert')
     expect(loading.text()).not.toContain('teaching_plan_author')
   })
+
+  it('regression: renders failed panel (not result dashboard) when FAILED run has null result with graph metadata', async () => {
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 912, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 912,
+      status: 'FAILED',
+      result: null,
+      errorMessage: '模型服务暂时不可用',
+      graphId: 'coach_teaching_graph',
+      orchestration: { graphId: 'coach_teaching_graph', degraded: true },
+      trajectory: [{ seq: 0, event: 'route', agent: 'coach_supervisor' }],
+    })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="role-agent-main"]')
+    expect(main.find('[data-testid="role-agent-failed"]').exists()).toBe(true)
+    expect(main.get('[data-testid="role-agent-failed"]').text()).toContain('模型服务暂时不可用')
+    expect(main.find('[data-result]').exists()).toBe(false)
+  })
 })

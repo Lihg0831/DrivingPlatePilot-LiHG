@@ -548,5 +548,29 @@ describe('dashboardFallback.js (AC-04-12)', () => {
     }, 'ADMIN')
     expect(failedHistory.statusBadge.level).toBe('WARNING')
     expect(failedHistory.statusBadge.headline).toContain('模型服务暂时不可用')
+
+    const flatNoDataRole = toAgentDashboardView({ status: 'NO_DATA', summary: '近期无带教数据' }, 'COACH')
+    expect(flatNoDataRole.statusBadge.level).toBe('NO_DATA')
+    expect(flatNoDataRole.statusBadge.headline).toBe('近期无带教数据')
+
+    const flatFailedRole = toAgentDashboardView({ status: 'FAILED', errorMessage: '上游超时' }, 'SCHOOL')
+    expect(flatFailedRole.statusBadge.level).toBe('WARNING')
+    expect(flatFailedRole.statusBadge.label).toBe('分析未完成')
+    expect(flatFailedRole.statusBadge.headline).toBe('上游超时')
+
+    const flatFailedStudent = toAgentDashboardView({ status: 'FAILED', errorMessage: '模型繁忙' }, 'STUDENT')
+    expect(flatFailedStudent.statusBadge.level).toBe('WARNING')
+    expect(flatFailedStudent.statusBadge.label).toBe('分析未完成')
+    expect(flatFailedStudent.statusBadge.headline).toBe('模型繁忙')
+
+    const emptyResultNoDataStudent = toAgentDashboardView({
+      id: 105,
+      agentType: 'STUDENT_DRIVING',
+      status: 'NO_DATA',
+      summary: '近7天暂无模拟考试记录',
+      result: {},
+    }, 'STUDENT')
+    expect(emptyResultNoDataStudent.statusBadge.level).toBe('NO_DATA')
+    expect(emptyResultNoDataStudent.statusBadge.headline).toBe('近7天暂无模拟考试记录')
   })
 })
