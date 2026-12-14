@@ -8,7 +8,7 @@
     data-testid="agent-delivery"
     :aria-label="title"
   >
-    <h3 class="delivery-title">{{ title }}</h3>
+    <h3 v-if="!hideTitle" class="delivery-title">{{ title }}</h3>
     <!--
       章节导航：只渲染多于一个章节的交付物（单段落交付物保持原有 DOM 形状）。
       按钮不带 href/id——点击走元素引用 + scrollIntoView，因此同页两个交付物不会撞车。
@@ -24,57 +24,129 @@
         :key="`${section.label}-${index}`"
         type="button"
         class="delivery-nav-item"
+        :class="{ 'delivery-nav-item--active': activeSectionIndex === index }"
         @click="scrollToSection(index)"
       >
         {{ section.label }}
       </button>
     </nav>
     <!--
-      唯一的 v-html 汇点：绑定的是 safeMarkdown 渲染器的输出（先移除原始 HTML、再转义全部文本、
-      最后只为白名单 token 生成标签），绝不是模型原文。模型原文永远只走文本插值。
+      唯一的清洗管线来源：所有 v-html 均来自 safeMarkdown 渲染器的输出（先移除原始 HTML、
+      再转义全部文本、最后只为白名单 token 生成标签），绝不是模型原文。
     -->
     <div
       v-if="deliveryHtml"
       data-testid="agent-delivery-body"
       ref="bodyRef"
       class="delivery-body"
-      v-html="deliveryHtml"
-    />
+      :class="{ 'delivery-body--carded': sectionedDelivery.sections.length > 1 }"
+    >
+      <template v-if="sectionedDelivery.sections.length > 1">
+        <div
+          v-if="sectionedDelivery.preamble"
+          class="delivery-preamble"
+          v-html="sectionedDelivery.preamble"
+        />
+        <article
+          v-for="(section, index) in sectionedDelivery.sections"
+          :key="`${section.heading}-${index}`"
+          data-testid="delivery-section-card"
+          class="delivery-section-card"
+        >
+          <header class="delivery-section-head">
+            <span class="delivery-section-index" aria-hidden="true">{{ index + 1 }}</span>
+            <h2 class="delivery-section-heading">{{ section.heading }}</h2>
+          </header>
+          <div
+            v-if="section.bodyHtml"
+            class="delivery-section-content"
+            v-html="section.bodyHtml"
+          />
+        </article>
+      </template>
+      <div v-else v-html="deliveryHtml" />
+    </div>
     <p v-else data-testid="agent-delivery-empty" class="delivery-empty">本次运行暂无交付物</p>
   </section>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import { formatDeliveryForReadability } from '@/features/agent/deliveryReadability'
 import { renderSafeMarkdown, sectionsOfRenderedHtml } from '@/features/agent/safeMarkdown'
 
 const props = defineProps({
   /** 最终作者的 Markdown 交付物（唯一权威来源）。 */
   delivery: { type: String, default: '' },
   title: { type: String, default: '交付物' },
+  /** 嵌在已有折叠标题（如 details/summary）内时可隐藏重复的 h3 标题，仍保留 aria-label。 */
+  hideTitle: { type: Boolean, default: false },
 })
 
-const deliveryHtml = computed(() => renderSafeMarkdown(props.delivery))
+const readableDelivery = computed(() => formatDeliveryForReadability(props.delivery))
+const deliveryHtml = computed(() => renderSafeMarkdown(readableDelivery.value))
 
 /** 正文元素的引用：章节滚动靠它取目标元素，所以导航条一个 id 都不需要。 */
 const bodyRef = ref(null)
+const activeSectionIndex = ref(0)
+
+watch(deliveryHtml, () => {
+  activeSectionIndex.value = 0
+})
 
 /**
  * 章节列表来自 `sectionsOfRenderedHtml`：它读的是**渲染结果**里的 `h2`，所以源码里落在代码围栏内的
- * `## 示例标题` 不会被数成章节（围栏在输出里只是 `<pre><code>` 里的惰性文本）。该函数的注释写明了
- * 契约：输入必须是 `renderSafeMarkdown` 的输出，**绝不是模型原文**。
- *
- * <p>这里依赖的是 `deliveryHtml` 这个字符串，而不是模板 ref `bodyRef`：ref 要到 **patch 阶段**
- * （渲染函数返回之后）才被赋值，所以首次渲染时 `bodyRef.value` 必然还是 null，导航条第一次渲染不出来；
- * 正文元素在属性更新时会被复用、ref 不再变化，computed 也就不会再被触发，标签会永远慢一拍。
- * `deliveryHtml` 在渲染前就已经是最终值，改一次就重新求值一次，两个问题都不存在。</p>
+ * `## 示例标题` 不会被数成章节（围栏在输出里只是 `<pre><code>` 里的惰性文本）。
  */
 const deliverySections = computed(() => sectionsOfRenderedHtml(deliveryHtml.value)
   .map((heading, index) => ({ label: `${index + 1}. ${heading}` })))
 
+/**
+ * 将已清洗的 HTML 按顶层 `h2` 切分为独立章节卡片，提升长报告扫读效率；
+ * 单章节或无 `h2` 交付物直接原样展示。
+ */
+const sectionedDelivery = computed(() => splitRenderedSections(deliveryHtml.value))
+
+function splitRenderedSections(html) {
+  if (typeof html !== 'string' || html === '') {
+    return { preamble: '', sections: [] }
+  }
+  const parsed = new DOMParser().parseFromString(html, 'text/html')
+  const children = Array.from(parsed.body.children)
+  const h2Count = children.filter((el) => el.tagName === 'H2').length
+  if (h2Count < 2) {
+    return { preamble: html, sections: [] }
+  }
+
+  const preambleParts = []
+  const sections = []
+  let current = null
+
+  for (const node of children) {
+    if (node.tagName === 'H2') {
+      if (current) sections.push(current)
+      current = { heading: node.textContent.trim(), bodyParts: [] }
+    } else if (current) {
+      current.bodyParts.push(node.outerHTML)
+    } else {
+      preambleParts.push(node.outerHTML)
+    }
+  }
+  if (current) sections.push(current)
+
+  return {
+    preamble: preambleParts.join(''),
+    sections: sections.map((section) => ({
+      heading: section.heading,
+      bodyHtml: section.bodyParts.join(''),
+    })),
+  }
+}
+
 /** 用元素引用滚动，因此导航条不需要 id（同页两个交付物实例不会撞车）。 */
 function scrollToSection(index) {
+  activeSectionIndex.value = index
   const headings = bodyRef.value ? Array.from(bodyRef.value.querySelectorAll('h2')) : []
   const target = headings[index]
   if (target && typeof target.scrollIntoView === 'function') {
@@ -89,35 +161,40 @@ function scrollToSection(index) {
 }
 
 .delivery-title {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
   color: var(--ydt-text, #172033);
   font-size: 15px;
+  font-weight: 600;
 }
 
 .delivery-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 14px;
+  gap: 8px;
+  margin: 0 0 16px;
 }
 
 /* 章节标题可能长到一屏放不下：胶囊必须在行内折行，否则窄屏上会撑破 flex 行。 */
 .delivery-nav-item {
   max-width: 100%;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--ydt-border, #e2e8f0);
   border-radius: 999px;
-  background: #fff;
-  color: var(--ydt-text-secondary, #526071);
+  background: #f8fafc;
+  color: var(--ydt-text-secondary, #475569);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
+  font-weight: 500;
   overflow-wrap: anywhere;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
-.delivery-nav-item:hover {
+.delivery-nav-item:hover,
+.delivery-nav-item--active {
   border-color: var(--ydt-primary, #2563eb);
+  background: #eff6ff;
   color: var(--ydt-primary, #2563eb);
 }
 
@@ -127,10 +204,65 @@ function scrollToSection(index) {
 }
 
 .delivery-body {
-  max-width: 72ch;
-  color: var(--ydt-text-secondary, #526071);
-  line-height: 1.85;
+  color: var(--ydt-text-secondary, #334155);
+  font-size: 13.5px;
+  line-height: 1.75;
   overflow-wrap: anywhere;
+}
+
+.delivery-body--carded {
+  display: grid;
+  gap: 14px;
+}
+
+.delivery-section-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.delivery-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid #eef2f6;
+  background: linear-gradient(90deg, #f4f8ff 0%, #f8fafc 100%);
+}
+
+.delivery-section-index {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--ydt-primary, #2563eb);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.delivery-section-heading {
+  margin: 0;
+  color: var(--ydt-text, #0f172a);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  scroll-margin-top: 16px;
+}
+
+.delivery-section-content {
+  padding: 14px 16px;
+}
+
+.delivery-preamble {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f8fafc;
 }
 
 .delivery-body :deep(h1),
@@ -143,12 +275,12 @@ function scrollToSection(index) {
 }
 
 .delivery-body :deep(h1) {
-  font-size: 18px;
+  font-size: 17px;
 }
 
-/* 每个二级章节是一张卡片：左色条 + 序号感 + 上下留白，解决"两条建议就填满、没有层次"。 */
-.delivery-body :deep(h2) {
-  margin: 22px 0 10px;
+/* 单章节未卡片化时的 h2 兜底样式 */
+.delivery-body:not(.delivery-body--carded) :deep(h2) {
+  margin: 18px 0 10px;
   padding: 10px 12px;
   border-left: 3px solid var(--ydt-primary, #2563eb);
   border-radius: 0 6px 6px 0;
@@ -158,7 +290,7 @@ function scrollToSection(index) {
   scroll-margin-top: 16px;
 }
 
-.delivery-body :deep(h2:first-child) {
+.delivery-body:not(.delivery-body--carded) :deep(h2:first-child) {
   margin-top: 0;
 }
 
@@ -170,49 +302,107 @@ function scrollToSection(index) {
 }
 
 .delivery-body :deep(p) {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
+}
+
+.delivery-body :deep(p:last-child) {
+  margin-bottom: 0;
 }
 
 .delivery-body :deep(strong) {
-  padding: 0 2px;
-  border-radius: 3px;
-  background: #fff4d6;
-  color: var(--ydt-text, #172033);
+  display: inline;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-weight: 600;
 }
 
+/* 列表以轻卡片条目呈现，避免“一大坨灰字”视觉疲劳 */
 .delivery-body :deep(ul),
 .delivery-body :deep(ol) {
-  margin: 0 0 9px;
-  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
 }
 
-.delivery-body :deep(li) {
-  margin-bottom: 6px;
-  line-height: 1.8;
+.delivery-body :deep(ul:last-child),
+.delivery-body :deep(ol:last-child) {
+  margin-bottom: 0;
+}
+
+.delivery-body :deep(ul > li),
+.delivery-body :deep(ol > li) {
+  position: relative;
+  padding: 10px 14px 10px 26px;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  line-height: 1.7;
+}
+
+.delivery-body :deep(ul > li)::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 18px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ydt-primary, #3b82f6);
+}
+
+.delivery-body :deep(ol) {
+  counter-reset: delivery-ol;
+}
+
+.delivery-body :deep(ol > li) {
+  counter-increment: delivery-ol;
+  padding-left: 34px;
+}
+
+.delivery-body :deep(ol > li)::before {
+  content: counter(delivery-ol);
+  position: absolute;
+  left: 10px;
+  top: 11px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .delivery-body :deep(blockquote) {
   margin: 8px 0 10px;
   padding: 8px 12px 8px 14px;
-  border-left: 2px solid #c9d6e4;
+  border-left: 3px solid #93c5fd;
   border-radius: 0 6px 6px 0;
-  background: #fafcfe;
-  color: var(--ydt-text-secondary, #526071);
+  background: #f8fbff;
+  color: var(--ydt-text-secondary, #475569);
 }
 
 .delivery-body :deep(code) {
-  padding: 1px 4px;
+  padding: 1px 5px;
   border-radius: 4px;
-  background: #f1f4f8;
+  background: #f1f5f9;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
 
 .delivery-body :deep(pre) {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
   padding: 10px 12px;
   border-radius: 6px;
-  background: #f1f4f8;
+  background: #f1f5f9;
   overflow-x: auto;
   white-space: pre-wrap;
 }
@@ -228,27 +418,47 @@ function scrollToSection(index) {
 
 .delivery-body :deep(table) {
   width: 100%;
-  margin: 0 0 9px;
+  margin: 0 0 10px;
   border-collapse: collapse;
   font-size: 13px;
 }
 
 .delivery-body :deep(th),
 .delivery-body :deep(td) {
-  padding: 6px 9px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
+  padding: 7px 10px;
+  border: 1px solid var(--ydt-border, #e2e8f0);
   text-align: left;
   vertical-align: top;
 }
 
 .delivery-body :deep(th) {
-  background: #f8fafb;
-  color: var(--ydt-text, #172033);
+  background: #f8fafc;
+  color: var(--ydt-text, #0f172a);
+  font-weight: 600;
 }
 
 .delivery-empty {
   margin: 0;
   color: var(--ydt-text-muted, #7a8796);
   font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .delivery-section-head {
+    padding: 10px 12px;
+  }
+
+  .delivery-section-content {
+    padding: 12px;
+  }
+
+  .delivery-body :deep(ul > li) {
+    padding: 9px 12px 9px 22px;
+  }
+
+  .delivery-body :deep(ul > li)::before {
+    left: 10px;
+    top: 17px;
+  }
 }
 </style>

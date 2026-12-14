@@ -194,4 +194,42 @@ class ToolResultProjectorTest {
                 .doesNotContain("SELECT * FROM sys_user")
                 .contains("[已隐藏]");
     }
+
+    @Test
+    void stripsRedundantDatabaseTrailingZerosWithoutRoundingNonZeroPrecision() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 10, 10, 0);
+        RoleAgentFactBundle bundle = new RoleAgentFactBundle(
+                RoleAgentAnalysisType.TEACHING_PLAN,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(
+                        new RoleAgentFactRows.TheoryPracticeRow(
+                                1L, "刘宇航", 1, 2, new BigDecimal("30.0000"), 30,
+                                new BigDecimal("0.000000"), 7, now, now),
+                        new RoleAgentFactRows.TheoryPracticeRow(
+                                2L, "伍颖", 1, 5, new BigDecimal("85.6000"), 91,
+                                new BigDecimal("40.000000"), 46, now, now),
+                        new RoleAgentFactRows.TheoryPracticeRow(
+                                3L, "余佳", 4, 3, new BigDecimal("84.0000"), 84,
+                                new BigDecimal("33.333333"), 34, now, now)),
+                List.of(),
+                List.of(),
+                now);
+
+        ToolResultProjector.DistilledFacts distilled = projector.projectRoleFacts("COACH", bundle, null);
+        String prompt = distilled.promptText();
+
+        assertThat(prompt)
+                .contains("averageScore=30")
+                .contains("passRate=0")
+                .contains("averageScore=85.6")
+                .contains("passRate=40")
+                .contains("averageScore=84")
+                .contains("passRate=33.333333")
+                .doesNotContain("0.000000")
+                .doesNotContain("40.000000")
+                .doesNotContain("30.0000")
+                .doesNotContain("85.6000");
+    }
 }

@@ -62,7 +62,7 @@
     >
       <summary class="full-report-summary">{{ deliveryTitle }}</summary>
       <div class="full-report-body">
-        <AgentDelivery :delivery="trimmedDelivery" :title="deliveryTitle" />
+        <AgentDelivery :delivery="trimmedDelivery" :title="deliveryTitle" :hide-title="true" />
       </div>
     </details>
   </section>
@@ -363,7 +363,7 @@ const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
 }
 
 .full-report-body {
-  padding: 0 16px 16px;
+  padding: 14px 16px 16px;
   border-top: 1px solid var(--el-border-color-lighter, #eef2f6);
 }
 
@@ -381,7 +381,7 @@ const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
   }
 
   .full-report-body {
-    padding: 0 14px 14px;
+    padding: 12px 14px 14px;
   }
 }
 </style>

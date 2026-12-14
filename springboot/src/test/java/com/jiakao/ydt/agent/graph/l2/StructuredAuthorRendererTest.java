@@ -164,6 +164,11 @@ class StructuredAuthorRendererTest {
         assertHeadingOrder(adminResult.markdown(),
                 "## 治理结论", "## 风险分级", "## 证据来源", "## 建议处置",
                 "## 数据覆盖范围", "## AI 治理检查中与本次编排自身相关的观察");
+
+        String coachSchema = StructuredAuthorContract.jsonSchemaInstruction("coach_teaching_graph");
+        assertThat(coachSchema)
+                .contains("Markdown 列表")
+                .contains("严禁把多个对象用分号挤在同一段");
     }
 
     @Test

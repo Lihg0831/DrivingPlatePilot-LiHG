@@ -218,4 +218,38 @@ describe('AgentDelivery 章节层次', () => {
 
     expect(wrapper.findAll('[id]')).toHaveLength(0)
   })
+
+  it('renders multi-section reports as distinct section cards and expands dense semicolon walls of text', () => {
+    const denseReport = [
+      '## 本期教学重点',
+      '刘宇航：学习阶段1，最新模拟分30分，通过率0.000000%；伍颖：学习阶段2，最新模拟分91分，通过率40.000000%。',
+      '## 复习节奏',
+      '刘宇航：复核平均分30.0000；伍颖：观察平均分85.6000。',
+    ].join('\n')
+
+    const wrapper = mount(AgentDelivery, {
+      props: { delivery: denseReport, title: '查看完整分析说明', hideTitle: true },
+    })
+
+    // hideTitle 隐藏重复标题，但保留 aria-label
+    expect(wrapper.find('.delivery-title').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-delivery"]').attributes('aria-label')).toBe('查看完整分析说明')
+
+    // 每个二级章节渲染为独立卡片，且仍保留 h2 与零 id 契约
+    const cards = wrapper.findAll('[data-testid="delivery-section-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].get('h2').text()).toBe('本期教学重点')
+    expect(cards[1].get('h2').text()).toBe('复习节奏')
+    expect(wrapper.findAll('[id]')).toHaveLength(0)
+
+    // 一大坨分号文本自动拆为清晰列表项，冗长小数已整理
+    expect(cards[0].findAll('li')).toHaveLength(2)
+    expect(cards[0].text()).toContain('刘宇航')
+    expect(cards[0].text()).toContain('通过率0%')
+    expect(cards[0].text()).toContain('通过率40%')
+    expect(cards[0].text()).not.toContain('0.000000%')
+    expect(cards[1].findAll('li')).toHaveLength(2)
+    expect(cards[1].text()).toContain('平均分85.6')
+    expect(cards[1].text()).not.toContain('85.6000')
+  })
 })
