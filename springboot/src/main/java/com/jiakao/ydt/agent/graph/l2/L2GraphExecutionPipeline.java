@@ -466,7 +466,7 @@ public class L2GraphExecutionPipeline {
             AgentTrajectoryRecorder recorder,
             long deadlineNanos) {
         Duration remaining = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
-        recorder.useRunContext(AgentGraphRunContext.of(remaining));
+        recorder.useRunContext(authorRunContextFor(definition, finalAuthor.name(), remaining));
         recorder.beginTurn(1);
         recorder.useOutputKey(finalAuthor.outputKey());
 
@@ -930,6 +930,32 @@ public class L2GraphExecutionPipeline {
                 .filter(AgentGraphDefinition.Expert::finalAuthor)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("图 " + definition.graphId() + " 缺少 final author"));
+    }
+
+    static AgentGraphRunContext authorRunContextFor(
+            AgentGraphDefinition definition,
+            String finalAuthorName,
+            Duration remaining) {
+        long remainingMillis = remaining == null ? 0L : remaining.toMillis();
+        if (remainingMillis <= 0L || finalAuthorName == null || finalAuthorName.isBlank()) {
+            return AgentGraphRunContext.of(remaining);
+        }
+        long configuredReserve = definition == null || definition.guardrails() == null
+                ? 0L
+                : definition.guardrails().effectiveFinalAuthorReserveMillis(remainingMillis);
+        // L2 has already completed SQL fact collection with 0 LLM calls, so the remaining
+        // budget belongs solely to the final author (plus at most one retry). Grant up to
+        // max(configuredReserve, min(60s, remaining * 60%)) instead of capping at 25s.
+        long l2Preferred = Math.min(60_000L, Math.round(remainingMillis * 0.6d));
+        long reserveMillis = Math.max(configuredReserve, l2Preferred);
+        if (reserveMillis >= remainingMillis) {
+            reserveMillis = Math.max(0L, remainingMillis - 1L);
+        }
+        if (reserveMillis <= 0L) {
+            return AgentGraphRunContext.of(remaining);
+        }
+        return AgentGraphRunContext.withFinalAuthorReserve(
+                remaining, finalAuthorName, Duration.ofMillis(reserveMillis));
     }
 
     private static String extractText(ChatResponse response) {

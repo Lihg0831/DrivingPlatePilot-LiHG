@@ -1,5 +1,6 @@
 package com.jiakao.ydt.config;
 
+import com.jiakao.ydt.agent.modelconfig.AgentModelConfigProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -91,7 +92,7 @@ class AiAgentPropertiesTest {
     }
 
     @Test
-    void applicationYamlBindsAllStage4SwitchesWithSafeDefaults() throws Exception {
+    void applicationYamlBindsAllStage4SwitchesWithApprovedPostStage6Defaults() throws Exception {
         List<PropertySource<?>> sources = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"));
 
@@ -103,7 +104,7 @@ class AiAgentPropertiesTest {
                     AiAgentProperties props = context.getBean(AiAgentProperties.class);
                     assertThat(props.isEnabled()).isTrue();
                     AiAgentProperties.Graph graph = props.getGraph();
-                    assertThat(graph.isDeterministicFactsEnabled()).isFalse();
+                    assertThat(graph.isDeterministicFactsEnabled()).isTrue();
                     assertThat(graph.effectiveDeterministicFactsConcurrency()).isEqualTo(2);
                     assertThat(graph.isParallelGraphEnabled()).isFalse();
                     assertThat(graph.effectiveParallelMaxConcurrency()).isEqualTo(2);
@@ -112,10 +113,28 @@ class AiAgentPropertiesTest {
                     assertThat(graph.isToolDistillationEnabled()).isTrue();
                     assertThat(graph.getModelTiering().isEnabled()).isFalse();
                     assertThat(graph.getModelTiering().routerModelFor("STUDENT")).isNull();
+
+                    AgentModelConfigProperties modelProps = context.getBean(AgentModelConfigProperties.class);
+                    assertThat(modelProps.isConfigEnabled()).isTrue();
+                });
+
+        // Explicit rollback via env-style overrides remains supported
+        new ApplicationContextRunner()
+                .withUserConfiguration(BindConfig.class)
+                .withPropertyValues(
+                        "AI_AGENT_DETERMINISTIC_FACTS_ENABLED=false",
+                        "AI_AGENT_MODEL_CONFIG_ENABLED=false")
+                .withInitializer(ctx -> sources.forEach(s -> ctx.getEnvironment().getPropertySources().addLast(s)))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    AiAgentProperties props = context.getBean(AiAgentProperties.class);
+                    AgentModelConfigProperties modelProps = context.getBean(AgentModelConfigProperties.class);
+                    assertThat(props.getGraph().isDeterministicFactsEnabled()).isFalse();
+                    assertThat(modelProps.isConfigEnabled()).isFalse();
                 });
     }
 
-    @EnableConfigurationProperties(AiAgentProperties.class)
+    @EnableConfigurationProperties({AiAgentProperties.class, AgentModelConfigProperties.class})
     static class BindConfig {
     }
 }

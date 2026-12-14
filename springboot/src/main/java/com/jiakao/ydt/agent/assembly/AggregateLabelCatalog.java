@@ -20,7 +20,7 @@ public final class AggregateLabelCatalog {
 
     private static final Set<String> SAFE_AGGREGATE_CATEGORIES = Set.of(
             "school_onboarding", "coach_onboarding", "student_onboarding", "student_enrollment",
-            "school_count", "coach_count",
+            "school_count", "coach_count", "coach_with_students", "coach_without_students",
             "user_count", "enrollment_status", "appointment_status", "exam_status",
             "training_subject", "question_count", "student_without_school",
             "student_without_coach", "stale_enrollment", "stale_enrollment_total", "stale_threshold_days",
@@ -33,6 +33,7 @@ public final class AggregateLabelCatalog {
 
     private static final Set<String> SAFE_AGGREGATE_VALUES = Set.of(
             "active", "inactive", "pending", "approved", "rejected", "cancelled",
+            "booked", "checked_in", "assigned", "unassigned",
             "completed", "submitted", "passed", "failed", "missing", "all", "normal",
             "degraded", "success", "succeeded", "ready", "indexed", "running", "timeout",
             "error", "partial", "student", "coach", "school", "admin", "enabled", "disabled",
@@ -47,6 +48,8 @@ public final class AggregateLabelCatalog {
             Map.entry("student_enrollment", "学员报名"),
             Map.entry("school_count", "驾校数量"),
             Map.entry("coach_count", "教练数量"),
+            Map.entry("coach_with_students", "已带教教练"),
+            Map.entry("coach_without_students", "待分配学员教练"),
             Map.entry("user_count", "用户数量"),
             Map.entry("enrollment_status", "报名状态"),
             Map.entry("appointment_status", "预约状态"),
@@ -85,6 +88,10 @@ public final class AggregateLabelCatalog {
             Map.entry("RUNNING", "运行中"),
             Map.entry("SUBMITTED", "已提交"),
             Map.entry("APPROVED", "已批准"),
+            Map.entry("BOOKED", "已预约"),
+            Map.entry("CHECKED_IN", "已签到"),
+            Map.entry("ASSIGNED", "已分配"),
+            Map.entry("UNASSIGNED", "未分配"),
             Map.entry("CANCELLED", "已取消"),
             Map.entry("COMPLETED", "已完成"),
             Map.entry("SUCCESS", "成功"),

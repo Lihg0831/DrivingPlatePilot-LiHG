@@ -89,6 +89,7 @@
 | `AI_ROLE_AGENT_SCHOOL_ENABLED` | `ai.agent.role-agents.school-enabled` | `AiAgentProperties.RoleAgents` | `false` | `true` | `${AI_ROLE_AGENT_SCHOOL_ENABLED:-true}` | 全部 |
 | `AI_ROLE_AGENT_ADMIN_ENABLED` | `ai.agent.role-agents.admin-enabled` | `AiAgentProperties.RoleAgents` | `false` | `true` | `${AI_ROLE_AGENT_ADMIN_ENABLED:-true}` | 全部 |
 | `AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS` | `ai.agent.role-agents.data-quality.stale-enrollment-days` | `AiAgentProperties.RoleAgents.DataQuality` / `RoleAgentFactReader`（1..3650，与 `periodDays` 解耦） | `90` | `90` | `${AI_ROLE_AGENT_STALE_ENROLLMENT_DAYS:-90}` | 全部 |
+| `AI_AGENT_DETERMINISTIC_FACTS_ENABLED` | `ai.agent.graph.deterministic-facts-enabled` | `AiAgentProperties.Graph`（L2 确定性取证与结构化流式合成总开关） | `false` | `true` | `${AI_AGENT_DETERMINISTIC_FACTS_ENABLED:-true}` | 全部 |
 | `AI_AGENT_MAX_TOOL_CALLS` | `ai.agent.max-tool-calls` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `6` | `6` | `6` | `.env.example` |
 | `AI_AGENT_MAX_REPLANS` | `ai.agent.max-replans` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `1` | `1` | `1` | `.env.example` |
 | `AI_AGENT_MAX_EXECUTION_MILLIS` | `ai.agent.max-execution-millis` | `AiAgentProperties`（仅服务已退役旧执行器，**不作用于图编排**） | `15000` | `15000` | `15000` | `.env.example` |
@@ -101,7 +102,7 @@
 
 | 环境变量 | `application.yml` 键 | 实际消费者 | Java 默认值 | 本地默认（`application.yml`） | Compose / 生产默认 | 示例文件 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `AI_AGENT_MODEL_CONFIG_ENABLED` | `ai.agent.model.config-enabled` | `AgentModelConfigProperties`（数据库动态配置总开关） | `false` | `false` | `${AI_AGENT_MODEL_CONFIG_ENABLED:-false}` | 全部 |
+| `AI_AGENT_MODEL_CONFIG_ENABLED` | `ai.agent.model.config-enabled` | `AgentModelConfigProperties`（数据库动态配置总开关） | `false` | `true` | `${AI_AGENT_MODEL_CONFIG_ENABLED:-true}` | 全部 |
 | `AI_AGENT_CONFIG_MASTER_KEY` | `ai.agent.model.master-key` | `AgentModelConfigProperties` / `AgentModelConfigCrypto`（32 字节 Base64 AES-256 主密钥） | 空 | 空 | `${AI_AGENT_CONFIG_MASTER_KEY:-}` | 全部（不写值） |
 | `AI_AGENT_CONFIG_KEY_VERSION` | `ai.agent.model.key-version` | `AgentModelConfigProperties` / `AgentModelConfigCrypto` | `1` | `1` | `${AI_AGENT_CONFIG_KEY_VERSION:-1}` | 全部 |
 | `AI_AGENT_CONFIG_LEGACY_MASTER_KEYS`（或 `AI_AGENT_MODEL_LEGACY_MASTER_KEYS_<ver>`） | `ai.agent.model.legacy-master-keys` | `AgentModelConfigProperties` / `AgentModelConfigCrypto`（轮换过渡期按旧版本号索引的 `Map<Integer, String>`） | 空 Map | 空 | `${AI_AGENT_CONFIG_LEGACY_MASTER_KEYS:-}` | 全部（不写值） |

@@ -126,7 +126,7 @@ ai:
       executor:
         workers: 4
         queue-capacity: 8
-      deterministic-facts-enabled: ${AI_AGENT_DETERMINISTIC_FACTS_ENABLED:false}
+      deterministic-facts-enabled: ${AI_AGENT_DETERMINISTIC_FACTS_ENABLED:true}
       deterministic-facts-roles: ${AI_AGENT_DETERMINISTIC_FACTS_ROLES:}
       deterministic-facts-concurrency: ${AI_AGENT_DETERMINISTIC_FACTS_CONCURRENCY:2}
       parallel-graph-enabled: ${AI_AGENT_PARALLEL_GRAPH_ENABLED:false}
@@ -143,7 +143,7 @@ ai:
           SCHOOL: ${AI_AGENT_ROUTER_MODEL_SCHOOL:}
           ADMIN: ${AI_AGENT_ROUTER_MODEL_ADMIN:}
     model:
-      config-enabled: ${AI_AGENT_MODEL_CONFIG_ENABLED:false}
+      config-enabled: ${AI_AGENT_MODEL_CONFIG_ENABLED:true}
       master-key: ${AI_AGENT_CONFIG_MASTER_KEY:}
       key-version: ${AI_AGENT_CONFIG_KEY_VERSION:1}
       allowed-hosts: ${AI_AGENT_MODEL_ALLOWED_HOSTS:}

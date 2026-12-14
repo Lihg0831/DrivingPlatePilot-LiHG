@@ -51,4 +51,20 @@ class AggregateLabelCatalogTest {
         assertThat(AggregateLabelCatalog.safeValue("13800138000")).isEqualTo("异常状态");
         assertThat(AggregateLabelCatalog.safeValue("43.75%")).isEqualTo("43.75%");
     }
+
+    @Test
+    void schoolAppointmentAndCoachAssignmentAggregatesHaveChineseLabels() {
+        assertThat(AggregateLabelCatalog.displayAggregateName(
+                new RoleAgentFactRows.AggregateRow("appointment_status", "BOOKED", 8L, AS_OF)))
+                .isEqualTo("预约状态：已预约");
+        assertThat(AggregateLabelCatalog.displayAggregateName(
+                new RoleAgentFactRows.AggregateRow("appointment_status", "CHECKED_IN", 3L, AS_OF)))
+                .isEqualTo("预约状态：已签到");
+        assertThat(AggregateLabelCatalog.displayAggregateName(
+                new RoleAgentFactRows.AggregateRow("coach_with_students", "assigned", 5L, AS_OF)))
+                .isEqualTo("已带教教练：已分配");
+        assertThat(AggregateLabelCatalog.displayAggregateName(
+                new RoleAgentFactRows.AggregateRow("coach_without_students", "unassigned", 2L, AS_OF)))
+                .isEqualTo("待分配学员教练：未分配");
+    }
 }

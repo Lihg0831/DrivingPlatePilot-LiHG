@@ -52,7 +52,7 @@
 - API Key 永不回显，使用 AES-256-GCM + AAD 加密，支持 `key_version` 轮换；
 - API Key 绑定 URL Origin，更换地址必须重新录入 Key，拦截私网/回环/元数据/IPv6 内嵌 IPv4 SSRF；
 - 同时适配 `DASHSCOPE_NATIVE` 与 `OPENAI_COMPATIBLE`（如 DeepSeek），通过独立短超时客户端执行对话 + 工具调用预检；
-- 总开关 `AI_AGENT_MODEL_CONFIG_ENABLED` 默认 `false`，关闭即回退环境变量 `ai.agent.model.*`。
+- 总开关 `AI_AGENT_MODEL_CONFIG_ENABLED` 已在阶段 6 验收后默认开启（`application.yml` 默认 `true`，Java POJO 安全默认 `false`），显式设为 `false` 即可一键回退环境变量 `ai.agent.model.*`。
 
 ## 不可破坏的约束
 

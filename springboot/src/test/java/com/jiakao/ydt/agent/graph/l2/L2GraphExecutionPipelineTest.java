@@ -8,6 +8,7 @@ import com.jiakao.ydt.agent.graph.config.AgentGraphConfigurationValidator;
 import com.jiakao.ydt.agent.graph.config.AgentGraphModelConfiguration;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentGraphResult;
+import com.jiakao.ydt.agent.graph.model.AgentGraphRunContext;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphRegistry;
@@ -60,6 +61,7 @@ import org.springframework.core.io.ClassPathResource;
 import reactor.core.publisher.Flux;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -353,6 +355,15 @@ class L2GraphExecutionPipelineTest {
         } finally {
             spyHub.shutdown();
         }
+    }
+
+    @Test
+    void l2AuthorRunContextGrantsFinalAuthorWaitWindowAboveTwentyFiveSecondsOnAsyncBudget() {
+        AgentGraphRunContext ctx = L2GraphExecutionPipeline.authorRunContextFor(
+                null, "governance_author", Duration.ofSeconds(120));
+        assertThat(ctx.maxWaitWindow("governance_author")).isEqualTo(Duration.ofSeconds(60));
+        AgentGraphRunContext.Reservation res = ctx.reserve("admin_governance_graph", "governance_author");
+        assertThat(res.granted()).isEqualTo(Duration.ofSeconds(60));
     }
 
     // ------------------------------------------------------------------
