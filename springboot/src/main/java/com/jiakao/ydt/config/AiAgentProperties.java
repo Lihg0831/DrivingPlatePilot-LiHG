@@ -24,10 +24,6 @@ import java.util.Set;
 public class AiAgentProperties {
 
     private boolean enabled = false;
-    private boolean goldenGateEnabled = false;
-    private int maxToolCalls = 6;
-    private int maxReplans = 1;
-    private long maxExecutionMillis = 15000;
     private RoleAgents roleAgents = new RoleAgents();
     private Graph graph = new Graph();
 
@@ -82,9 +78,6 @@ public class AiAgentProperties {
 
         private long syncMaxExecutionMillis = 40_000L;
         private long asyncMaxExecutionMillis = 120_000L;
-        private int maxRounds = 10;
-        private int maxLlmCalls = 24;
-        private long maxTotalTokens = 60_000L;
         private int maxPromptTokens = 8_000;
         private int messageWindow = 8;
         private Trajectory trajectory = new Trajectory(true, false, "logs/agent-trajectory.jsonl");

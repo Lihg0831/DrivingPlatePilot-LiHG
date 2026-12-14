@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Task 7 对 Task 6 遗留项 3 的<strong>显式决定与锁定</strong>：图链路对工具参数字段的策略
- * 与旧 {@code RoleAgentExecutor} 链路完全一致，<em>不</em>为知识检索专家开口子。
+ * 保持统一收口，<em>不</em>为知识检索专家开口子。
  *
  * <p>决定：保持 {@code RoleAgentToolRegistry.validateInputNames} 是唯一权威，四张图的
  * <strong>每一个</strong>工具（含 {@code KNOWLEDGE_SEARCH}）都继续拒绝 {@code query} 与

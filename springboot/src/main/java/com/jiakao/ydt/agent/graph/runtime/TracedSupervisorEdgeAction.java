@@ -144,9 +144,8 @@ public final class TracedSupervisorEdgeAction implements AsyncCommandAction {
      *
      * <p><b>这不是 ReAct 循环的硬上限</b>：本仓库没有给图链路的专家配任何工具轮次上限
      * （{@code GraphExpertFactory:187-201} 不传 {@code compileConfig}/{@code recursionLimit}，
-     * agent-framework {@code Builder:348-358} 默认 {@code recursionLimit(Integer.MAX_VALUE)}；
-     * {@code AiAgentProperties.maxToolCalls} 只服务旧执行器 {@code DrivingAgentExecutor}/
-     * {@code RoleAgentExecutor}，图链路不读它）。因此这是「按设计形状（角色卡点名工具、一次往返后
+     * agent-framework {@code Builder:348-358} 默认 {@code recursionLimit(Integer.MAX_VALUE)}）。
+     * 因此这是「按设计形状（角色卡点名工具、一次往返后
      * 给出结构化摘要）」的界，不是理论界——见 {@link #FLOOR_CALL_BUDGET_FLOOR} 的残留说明。</p>
      */
     private static final int FLOOR_EXPERT_CALL_BOUND = 2;

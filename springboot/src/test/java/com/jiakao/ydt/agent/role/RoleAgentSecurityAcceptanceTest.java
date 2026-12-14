@@ -12,20 +12,15 @@ import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactCollector;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactReader;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
-import com.jiakao.ydt.agent.role.executor.RoleAgentExecutor;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisResponse;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentPriority;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
-import com.jiakao.ydt.agent.role.planner.RoleAgentPlanner;
 import com.jiakao.ydt.agent.role.profile.RoleAgentProfileRegistry;
-import com.jiakao.ydt.agent.role.replanner.RoleAgentReplanner;
 import com.jiakao.ydt.agent.role.scope.AgentScope;
 import com.jiakao.ydt.agent.role.scope.AgentScopeResolver;
 import com.jiakao.ydt.agent.role.security.RoleAgentRequestParser;
-import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeService;
-import com.jiakao.ydt.agent.role.service.RoleAgentExecutionBoundary;
 import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
 import com.jiakao.ydt.agent.role.service.RoleAgentRuntime;
 import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
@@ -529,8 +524,6 @@ class RoleAgentSecurityAcceptanceTest {
 
     private AiAgentProperties enabledRoleAgents() {
         AiAgentProperties properties = new AiAgentProperties();
-        properties.setMaxExecutionMillis(15_000L);
-        properties.setMaxToolCalls(6);
         properties.getRoleAgents().setEnabled(true);
         properties.getRoleAgents().setCoachEnabled(true);
         properties.getRoleAgents().setSchoolEnabled(true);

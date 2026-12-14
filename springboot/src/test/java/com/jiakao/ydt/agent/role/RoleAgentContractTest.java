@@ -88,9 +88,6 @@ class RoleAgentContractTest {
         AiAgentProperties properties = new AiAgentProperties();
 
         assertThat(properties.isEnabled()).isFalse();
-        assertThat(properties.getMaxToolCalls()).isEqualTo(6);
-        assertThat(properties.getMaxReplans()).isEqualTo(1);
-        assertThat(properties.getMaxExecutionMillis()).isEqualTo(15000);
         AiAgentProperties.RoleAgents roleAgents = properties.getRoleAgents();
         assertThat(roleAgents.isEnabled()).isFalse();
         assertThat(roleAgents.isCoachEnabled()).isFalse();

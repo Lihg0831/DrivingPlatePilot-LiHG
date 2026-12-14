@@ -26,8 +26,7 @@ import java.util.Objects;
  * 合法专家的闭集——那是 {@code agent-graphs.yml} 的唯一权威。角色工具的事实读取仍按目录固定
  * 工具集进行（与退役前一致），但监督者的合法目标与工具授权都不读它。</p>
  *
- * <p><b>旧编排已退役</b>：本类不再注入也不再调用
- * {@code RoleAgentPlanner}/{@code RoleAgentExecutor}/{@code RoleAgentReplanner}。降级文本只在
+ * <p><b>唯一编排通道</b>：全部请求均经 {@link AgentGraphExecutionService} 执行。降级文本只在
  * 明确的降级出口由 {@link RoleAgentNarrativeTemplates} 提供，绝不承担正常路径结论。</p>
  */
 @Service

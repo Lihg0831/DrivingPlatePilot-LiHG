@@ -100,10 +100,6 @@ ai:
   agent:
     # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。
     enabled: ${AI_AGENT_ENABLED:true}
-    golden-gate-enabled: ${AI_AGENT_GOLDEN_GATE_ENABLED:false}
-    max-tool-calls: ${AI_AGENT_MAX_TOOL_CALLS:6}
-    max-replans: ${AI_AGENT_MAX_REPLANS:1}
-    max-execution-millis: ${AI_AGENT_MAX_EXECUTION_MILLIS:15000}
     role-agents:
       enabled: ${AI_ROLE_AGENTS_ENABLED:true}
       coach-enabled: ${AI_ROLE_AGENT_COACH_ENABLED:true}
@@ -114,9 +110,6 @@ ai:
     graph:
       sync-max-execution-millis: 40000
       async-max-execution-millis: 120000
-      max-rounds: 24
-      max-llm-calls: 40
-      max-total-tokens: 60000
       max-prompt-tokens: 8000
       message-window: 8
       trajectory:
@@ -166,10 +159,6 @@ ai:
     max-top-k: ${AI_RAG_MAX_TOP_K:20}
     max-query-chars: ${AI_RAG_MAX_QUERY_CHARS:2000}
     max-context-chars: ${AI_RAG_MAX_CONTEXT_CHARS:12000}
-  model:
-    provider: ${AI_MODEL_PROVIDER:dashscope}
-    chat-model: ${AI_CHAT_MODEL:qwen-plus}
-    embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v4}
 
 dashscope:
   api:

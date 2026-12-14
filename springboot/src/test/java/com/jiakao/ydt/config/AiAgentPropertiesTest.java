@@ -18,9 +18,8 @@ class AiAgentPropertiesTest {
         AiAgentProperties.Graph graph = new AiAgentProperties().getGraph();
         assertThat(graph.getSyncMaxExecutionMillis()).isEqualTo(40_000L);
         assertThat(graph.getAsyncMaxExecutionMillis()).isEqualTo(120_000L);
-        assertThat(graph.getMaxRounds()).isEqualTo(10);
-        assertThat(graph.getMaxLlmCalls()).isEqualTo(24);
-        assertThat(graph.getMaxTotalTokens()).isEqualTo(60_000L);
+        assertThat(graph.getMaxPromptTokens()).isEqualTo(8_000);
+        assertThat(graph.getMessageWindow()).isEqualTo(8);
         assertThat(graph.getExecutor().getWorkers()).isEqualTo(4);
         assertThat(graph.getExecutor().getQueueCapacity()).isEqualTo(8);
         assertThat(graph.getTrajectory().isDatabaseEnabled()).isTrue();
@@ -30,7 +29,7 @@ class AiAgentPropertiesTest {
     @Test
     void stage4SwitchesHaveSafeDefaultsAndClampConcurrencyTo448mCeiling() {
         AiAgentProperties properties = new AiAgentProperties();
-        assertThat(properties.isGoldenGateEnabled()).isFalse();
+        assertThat(properties.isEnabled()).isFalse();
 
         AiAgentProperties.Graph graph = properties.getGraph();
         assertThat(graph.isDeterministicFactsEnabled()).isFalse();
@@ -102,7 +101,7 @@ class AiAgentPropertiesTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     AiAgentProperties props = context.getBean(AiAgentProperties.class);
-                    assertThat(props.isGoldenGateEnabled()).isFalse();
+                    assertThat(props.isEnabled()).isTrue();
                     AiAgentProperties.Graph graph = props.getGraph();
                     assertThat(graph.isDeterministicFactsEnabled()).isFalse();
                     assertThat(graph.effectiveDeterministicFactsConcurrency()).isEqualTo(2);

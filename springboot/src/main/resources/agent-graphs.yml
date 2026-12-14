@@ -8,10 +8,8 @@
 # “可以从对话历史中读取前序专家最近输出/反馈，但不得改写其事实”，不改写任何原句。
 #
 # ── 护栏预算的唯一权威处（必读）───────────────────────────────────────────────
-# guardrails.* 只在这里生效。application.yml 的 ai.agent.graph.max-rounds /
-# max-llm-calls / max-total-tokens 绑定到 AiAgentProperties.Graph 之后没有任何运行时代码
-# 读取（只有 AiAgentPropertiesTest 断言过默认值），改那三行不会有任何效果——2026-09-18
-# 曾因此把一个死配置当成调参点。要调预算就改下面四个块。
+# guardrails.* 只在这里生效（maxRounds / maxLlmCalls / maxTotalTokens）。
+# 要调预算就改下面四个块。
 #
 # 预算推导（依据 2026-09-18 的真实运行轨迹，见 biz_ai_agent_run.trajectory_json）：
 #   一次跑完 = supervisor 路由 D 次 + 每个专家 ReAct 循环 3~6 次 + D 次复核 + 最终作者 1 次。

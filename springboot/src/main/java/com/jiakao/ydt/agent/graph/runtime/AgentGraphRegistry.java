@@ -777,8 +777,7 @@ public class AgentGraphRegistry {
      * 角色图的服务端范围；学生图返回 {@code null}（它的身份范围是 {@code studentScope}）。
      *
      * <p>生产装配下由 {@link AgentScopeResolver} 解析真实数据边界（教练档案、驾校归属、
-     * 平台聚合），与旧 {@code RoleAgentExecutor} 链路用的是同一个解析器，因此图链路
-     * 既不放宽也不收紧旧边界。</p>
+     * 平台聚合），严格执行角色隔离，既不放宽也不收紧数据边界。</p>
      *
      * <p>解析器缺失时<strong>直接失败</strong>：这是安全路径，绝不能凭空造一个
      * {@code AgentScope}（把用户自己的 id 当成 {@code coachId}）交给工具去取数。</p>

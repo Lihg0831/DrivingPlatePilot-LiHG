@@ -7,7 +7,6 @@ import com.jiakao.ydt.config.RedisCacheConfig;
 import com.jiakao.ydt.dto.LoginRequest;
 import com.jiakao.ydt.dto.LoginResponse;
 import com.jiakao.ydt.dto.RegisterCoachRequest;
-import com.jiakao.ydt.dto.RegisterRequest;
 import com.jiakao.ydt.dto.RegisterSchoolRequest;
 import com.jiakao.ydt.dto.RegisterStudentRequest;
 import com.jiakao.ydt.dto.UserProfileVO;
@@ -27,8 +26,6 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDate;
 
 /**
  * 登录注册
@@ -79,38 +76,6 @@ public class AuthService {
             return school != null ? school.getId() : u.getSchoolId();
         }
         return u.getSchoolId();
-    }
-
-    /**
-     * 兼容旧版：注册时已选驾校的学员
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public void register(RegisterRequest req) {
-        Long c = userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getUsername, req.getUsername()));
-        if (c != null && c > 0) {
-            throw new BusinessException("用户名已存在");
-        }
-        SysSchool school = schoolMapper.selectById(req.getSchoolId());
-        if (school == null || school.getStatus() != null && school.getStatus() == 0) {
-            throw new BusinessException("驾校不存在或已停用");
-        }
-        SysUser u = new SysUser();
-        u.setUsername(req.getUsername());
-        u.setPassword(passwordEncoder.encode(req.getPassword()));
-        u.setPhone(req.getPhone());
-        u.setNickname(req.getNickname() != null ? req.getNickname() : req.getUsername());
-        u.setRoleCode(Roles.STUDENT);
-        u.setSchoolId(req.getSchoolId());
-        u.setStatus(1);
-        userMapper.insert(u);
-
-        SysStudent st = new SysStudent();
-        st.setUserId(u.getId());
-        st.setSchoolId(req.getSchoolId());
-        st.setEnrollDate(LocalDate.now());
-        st.setLearningStage(1);
-        studentMapper.insert(st);
     }
 
     @Transactional(rollbackFor = Exception.class)

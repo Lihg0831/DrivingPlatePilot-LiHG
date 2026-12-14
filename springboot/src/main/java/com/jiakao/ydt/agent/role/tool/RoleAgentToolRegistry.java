@@ -131,8 +131,8 @@ public final class RoleAgentToolRegistry {
     /**
      * Validates an input schema without accepting arbitrary values into Tool execution.
      *
-     * <p>这是工具输入字段名的<strong>唯一</strong>服务端规则：旧的 {@code RoleAgentExecutor} 链路与
-     * Task 6 的图链路（{@code GraphToolCallbackFactory} 门 4）都调用它，两套入口因此不会漂移。</p>
+     * <p>这是工具输入字段名的<strong>唯一</strong>服务端规则：图链路
+     * （{@code GraphToolCallbackFactory} 门 4）统一调用它进行参数校验。</p>
      */
     public void validateInputNames(Iterable<String> inputNames) {
         if (inputNames == null) {
