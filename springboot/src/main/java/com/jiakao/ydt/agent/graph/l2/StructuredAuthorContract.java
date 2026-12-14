@@ -96,7 +96,7 @@ public final class StructuredAuthorContract {
             SectionSpec spec = specs.get(i);
             sb.append("    {\"key\": \"").append(spec.key())
                     .append("\", \"title\": \"").append(spec.title())
-                    .append("\", \"markdown\": \"本节正文（不得包含一级或二级标题行，数字逐字照抄服务端事实）\"}");
+                    .append("\", \"markdown\": \"本节正文（不得包含一级或二级标题行；多条对象或步骤用 Markdown 列表逐条换行，数字逐字照抄服务端事实）\"}");
             if (i < specs.size() - 1) {
                 sb.append(',');
             }
@@ -108,7 +108,8 @@ public final class StructuredAuthorContract {
         sb.append("1. sections 必须且只能包含上述全部 ").append(specs.size())
                 .append(" 个固定 key，禁止遗漏、重复或自创任何其他 key；\n");
         sb.append("2. 每个 section 的 markdown 必须非空，严格遵守共享写作契约与只读动作口径，键值数字必须与服务端事实严格成对匹配；\n");
-        sb.append("3. 严禁自行计算求和、均值、百分比或虚构姓名/状态/天数；末节正文必须以中文句末标点（。！？）收尾。");
+        sb.append("3. 排版易读要求：涉及多名学员、多位教练、多个问题项或分优先级/分步骤说明时，必须使用 Markdown 列表（如 `- **姓名/优先级**：简洁要点` 或 `1. **步骤**：...`）并在每条之间用 \\n 换行，严禁把多个对象用分号挤在同一段大块文字里；\n");
+        sb.append("4. 严禁自行计算求和、均值、百分比或虚构姓名/状态/天数；末节正文必须以中文句末标点（。！？）收尾。");
         return sb.toString();
     }
 }

@@ -505,14 +505,24 @@ public class ToolResultProjector {
         return STRIPPED_KEY_PATTERN.matcher(key.trim()).matches();
     }
 
-    /** Verbatim decimal formatting — NEVER rounds or alters precision. */
+    /** Verbatim decimal formatting — strips redundant trailing zeros (e.g. 40.000000 -> 40) without rounding. */
     private static String verbatimDecimal(BigDecimal value) {
-        return value == null ? null : value.toPlainString();
+        if (value == null) {
+            return null;
+        }
+        BigDecimal normalized = value.compareTo(BigDecimal.ZERO) == 0
+                ? BigDecimal.ZERO
+                : value.stripTrailingZeros();
+        return normalized.toPlainString();
     }
 
-    /** Verbatim double formatting via BigDecimal.valueOf — NEVER rounds. */
+    /** Verbatim double formatting via BigDecimal.valueOf — strips redundant trailing zeros without rounding. */
     private static String verbatimDouble(double value) {
-        return BigDecimal.valueOf(value).toPlainString();
+        BigDecimal bd = BigDecimal.valueOf(value);
+        BigDecimal normalized = bd.compareTo(BigDecimal.ZERO) == 0
+                ? BigDecimal.ZERO
+                : bd.stripTrailingZeros();
+        return normalized.toPlainString();
     }
 
     private static void putIfNotBlank(Map<String, Object> map, String key, String value) {
