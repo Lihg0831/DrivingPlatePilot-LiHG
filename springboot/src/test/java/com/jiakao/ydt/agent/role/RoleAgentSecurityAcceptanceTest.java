@@ -28,23 +28,11 @@ import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeService;
 import com.jiakao.ydt.agent.role.service.RoleAgentExecutionBoundary;
 import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
 import com.jiakao.ydt.agent.role.service.RoleAgentRuntime;
-import com.jiakao.ydt.agent.role.tool.AdminAiGovernanceTool;
-import com.jiakao.ydt.agent.role.tool.AdminDataQualityTool;
-import com.jiakao.ydt.agent.role.tool.AdminEnrollmentTool;
-import com.jiakao.ydt.agent.role.tool.AdminOnboardingTool;
-import com.jiakao.ydt.agent.role.tool.AdminRoleAgentTool;
-import com.jiakao.ydt.agent.role.tool.CoachReadinessTool;
-import com.jiakao.ydt.agent.role.tool.CoachRoleAgentTool;
-import com.jiakao.ydt.agent.role.tool.CoachTheoryStatsTool;
-import com.jiakao.ydt.agent.role.tool.CoachTheoryWeaknessTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolContext;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
-import com.jiakao.ydt.agent.role.tool.SchoolCoachLoadTool;
-import com.jiakao.ydt.agent.role.tool.SchoolCoachReviewsTool;
-import com.jiakao.ydt.agent.role.tool.SchoolEnrollmentFunnelTool;
-import com.jiakao.ydt.agent.role.tool.SchoolRoleAgentTool;
-import com.jiakao.ydt.agent.role.tool.SchoolStudentTheoryTool;
+import com.jiakao.ydt.agent.role.tool.RoleToolCatalog;
+import com.jiakao.ydt.agent.role.tool.RoleToolDefinition;
 import com.jiakao.ydt.ai.history.AiAgentRunService;
 import com.jiakao.ydt.ai.history.AiHistoryJsonCodec;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -59,8 +47,11 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -140,18 +131,7 @@ class RoleAgentSecurityAcceptanceTest {
                 new RoleAgentFactRows.AggregateRow("student_enrollment", "ACTIVE", 12, FIXTURE_AS_OF)));
 
         RoleAgentFactReader reader = new RoleAgentFactReader(mapper);
-        RoleAgentToolRegistry tools = new RoleAgentToolRegistry(List.of(
-                new CoachTheoryStatsTool(reader),
-                new CoachTheoryWeaknessTool(reader),
-                new CoachReadinessTool(reader),
-                new SchoolCoachReviewsTool(reader),
-                new SchoolStudentTheoryTool(reader),
-                new SchoolEnrollmentFunnelTool(reader),
-                new SchoolCoachLoadTool(reader),
-                new AdminOnboardingTool(reader),
-                new AdminEnrollmentTool(reader),
-                new AdminDataQualityTool(reader),
-                new AdminAiGovernanceTool(reader)));
+        RoleAgentToolRegistry tools = new RoleAgentToolRegistry(reader);
         AiAgentProperties properties = enabledRoleAgents();
         AgentScopeResolver scopes = mock(AgentScopeResolver.class);
         SecurityUser coachA = user(101L, "COACH", 11L);
@@ -306,15 +286,29 @@ class RoleAgentSecurityAcceptanceTest {
 
     @Test
     void roleToolsDependOnlyOnTheReadOnlyFactReader() {
-        for (Class<? extends RoleAgentTool> toolType : List.of(
-                CoachRoleAgentTool.class, SchoolRoleAgentTool.class, AdminRoleAgentTool.class)) {
-            List<Field> dependencies = Arrays.stream(toolType.getDeclaredFields())
-                    .filter(field -> !field.isSynthetic())
+        List<Constructor<?>> autowiredConstructors = Arrays.stream(RoleAgentToolRegistry.class.getConstructors())
+                .filter(ctor -> ctor.isAnnotationPresent(Autowired.class))
+                .toList();
+        assertThat(autowiredConstructors).hasSize(1);
+        assertThat(autowiredConstructors.get(0).getParameterTypes())
+                .containsExactly(RoleAgentFactReader.class);
+
+        List<Field> catalogInstanceFields = Arrays.stream(RoleToolCatalog.class.getDeclaredFields())
+                .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
+                .toList();
+        assertThat(catalogInstanceFields).isEmpty();
+
+        RoleAgentToolRegistry registry = new RoleAgentToolRegistry(mock(RoleAgentFactReader.class));
+        assertThat(registry.names()).containsExactlyInAnyOrderElementsOf(RoleToolCatalog.names());
+        for (String toolName : RoleToolCatalog.names()) {
+            RoleAgentTool tool = registry.require(toolName);
+            List<Class<?>> fieldTypes = Arrays.stream(tool.getClass().getDeclaredFields())
+                    .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
+                    .<Class<?>>map(Field::getType)
                     .toList();
-            assertThat(dependencies).as(toolType.getSimpleName()).hasSize(1);
-            assertThat(dependencies.get(0).getType())
-                    .as(toolType.getSimpleName())
-                    .isEqualTo(RoleAgentFactReader.class);
+            assertThat(fieldTypes)
+                    .as(toolName)
+                    .containsExactlyInAnyOrder(RoleToolDefinition.class, RoleAgentFactReader.class);
         }
     }
 

@@ -11,11 +11,10 @@ import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.agent.role.scope.AgentScope;
-import com.jiakao.ydt.agent.role.tool.CoachReadinessTool;
-import com.jiakao.ydt.agent.role.tool.CoachTheoryWeaknessTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolContext;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
+import com.jiakao.ydt.agent.role.tool.RoleToolCatalog;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
@@ -53,6 +52,7 @@ class GraphToolCallbackFactoryTest {
     private static final String STUDENT_GRAPH = "student_driving_graph";
     private static final String COACH_GRAPH = "coach_teaching_graph";
     private static final String ADMIN_GRAPH = "admin_governance_graph";
+    private static final String COACH_READINESS = RoleToolCatalog.require("COACH_READINESS").name();
     private static final Set<String> STUDENT_CARD_TOOLS = Set.of(
             StudentProfileTool.NAME, WrongBookTool.NAME, "MOCK_EXAM_STATS", DrivingKnowledgeTool.NAME);
 
@@ -68,7 +68,7 @@ class GraphToolCallbackFactoryTest {
     @BeforeEach
     void registerTools() {
         when(profileTool.name()).thenReturn(StudentProfileTool.NAME);
-        when(readinessTool.name()).thenReturn(CoachReadinessTool.NAME);
+        when(readinessTool.name()).thenReturn(COACH_READINESS);
         when(readinessTool.owner()).thenReturn(RoleAgentType.COACH_TEACHING);
         when(knowledgeTool.name()).thenReturn(DrivingKnowledgeTool.NAME);
         factory = new GraphToolCallbackFactory(
@@ -81,7 +81,7 @@ class GraphToolCallbackFactoryTest {
     void rejectsAToolMissingFromTheRoleCardWhitelistEvenIfGloballyRegistered() {
         // 门 1：工具在服务端注册表里存在，但没被这张卡片声明（学生卡只有 4 个学生工具）。
         // 走单工具入口，白名单固定在上下文里，因此失败点就是门 1 本身。
-        assertThatThrownBy(() -> factory.call("{}", studentContext(), CoachReadinessTool.NAME))
+        assertThatThrownBy(() -> factory.call("{}", studentContext(), COACH_READINESS))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("角色卡未声明");
         verify(readinessTool, never()).execute(any());
@@ -115,22 +115,22 @@ class GraphToolCallbackFactoryTest {
         // RoleAgentExecutorTest 的既有做法 mock 注册表，直接构造这一矛盾（注册表是 final，
         // 但可被 mock）。
         RoleAgentTool mismatched = mock(RoleAgentTool.class);
-        when(mismatched.name()).thenReturn(CoachReadinessTool.NAME);
+        when(mismatched.name()).thenReturn(COACH_READINESS);
         when(mismatched.owner()).thenReturn(RoleAgentType.SCHOOL_OPERATION);
         RoleAgentToolRegistry mockedRegistry = mock(RoleAgentToolRegistry.class);
-        when(mockedRegistry.names()).thenReturn(Set.of(CoachReadinessTool.NAME));
-        when(mockedRegistry.require(CoachReadinessTool.NAME)).thenReturn(mismatched);
+        when(mockedRegistry.names()).thenReturn(Set.of(COACH_READINESS));
+        when(mockedRegistry.require(COACH_READINESS)).thenReturn(mismatched);
         GraphToolCallbackFactory factoryWithMockedRegistry = new GraphToolCallbackFactory(
                 new DrivingAgentToolRegistry(List.of(profileTool, knowledgeTool)),
                 mockedRegistry,
                 objectMapper());
         GraphToolCallbackFactory.GraphToolContext context = GraphToolCallbackFactory.GraphToolContext.of(
-                COACH_GRAPH, "COACH", coachScope(), null, List.of(CoachReadinessTool.NAME));
+                COACH_GRAPH, "COACH", coachScope(), null, List.of(COACH_READINESS));
 
-        assertThatThrownBy(() -> factoryWithMockedRegistry.callbacks(context, List.of(CoachReadinessTool.NAME)))
+        assertThatThrownBy(() -> factoryWithMockedRegistry.callbacks(context, List.of(COACH_READINESS)))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("工具归属与图身份不一致");
-        assertThatThrownBy(() -> factoryWithMockedRegistry.call("{}", context, CoachReadinessTool.NAME))
+        assertThatThrownBy(() -> factoryWithMockedRegistry.call("{}", context, COACH_READINESS))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("工具归属与图身份不一致");
         verify(mismatched, never()).execute(any());
@@ -163,7 +163,7 @@ class GraphToolCallbackFactoryTest {
         // 一致性不变量：教练角色码 + 驾校范围的组合必须在构造期就失败，
         // 否则门 3 会按一个身份授权、门 5 却用另一个范围取数。
         assertThatThrownBy(() -> GraphToolCallbackFactory.GraphToolContext.of(
-                COACH_GRAPH, "ADMIN", coachScope(), null, List.of(CoachReadinessTool.NAME)))
+                COACH_GRAPH, "ADMIN", coachScope(), null, List.of(COACH_READINESS)))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("不匹配");
         assertThatThrownBy(() -> GraphToolCallbackFactory.GraphToolContext.of(
@@ -240,7 +240,7 @@ class GraphToolCallbackFactoryTest {
     void canonicalAnalysisTypeForOneToolIsServerOwnedAndIndependentOfAnyIncomingAnalysisType() {
         when(readinessTool.execute(any())).thenReturn(factBundle(RoleAgentAnalysisType.EXAM_READINESS));
 
-        factory.executeForGraph(coachContext(), CoachReadinessTool.NAME);
+        factory.executeForGraph(coachContext(), COACH_READINESS);
 
         ArgumentCaptor<RoleAgentToolContext> captured = ArgumentCaptor.forClass(RoleAgentToolContext.class);
         verify(readinessTool).execute(captured.capture());
@@ -279,7 +279,7 @@ class GraphToolCallbackFactoryTest {
                 .isEqualTo(RoleAgentAnalysisType.COACH_LOAD_REVIEW);
         assertThat(GraphToolCallbackFactory.canonicalAnalysisType("ADMIN_AI_GOVERNANCE"))
                 .isEqualTo(RoleAgentAnalysisType.AI_GOVERNANCE_REVIEW);
-        assertThat(GraphToolCallbackFactory.canonicalAnalysisType(CoachReadinessTool.NAME))
+        assertThat(GraphToolCallbackFactory.canonicalAnalysisType(COACH_READINESS))
                 .isEqualTo(RoleAgentAnalysisType.EXAM_READINESS);
 
         assertThatThrownBy(() -> GraphToolCallbackFactory.canonicalAnalysisType("KNOWLEDGE_SEARCH"))
@@ -402,7 +402,7 @@ class GraphToolCallbackFactoryTest {
         assertThat(GraphToolScope.COACH_TEACHING.matches(coachScope().toolScope())).isTrue();
 
         assertThatThrownBy(() -> factory.executeForGraph(studentContext(),
-                CoachReadinessTool.NAME)).isInstanceOf(SecurityException.class);
+                COACH_READINESS)).isInstanceOf(SecurityException.class);
         verify(readinessTool, never()).execute(any());
     }
 
@@ -454,7 +454,7 @@ class GraphToolCallbackFactoryTest {
         // 缺省（嵌入式/无运行上下文）也必须退化成一个可用的截止点，绝不把 null 交给 SQL——
         // null 会让上下界比较恒为 NULL，AI 运行计数被静默清零。
         when(readinessTool.execute(any())).thenReturn(factBundle(RoleAgentAnalysisType.EXAM_READINESS));
-        factory.executeForGraph(coachContext(), CoachReadinessTool.NAME);
+        factory.executeForGraph(coachContext(), COACH_READINESS);
         ArgumentCaptor<RoleAgentToolContext> withoutRun = ArgumentCaptor.forClass(RoleAgentToolContext.class);
         verify(readinessTool).execute(withoutRun.capture());
         assertThat(withoutRun.getValue().factCutoffAt()).isNotNull();
@@ -468,7 +468,7 @@ class GraphToolCallbackFactoryTest {
 
     private GraphToolCallbackFactory.GraphToolContext coachContext() {
         return GraphToolCallbackFactory.GraphToolContext.of(
-                COACH_GRAPH, "COACH", coachScope(), null, Set.of(CoachReadinessTool.NAME));
+                COACH_GRAPH, "COACH", coachScope(), null, Set.of(COACH_READINESS));
     }
 
     private static AgentScope adminScope() {

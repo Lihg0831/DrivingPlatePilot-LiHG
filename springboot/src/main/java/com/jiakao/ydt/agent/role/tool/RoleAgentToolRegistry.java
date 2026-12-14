@@ -1,9 +1,11 @@
 package com.jiakao.ydt.agent.role.tool;
 
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
+import com.jiakao.ydt.agent.role.facts.RoleAgentFactReader;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.common.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
@@ -17,12 +19,6 @@ import java.util.Set;
 @Component
 public final class RoleAgentToolRegistry {
 
-    private static final Set<String> SUPPORTED_TOOL_NAMES = Set.of(
-            "COACH_FACTS", "SCHOOL_FACTS", "ADMIN_FACTS",
-            "COACH_THEORY_STATS", "COACH_THEORY_WEAKNESS", "COACH_READINESS",
-            "SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL",
-            "SCHOOL_COACH_LOAD", "ADMIN_ONBOARDING", "ADMIN_ENROLLMENT",
-            "ADMIN_DATA_QUALITY", "ADMIN_AI_GOVERNANCE");
     private static final Map<String, Set<Integer>> THEORY_SUBJECTS = Map.of(
             "COACH_THEORY_STATS", Set.of(1, 4),
             "COACH_THEORY_WEAKNESS", Set.of(1, 4),
@@ -47,6 +43,11 @@ public final class RoleAgentToolRegistry {
             "notify", "approve", "send", "assign", "create", "delete", "update", "write", "insert", "remove");
     private final Map<String, RoleAgentTool> tools;
 
+    @Autowired
+    public RoleAgentToolRegistry(RoleAgentFactReader reader) {
+        this(catalogTools(Objects.requireNonNull(reader, "reader")));
+    }
+
     public RoleAgentToolRegistry(List<RoleAgentTool> registeredTools) {
         Objects.requireNonNull(registeredTools, "registeredTools");
         Map<String, RoleAgentTool> collected = new HashMap<>();
@@ -55,7 +56,7 @@ public final class RoleAgentToolRegistry {
                 throw new BusinessException("不支持的角色 Agent Tool");
             }
             RoleAgentType expectedOwner = RoleAgentAnalysisType.ownerOf(tool.name());
-            if (!SUPPORTED_TOOL_NAMES.contains(tool.name()) || expectedOwner == null) {
+            if (!RoleToolCatalog.contains(tool.name()) || expectedOwner == null) {
                 throw new BusinessException("不支持的角色 Agent Tool");
             }
             if (tool.owner() != expectedOwner) {
@@ -66,6 +67,12 @@ public final class RoleAgentToolRegistry {
             }
         }
         tools = Map.copyOf(collected);
+    }
+
+    private static List<RoleAgentTool> catalogTools(RoleAgentFactReader reader) {
+        return RoleToolCatalog.definitions().stream()
+                .map(definition -> (RoleAgentTool) new CatalogRoleAgentTool(definition, reader))
+                .toList();
     }
 
     /** 已注册的 Tool 名称只读视图（不可变），供启动期图注册表校验使用。 */
@@ -157,5 +164,36 @@ public final class RoleAgentToolRegistry {
     private boolean isScopedIdentityName(String normalized) {
         return normalized.matches("(target)?(user|student|coach|school|person)(id|ids|idlist)")
                 || normalized.matches("(org|organization)(id|ids|idlist)");
+    }
+
+    private record CatalogRoleAgentTool(
+            RoleToolDefinition definition,
+            RoleAgentFactReader reader) implements RoleAgentTool {
+
+        private CatalogRoleAgentTool {
+            Objects.requireNonNull(definition, "definition");
+            Objects.requireNonNull(reader, "reader");
+        }
+
+        @Override
+        public String name() {
+            return definition.name();
+        }
+
+        @Override
+        public RoleAgentType owner() {
+            return definition.owner();
+        }
+
+        @Override
+        public RoleAgentFactBundle execute(RoleAgentToolContext context) {
+            Objects.requireNonNull(context, "context");
+            if (definition.legacyFact()) {
+                return reader.read(context.scope(), context.analysisType(),
+                        context.periodDays(), context.factCutoffAt());
+            }
+            return reader.read(definition.name(), context.scope(), context.analysisType(),
+                    context.periodDays(), context.retry(), context.factCutoffAt());
+        }
     }
 }
