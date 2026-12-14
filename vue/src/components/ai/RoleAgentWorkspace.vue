@@ -72,30 +72,44 @@
     -->
     <div data-testid="role-agent-layout" class="workspace-layout">
       <div data-testid="role-agent-main" class="workspace-layout-main">
-        <section
+        <div
           v-if="mainState === 'loading'"
-          data-testid="role-agent-loading"
-          class="workspace-state-card workspace-state-card--loading"
-          aria-live="polite"
+          class="loading-stage-stack"
         >
-          <h3>正在分析中，请稍候…</h3>
-          <p data-testid="role-agent-progress-label" class="progress-label">
-            {{ loadingProgressLabel }}
-          </p>
-          <ul
-            v-if="recentProgressEvents.length"
-            data-testid="role-agent-progress-events"
-            class="progress-steps"
+          <section
+            data-testid="role-agent-loading"
+            class="workspace-state-card workspace-state-card--loading"
+            :class="{ 'workspace-state-card--compact': Boolean(dashboardPreview) }"
+            aria-live="polite"
           >
-            <li
-              v-for="evt in recentProgressEvents"
-              :key="`role-progress-${evt.seq}`"
-              class="progress-step-pill"
+            <h3>{{ dashboardPreview ? '实时业务数据已就绪，正在生成智能解读与建议…' : '正在分析中，请稍候…' }}</h3>
+            <p data-testid="role-agent-progress-label" class="progress-label">
+              {{ loadingProgressLabel }}
+            </p>
+            <ul
+              v-if="recentProgressEvents.length"
+              data-testid="role-agent-progress-events"
+              class="progress-steps"
             >
-              {{ evt.label }}
-            </li>
-          </ul>
-        </section>
+              <li
+                v-for="evt in recentProgressEvents"
+                :key="`role-progress-${evt.seq}`"
+                class="progress-step-pill"
+              >
+                {{ evt.label }}
+              </li>
+            </ul>
+          </section>
+
+          <AgentDashboardResult
+            v-if="dashboardPreview"
+            :result="previewPayload"
+            :role-code="roleCode"
+            dashboard-test-id="role-agent-dashboard-preview"
+            :streaming-advice="true"
+            :progress-label="loadingProgressLabel"
+          />
+        </div>
 
         <RoleAgentResult
           v-else-if="mainState === 'result'"
@@ -159,6 +173,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import AdminRunDiagnostics from '@/components/ai/diagnostics/AdminRunDiagnostics.vue'
+import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import RoleAgentResult from '@/components/ai/RoleAgentResult.vue'
 import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
@@ -219,6 +234,18 @@ const loadingProgressLabel = computed(() => (
 ))
 const recentProgressEvents = computed(() => (
   Array.isArray(session.progressEvents?.value) ? session.progressEvents.value.slice(-4) : []
+))
+const dashboardPreview = computed(() => (
+  identityEpoch.value === runEpoch.value ? (session.dashboardPreview?.value || null) : null
+))
+const previewPayload = computed(() => (
+  dashboardPreview.value
+    ? {
+        agentType: workspace.value?.agentType,
+        scopeLabel: workspace.value?.scopeLabel,
+        dashboard: dashboardPreview.value,
+      }
+    : null
 ))
 
 /**
@@ -562,6 +589,15 @@ function showHistoryFailure(detail) {
   color: #1d4ed8;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.loading-stage-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.workspace-state-card--compact {
+  padding: 14px 18px;
 }
 
 .workspace-state-card--failed {

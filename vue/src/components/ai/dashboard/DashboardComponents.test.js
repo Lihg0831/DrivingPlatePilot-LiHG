@@ -119,7 +119,7 @@ describe('StatusBannerCard.vue', () => {
       expect(wrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(level === 'WARNING')
       if (level === 'WARNING') {
         expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain(
-          '部分数据暂未完整获取',
+          '基于实时业务数据整理的基础概览',
         )
       }
     }

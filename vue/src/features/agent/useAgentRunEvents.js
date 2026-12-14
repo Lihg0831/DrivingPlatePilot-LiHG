@@ -116,6 +116,7 @@ export function useAgentRunEvents(options = {}) {
   const progressLabel = ref('')
   const events = ref([])
   const lastSeq = ref(0)
+  const dashboardPreview = ref(null)
 
   let activeController = null
   let connectionToken = 0
@@ -140,6 +141,7 @@ export function useAgentRunEvents(options = {}) {
     progressLabel.value = ''
     events.value = []
     lastSeq.value = 0
+    dashboardPreview.value = null
   }
 
   function notifyError(err) {
@@ -178,6 +180,7 @@ export function useAgentRunEvents(options = {}) {
     progressLabel.value = ''
     events.value = []
     lastSeq.value = 0
+    dashboardPreview.value = null
 
     const controller = new AbortController()
     activeController = controller
@@ -213,6 +216,9 @@ export function useAgentRunEvents(options = {}) {
       stage.value = nextStage
       progressLabel.value = label
       events.value = [...events.value, { seq, stage: nextStage, label, at }]
+      if (data.dashboardPreview && typeof data.dashboardPreview === 'object' && !Array.isArray(data.dashboardPreview)) {
+        dashboardPreview.value = data.dashboardPreview
+      }
 
       if (isTerminal) {
         terminalReached = true
@@ -258,6 +264,7 @@ export function useAgentRunEvents(options = {}) {
     progressLabel: readonly(progressLabel),
     events: readonly(events),
     lastSeq: readonly(lastSeq),
+    dashboardPreview: readonly(dashboardPreview),
     connect,
     disconnect,
     reset,

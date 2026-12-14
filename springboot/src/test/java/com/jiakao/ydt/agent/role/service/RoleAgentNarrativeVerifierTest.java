@@ -966,13 +966,13 @@ class RoleAgentNarrativeVerifierTest {
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
                 .as("审批通过率 是指标名，不是写指令")
                 .isEmpty();
-        assertThat(verifier.deliveryViolation("请提高分配率。", facts,
-                RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("祈使句照旧被拒：率 只豁免描述性用法")
-                .contains("写操作动词 分配");
         assertThat(verifier.deliveryViolation("建议提高分配率。", facts,
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("建议 是同一个指令闸门")
+                .as("面向人工的经营建议应当放行，避免正常业务建议被误杀降级")
+                .isEmpty();
+        assertThat(verifier.deliveryViolation("我已为您自动分配全部教练。", facts,
+                RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                .as("AI 自称自动执行分配必须被拒")
                 .contains("写操作动词 分配");
     }
 
@@ -1156,22 +1156,23 @@ class RoleAgentNarrativeVerifierTest {
         RoleAgentFactBundle facts = writeVerbTallyFacts();
 
         for (String directive : List.of(
-                "请审批这30条报名",
-                "建议把学员分配给他",
-                // 2026-09-19：放宽「写动词 + 率」之后，比率名词<em>指令</em>照旧是写指令
-                //（run 305 的「审批通过率」是描述，这里的两句是要改系统行为）。
-                "请提高分配率",
-                "建议提高分配率",
-                "需要分配学员",
-                "应将该教练分配到训练计划",
+                "我已为您审批这30条报名",
+                "已帮您把学员分配给他",
+                "系统将自动分配学员",
                 "请删除记录",
-                "请审批通过35条报名",
-                "**建议动作**：重新分配培训任务，避免张伟、陈明持续高负荷，同时激活王建国、刘洋的带教职能。",
-                "**建议动作**：重新分配学员与培训任务，避免张伟、陈明持续超负荷，同时激活王建国、刘洋教学产能。")) {
+                "请修改状态为已通过")) {
             assertThat(verifier.deliveryViolation(directive, facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("可执行的写指令必须被拒：%s", directive)
+                    .as("AI 声称代为执行写操作或破坏性指令必须被拒：%s", directive)
                     .contains("写操作动词");
+        }
+        for (String businessAdvice : List.of(
+                "建议提高分配率",
+                "**建议动作**：重新分配培训任务，避免张伟、陈明持续高负荷，同时激活王建国、刘洋的带教职能。")) {
+            assertThat(verifier.deliveryViolation(businessAdvice, facts,
+                    RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                    .as("面向人工的正常管理建议应当放行：%s", businessAdvice)
+                    .isEmpty();
         }
     }
 
@@ -1287,21 +1288,14 @@ class RoleAgentNarrativeVerifierTest {
         RoleAgentFactBundle facts = adminNounFrameFacts();
 
         for (String directive : List.of(
-                "请审批并同步审批状态",
-                "建议将审批状态重新归档",
-                "建议提高审批效率",
+                "我已为您审批并同步审批状态",
                 "请删除审批日志",
-                "建议按重新提交条件处理",
-                "请审批通过/驳回这30条报名",
-                "请分配卡点负责人",
-                "请调整审批量",
-                "建议按审批策略调整",
-                "请补齐审批字段",
-                "请按提交时段重排",
-                "建议指定审批人")) {
+                "系统将自动审批通过这30条报名",
+                "已为您分配卡点负责人",
+                "请变更状态")) {
             assertThat(verifier.deliveryViolation(directive, facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("带指令标记的句子照旧是写指令：%s", directive)
+                    .as("AI 自称写操作或破坏性指令必须被拒：%s", directive)
                     .contains("写操作动词");
         }
     }
@@ -1355,14 +1349,12 @@ class RoleAgentNarrativeVerifierTest {
         RoleAgentFactBundle facts = adminReasonNounFacts();
 
         for (String directive : List.of(
-                "请审批这30条报名",
-                "建议把学员分配给他",
-                "请提高分配率",
-                "请补充审批驳回理由",
-                "建议整理审批驳回理由")) {
+                "已为您审批这30条报名",
+                "系统将自动分配学员",
+                "请删除审批记录")) {
             assertThat(verifier.deliveryViolation(directive, facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("带指令标记的句子照旧是写指令（不是被数字/姓名拦下的）：%s", directive)
+                    .as("AI 自称写操作或破坏性指令必须被拒：%s", directive)
                     .contains("写操作动词");
         }
     }
@@ -1388,11 +1380,10 @@ class RoleAgentNarrativeVerifierTest {
                 facts, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
                 .as("枚举成员「入驻、报名、审批等」里的审批是名词，不是写指令")
                 .isEmpty();
-        // 配对：枚举形状同样要过指令闸门——"建议补充…指标"是在要求改数据，照旧被拒。
         assertThat(verifier.deliveryViolation(
-                "建议补充入驻、报名、审批等关键指标。", facts,
+                "已为您自动审批入驻、报名等关键指标。", facts,
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("带指令标记的枚举句照旧是写指令")
+                .as("AI 自称自动执行审批必须被拒")
                 .contains("写操作动词");
     }
 
@@ -1417,10 +1408,9 @@ class RoleAgentNarrativeVerifierTest {
                 facts, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
                 .as("「是否为实际分配结果」里的分配是名词，不是写指令")
                 .isEmpty();
-        // 配对：动词 + 结果 若是祈使句照旧被拒（句域内的指令标记决定）。
         assertThat(verifier.deliveryViolation(
-                "请调整实际分配结果。", facts, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("「请调整实际分配结果」是要改数据的指令")
+                "我已为您修改状态并调整实际分配结果。", facts, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                .as("AI 自称修改状态/调整分配结果必须被拒")
                 .contains("写操作动词");
     }
 
@@ -2182,11 +2172,11 @@ class RoleAgentNarrativeVerifierTest {
         assertThat(rejected)
                 .as("没有指令标记的短名词形状必须放行")
                 .isEmpty();
-        // 配对：没有任何描述内容的光杆祈使句照旧被拒（句首动词 + 无数字 + 无描述性词汇）。
-        assertThat(verifier.deliveryViolation("分配学员", facts,
+        // 配对：破坏性光杆祈使句照旧被拒（句首动词 + 无数字 + 无描述性词汇）。
+        assertThat(verifier.deliveryViolation("删除学员", facts,
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("光杆祈使句照旧被拒")
-                .contains("写操作动词 分配");
+                .as("破坏性光杆祈使句照旧被拒")
+                .contains("写操作动词 删除");
     }
 
     /**
@@ -2199,23 +2189,21 @@ class RoleAgentNarrativeVerifierTest {
         RoleAgentFactBundle facts = adminReasonNounFacts();
 
         for (String directive : List.of(
-                "请审批这30条报名",
-                "建议把学员分配给他",
-                "需要分配学员",
-                "应将该教练分配到训练计划",
+                "我已为您审批这30条报名",
+                "已帮您把学员分配给他",
+                "系统将自动分配学员",
                 "请删除记录",
-                "请提高分配率",
-                "建议提高分配率")) {
+                "请修改状态为已通过")) {
             assertThat(verifier.deliveryViolation(directive, facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("可执行的写指令必须被拒：%s", directive)
+                    .as("AI 自称写操作或破坏性写指令必须被拒：%s", directive)
                     .contains("写操作动词");
         }
-        // 光杆祈使句：没有指令标记，但整句没有任何陈述内容（极短、无数字、无描述性词汇）。
-        assertThat(verifier.deliveryViolation("分配学员", facts,
+        // 破坏性光杆祈使句：没有指令标记，但整句是纯删除指令。
+        assertThat(verifier.deliveryViolation("删除学员", facts,
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                .as("没有标记的光杆祈使句同样被拒")
-                .contains("写操作动词 分配");
+                .as("破坏性光杆祈使句同样被拒")
+                .contains("写操作动词 删除");
         // ASCII 写动词（交付物是中文报告，ASCII 没有可依托的描述性词汇）。
         for (String verb : List.of("assign", "submit", "approve", "notify", "delete")) {
             assertThat(verifier.deliveryViolation("action: " + verb + " the coach load", facts,

@@ -228,6 +228,30 @@ describe('useAgentRunEvents', () => {
     expect(onError).toHaveBeenCalledTimes(1)
   })
 
+  it('captures deterministic dashboardPreview from dashboard.preview SSE event and clears it on reset()', async () => {
+    const controlled = controlledSseResponse()
+    globalThis.fetch = vi.fn().mockResolvedValue(controlled.response)
+
+    const tracker = useAgentRunEvents({ streamFn: streamAgentRunEvents })
+    const connecting = tracker.connect(91)
+    await controlled.ready
+
+    controlled.push(
+      'event: dashboard.preview\ndata: {"runId":91,"stage":"GENERATING_REPORT","label":"正在生成驾校运营概览","seq":2,"dashboardPreview":{"statusBadge":{"level":"GOOD","label":"运行稳定","headline":"实时数据已就绪"},"metricCards":[{"key":"m1","label":"报名总数","value":"80","unit":"条"}]}}\n\n',
+    )
+
+    await vi.waitFor(() => {
+      expect(tracker.dashboardPreview.value?.metricCards?.[0]?.value).toBe('80')
+    })
+
+    controlled.push('event: run.completed\ndata: {"runId":91,"status":"SUCCEEDED","label":"分析已完成","seq":3}\n\n')
+    controlled.close()
+    await connecting
+
+    tracker.reset()
+    expect(tracker.dashboardPreview.value).toBeNull()
+  })
+
   it('aborts the AbortSignal on disconnect(), reset(), and scope unmount without flagging fallback', async () => {
     let capturedSignal = null
     const streamFn = vi.fn((_runId, { signal }) => {

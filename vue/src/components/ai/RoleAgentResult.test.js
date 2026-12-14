@@ -428,7 +428,7 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
       global: { stubs },
     })
 
-    expect(degradedWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(degradedWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
   })
 
   it('never leaks sensitive internal fields, PII, or truncated advice projection', () => {

@@ -69,6 +69,7 @@
     </template>
 
     <HighlightActionList
+      v-if="!streamingAdvice"
       :highlights="dashboard.highlights"
       :highlights-title="highlightsTitle"
       :plain-actions="dashboard.plainActions"
@@ -76,6 +77,32 @@
       :delivery="deliveryText"
       :delivery-title="deliveryTitle"
     />
+
+    <template v-else>
+      <HighlightActionList
+        v-if="dashboard.highlights.length"
+        :highlights="dashboard.highlights"
+        :highlights-title="highlightsTitle"
+      />
+      <section
+        data-testid="dashboard-ai-streaming"
+        class="ai-streaming-card"
+        aria-live="polite"
+      >
+        <div class="ai-streaming-head">
+          <span class="ai-streaming-dot" aria-hidden="true" />
+          <strong>{{ actionsTitle }}</strong>
+          <span class="ai-streaming-status">
+            {{ progressLabel || '正在结合以上实时数据生成个性化行动建议…' }}
+          </span>
+        </div>
+        <div class="ai-streaming-skeleton" aria-hidden="true">
+          <span class="skeleton-line skeleton-line--wide" />
+          <span class="skeleton-line skeleton-line--mid" />
+          <span class="skeleton-line skeleton-line--short" />
+        </div>
+      </section>
+    </template>
 
     <slot name="extra" />
   </div>
@@ -120,6 +147,8 @@ const props = defineProps({
   subtitle: { type: String, default: '' },
   dashboardTestId: { type: String, default: '' },
   noDataTestId: { type: String, default: 'role-agent-no-data' },
+  streamingAdvice: { type: Boolean, default: false },
+  progressLabel: { type: String, default: '' },
 })
 
 const rawResult = computed(() => (
@@ -247,6 +276,73 @@ function formatDateTime(value) {
   display: grid;
   gap: 14px;
   min-width: 0;
+}
+
+.ai-streaming-card {
+  padding: 16px 18px;
+  border: 1px dashed var(--el-color-primary-light-5, #a0cfff);
+  border-radius: 10px;
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  display: grid;
+  gap: 10px;
+}
+
+.ai-streaming-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--el-text-color-primary, #303133);
+}
+
+.ai-streaming-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--el-color-primary, #409eff);
+  animation: ydt-pulse 1.4s ease-in-out infinite;
+}
+
+.ai-streaming-status {
+  font-size: 13px;
+  color: var(--el-color-primary, #409eff);
+}
+
+.ai-streaming-skeleton {
+  display: grid;
+  gap: 8px;
+}
+
+.skeleton-line {
+  display: block;
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #dbeafe 25%, #eff6ff 50%, #dbeafe 75%);
+  background-size: 200% 100%;
+  animation: ydt-shimmer 1.6s linear infinite;
+}
+
+.skeleton-line--wide {
+  width: 92%;
+}
+
+.skeleton-line--mid {
+  width: 76%;
+}
+
+.skeleton-line--short {
+  width: 54%;
+}
+
+@keyframes ydt-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+@keyframes ydt-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 @media (max-width: 768px) {

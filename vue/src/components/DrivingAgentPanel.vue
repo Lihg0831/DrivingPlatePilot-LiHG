@@ -90,30 +90,45 @@
     -->
     <div data-testid="driving-agent-layout" class="agent-layout">
       <div data-testid="driving-agent-main" class="agent-layout-main">
-        <section
+        <div
           v-if="mainState === 'loading'"
-          data-testid="driving-agent-loading"
-          class="agent-state-card agent-state-card--loading"
-          aria-live="polite"
+          class="loading-stage-stack"
         >
-          <h3>正在生成个性化练习建议…</h3>
-          <p data-testid="driving-agent-progress-label" class="progress-label">
-            {{ loadingProgressLabel }}
-          </p>
-          <ul
-            v-if="recentProgressEvents.length"
-            data-testid="driving-agent-progress-events"
-            class="progress-steps"
+          <section
+            data-testid="driving-agent-loading"
+            class="agent-state-card agent-state-card--loading"
+            :class="{ 'agent-state-card--compact': Boolean(dashboardPreview) }"
+            aria-live="polite"
           >
-            <li
-              v-for="evt in recentProgressEvents"
-              :key="`student-progress-${evt.seq}`"
-              class="progress-step-pill"
+            <h3>{{ dashboardPreview ? '实时数据已就绪，正在生成个性化练习建议…' : '正在生成个性化练习建议…' }}</h3>
+            <p data-testid="driving-agent-progress-label" class="progress-label">
+              {{ loadingProgressLabel }}
+            </p>
+            <ul
+              v-if="recentProgressEvents.length"
+              data-testid="driving-agent-progress-events"
+              class="progress-steps"
             >
-              {{ evt.label }}
-            </li>
-          </ul>
-        </section>
+              <li
+                v-for="evt in recentProgressEvents"
+                :key="`student-progress-${evt.seq}`"
+                class="progress-step-pill"
+              >
+                {{ evt.label }}
+              </li>
+            </ul>
+          </section>
+
+          <AgentDashboardResult
+            v-if="dashboardPreview"
+            :result="previewPayload"
+            role-code="STUDENT"
+            :subtitle="studentSubtitle"
+            dashboard-test-id="driving-agent-dashboard-preview"
+            :streaming-advice="true"
+            :progress-label="loadingProgressLabel"
+          />
+        </div>
 
         <AgentDashboardResult
           v-else-if="mainState === 'result'"
@@ -223,6 +238,16 @@ const loadingProgressLabel = computed(() => (
 ))
 const recentProgressEvents = computed(() => (
   Array.isArray(session.progressEvents?.value) ? session.progressEvents.value.slice(-4) : []
+))
+const dashboardPreview = computed(() => session.dashboardPreview?.value || null)
+const previewPayload = computed(() => (
+  dashboardPreview.value
+    ? {
+        subject: form.subject,
+        windowDays: form.windowDays,
+        dashboard: dashboardPreview.value,
+      }
+    : null
 ))
 
 const shownResult = ref(null)
@@ -446,6 +471,15 @@ onMounted(() => {
   color: #1d4ed8;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.loading-stage-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.agent-state-card--compact {
+  padding: 14px 18px;
 }
 
 .agent-state-card--failed {

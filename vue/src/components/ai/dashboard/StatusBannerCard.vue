@@ -51,7 +51,7 @@
       class="status-banner-degraded"
       role="status"
     >
-      部分数据暂未完整获取，以下为基于已有记录生成的参考建议
+      智能解读暂忙，当前为您展示基于实时业务数据整理的基础概览与参考建议
     </p>
   </section>
 </template>

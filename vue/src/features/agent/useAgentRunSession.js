@@ -494,6 +494,7 @@ export function useAgentRunSession(options = {}) {
     progressLabel: runEvents.progressLabel,
     progressStage: runEvents.stage,
     progressEvents: runEvents.events,
+    dashboardPreview: runEvents.dashboardPreview,
     sseConnected: runEvents.connected,
     sseFallback: runEvents.fallbackActive,
     submitSync,

@@ -72,10 +72,16 @@ class NarrativeRulesTest {
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, 30))
                 .contains("状态词 异常 未被服务端事实支持");
 
-        // 5. Write operation imperative
-        assertThat(verifier.deliveryViolation("请分配学员给教练陈明。", facts,
+        // 5. Write operation rule: blocks AI self-execution claims & destructive commands, allows normal advice
+        assertThat(verifier.deliveryViolation("我已为您分配学员给教练陈明。", facts,
                 RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, 30))
                 .contains("写操作动词 分配 不被允许");
+        assertThat(verifier.deliveryViolation("请删除教练陈明记录。", facts,
+                RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, 30))
+                .contains("写操作动词 删除 不被允许");
+        assertThat(verifier.deliveryViolation("建议为待分配教练合理分配学员并及时通知。", facts,
+                RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, 30))
+                .isEmpty();
 
         // 6. Unknown name candidate (same prefix+length shape "教练王五")
         assertThat(verifier.deliveryViolation("教练王五：带教14名学员。", facts,
