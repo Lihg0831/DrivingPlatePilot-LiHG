@@ -530,4 +530,9 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
     expect(formatGuardrailKind(null)).toBe('—')
     expect(formatGuardrailKind(undefined)).toBe('—')
   })
+
+  it('T6-7: delegates Tab 1 dashboard rendering to AgentDashboardResult and mounts AdminRunDiagnostics in Tab 2 only', () => {
+    expect(roleAgentResultSource).toContain('AgentDashboardResult')
+    expect(roleAgentResultSource).toContain('AdminRunDiagnostics')
+  })
 })

@@ -21,8 +21,7 @@ import java.util.Set;
 /**
  * 角色事实读取的<strong>单一实现</strong>（Task 11 fix round 1，finding 8）。
  *
- * <p>旧链路（已退役的 {@code RoleAgentExecutor} + {@code RoleAgentResultAssembler.merge}）与图链路
- * （{@code AgentGraphExecutionService#readRoleFacts}）读的是同一批事实、同一条合并规则。把这段循环
+ * <p>图链路（{@code AgentGraphExecutionService#readRoleFacts}）与角色事实读取复用同一批事实与同一条合并规则。把这段循环
  * 抽成一个真正的生产协作者，而不是让测试再写一份"看起来一样"的副本，是因为跨角色隔离的证明
  * 必须打在<em>生产代码</em>上：测试自己重写一份循环时，生产回归了测试照样是绿的。</p>
  *

@@ -1,5 +1,8 @@
 package com.jiakao.ydt.agent.dashboard;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
+import com.jiakao.ydt.agent.assembly.FactGate;
+import com.jiakao.ydt.agent.assembly.RolePresentationProfile;
 import com.jiakao.ydt.agent.graph.l2.DeterministicFactSnapshot;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
@@ -45,75 +48,6 @@ public class BusinessDashboardAssembler {
             BusinessDashboardView.HIGHLIGHT_MEDIUM, 1,
             BusinessDashboardView.HIGHLIGHT_LOW, 2);
 
-    private static final Map<String, String> CATEGORY_LABELS = Map.ofEntries(
-            Map.entry("school_onboarding", "驾校入驻"),
-            Map.entry("coach_onboarding", "教练入驻"),
-            Map.entry("student_onboarding", "学员入驻"),
-            Map.entry("student_enrollment", "学员报名"),
-            Map.entry("school_count", "驾校数量"),
-            Map.entry("coach_count", "教练数量"),
-            Map.entry("user_count", "用户数量"),
-            Map.entry("enrollment_status", "报名状态"),
-            Map.entry("appointment_status", "预约状态"),
-            Map.entry("exam_status", "考试状态"),
-            Map.entry("training_subject", "培训科目"),
-            Map.entry("question_count", "题目数量"),
-            Map.entry("student_without_school", "未绑定驾校学员"),
-            Map.entry("student_without_coach", "未绑定教练学员"),
-            Map.entry("stale_enrollment", "长期未更新报名"),
-            Map.entry("stale_enrollment_total", "长期未更新报名总数"),
-            Map.entry("rag_index_status", "知识库索引状态"),
-            Map.entry("ai_degraded", "AI 降级"),
-            Map.entry("ai_request_status", "AI 请求状态"),
-            Map.entry("enrollment_total", "报名总数"),
-            Map.entry("ai_request_total", "AI 调用总量"),
-            Map.entry("ai_failure_total", "AI 失败总量"),
-            Map.entry("ai_degraded_total", "AI 降级总量"),
-            Map.entry("ai_failure_rate", "AI 失败率"),
-            Map.entry("ai_degraded_rate", "AI 降级率"),
-            Map.entry("enrollment_approval_rate", "报名通过率"),
-            Map.entry("enrollment_non_approved_rate", "报名未通过率"),
-            Map.entry("enrollment_non_approved_total", "报名未通过数"),
-            Map.entry("enrollment_pending_rate", "待审核占比"),
-            Map.entry("enrollment_rejected_rate", "驳回占比"));
-
-    private static final Map<String, String> VALUE_LABELS = Map.ofEntries(
-            Map.entry("ACTIVE", "正常"),
-            Map.entry("NORMAL", "正常"),
-            Map.entry("INACTIVE", "停用"),
-            Map.entry("DISABLED", "已停用"),
-            Map.entry("CLOSED", "关闭"),
-            Map.entry("OPEN", "开放"),
-            Map.entry("ENABLED", "已启用"),
-            Map.entry("PENDING", "待审核"),
-            Map.entry("RUNNING", "运行中"),
-            Map.entry("SUBMITTED", "已提交"),
-            Map.entry("APPROVED", "已通过"),
-            Map.entry("CANCELLED", "已取消"),
-            Map.entry("COMPLETED", "已完成"),
-            Map.entry("SUCCESS", "成功"),
-            Map.entry("SUCCEEDED", "成功"),
-            Map.entry("PASSED", "已通过"),
-            Map.entry("FAILED", "失败"),
-            Map.entry("REJECTED", "已驳回"),
-            Map.entry("ERROR", "异常"),
-            Map.entry("TIMEOUT", "超时"),
-            Map.entry("DEGRADED", "已降级"),
-            Map.entry("MISSING", "缺失"),
-            Map.entry("PARTIAL", "部分完成"),
-            Map.entry("READY", "就绪"),
-            Map.entry("INDEXED", "已索引"),
-            Map.entry("ALL", "合计"),
-            Map.entry("STUDENT", "学员"),
-            Map.entry("COACH", "教练"),
-            Map.entry("SCHOOL", "驾校"),
-            Map.entry("ADMIN", "管理员"),
-            Map.entry("SUBJECT1", "科目一"),
-            Map.entry("SUBJECT2", "科目二"),
-            Map.entry("SUBJECT3", "科目三"),
-            Map.entry("SUBJECT4", "科目四"),
-            Map.entry("失败", "失败"));
-
     private static final Set<String> DATA_QUALITY_CATEGORIES = Set.of(
             "student_without_school", "student_without_coach",
             "stale_enrollment", "stale_enrollment_total", "rag_index_status");
@@ -152,7 +86,7 @@ public class BusinessDashboardAssembler {
         int examCount = examStats == null ? 0 : examStats.examCount();
         int wrongCount = wrongBook == null ? 0 : wrongBook.questionCount();
         int totalWrongTimes = wrongBook == null ? 0 : wrongBook.totalWrongTimes();
-        boolean noData = !hasHistory && wrongCount == 0;
+        boolean noData = FactGate.hasNoUsableFacts(examStats, wrongBook);
         String subjectName = subject == 4 ? "科目四" : "科目一";
 
         // 1. 4 verbatim metric cards
@@ -275,8 +209,7 @@ public class BusinessDashboardAssembler {
             List<String> verifiedPlainActions) {
         Objects.requireNonNull(agentType, "agentType");
 
-        boolean noData = facts == null
-                || (agentType == RoleAgentType.ADMIN_GOVERNANCE ? facts.aggregates().isEmpty() : facts.isEmpty())
+        boolean noData = FactGate.hasNoUsableFacts(agentType, facts)
                 || (response != null && "NO_DATA".equals(response.resultState()));
         if (noData) {
             return noDataRoleDashboard(agentType, verifiedHeadline, verifiedPlainActions);
@@ -665,11 +598,7 @@ public class BusinessDashboardAssembler {
             RoleAgentType agentType,
             String verifiedHeadline,
             List<String> verifiedPlainActions) {
-        String defaultHeadline = switch (agentType) {
-            case COACH_TEACHING -> "当前名下暂无可分析的学员记录，待学员产生练习或约练记录后再查看";
-            case SCHOOL_OPERATION -> "当前驾校范围内暂无可分析的运营数据，待业务记录产生后再查看";
-            case ADMIN_GOVERNANCE -> "当前平台范围内暂无可分析的聚合数据";
-        };
+        String defaultHeadline = RolePresentationProfile.forAgentType(agentType).noDataHeadline();
         List<String> defaultActions = List.of("待业务数据产生后重新发起分析");
         return new BusinessDashboardView(
                 new BusinessDashboardView.StatusBadge(
@@ -783,11 +712,11 @@ public class BusinessDashboardAssembler {
 
     private BusinessDashboardView.MetricCard metricCardFromAggregate(RoleAgentFactRows.AggregateRow row, String key) {
         String catLabel = categoryLabel(row.category());
-        String valLabel = valueLabel(row.value());
+        String valLabel = valueLabel(row.category(), row.value());
         boolean isRate = isRateValue(row.value());
         String displayValue = isRate ? row.value().replace("%", "") : String.valueOf(row.count());
         String unit = isRate ? "%" : "条";
-        String label = isRate || "ALL".equalsIgnoreCase(row.value())
+        String label = isRate || AggregateLabelCatalog.isAllBucketValue(row.value())
                 ? catLabel
                 : catLabel + "·" + valLabel;
         String severity = classifyAggregateSeverity(row);
@@ -921,7 +850,7 @@ public class BusinessDashboardAssembler {
             parts.add("最近模拟 " + row.latestMockScore() + " 分");
         }
         if (row.latestExamStatus() != null && !row.latestExamStatus().isBlank()) {
-            parts.add("考试状态：" + valueLabel(row.latestExamStatus()));
+            parts.add("考试状态：" + AggregateLabelCatalog.displayStatusValue(row.latestExamStatus()));
         }
         if (parts.isEmpty()) {
             parts.add(row.learningStage() != null ? "当前处于科目" + row.learningStage() + "阶段" : "近期保持常规训练状态");
@@ -979,27 +908,15 @@ public class BusinessDashboardAssembler {
     }
 
     private static String aggregateDisplayName(RoleAgentFactRows.AggregateRow row) {
-        String cat = categoryLabel(row.category());
-        String val = valueLabel(row.value());
-        if (val.isEmpty() || "合计".equals(val)) {
-            return cat;
-        }
-        return cat + "：" + val;
+        return AggregateLabelCatalog.displayAggregateNameForDashboard(row);
     }
 
     private static String categoryLabel(String category) {
-        if (category == null || category.isBlank()) {
-            return "聚合指标";
-        }
-        return CATEGORY_LABELS.getOrDefault(normalizeLower(category), category.trim());
+        return AggregateLabelCatalog.displayCategory(category);
     }
 
-    private static String valueLabel(String value) {
-        if (value == null || value.isBlank()) {
-            return "";
-        }
-        String trimmed = value.trim();
-        return VALUE_LABELS.getOrDefault(trimmed.toUpperCase(Locale.ROOT), trimmed);
+    private static String valueLabel(String category, String value) {
+        return AggregateLabelCatalog.displayValue(category, value);
     }
 
     private static boolean isRateValue(String value) {

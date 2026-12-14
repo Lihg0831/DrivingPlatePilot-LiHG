@@ -6,12 +6,12 @@
 
 1. `docs/项目重构计划书.md`（v1.6）
 2. `docs/refactor-specs/README.md`（v2.0）
-3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`
-4. 当前待推进阶段对应的 `docs/refactor-specs/xx-*.md`（下一阶段为 `07-阶段6-契约统一与结构收敛.md` v2.0；阶段 3/4/5 基线与设计见 `04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md` v2.0）
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`、`docs/superpowers/evidence/2026-12-14-stage6-verification.md`
+4. 已完成阶段规格与参考基线：`04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`（均为 v2.0）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态（2026-12-13 更新）
+## 当前状态（2026-12-14 更新）
 
 - **已完成阶段**：
   - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)）。回滚标签 `pre-agent-model-config`（`9625af3`）。
@@ -33,9 +33,13 @@
   - **阶段 5（SPEC-05 v2.0：依赖升级 POC）**：已签字 **`GO`**，随 `chore/saa-1.1.2-upgrade` `--no-ff` 合并至 `main`，打标签 `pre-saa-upgrade`（`0bca4a6`）、`post-saa-upgrade` 与 `post-stage-5` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-13-stage5-verification.md`：
     - 依赖底座与适配：`Spring Boot 3.5.16` + `Spring AI 1.1.2` + `Spring AI Alibaba 1.1.2.4-security-fix` + `SAA Extensions 1.1.2.4-security-fix`（`Java 17`），零 RC2 残留；`mybatis-plus:3.5.6`（`mybatis-spring:3.0.3`）、`flyway-core/mysql:11.7.2`、`spring-ai-deepseek:1.1.2`、`spring-ai-openai:1.1.2`（仅核心库，无 OpenAI autoconfigure）；`GraphExpertFactory` 适配 `InstructionAgentHook`/`AgentInstructionMessage.rendered(true)` 与 `AgentToolNode` 异常单层传播；
     - Workaround 处置与回归：移除 `<jackson-bom.version>2.19.4</jackson-bom.version>`（Boot 原生 `Jackson 2.21.4`）、保留 6 处 MCP exclusion（防 `0.14.0`/`0.17.0` 分裂）、保留 `@Primary RestClient.Builder` 180s 超时并修复 `spring.ai.retry.*` 绑定（+ `AgentGraphHttpClientConfigurationTest`）；后端 **1415** tests（0F/0E/16 外部环境跳过）+ MySQL 8 Flyway 13 版本 & `MybatisPlusTransactionalRollbackIT` **11/11** + `-Xmx448m` 独立 JAR（`12.741s`–`14.467s`、G1 堆 `~51.6 MB`、`/api/actuator/health` `200 UP`）+ `-Xmx448m` 黄金集 `v1`（`supervisor`/`l2`，`c=1`/`c=4`）**104/104** 全过（零 OOM）+ **真实模型在线验收补跑 `7/7` 全绿**（`RealDashScopeGraphAcceptanceTest` 5/5 + `RealDualProtocolModelAcceptanceTest` 2/2，实证 `DASHSCOPE_NATIVE` `qwen-plus` 与 `OPENAI_COMPATIBLE` `qwen3.8-flash` 工具往返与真实 `PROVIDER` Token）；L1 并行图评估 **`DEFER_TO_STAGE_6`**（`parallel-graph-enabled=false`）。
-- **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 完成受控依赖升级 POC，阶段 6 收敛双层视图契约与巨型类结构）。
+  - **阶段 6（SPEC-06 v2.0：契约统一与结构收敛）**：已完成 `T6-1`–`T6-10`，随 `refactor/contracts-and-structure` `--no-ff` 合并至 `main`，打标签 `post-stage-6` 并推送 `origin`。验收证据见 `docs/superpowers/evidence/2026-12-14-stage6-verification.md`：
+    - 结构收敛：`com.jiakao.ydt.agent.contract`（`AgentAnalysisOutcome`、`AdminDiagnosticView`、`StudentResponseAdapter`、`RoleResponseAdapter`、`FailureView`、`OutcomeState`）、`com.jiakao.ydt.agent.failure`（`FailureClassifier`、`FailureCategory`、`ClassifiedFailure`）、`com.jiakao.ydt.agent.assembly`（`FactGate`、`DegradationPolicy`、`DeliveryComposer`、`ChapterSanitizer`、`FinalAuthorRetryPolicy`、`AggregateLabelCatalog`、`RolePresentationProfile`）、`com.jiakao.ydt.agent.role.service.narrative`（`NarrativeVerifier` + 7 条 `NarrativeRule`）、数据驱动工具（`RoleToolDefinition`/`RoleToolCatalog`、`GraphToolDefinitions`/`GraphToolPermissionGate`，删除 14 个同形 `*Tool.java`）；6 个核心巨型类拆分收敛（`8875 → 2346` 行，含 `AgentRunPreparationService`/`AgentGraphRunService`/`AgentRunPersistenceService`、`AgentRunCreationService`/`AgentRunQueryService`/`AgentRunLifecycleService`/`AgentRunTrajectoryWriter`）并接入历史 `AdminDiagnosticView`；
+    - 前端与债务清理：`AgentDashboardResult.vue` + `dashboardFallback.js`（`toAgentDashboardView`）+ `RoleAgentWorkspace`/`DrivingAgentPanel` 统一 `mainState`、`catalog.js` `CAPABILITIES`、`MainLayout.vue` 路由派生菜单、`labelMaps.js` `ROLE_LABELS`/`formatRole`；删除 8 个 `@Deprecated(forRemoval=true)` 类及 7 个测试、旧 `/auth/register` 链路及 `permitAll`（新增 `AuthRegisterSecurityTest`）、`vue/src/utils/request.js` 与死配置（保留 `@Deprecated` 同步入口一个发布周期及 `parallel-graph-enabled=false`）；
+    - 全量回归（`02c4da4`）：后端 **1400** tests（0F/0E/15 外部环境跳过）+ `AgentGraphAsyncExecutorHandoffTest` 10 连跑 **10/10** + MySQL 8 Flyway 13 版本 & `MybatisPlusTransactionalRollbackIT` **11/11**（零模式漂移）+ `mvn package`（13 `V*.sql`）+ `-Xmx448m` 黄金集 `v1`（`supervisor`/`l2`，`c=1`/`c=4`）**104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；前端 **63 文件 / 842** tests 与 `npm run build`（2460 模块）全绿。
+- **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 完成受控依赖升级 POC，阶段 6 完成双层视图契约与巨型类结构收敛）。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **下一阶段**：进入 **阶段 6（`SPEC-06` v2.0：契约统一与结构收敛，分支 `refactor/contracts-and-structure`）**。
+- **当前总进度**：v2.0 重构计划 **阶段 0–6 已全部完成并合并至 `main`（`post-stage-6`）**。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -71,10 +75,10 @@
 6. **数据库变更**：同时提供正向与回滚脚本，并在真实 MySQL 8 隔离临时库演练。
 7. **阶段收尾强制更新交接入口**：每个阶段全部验收通过后，必须在 `docs/superpowers/evidence/` 落盘该阶段验收证据文档，并同步刷新 `AGENTS.md` 与 `CODEBUDDY.md`（当前状态、已完成证据链接、回滚标签、下一阶段启动要求），随 `--no-ff` 合并进 `main` 并推送 `origin`，保证新会话开场自动无损衔接。
 
-## 下一阶段启动要求（阶段 6）
+## 下一阶段 / 后续说明（阶段 0–6 已收官）
 
-新会话接手阶段 6 时，请：
+v2.0 重构计划阶段 0–6 已全部验收通过并合并至 `main`（回滚锚点体系包含 `pre-agent-model-config`、`post-agent-model-config`、`post-stage-2b`、`post-stage-2a`、`post-stage-3`、`post-stage-4`、`pre-saa-upgrade`、`post-saa-upgrade`、`post-stage-5` 与 `post-stage-6`）。新会话基于 `main`（`post-stage-6`）开展后续演进时，请注意：
 
-1. 确认当前处于最新 `main`（含标签 `post-stage-2b`、`post-stage-2a`、`post-stage-3`、`post-stage-4`、`pre-saa-upgrade`、`post-saa-upgrade` 与 `post-stage-5`）且工作区干净；
-2. 阅读 `docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（v2.0）、阶段 4 验收与 A/B 报告（`2026-12-13-stage4-verification.md`、`2026-12-13-stage4-ab-report.md`）及阶段 5 验收证据 `docs/superpowers/evidence/2026-12-13-stage5-verification.md`（含 L1 并行图评估前置条件与 `DEFER_TO_STAGE_6` 结论）；
-3. 从最新 `main` 切出 `refactor/contracts-and-structure` 分支开工，按子域分批收敛 `BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约、拆分千行核心类、清理已确认退役类/死配置/第二套 axios 并统一前端路由与标签映射单一来源；全部验收通过后落盘阶段 6 验收证据、刷新 `AGENTS.md`/`CODEBUDDY.md`、`--no-ff` 合并回 `main`、打标签并推送 `origin`。
+1. 确认当前处于最新 `main`（含 `post-stage-6`）且工作区干净，遵守 `CODEBUDDY.md` 不可破坏约束、独立分支开发与中文提交纪律；
+2. 保持 `ai.agent.graph.parallel-graph-enabled=false`（若未来需启用 L1 原生并行图，必须先满足 `2026-12-13-stage5-verification.md` §7 列出的全部前置改造与 `-Xmx448m` 黄金集门禁）；
+3. `@Deprecated` 同步入口 `DrivingAgentController.advice`（`/ai/driving-agent/advice`）与 `RoleAgentController.analyze`（`/ai/role-agent/analyses`）已按 `AC-06-09` 保留一个发布周期，下个周期确认无旧客户端/外部调用后再单独评估退役。

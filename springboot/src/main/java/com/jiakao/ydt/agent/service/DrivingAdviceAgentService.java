@@ -26,10 +26,8 @@ import java.util.Objects;
  * subject/windowDays/goal/topK，请求记录里也没有 {@code userId}/{@code studentId}/{@code tool}
  * 之类字段；身份一律来自登录主体，工具一律来自角色卡与图定义。</p>
  *
- * <p><b>旧编排已退役</b>：本类不再注入也不再调用
- * {@code DrivingAgentPlanner}/{@code DrivingAgentExecutor}/{@code DrivingAgentReplanner}，
- * 也不再有第二条模型通道（{@code OpenAiChatService}）——图链路的 {@code TracedChatModel}
- * 是唯一的模型入口（§7.1）。</p>
+ * <p><b>唯一编排通道</b>：图链路的 {@code TracedChatModel} 与 {@link AgentGraphExecutionService}
+ * 是唯一执行与模型入口（§7.1），不再保留旧版编排或第二条模型通道（{@code OpenAiChatService}）。</p>
  */
 @Service
 public class DrivingAdviceAgentService {

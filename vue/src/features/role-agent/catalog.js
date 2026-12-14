@@ -1,6 +1,27 @@
-const ROLE_KEYS = ['COACH', 'SCHOOL', 'ADMIN']
-
 export const ALLOWED_PERIOD_DAYS = Object.freeze([7, 14, 30, 90, 365])
+
+export const CAPABILITIES = deepFreeze({
+  STUDENT: {
+    hasAnalysisCatalog: false,
+    hasSharedDashboard: true,
+    hasAdminDiagnostics: false,
+  },
+  COACH: {
+    hasAnalysisCatalog: true,
+    hasSharedDashboard: true,
+    hasAdminDiagnostics: false,
+  },
+  SCHOOL: {
+    hasAnalysisCatalog: true,
+    hasSharedDashboard: true,
+    hasAdminDiagnostics: false,
+  },
+  ADMIN: {
+    hasAnalysisCatalog: true,
+    hasSharedDashboard: true,
+    hasAdminDiagnostics: true,
+  },
+})
 
 /**
  * 四个角色分析的缺省周期（2026-09-18：全部改为 <strong>365 天</strong>）。
@@ -48,8 +69,14 @@ export const ROLE_WORKSPACES = WORKSPACES
 export const PERIOD_OPTIONS = ALLOWED_PERIOD_DAYS
 export const ANALYSIS_CATALOG = ANALYSES
 
+export function resolveCapabilities(role) {
+  return Object.prototype.hasOwnProperty.call(CAPABILITIES, role) ? CAPABILITIES[role] : null
+}
+
 export function resolveWorkspace(role) {
-  return ROLE_KEYS.includes(role) ? WORKSPACES[role] : null
+  const capabilities = resolveCapabilities(role)
+  if (!capabilities?.hasAnalysisCatalog) return null
+  return Object.prototype.hasOwnProperty.call(WORKSPACES, role) ? WORKSPACES[role] : null
 }
 
 export function parseWorkspaceQuery(role, queryLike) {

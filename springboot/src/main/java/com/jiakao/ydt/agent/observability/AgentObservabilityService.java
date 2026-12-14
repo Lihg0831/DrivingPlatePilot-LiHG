@@ -1,6 +1,7 @@
 package com.jiakao.ydt.agent.observability;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.jiakao.ydt.agent.contract.AdminDiagnosticView;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.ai.history.AiHistoryJsonCodec;
@@ -41,7 +42,30 @@ public class AgentObservabilityService {
         if (row == null) {
             throw new BusinessException(404, "Agent 运行不存在");
         }
+        return buildObservabilityView(row);
+    }
 
+    /**
+     * 从运行行直接构建管理员诊断视图（SPEC-06 FR-06-01, T6-1）。
+     */
+    public AdminDiagnosticView buildAdminDiagnosticView(BizAiAgentRun row) {
+        if (row == null) {
+            return null;
+        }
+        return toAdminDiagnosticView(buildObservabilityView(row));
+    }
+
+    /**
+     * 将观测视图投影为双层契约中的 {@link AdminDiagnosticView}（SPEC-06 FR-06-01, T6-1）。
+     */
+    public AdminDiagnosticView toAdminDiagnosticView(AdminAgentRunObservabilityView view) {
+        if (view == null) {
+            return null;
+        }
+        return AdminDiagnosticView.from(view, extractNodeFlow(view.spans()));
+    }
+
+    private AdminAgentRunObservabilityView buildObservabilityView(BizAiAgentRun row) {
         List<AgentTrajectoryEvent> events = parseEvents(row.getId(), row.getTrajectoryJson());
         SpanExtraction extracted = extractSpans(events);
 
@@ -84,6 +108,26 @@ public class AgentObservabilityService {
                 extracted.truncated(),
                 row.getErrorType(),
                 redactBounded(row.getErrorMessage(), MAX_ERROR_MESSAGE_CHARS));
+    }
+
+    private static List<String> extractNodeFlow(List<AdminAgentRunObservabilityView.SpanView> spans) {
+        if (spans == null || spans.isEmpty()) {
+            return List.of();
+        }
+        List<String> flow = new ArrayList<>();
+        for (AdminAgentRunObservabilityView.SpanView span : spans) {
+            if (span == null) {
+                continue;
+            }
+            String node = span.agent();
+            if (node == null || node.isBlank()) {
+                continue;
+            }
+            if (flow.isEmpty() || !flow.get(flow.size() - 1).equals(node)) {
+                flow.add(node);
+            }
+        }
+        return List.copyOf(flow);
     }
 
     private List<AgentTrajectoryEvent> parseEvents(Long runId, String trajectoryJson) {

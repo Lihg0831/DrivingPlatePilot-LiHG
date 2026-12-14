@@ -16,6 +16,7 @@ import com.jiakao.ydt.agent.graph.state.AgentGraphStateFactory;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateKeys;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactReader;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
+import com.jiakao.ydt.agent.role.tool.RoleToolCatalog;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.ai.AiRoleContextService;
@@ -157,9 +158,11 @@ class AgentGraphTopologyTest {
         graphContext(new ClassPathResource(PRODUCTION_YAML), mock(ChatModel.class)).run(context -> {
             assertThat(startupFailure(context)).isNull();
 
-            // 真实 Spring Bean：4 个学生工具 + 14 个角色工具 = 18 个注册名。
+            // 真实 Spring 装配：4 个学生工具 + 14 个目录驱动角色工具 = 18 个注册名。
             assertThat(context.getBean(DrivingAgentToolRegistry.class).names()).hasSize(4);
-            assertThat(context.getBean(RoleAgentToolRegistry.class).names()).hasSize(14);
+            assertThat(context.getBean(RoleAgentToolRegistry.class).names())
+                    .hasSize(14)
+                    .containsExactlyInAnyOrderElementsOf(RoleToolCatalog.names());
             assertThat(context.getBean(AgentGraphRegistry.class).ids()).containsExactlyInAnyOrder(
                     "student_driving_graph", "coach_teaching_graph",
                     "school_operation_graph", "admin_governance_graph");

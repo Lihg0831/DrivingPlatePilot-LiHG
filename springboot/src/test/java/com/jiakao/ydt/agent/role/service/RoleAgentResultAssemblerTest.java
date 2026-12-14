@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.role.service;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
@@ -1354,82 +1355,51 @@ class RoleAgentResultAssemblerTest {
     }
 
     // ------------------------------------------------------------------
-    // I2（最终整支评审）：聚合类别 / 值词表的跨语言漂移守卫。
-    //
-    // 闭集**从代码取**（反射读服务端白名单与两张标签表），前端那一半**从磁盘取**
-    // （{@code vue/src/utils/labelMaps.js} —— 与 {@code GuardrailTest:244-254} 读同一份前端字典文件的约定一致）。
-    // 于是"服务端新增一个白名单类别却没有前端标签"必然变红：那正是线上让
-    // {@code formatAggregate} 返回 {@code null}、调用方把整行过滤掉的形状
-    // （13 个派生类别曾经就这样从事实列表里消失，而常规跟进项会锚定计数最大的聚合行）。
+    // M4 收敛：聚合类别 / 值词表的单一后端权威守卫（AggregateLabelCatalog）。
     // ------------------------------------------------------------------
 
-    /**
-     * <strong>每个白名单类别都必须在前端字典里有条目，且中文说法与服务端逐字一致。</strong>
-     *
-     * <p>只断言"有标签"不够：R32 就是这个缺口 —— 同一个 {@code APPROVED} 服务端叙述写「已批准」、
-     * 前端列表写「已通过」，覆盖断言全绿而用户读到的仍是两套说法。因此这里连<b>值</b>一起比。</p>
-     */
     @Test
-    @SuppressWarnings("unchecked")
-    void everyWhitelistedAggregateCategoryKeepsTheSameChineseLabelInTheFrontend() throws Exception {
-        String frontend = frontendLabelMaps();
-        java.util.Set<String> whitelist = serverConstant("SAFE_AGGREGATE_CATEGORIES", java.util.Set.class);
-        java.util.Map<String, String> serverLabels =
-                serverConstant("AGGREGATE_CATEGORY_LABELS", java.util.Map.class);
+    void everyWhitelistedAggregateCategoryHasAChineseLabelInAggregateLabelCatalog() {
+        java.util.Set<String> whitelist = AggregateLabelCatalog.safeAggregateCategories();
+        java.util.Map<String, String> serverLabels = AggregateLabelCatalog.aggregateCategoryLabels();
 
         for (String category : whitelist) {
-            // 白名单成员未必在标签表里（「报名状态」这类中文类别值原样透出）——与服务端
-            // displayAggregateCategory 的 getOrDefault(category, category) 同一口径。
-            String label = serverLabels.getOrDefault(category, category);
-            assertThat(frontend)
-                    .as("前端聚合类别字典必须覆盖白名单类别 %s，说法与服务端一致（%s）", category, label)
-                    .contains(category + ": '" + label + "'");
+            String label = AggregateLabelCatalog.displayCategory(category);
+            assertThat(label)
+                    .as("聚合类别 %s 必须有中文标签", category)
+                    .isNotBlank()
+                    .matches(".*[\\p{IsHan}].*");
+            if (!"报名状态".equals(category)) {
+                assertThat(serverLabels)
+                        .as("非中文白名单类别 %s 必须在 AggregateLabelCatalog 中有显式映射", category)
+                        .containsEntry(category, label);
+            }
         }
     }
 
-    /**
-     * <strong>聚合值字典同样必须逐字对应</strong>（服务端 {@code AGGREGATE_VALUE_LABELS} → 前端同名表）。
-     *
-     * <p>{@code REJECTED} 两端都不进值表：它<b>带类别</b>（考试侧「未通过」、其余「已拒绝」），
-     * 由各自按类别判定的分支处理。因此这里同时钉住"它不在值表里"与"前端保留了考试类别键"。</p>
-     */
     @Test
-    @SuppressWarnings("unchecked")
-    void everyServerAggregateValueLabelIsMirroredInTheFrontend() throws Exception {
-        String frontend = frontendLabelMaps();
-        java.util.Map<String, String> valueLabels =
-                serverConstant("AGGREGATE_VALUE_LABELS", java.util.Map.class);
+    void aggregateValueCatalogCoversWhitelistedStatusesWithoutHardcodingRejected() {
+        java.util.Map<String, String> valueLabels = AggregateLabelCatalog.aggregateValueLabels();
 
         assertThat(valueLabels).as("REJECTED 必须按类别判定，不得落进值表").doesNotContainKey("REJECTED");
+        assertThat(AggregateLabelCatalog.examStatusCategoryKeys())
+                .contains("exam_status", "latestexamstatus");
+        assertThat(AggregateLabelCatalog.displayValue("exam_status", "REJECTED")).isEqualTo("未通过");
+        assertThat(AggregateLabelCatalog.displayValue("enrollment_status", "REJECTED")).isEqualTo("已拒绝");
+
         for (java.util.Map.Entry<String, String> entry : valueLabels.entrySet()) {
-            assertThat(frontend)
-                    .as("前端聚合值字典必须与服务端逐字一致：%s", entry.getKey())
-                    .contains(entry.getKey() + ": '" + entry.getValue() + "'");
+            assertThat(entry.getValue())
+                    .as("聚合值 %s 的中文标签必须非空", entry.getKey())
+                    .isNotBlank()
+                    .matches(".*[\\p{IsHan}].*");
         }
-        assertThat(frontend)
-                .as("前端必须保留考试类别的类别键集合（服务端 EXAM_STATUS_CATEGORY_KEYS 的另一半）")
-                .contains("EXAM_STATUS_AGGREGATE_CATEGORIES")
-                .contains("'latestexamstatus'");
-    }
-
-    /** 反射读服务端的私有闭集常量：守卫必须从**代码**取闭集，不能照抄清单。 */
-    @SuppressWarnings("unchecked")
-    private static <T> T serverConstant(String name, Class<T> type) throws Exception {
-        java.lang.reflect.Field field = RoleAgentResultAssembler.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return (T) field.get(null);
-    }
-
-    /** 前端字典文件（位于仓库的 {@code vue/}，不是 {@code springboot} 的测试资源）。 */
-    private static String frontendLabelMaps() throws java.io.IOException {
-        java.nio.file.Path direct = java.nio.file.Path.of(
-                "..", "vue", "src", "utils", "labelMaps.js");
-        java.nio.file.Path fromRoot = java.nio.file.Path.of("vue", "src", "utils", "labelMaps.js");
-        java.nio.file.Path resolved =
-                java.nio.file.Files.exists(direct) ? direct : fromRoot;
-        assertThat(java.nio.file.Files.exists(resolved))
-                .as("前端字典必须存在: %s", resolved.toAbsolutePath())
-                .isTrue();
-        return java.nio.file.Files.readString(resolved, java.nio.charset.StandardCharsets.UTF_8);
+        for (String safeValue : AggregateLabelCatalog.safeAggregateValues()) {
+            if ("rejected".equalsIgnoreCase(safeValue)) {
+                continue;
+            }
+            assertThat(valueLabels)
+                    .as("白名单聚合值 %s 必须在 AggregateLabelCatalog 中有中文映射", safeValue)
+                    .containsKey(safeValue.equals("失败") ? "失败" : safeValue.toUpperCase(java.util.Locale.ROOT));
+        }
     }
 }

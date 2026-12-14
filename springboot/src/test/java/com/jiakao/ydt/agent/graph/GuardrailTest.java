@@ -16,6 +16,7 @@ import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateFactory;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateKeys;
 import com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory;
+import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.alibaba.cloud.ai.graph.CompiledGraph;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import org.junit.jupiter.api.Test;
@@ -157,27 +158,18 @@ class GuardrailTest {
     }
 
     /**
-     * <strong>用户 2026-09-20（R29）：{@code guardrailTripped} / 降级 {@code kind} 的闭集必须逐个有中文名。</strong>
+     * <strong>M4 标签收敛：服务端原因码与护栏中文标签必须完备且不透出英文原值。</strong>
      *
-     * <p>闭集<strong>从代码枚举</strong>，不是照抄任何清单：三条 YAML 护栏（{@link AgentGraphGuardrail#KEYS}）
-     * 与预算出口（{@code maxDeadline}）、{@code AgentGraphRegistry.classify} 真正返回的三个出口
-     * （{@code provider}/{@code routing}/{@code unknown}，这里直接调用分类器拿值）、
+     * <p>闭集从代码枚举：三条 YAML 护栏（{@link AgentGraphGuardrail#KEYS}）
+     * 与预算出口（{@code maxDeadline}）、{@code AgentGraphRegistry.classifyForResult} 真正返回的三个出口
+     * （{@code provider}/{@code routing}/{@code unknown}）、
      * 以及结果装配层的 {@code DELIVERY_FACT_CONSTRAINT}/{@code FORMATTER_FAILURE}。</p>
      *
-     * <p>断言跨语言：服务端分类值必须在<strong>前端字典文件</strong>里有条目
-     * ——否则页面「护栏」一行会再次直出英文。读文件的做法沿用
-     * {@code PlaceholderGraphAcceptanceTest} 读 README 的同一约定（相对仓库根解析）。</p>
-     *
-     * <p>唯一无法枚举的形态是异常类名（{@code classify} 的兜底分支把 {@code getSimpleName()}
-     * 当作 kind，那是被逐字锁定的契约值）：它**不由这份枚举覆盖**，而由 R33 的"按构造落中文"
-     * 规则兜住 —— 服务端 {@code displayName} 与前端 {@code formatGuardrailKind} 对任何未命中的
-     * 分类值都给出同一个说法「未识别的运行失败」（见下面的专项用例）。
-     * <b>展示层此前那条"按形状匹配异常类名"的规则已删除</b>：枚举永远追不上 classify 的兜底分支
-     * （它可能返回 {@code Exception} / {@code Error} / {@code Throwable} 这些裸 JDK 名）。</p>
+     * <p>不再跨语言读取前端 {@code vue/src/utils/labelMaps.js}，改为直接校验后端权威来源
+     * {@link AgentGraphGuardrail#displayName(String)} 与 {@link DegradedReasonCodeMapper#labelOf(String)}。</p>
      */
     @Test
-    void everyGuardrailTrippedClassificationHasAChineseLabelInTheFrontendDictionary() throws Exception {
-        // 会经过服务端 displayName(...) 的那一半：三条 YAML 护栏 + 预算出口 + classify 的三个出口。
+    void everyGuardrailTrippedClassificationHasAChineseLabelInBackendCatalog() {
         List<String> serverRendered = new java.util.ArrayList<>(AgentGraphGuardrail.KEYS);
         serverRendered.add(AgentGraphGuardrail.MAX_DEADLINE);
         serverRendered.add(AgentGraphRegistry.classifyForResult(
@@ -186,30 +178,34 @@ class GuardrailTest {
                 new GraphRoutingException("no legal target")));
         serverRendered.add(AgentGraphRegistry.classifyForResult(new RuntimeException() {
         }));  // 匿名类没有 simple name → classify 的兜底出口 "unknown"
-        // 只由前端「护栏」一行渲染的两个 kind（交付物侧的降级文案由装配器自己出中文）。
-        List<String> frontendOnly = List.of(
+        List<String> assemblerExits = List.of(
                 AgentGraphResultAssembler.DELIVERY_FACT_CONSTRAINT,
                 AgentGraphResultAssembler.FORMATTER_FAILURE);
 
-        String frontendLabels = frontendLabelMaps();
         for (String value : serverRendered) {
             assertThat(AgentGraphGuardrail.displayName(value))
-                    .as("服务端显示层必须给分类值 %s 一个中文说法", value)
+                    .as("服务端护栏显示层必须给分类值 %s 一个中文说法", value)
+                    .isNotBlank()
                     .isNotEqualTo(value);
         }
         for (String value : java.util.stream.Stream.concat(
-                serverRendered.stream(), frontendOnly.stream()).toList()) {
-            assertThat(frontendLabels)
-                    .as("前端字典必须覆盖分类值 %s，否则「护栏」一行会再次直出英文", value)
-                    .contains(value + ":");
+                serverRendered.stream(), assemblerExits.stream()).toList()) {
+            if ("unknown".equals(value)) {
+                assertThat(AgentGraphGuardrail.displayName(value)).isEqualTo("未识别的运行失败");
+                continue;
+            }
+            String normalized = DegradedReasonCodeMapper.normalizeCode(value);
+            assertThat(normalized).as("规范原因码不得为空: %s", value).isNotBlank();
+            assertThat(DegradedReasonCodeMapper.labelOf(normalized))
+                    .as("DegradedReasonCodeMapper 必须覆盖分类值 %s（规范码 %s）", value, normalized)
+                    .isNotBlank()
+                    .isNotEqualTo("未知降级原因")
+                    .isNotEqualTo(value);
         }
-        // 未识别的分类值（含裸 JDK 名与将来新增的分支）由下面的专项用例按"构造"性质断言，
-        // 这里只钉住"已知闭集"这一半（它仍然有价值：具名说法必须准确）。
         assertThat(AgentGraphGuardrail.displayName("IllegalStateException"))
                 .isEqualTo("未识别的运行失败");
-        assertThat(frontendLabels)
-                .as("前端必须同样给出通用的中文说法")
-                .contains("未识别的运行失败");
+        assertThat(DegradedReasonCodeMapper.labelOf("WeirdNewKind"))
+                .isEqualTo("未知降级原因");
     }
 
     /**
@@ -241,19 +237,6 @@ class GuardrailTest {
         // 契约值本身没被改：分类值仍原样可从 guardrailTripped 读到。
         assertThat(AgentGraphRegistry.classifyForResult(new IllegalStateException("boom")))
                 .isEqualTo("IllegalStateException");
-    }
-
-    /** 前端字典文件（位于仓库的 {@code vue/}，不是 {@code springboot} 的测试资源）。 */
-    private static String frontendLabelMaps() throws java.io.IOException {
-        java.nio.file.Path direct = java.nio.file.Path.of(
-                "..", "vue", "src", "utils", "labelMaps.js");
-        java.nio.file.Path fromRoot = java.nio.file.Path.of("vue", "src", "utils", "labelMaps.js");
-        java.nio.file.Path resolved =
-                java.nio.file.Files.exists(direct) ? direct : fromRoot;
-        assertThat(java.nio.file.Files.exists(resolved))
-                .as("前端字典必须存在: %s", resolved.toAbsolutePath())
-                .isTrue();
-        return java.nio.file.Files.readString(resolved, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @ParameterizedTest(name = "{0} 触发后仍以非空降级结果收场")

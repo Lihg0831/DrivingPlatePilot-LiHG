@@ -11,9 +11,9 @@ import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
 import com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.agent.role.scope.AgentScope;
-import com.jiakao.ydt.agent.role.tool.CoachReadinessTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentTool;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
+import com.jiakao.ydt.agent.role.tool.RoleToolCatalog;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
@@ -51,6 +51,7 @@ import static org.mockito.Mockito.when;
 class ExpertToolAuthorizationSeamTest {
 
     private static final String GRAPH_YAML = "agent-graphs.yml";
+    private static final String COACH_READINESS = RoleToolCatalog.require("COACH_READINESS").name();
 
     private final StudentAgentScopeResolver resolver = new StudentAgentScopeResolver();
 
@@ -132,7 +133,7 @@ class ExpertToolAuthorizationSeamTest {
                 declaredCard.description(),
                 declaredCard.systemPrompt(),
                 declaredCard.outputKey(),
-                List.of(CoachReadinessTool.NAME),
+                List.of(COACH_READINESS),
                 false);
 
         assertThatThrownBy(() -> builder.expertToolCallbacks(cardClaimingACoachTool))
@@ -170,7 +171,7 @@ class ExpertToolAuthorizationSeamTest {
         when(mockExamTool.name()).thenReturn("MOCK_EXAM_STATS");
         when(knowledgeTool.name()).thenReturn("KNOWLEDGE_SEARCH");
 
-        register(coachReadiness, CoachReadinessTool.NAME, RoleAgentType.COACH_TEACHING);
+        register(coachReadiness, COACH_READINESS, RoleAgentType.COACH_TEACHING);
         register(coachFacts, "COACH_FACTS", RoleAgentType.COACH_TEACHING);
         register(coachTheoryStats, "COACH_THEORY_STATS", RoleAgentType.COACH_TEACHING);
         register(coachTheoryWeakness, "COACH_THEORY_WEAKNESS", RoleAgentType.COACH_TEACHING);

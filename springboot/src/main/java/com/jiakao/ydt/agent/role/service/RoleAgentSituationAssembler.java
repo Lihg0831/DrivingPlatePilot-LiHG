@@ -1,5 +1,7 @@
 package com.jiakao.ydt.agent.role.service;
 
+import com.jiakao.ydt.agent.assembly.FactGate;
+import com.jiakao.ydt.agent.assembly.RolePresentationProfile;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
@@ -39,7 +41,7 @@ public class RoleAgentSituationAssembler {
             throw new IllegalArgumentException("角色 Agent 状态总结输入不能为空");
         }
         List<RoleAgentPriority> safePriorities = priorities == null ? List.of() : priorities;
-        if (hasNoUsableFacts(scope, facts)) {
+        if (FactGate.hasNoUsableFacts(scope, facts)) {
             return noData(scope.agentType());
         }
         if (scope.agentType() == RoleAgentType.ADMIN_GOVERNANCE) {
@@ -271,12 +273,6 @@ public class RoleAgentSituationAssembler {
         };
     }
 
-    private boolean hasNoUsableFacts(AgentScope scope, RoleAgentFactBundle facts) {
-        return scope.agentType() == RoleAgentType.ADMIN_GOVERNANCE
-                ? facts.aggregates().isEmpty()
-                : facts.isEmpty();
-    }
-
     private long countPriority(List<RoleAgentPriority> priorities, String wanted) {
         return priorities.stream()
                 .filter(priority -> priority != null)
@@ -328,11 +324,7 @@ public class RoleAgentSituationAssembler {
     }
 
     private RoleAgentSituation noData(RoleAgentType type) {
-        String role = switch (type) {
-            case COACH_TEACHING -> "教学";
-            case SCHOOL_OPERATION -> "运营";
-            case ADMIN_GOVERNANCE -> "平台治理";
-        };
+        String role = RolePresentationProfile.forAgentType(type).domainLabel();
         return new RoleAgentSituation(
                 "NO_DATA",
                 "当前" + role + "范围暂无可分析数据",

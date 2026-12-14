@@ -1,17 +1,22 @@
 import { mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import MainLayout from './MainLayout.vue'
+import mainLayoutSource from './MainLayout.vue?raw'
+import { appChildRoutes } from '@/router/routes'
+import { ROLE_LABELS } from '@/utils/labelMaps'
 
 const mocks = vi.hoisted(() => ({
   route: null,
   router: { push: vi.fn() },
   store: {
+    token: 'test-token',
     user: { nickname: '测试学员', roleCode: 'STUDENT' },
     clearAuth: vi.fn(),
   },
 }))
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal()),
   useRoute: () => mocks.route,
   useRouter: () => mocks.router,
 }))
@@ -26,7 +31,7 @@ const stubs = {
   ElHeader: { template: '<header><slot /></header>' },
   ElMain: { template: '<main><slot /></main>' },
   ElMenu: { template: '<nav><slot /></nav>' },
-  ElMenuItem: { template: '<div><slot /></div>' },
+  ElMenuItem: { props: ['index'], template: '<div data-testid="menu-item" :data-index="index"><slot /></div>' },
   ElButton: { template: '<button><slot /></button>' },
   ElDivider: true,
   ElTooltip: { template: '<div><slot /></div>' },
@@ -197,4 +202,39 @@ describe('MainLayout mobile navigation', () => {
 
     expect(mountLayout().text()).not.toContain('Agent 模型配置')
   })
+
+  it('derives menus exclusively from appChildRoutes and uses formatRole from labelMaps (T6-8)', () => {
+    expect(mainLayoutSource).toContain('formatRole')
+    expect(mainLayoutSource).not.toMatch(/const\s+menus\s*=\s*\[/)
+    expect(mainLayoutSource).not.toMatch(/function\s+roleLabel\s*\(/)
+  })
+
+  it.each(['STUDENT', 'COACH', 'SCHOOL', 'ADMIN'])(
+    'guarantees "menu visible == route accessible" and shared role label for %s (AC-06-07)',
+    (roleCode) => {
+      mocks.store.user = { nickname: '测试用户', roleCode }
+      const layoutWrapper = mountLayout()
+
+      expect(layoutWrapper.get('.nick').text()).toBe(`测试用户（${ROLE_LABELS[roleCode]}）`)
+
+      const renderedItems = layoutWrapper
+        .findAll('[data-testid="menu-item"]')
+        .map((el) => ({ path: el.attributes('data-index'), title: el.text().trim() }))
+
+      const expectedMenuRoutes = appChildRoutes
+        .filter((routeItem) => routeItem.meta?.title && Array.isArray(routeItem.meta?.roles) && !routeItem.meta?.hidden)
+        .filter((routeItem) => routeItem.meta.roles.includes(roleCode))
+        .map((routeItem) => ({ path: `/app/${routeItem.path}`, title: routeItem.meta.title }))
+
+      expect(renderedItems).toEqual(expectedMenuRoutes)
+
+      const renderedPathSet = new Set(renderedItems.map((item) => item.path))
+      for (const routeItem of appChildRoutes) {
+        const fullPath = `/app/${routeItem.path}`
+        const accessible = !routeItem.meta?.roles?.length || routeItem.meta.roles.includes(roleCode)
+        const shouldBeVisibleInMenu = accessible && !routeItem.meta?.hidden && Boolean(routeItem.meta?.title)
+        expect(renderedPathSet.has(fullPath), `${roleCode} route ${fullPath} visibility mismatch`).toBe(shouldBeVisibleInMenu)
+      }
+    },
+  )
 })

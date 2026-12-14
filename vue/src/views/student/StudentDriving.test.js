@@ -808,4 +808,32 @@ describe('StudentDriving graph entrances', () => {
     expect(eventsEl.text()).toContain('正在为你整理练习计划')
     expect(loading.text()).not.toContain('study_plan_author')
   })
+
+  it('T6-7: delegates result dashboard rendering to AgentDashboardResult without AdminRunDiagnostics', () => {
+    expect(panelSource).toContain('AgentDashboardResult')
+    expect(panelSource).not.toContain('AdminRunDiagnostics')
+  })
+
+  it('regression: renders failed panel (not result dashboard) when FAILED student run has null result with graph metadata', async () => {
+    agentApi.drivingAgentAdviceAsync.mockResolvedValueOnce({ runId: 963, status: 'RUNNING' })
+    agentApi.aiAgentRun.mockResolvedValueOnce({
+      id: 963,
+      status: 'FAILED',
+      result: null,
+      errorMessage: 'AI 模型服务暂时不可用',
+      graphId: 'student_driving_graph',
+      orchestration: { graphId: 'student_driving_graph', degraded: true },
+      trajectory: [{ seq: 0, event: 'route', agent: 'student_supervisor' }],
+    })
+
+    const wrapper = mountView()
+    await flush()
+    await wrapper.get('[data-testid="driving-agent-async"]').trigger('click')
+    await flush()
+
+    const main = wrapper.get('[data-testid="driving-agent-main"]')
+    expect(main.find('[data-testid="driving-agent-failed"]').exists()).toBe(true)
+    expect(main.get('[data-testid="driving-agent-failed"]').text()).toContain('AI 模型服务暂时不可用')
+    expect(main.find('[data-testid="driving-agent-dashboard"]').exists()).toBe(false)
+  })
 })

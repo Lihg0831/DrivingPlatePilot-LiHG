@@ -1,3 +1,12 @@
+const ROLE_LABELS = {
+  ADMIN: '管理员',
+  SCHOOL: '驾校',
+  COACH: '教练',
+  STUDENT: '学员',
+}
+
+export { ROLE_LABELS }
+
 const STATUS_LABELS = {
   PENDING: '待审核',
   SUBMITTED: '已提交',
@@ -328,6 +337,13 @@ function lookupCaseInsensitive(dict, raw) {
   return ''
 }
 
+export function formatRole(roleCode) {
+  if (roleCode === null || roleCode === undefined) return '—'
+  const text = String(roleCode).trim()
+  if (!text) return '—'
+  return ROLE_LABELS[text] || ROLE_LABELS[text.toUpperCase()] || text
+}
+
 export function formatStatus(status) {
   return STATUS_LABELS[status] || status || '—'
 }
@@ -476,72 +492,4 @@ export function formatAggregateValue(category, value) {
     return EXAM_STATUS_AGGREGATE_CATEGORIES.includes(key) ? '未通过' : '已拒绝'
   }
   return AGGREGATE_VALUE_LABELS[text.toUpperCase()] || ''
-}
-
-export function statusLabelMap() {
-  return STATUS_LABELS
-}
-
-export function subjectLabelMap() {
-  return SUBJECT_LABELS
-}
-
-export function graphIdLabelMap() {
-  return GRAPH_ID_LABELS
-}
-
-export function finalAuthorLabelMap() {
-  return FINAL_AUTHOR_LABELS
-}
-
-export function guardrailKindLabelMap() {
-  return GUARDRAIL_LABELS
-}
-
-export function priorityLevelLabelMap() {
-  return PRIORITY_LEVEL_LABELS
-}
-
-export function aggregateCategoryLabelMap() {
-  return AGGREGATE_CATEGORY_LABELS
-}
-
-export function aggregateValueLabelMap() {
-  return AGGREGATE_VALUE_LABELS
-}
-
-export function stepStatusLabelMap() {
-  return STEP_STATUS_LABELS
-}
-
-export function degradedReasonLabelMap() {
-  return DEGRADED_REASON_LABELS
-}
-
-export function agentNodeLabelMap() {
-  return AGENT_NODE_LABELS
-}
-
-export function toolNameLabelMap() {
-  return TOOL_NAME_LABELS
-}
-
-export function resultStateLabelMap() {
-  return RESULT_STATE_LABELS
-}
-
-export function usageSourceLabelMap() {
-  return USAGE_SOURCE_LABELS
-}
-
-export function spanTypeLabelMap() {
-  return SPAN_TYPE_LABELS
-}
-
-export function spanStatusLabelMap() {
-  return SPAN_STATUS_LABELS
-}
-
-export function outputKeyLabelMap() {
-  return OUTPUT_KEY_LABELS
 }

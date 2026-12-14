@@ -1,7 +1,12 @@
 package com.jiakao.ydt.agent.graph.l2;
 
+import com.jiakao.ydt.agent.assembly.DegradationPolicy;
+import com.jiakao.ydt.agent.assembly.FactGate;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardAssembler;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
+import com.jiakao.ydt.agent.failure.ClassifiedFailure;
+import com.jiakao.ydt.agent.failure.FailureCategory;
+import com.jiakao.ydt.agent.failure.FailureClassifier;
 import com.jiakao.ydt.agent.graph.config.AgentGraphDefinition;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentGraphResult;
@@ -15,9 +20,6 @@ import com.jiakao.ydt.agent.graph.runtime.AgentCompatibilityFormatter;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphGuardrail;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
-import com.jiakao.ydt.agent.graph.runtime.AgentProviderFailureException;
-import com.jiakao.ydt.agent.graph.runtime.DeadlineExceededException;
-import com.jiakao.ydt.agent.graph.runtime.GuardrailTripException;
 import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
@@ -234,7 +236,7 @@ public class L2GraphExecutionPipeline {
         AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
 
         // Empty-facts short-circuit: 0 LLM calls
-        if (snapshot.empty()) {
+        if (FactGate.hasNoUsableFacts(snapshot)) {
             String noDataMarkdown = buildStudentNoDataMarkdown(subject);
             BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
                     snapshot, subject, "", List.of());
@@ -357,9 +359,7 @@ public class L2GraphExecutionPipeline {
 
         RoleAgentFactBundle bundle = snapshot.bundle();
         AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
-        boolean noUsableFacts = roleScope.agentType() == RoleAgentType.ADMIN_GOVERNANCE
-                ? bundle.aggregates().isEmpty()
-                : bundle.isEmpty();
+        boolean noUsableFacts = FactGate.hasNoUsableFacts(roleScope, bundle);
 
         // Empty-facts short-circuit: 0 LLM calls
         if (noUsableFacts) {
@@ -499,10 +499,11 @@ public class L2GraphExecutionPipeline {
             recorder.markFirstFeedbackIfUnset();
             rawDraft = extractText(firstResp);
         } catch (RuntimeException ex) {
+            ClassifiedFailure classified = FailureClassifier.classify(ex);
             authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-            authorSpanErr = DegradedReasonCodeMapper.classifySpanError(ex);
-            failureKind = classifyExceptionKind(ex);
-            failureReason = classifyExceptionReason(ex);
+            authorSpanErr = classified.spanErrorCategory();
+            failureKind = resolveL2FailureKind(classified);
+            failureReason = resolveL2FailureReason(classified);
             log.warn("l2_author_first_call_failed graphId={} errorType={}",
                     definition.graphId(), ex.getClass().getSimpleName());
         } finally {
@@ -544,10 +545,11 @@ public class L2GraphExecutionPipeline {
                         violation.isEmpty() ? "" : "VALIDATION",
                         violation.isEmpty() ? "L2 校验通过" : "L2 校验未通过，触发降级");
             } catch (RuntimeException ex) {
+                ClassifiedFailure classified = FailureClassifier.classify(ex);
                 recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_FAILED,
-                        DegradedReasonCodeMapper.classifySpanError(ex), "L2 校验异常");
-                failureKind = classifyExceptionKind(ex);
-                failureReason = classifyExceptionReason(ex);
+                        classified.spanErrorCategory(), "L2 校验异常");
+                failureKind = resolveL2FailureKind(classified);
+                failureReason = resolveL2FailureReason(classified);
             }
         }
 
@@ -938,25 +940,35 @@ public class L2GraphExecutionPipeline {
         return text == null ? "" : text;
     }
 
-    private static String classifyExceptionKind(RuntimeException ex) {
-        if (ex instanceof GuardrailTripException g) {
-            return g.guardrail();
-        }
-        if (ex instanceof DeadlineExceededException) {
-            return AgentGraphGuardrail.MAX_DEADLINE;
-        }
-        if (ex instanceof AgentProviderFailureException) {
+    private static String resolveL2FailureKind(ClassifiedFailure classified) {
+        if (classified == null) {
             return "provider";
+        }
+        if (classified.category() == FailureCategory.GUARDRAIL_TRIPPED) {
+            return classified.graphKind();
+        }
+        if (classified.category() == FailureCategory.DEADLINE_EXCEEDED) {
+            return AgentGraphGuardrail.MAX_DEADLINE;
         }
         return "provider";
     }
 
-    private static String classifyExceptionReason(RuntimeException ex) {
-        if (ex instanceof GuardrailTripException g) {
-            return "护栏触发：" + g.reason();
+    private static String resolveL2FailureReason(ClassifiedFailure classified) {
+        if (classified == null) {
+            return "模型服务调用失败，已切换降级汇总输出";
         }
-        if (ex instanceof DeadlineExceededException) {
+        if (classified.category() == FailureCategory.GUARDRAIL_TRIPPED) {
+            return classified.degradedReason().isBlank()
+                    ? "护栏触发，已切换降级汇总输出" : classified.degradedReason();
+        }
+        if (classified.category() == FailureCategory.DEADLINE_EXCEEDED) {
             return "运行预算不足，已切换降级汇总输出";
+        }
+        if (classified.category() == FailureCategory.PROVIDER_AUTH
+                || classified.category() == FailureCategory.PROVIDER_RATE_LIMIT
+                || classified.category() == FailureCategory.PROVIDER_TIMEOUT) {
+            return classified.userMessage().isBlank()
+                    ? "模型服务调用失败，已切换降级汇总输出" : classified.userMessage();
         }
         return "模型服务调用失败，已切换降级汇总输出";
     }
@@ -971,20 +983,16 @@ public class L2GraphExecutionPipeline {
 
     private static String resolveReasonCode(
             boolean anyDegraded, AuthorOutcome authorOutcome, boolean partialFacts, boolean ragDegraded) {
-        if (!anyDegraded) {
-            return null;
-        }
-        if (authorOutcome != null && authorOutcome.guardrailTripped() != null
-                && !authorOutcome.guardrailTripped().isBlank()) {
-            return DegradedReasonCodeMapper.normalizeCode(authorOutcome.guardrailTripped());
-        }
-        if (partialFacts) {
-            return "PARTIAL_FACTS";
-        }
-        if (ragDegraded) {
+        String code = DegradationPolicy.degradedReasonCode(
+                anyDegraded,
+                false,
+                authorOutcome == null ? null : authorOutcome.guardrailTripped(),
+                partialFacts,
+                true);
+        if ("UNKNOWN".equals(code) && ragDegraded) {
             return "RAG_UNAVAILABLE";
         }
-        return "UNKNOWN";
+        return code;
     }
 
     private void publishStage(long runId, String roleCode, String graphId,

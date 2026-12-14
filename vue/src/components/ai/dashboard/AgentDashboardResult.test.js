@@ -1,0 +1,202 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+
+import AgentDashboardResult from './AgentDashboardResult.vue'
+import agentDashboardResultSource from './AgentDashboardResult.vue?raw'
+
+const FORBIDDEN_TECHNICAL_TERMS = [
+  '交付物',
+  '只读分析',
+  '只读业务事实',
+  '覆盖事实',
+  '图编排',
+  '终稿节点',
+  '轮次',
+  'Token',
+  '护栏',
+  '图轨迹',
+  '工具执行轨迹',
+]
+
+const stubs = {
+  AgentDelivery: {
+    template: '<section data-delivery :data-title="title">{{ delivery }}</section>',
+    props: ['delivery', 'title'],
+  },
+}
+
+describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
+  it('imports zero charting libraries, zero diagnostics components, and zero technical jargon', () => {
+    expect(agentDashboardResultSource).not.toMatch(/from\s+['"]echarts['"]/)
+    expect(agentDashboardResultSource).not.toMatch(/from\s+['"]chart\.js['"]/)
+    expect(agentDashboardResultSource).not.toMatch(/from\s+['"]d3['"]/)
+    expect(agentDashboardResultSource).not.toContain('AdminRunDiagnostics')
+    expect(agentDashboardResultSource).not.toContain('AgentTrajectoryTimeline')
+    expect(agentDashboardResultSource).not.toMatch(/overflow-y:\s*auto/)
+    for (const term of FORBIDDEN_TECHNICAL_TERMS) {
+      expect(agentDashboardResultSource).not.toContain(term)
+    }
+  })
+
+  it('renders unified Stage 4+ dashboard for STUDENT with extra slot and zero technical DOM', () => {
+    const wrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'STUDENT',
+        subtitle: '科目一 · 近 30 天学习概览',
+        dashboardTestId: 'driving-agent-dashboard',
+        result: {
+          subject: 1,
+          windowDays: 30,
+          delivery: '## 练习计划\n\n每天先做错题再模拟。',
+          advice: '被截断的旧advice投影绝不能出现',
+          orchestration: { graphId: 'student_driving_graph', turns: 2 },
+          trajectory: [{ seq: 0, event: 'route', agent: 'student_supervisor' }],
+          dashboard: {
+            statusBadge: {
+              level: 'ATTENTION',
+              label: '需针对性巩固',
+              headline: '平均分 84 分，优先攻克高速公路错题',
+            },
+            metricCards: [
+              { key: 'exam_count', label: '模拟次数', value: '6', unit: '次', tone: 'info' },
+              { key: 'avg_score', label: '平均分', value: '84', unit: '分', tone: 'warning' },
+            ],
+            chartSeries: [
+              {
+                type: 'horizontal-bar',
+                title: '错题集中章节',
+                items: [{ label: '高速公路', value: 15, unit: '题', tone: 'danger' }],
+              },
+            ],
+            highlights: [
+              { title: '高速公路', level: 'HIGH', levelLabel: '重点补强', reason: '错题 15 道', action: '先刷完错题' },
+            ],
+            plainActions: ['先刷完高速公路错题'],
+          },
+        },
+      },
+      slots: {
+        extra: '<div data-testid="student-extra-slot">参考交规要点</div>',
+      },
+      global: { stubs },
+    })
+
+    const root = wrapper.get('[data-testid="driving-agent-dashboard"]')
+    expect(root.get('[data-testid="status-banner-subtitle"]').text()).toBe('科目一 · 近 30 天学习概览')
+    expect(root.get('[data-testid="dashboard-metric-strip"]').text()).toContain('84')
+    expect(root.get('[data-testid="dashboard-bar-chart"]').text()).toContain('高速公路')
+    expect(root.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('薄弱专项提醒')
+    expect(root.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('今天先练这 3 件事')
+    expect(root.get('[data-testid="dashboard-full-report"] summary').text()).toBe('查看完整练习计划')
+    expect(root.get('[data-delivery]').text()).toContain('每天先做错题再模拟')
+    expect(root.get('[data-testid="student-extra-slot"]').text()).toBe('参考交规要点')
+    expect(wrapper.findAll('[id]')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('被截断的旧advice投影绝不能出现')
+    expect(wrapper.text()).not.toContain('student_driving_graph')
+  })
+
+  it('orders RiskSegmentBar before MetricCardStrip for COACH and renders AiAgentRunDetail history rows cleanly', () => {
+    const historyRunDetail = {
+      id: 404,
+      agentType: 'COACH_TEACHING',
+      status: 'DEGRADED',
+      degraded: true,
+      delivery: '## 历史带教报告\n\n重点回访张三。',
+      result: {
+        resultState: 'PARTIAL',
+        scopeLabel: '本人名下且同校的报名学员',
+        situation: {
+          status: 'RISK',
+          headline: '有 1 名高风险学员需优先回访',
+          nextActions: ['本周电话回访张三'],
+        },
+        priorities: [
+          { displayName: '张三', priority: 'HIGH', evidence: ['14天未练车'], recommendation: '电话回访' },
+        ],
+        facts: {
+          studentRisks: [{ displayName: '张三' }],
+        },
+      },
+    }
+
+    const wrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'COACH',
+        result: historyRunDetail,
+      },
+      global: { stubs },
+    })
+
+    const banner = wrapper.get('[data-testid="dashboard-status-banner"]')
+    const riskBar = wrapper.get('[data-testid="dashboard-risk-bar"]')
+    const metricStrip = wrapper.get('[data-testid="dashboard-metric-strip"]')
+    expect(banner.element.compareDocumentPosition(riskBar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(riskBar.element.compareDocumentPosition(metricStrip.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('部分数据暂未完整获取')
+    expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('张三')
+    expect(wrapper.get('[data-delivery]').text()).toContain('重点回访张三')
+  })
+
+  it.each(['COACH', 'SCHOOL', 'ADMIN'])('renders role NO_DATA view consistently for %s', (roleCode) => {
+    const wrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode,
+        result: {
+          resultState: 'NO_DATA',
+          scopeLabel: '当前业务范围',
+          situation: {
+            status: 'NO_DATA',
+            headline: '当前范围暂无可分析记录',
+            nextActions: ['补充近期业务记录后重新查看'],
+          },
+        },
+      },
+      global: { stubs },
+    })
+
+    const noData = wrapper.get('[data-testid="role-agent-no-data"]')
+    expect(noData.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('NO_DATA')
+    expect(noData.text()).toContain('当前范围暂无可分析记录')
+    expect(noData.text()).toContain('补充近期业务记录后重新查看')
+  })
+
+  it('regression: maps status=NO_DATA with empty/flat result to NO_DATA instead of GOOD', () => {
+    const noDataWithEmptyResult = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'COACH',
+        result: {
+          id: 501,
+          agentType: 'COACH_TEACHING',
+          status: 'NO_DATA',
+          summary: '近30天暂无带教记录',
+          result: {},
+        },
+      },
+      global: { stubs },
+    })
+
+    const noDataShell = noDataWithEmptyResult.get('[data-testid="role-agent-no-data"]')
+    expect(noDataShell.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('NO_DATA')
+    expect(noDataShell.get('[data-testid="status-banner-label"]').text()).toBe('暂无数据')
+  })
+
+  it('regression: maps status=FAILED with empty/flat result to WARNING instead of GOOD', () => {
+    const failedWithEmptyResult = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'COACH',
+        result: {
+          id: 502,
+          agentType: 'COACH_TEACHING',
+          status: 'FAILED',
+          errorMessage: '模型服务暂时不可用',
+          result: {},
+        },
+      },
+      global: { stubs },
+    })
+
+    expect(failedWithEmptyResult.get('[data-testid="dashboard-status-banner"]').attributes('data-level')).toBe('WARNING')
+    expect(failedWithEmptyResult.get('[data-testid="status-banner-label"]').text()).toBe('分析未完成')
+    expect(failedWithEmptyResult.get('[data-testid="status-banner-headline"]').text()).toContain('模型服务暂时不可用')
+  })
+})

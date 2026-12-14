@@ -70,7 +70,7 @@
         <div class="header-right">
           <el-button type="primary" link @click="$router.push('/')">门户首页</el-button>
           <el-divider direction="vertical" />
-          <span class="nick">{{ user?.nickname }}（{{ roleLabel(user?.roleCode) }}）</span>
+          <span class="nick">{{ user?.nickname }}（{{ formatRole(user?.roleCode) }}）</span>
           <el-divider direction="vertical" />
           <el-button type="primary" link @click="logout">退出</el-button>
         </div>
@@ -91,6 +91,7 @@ import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/BrandMark.vue'
 import { appChildRoutes } from '@/router/routes'
 import { useUserStore } from '@/stores/user'
+import { formatRole } from '@/utils/labelMaps'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,35 +104,13 @@ const mobileQuery = window.matchMedia('(max-width: 900px)')
 const isMobile = ref(mobileQuery.matches)
 const mobileNavHidden = computed(() => isMobile.value && !navOpen.value)
 
-const agentModelRoute = appChildRoutes.find((item) => item.name === 'AgentModelSettings')
-const agentModelMenu = agentModelRoute
-  ? [{
-      path: `/app/${agentModelRoute.path}`,
-      title: agentModelRoute.meta?.title || 'Agent 模型配置',
-      roles: agentModelRoute.meta?.roles || [],
-    }]
-  : []
-
-const menus = [
-  { path: '/app/dashboard', title: '数据看板', roles: ['ADMIN', 'SCHOOL'] },
-  { path: '/app/schools', title: '驾校管理', roles: ['ADMIN'] },
-  { path: '/app/users', title: '账号管理', roles: ['ADMIN', 'SCHOOL'] },
-  { path: '/app/questions', title: '题库管理', roles: ['ADMIN'] },
-  { path: '/app/knowledge-base', title: 'AI知识库', roles: ['ADMIN'] },
-  ...agentModelMenu,
-  { path: '/app/intelligent-assistant', title: '智能助手', roles: ['ADMIN', 'SCHOOL', 'COACH'] },
-  { path: '/app/enrollments', title: '招生管理', roles: ['ADMIN', 'SCHOOL'] },
-  { path: '/app/my-students', title: '我的学员', roles: ['COACH'] },
-  { path: '/app/my-driving', title: '我的学车', roles: ['STUDENT'] },
-  { path: '/app/appointments', title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] },
-  { path: '/app/trainings', title: '培训签到', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] },
-  { path: '/app/venues', title: '考场与线路', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] },
-  { path: '/app/exam-reg', title: '考场报考', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] },
-  { path: '/app/mock-exam', title: '模拟考试', roles: ['STUDENT'] },
-  { path: '/app/mock-records', title: '考试记录', roles: ['STUDENT', 'COACH'] },
-  { path: '/app/wrong-book', title: '错题本', roles: ['STUDENT'] },
-  { path: '/app/reports', title: '报表导出', roles: ['ADMIN', 'SCHOOL'] },
-]
+const menus = appChildRoutes
+  .filter((item) => item.meta?.title && Array.isArray(item.meta?.roles) && !item.meta?.hidden)
+  .map((item) => ({
+    path: `/app/${item.path}`,
+    title: item.meta.title,
+    roles: item.meta.roles,
+  }))
 
 function visible(item) {
   return item.roles.includes(store.user?.roleCode)
@@ -181,11 +160,6 @@ onMounted(() => mobileQuery.addEventListener('change', syncMobileViewport))
 onBeforeUnmount(() => mobileQuery.removeEventListener('change', syncMobileViewport))
 
 watch(() => route.fullPath, () => closeNav({ restoreFocus: false }))
-
-function roleLabel(code) {
-  const m = { ADMIN: '管理员', SCHOOL: '驾校', COACH: '教练', STUDENT: '学员' }
-  return m[code] || code
-}
 
 function logout() {
   store.clearAuth()

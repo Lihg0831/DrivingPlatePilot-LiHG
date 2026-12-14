@@ -23,15 +23,8 @@ import java.util.Objects;
  * {@code ai_agent_llm requestId=… runId=… graphId=… agent=… model=… llmCallIndex=…
  * inTokens=… outTokens=… durationMs=…}；工具调用沿用既有的 {@code ai_agent_tool} 前缀。</p>
  *
- * <p><b>{@code ai_agent_tool} 现在有两套字段集合</b>（有意保留前缀、字段集合不同）：</p>
- * <ul>
- *   <li>旧链路 {@code DrivingAgentExecutor}：{@code requestId tool subject outcome durationMs}
- *       （subject 是学生科目）；</li>
- *   <li>图链路本类：{@code requestId runId tool outcome durationMs}
- *       （图运行没有"学生科目"概念，但有运行行 ID）。</li>
- * </ul>
- * <p>维护者注意：按 {@code tool=} 建索引的消费者必须容忍这两组键；两者共有的
- * {@code requestId}/{@code tool}/{@code outcome}/{@code durationMs} 是稳定的交集。</p>
+ * <p><b>{@code ai_agent_tool} 字段集合</b>：{@code requestId runId tool outcome durationMs}
+ * （与早期工具日志共有的 {@code requestId}/{@code tool}/{@code outcome}/{@code durationMs} 保持稳定交集）。</p>
  *
  * <p><b>{@code requestId} 的两种来源</b>：调用方传入的 {@code requestId} 优先（生产路径把
  * 入口线程上捕获的请求 ID 绑在 recorder 上，因此模型调用即使将来跑在别的线程上也不会丢），

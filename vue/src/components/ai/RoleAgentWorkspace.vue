@@ -161,6 +161,7 @@ import { useRoute } from 'vue-router'
 import AdminRunDiagnostics from '@/components/ai/diagnostics/AdminRunDiagnostics.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import RoleAgentResult from '@/components/ai/RoleAgentResult.vue'
+import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
 import {
   ALLOWED_PERIOD_DAYS,
   ANALYSES,
@@ -264,7 +265,7 @@ const failedRunId = computed(() => (
 ))
 const mainState = computed(() => {
   if (isActive.value) return 'loading'
-  if (result.value) return 'result'
+  if (result.value && (!failureMessage.value || hasAgentReportPayload(result.value))) return 'result'
   if (failureMessage.value) return 'failed'
   return 'idle'
 })

@@ -5,7 +5,6 @@ import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphBuilder;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphRegistry;
 import org.assertj.core.api.SoftAssertions;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -14,50 +13,36 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 不变式 §13.1：<strong>六类旧编排在所有正常与降级路径上的调用次数都是 0</strong>
- * （计划 Task 9 Step 1 的第三条）。
+ * 不变式 §13.1 + SPEC-06 T6-9：<strong>八类已删除的旧编排类在所有正常与降级路径上的调用次数都是 0，
+ * 且已彻底从 classpath 与生产字节码中移除</strong>。
  *
- * <p>旧的 {@code Planner/Executor/Replanner}（学生链路与角色链路各三件套）只能从
- * {@code DrivingAdviceAgentService} 进入；图链路没有任何指向它们的依赖。本测试用两条
- * <strong>能真正失败</strong>的证据把它钉死：</p>
  * <ol>
  *   <li><b>零生产字节码引用</b>（{@link #graphRuntimeProductionBytecodeNeverReferencesTheLegacyClasses}）：
- *       直接扫 {@code target/classes} 里 {@code com/jiakao/ydt/agent/graph/**} 的 class 常量池。
- *       没有引用就<em>不可能</em>被调用。扫描从<strong>生产输出目录</strong>出发，并断言
- *       {@code runtime/AgentGraphBuilder.class} 确实出现在结果里，因此它不可能被
- *       {@code target/test-classes} 蒙混过关（P37 修正）。</li>
- *   <li><b>降级出口全跑一遍且全部零加载</b>（{@link #allDegradeExitsAvoidLegacyPlannerExecutorAndReplanner}）：
- *       跑完正常路径与 9 条降级出口后，JVM 的已加载类集合里<strong>不出现任何一类旧编排</strong>。
- *       本环境无法查询已加载表时用 {@link Assumptions#abort} 标记为<strong>跳过</strong>，
- *       绝不报告成一条零证据价值的绿测（P37 裁定）。</li>
+ *       直接扫 {@code target/classes} 里 {@code com/jiakao/ydt/agent/graph/**} 的 class 常量池。</li>
+ *   <li><b>已从 classpath 彻底移除</b>（{@link #allDegradeExitsAvoidLegacyPlannerExecutorAndReplanner}）：
+ *       对全部 8 个已退役类断言 {@link Class#forName} 抛出 {@link ClassNotFoundException}，
+ *       并完整跑通正常路径与 9 条降级出口。</li>
  * </ol>
- *
- * <p><b>为什么删掉了 {@code verifyNoInteractions}</b>（P37 修正）：图链路里没有任何地方接受
- * 这六类的实例，因此把 mock 建在测试里根本不可能记录到交互——那条断言结构上恒真，
- * 是一条“不可能失败的证明”，比没有还糟。承重的是上面两条。</p>
- *
- * <p><b>为什么类名是字符串</b>：本测试文件自己也住在 {@code com/jiakao/ydt/agent/graph/} 下，
- * 因此 {@code DrivingAgentPlanner.class} 这样的字面量会让第 1 条证据扫到<em>自己</em>。
- * 用字符串类名 + {@link Class#forName} 让两条证据都自洽。</p>
  */
 class NoLegacyOrchestrationOnDegradeTest {
 
-    /** 不变式 §13.1 点名的六类（内部名形式；常量池里存的就是这个形状）。 */
+    /** SPEC-06 T6-9 已删除的八个旧编排类（内部名形式；用于校验字节码常量池与 ClassNotFoundException）。 */
     private static final List<String> LEGACY_NAMES = List.of(
             "com.jiakao.ydt.agent.planner.DrivingAgentPlanner",
             "com.jiakao.ydt.agent.executor.DrivingAgentExecutor",
             "com.jiakao.ydt.agent.replanner.DrivingAgentReplanner",
             "com.jiakao.ydt.agent.role.planner.RoleAgentPlanner",
             "com.jiakao.ydt.agent.role.executor.RoleAgentExecutor",
-            "com.jiakao.ydt.agent.role.replanner.RoleAgentReplanner");
+            "com.jiakao.ydt.agent.role.replanner.RoleAgentReplanner",
+            "com.jiakao.ydt.agent.role.service.RoleAgentExecutionBoundary",
+            "com.jiakao.ydt.agent.role.service.RoleAgentNarrativeService");
 
     /** 图链路生产代码所在的包前缀。 */
     private static final String GRAPH_PACKAGE = "com.jiakao.ydt.agent.graph";
@@ -68,8 +53,7 @@ class NoLegacyOrchestrationOnDegradeTest {
 
     @Test
     void allDegradeExitsAvoidLegacyPlannerExecutorAndReplanner() {
-        // 先把六类显式加载好：这样“跑完之后加载集合没有增加”才有意义。
-        Map<String, Boolean> loadedBefore = preloadedLegacyState();
+        assertAllLegacyClassesRemovedFromClasspath();
 
         SoftAssertions softly = new SoftAssertions();
         runNormalPath(softly);
@@ -83,10 +67,7 @@ class NoLegacyOrchestrationOnDegradeTest {
         runLockedAuthorReRequest(softly);
         softly.assertAll();
 
-        Map<String, Boolean> loadedAfter = legacyLoadState();
-        assertThat(loadedAfter)
-                .as("跑完正常路径与全部降级出口后，六类旧编排不得被 JVM 加载")
-                .isEqualTo(loadedBefore);
+        assertAllLegacyClassesRemovedFromClasspath();
     }
 
     /**
@@ -327,75 +308,12 @@ class NoLegacyOrchestrationOnDegradeTest {
         }
     }
 
-    /**
-     * 六类的已加载状态。
-     *
-     * <p>{@code ClassLoader.findLoadedClass} 是 {@code protected}，且 {@code java.base} 未向无名模块
-     * 打开 {@code java.lang} 时无法反射调用。按 P37 裁定：<strong>不要</strong>为此给 pom 加
-     * {@code --add-opens}，但也不能让这条测试在无证据时报告成功——因此用
-     * {@link Assumptions#abort} 变成<strong>明确的环境跳过</strong>。</p>
-     */
-    private static Map<String, Boolean> legacyLoadState() {
-        if (!canQueryLoadedClasses()) {
-            Assumptions.abort("本 JVM 未 opens java.base/java.lang，无法查询已加载类表；"
-                    + "按 P37 裁定不加 --add-opens，因此这条证据在本环境标记为跳过而不是绿测");
-        }
-        Map<String, Boolean> state = new LinkedHashMap<>();
-        for (String name : LEGACY_NAMES) {
-            state.put(name, isLoaded(name));
-        }
-        return state;
-    }
-
-    /** 先把六类显式加载好，再取快照作为基线。 */
-    private static Map<String, Boolean> preloadedLegacyState() {
-        for (String name : LEGACY_NAMES) {
-            load(name);
-        }
-        return legacyLoadState();
-    }
-
-    private static Class<?> load(String className) {
-        try {
-            return Class.forName(className, true,
-                    NoLegacyOrchestrationOnDegradeTest.class.getClassLoader());
-        }
-        catch (ClassNotFoundException ex) {
-            throw new IllegalStateException("旧编排类必须存在于 classpath: " + className, ex);
-        }
-    }
-
-    private static boolean isLoaded(String className) {
+    private static void assertAllLegacyClassesRemovedFromClasspath() {
         ClassLoader loader = NoLegacyOrchestrationOnDegradeTest.class.getClassLoader();
-        for (ClassLoader current = loader; current != null; current = current.getParent()) {
-            if (findLoadedOn(current, className) != null) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean canQueryLoadedClasses() {
-        try {
-            java.lang.reflect.Method findLoadedClass =
-                    ClassLoader.class.getDeclaredMethod("findLoadedClass", String.class);
-            findLoadedClass.setAccessible(true);
-            return true;
-        }
-        catch (ReflectiveOperationException | RuntimeException ex) {
-            return false;
-        }
-    }
-
-    private static Class<?> findLoadedOn(ClassLoader loader, String className) {
-        try {
-            java.lang.reflect.Method findLoadedClass =
-                    ClassLoader.class.getDeclaredMethod("findLoadedClass", String.class);
-            findLoadedClass.setAccessible(true);
-            return (Class<?>) findLoadedClass.invoke(loader, className);
-        }
-        catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException("无法查询 ClassLoader 的已加载表: " + className, ex);
+        for (String name : LEGACY_NAMES) {
+            assertThatThrownBy(() -> Class.forName(name, false, loader))
+                    .as("已退役旧编排类必须从 classpath 彻底移除: %s", name)
+                    .isInstanceOf(ClassNotFoundException.class);
         }
     }
 }

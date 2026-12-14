@@ -139,7 +139,7 @@ class RoleAgentBusinessToolTest {
         RoleAgentToolContext context = new RoleAgentToolContext(
                 admin, RoleAgentAnalysisType.AI_GOVERNANCE_REVIEW, 30, false, cutoff);
 
-        new AdminAiGovernanceTool(reader).execute(context);
+        new RoleAgentToolRegistry(reader).require("ADMIN_AI_GOVERNANCE").execute(context);
 
         verify(mapper).selectAdminAiGovernance(LocalDateTime.of(2026, 7, 21, 8, 0), cutoff);
     }
@@ -156,7 +156,7 @@ class RoleAgentBusinessToolTest {
         RoleAgentToolContext context = new RoleAgentToolContext(
                 admin, RoleAgentAnalysisType.PLATFORM_PULSE, 30, false, cutoff);
 
-        new AdminRoleAgentTool(reader).execute(context);
+        new RoleAgentToolRegistry(reader).require("ADMIN_FACTS").execute(context);
 
         verify(mapper).selectPlatformPulse(LocalDateTime.of(2026, 7, 21, 8, 0), cutoff);
     }
@@ -278,27 +278,29 @@ class RoleAgentBusinessToolTest {
                 any(LocalDateTime.class)))
                 .thenReturn(expected);
 
-        assertAdapter(adapterReader, new CoachTheoryStatsTool(adapterReader), "COACH_THEORY_STATS",
+        RoleAgentToolRegistry adapterRegistry = new RoleAgentToolRegistry(adapterReader);
+
+        assertAdapter(adapterReader, adapterRegistry.require("COACH_THEORY_STATS"), "COACH_THEORY_STATS",
                 RoleAgentType.COACH_TEACHING, coach, RoleAgentAnalysisType.STUDENT_RISK_REVIEW, expected);
-        assertAdapter(adapterReader, new CoachTheoryWeaknessTool(adapterReader), "COACH_THEORY_WEAKNESS",
+        assertAdapter(adapterReader, adapterRegistry.require("COACH_THEORY_WEAKNESS"), "COACH_THEORY_WEAKNESS",
                 RoleAgentType.COACH_TEACHING, coach, RoleAgentAnalysisType.STUDENT_RISK_REVIEW, expected);
-        assertAdapter(adapterReader, new CoachReadinessTool(adapterReader), "COACH_READINESS",
+        assertAdapter(adapterReader, adapterRegistry.require("COACH_READINESS"), "COACH_READINESS",
                 RoleAgentType.COACH_TEACHING, coach, RoleAgentAnalysisType.EXAM_READINESS, expected);
-        assertAdapter(adapterReader, new SchoolCoachReviewsTool(adapterReader), "SCHOOL_COACH_REVIEWS",
+        assertAdapter(adapterReader, adapterRegistry.require("SCHOOL_COACH_REVIEWS"), "SCHOOL_COACH_REVIEWS",
                 RoleAgentType.SCHOOL_OPERATION, school, RoleAgentAnalysisType.OPERATIONS_PULSE, expected);
-        assertAdapter(adapterReader, new SchoolStudentTheoryTool(adapterReader), "SCHOOL_STUDENT_THEORY",
+        assertAdapter(adapterReader, adapterRegistry.require("SCHOOL_STUDENT_THEORY"), "SCHOOL_STUDENT_THEORY",
                 RoleAgentType.SCHOOL_OPERATION, school, RoleAgentAnalysisType.OPERATIONS_PULSE, expected);
-        assertAdapter(adapterReader, new SchoolEnrollmentFunnelTool(adapterReader), "SCHOOL_ENROLLMENT_FUNNEL",
+        assertAdapter(adapterReader, adapterRegistry.require("SCHOOL_ENROLLMENT_FUNNEL"), "SCHOOL_ENROLLMENT_FUNNEL",
                 RoleAgentType.SCHOOL_OPERATION, school, RoleAgentAnalysisType.OPERATIONS_PULSE, expected);
-        assertAdapter(adapterReader, new SchoolCoachLoadTool(adapterReader), "SCHOOL_COACH_LOAD",
+        assertAdapter(adapterReader, adapterRegistry.require("SCHOOL_COACH_LOAD"), "SCHOOL_COACH_LOAD",
                 RoleAgentType.SCHOOL_OPERATION, school, RoleAgentAnalysisType.COACH_LOAD_REVIEW, expected);
-        assertAdapter(adapterReader, new AdminOnboardingTool(adapterReader), "ADMIN_ONBOARDING",
+        assertAdapter(adapterReader, adapterRegistry.require("ADMIN_ONBOARDING"), "ADMIN_ONBOARDING",
                 RoleAgentType.ADMIN_GOVERNANCE, admin, RoleAgentAnalysisType.PLATFORM_PULSE, expected);
-        assertAdapter(adapterReader, new AdminEnrollmentTool(adapterReader), "ADMIN_ENROLLMENT",
+        assertAdapter(adapterReader, adapterRegistry.require("ADMIN_ENROLLMENT"), "ADMIN_ENROLLMENT",
                 RoleAgentType.ADMIN_GOVERNANCE, admin, RoleAgentAnalysisType.PLATFORM_PULSE, expected);
-        assertAdapter(adapterReader, new AdminDataQualityTool(adapterReader), "ADMIN_DATA_QUALITY",
+        assertAdapter(adapterReader, adapterRegistry.require("ADMIN_DATA_QUALITY"), "ADMIN_DATA_QUALITY",
                 RoleAgentType.ADMIN_GOVERNANCE, admin, RoleAgentAnalysisType.DATA_QUALITY_REVIEW, expected);
-        assertAdapter(adapterReader, new AdminAiGovernanceTool(adapterReader), "ADMIN_AI_GOVERNANCE",
+        assertAdapter(adapterReader, adapterRegistry.require("ADMIN_AI_GOVERNANCE"), "ADMIN_AI_GOVERNANCE",
                 RoleAgentType.ADMIN_GOVERNANCE, admin, RoleAgentAnalysisType.AI_GOVERNANCE_REVIEW, expected);
     }
 

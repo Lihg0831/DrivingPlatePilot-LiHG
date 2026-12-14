@@ -11,7 +11,6 @@ import com.jiakao.ydt.agent.role.model.RoleAgentPlan;
 import com.jiakao.ydt.agent.role.model.RoleAgentStep;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.agent.role.profile.RoleAgentProfileRegistry;
-import com.jiakao.ydt.agent.role.executor.RoleAgentExecutor;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
 import com.jiakao.ydt.security.SecurityUser;
@@ -41,9 +40,8 @@ import static org.mockito.Mockito.when;
  * {@code AgentGraphExecutionServiceTest} 用真实图链路覆盖；这里锁定入口交给执行服务的请求
  * 形状与受控失败。</p>
  *
- * <p><b>Task 11 删除了的断言</b>：旧 Runtime 的 planner/executor/replanner 编排、
- * narrative 增强、工具调用预算与超时轨迹已经退役（六类旧编排 {@code forRemoval}），
- * 相应行为现在由图链路的护栏/装配器承担，因此对它们的断言不再有对应实现。</p>
+ * <p><b>唯一编排通道</b>：旧版同步编排类已彻底删除，
+ * 相应行为现在由图链路的护栏/装配器承担。</p>
  */
 class RoleAgentRuntimeTest {
 
@@ -134,18 +132,6 @@ class RoleAgentRuntimeTest {
         assertThat(admin.coachReviews()).isEmpty();
         assertThat(admin.caveats()).isEmpty();
         assertThat(admin.dataAsOf()).isEqualTo(asOf);
-
-        RoleAgentExecutor.ExecutionResult execution = com.jiakao.ydt.agent.role.RoleAgentTestFixtures
-                .execution(plan, school);
-        assertThat(execution.plan()).isSameAs(plan);
-        assertThat(execution.facts()).containsExactly(school);
-        assertThat(execution.traces()).extracting(AiAgentToolTrace::tool)
-                .containsExactly("SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
-        assertThat(execution.outcomes()).extracting(RoleAgentExecutor.ToolOutcome::toolName)
-                .containsExactly("SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
-        assertThat(execution.outcomes()).extracting(RoleAgentExecutor.ToolOutcome::status)
-                .containsOnly(RoleAgentExecutor.ToolStatus.SUCCEEDED);
-        assertThat(execution.toolCallCount()).isEqualTo(3);
     }
 
     // ------------------------------------------------------------------

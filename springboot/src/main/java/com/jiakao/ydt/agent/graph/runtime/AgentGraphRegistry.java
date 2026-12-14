@@ -3,6 +3,8 @@ package com.jiakao.ydt.agent.graph.runtime;
 import com.alibaba.cloud.ai.graph.CompiledGraph;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
+import com.jiakao.ydt.agent.failure.ClassifiedFailure;
+import com.jiakao.ydt.agent.failure.FailureClassifier;
 import com.jiakao.ydt.agent.graph.config.AgentGraphConfigurationLoader;
 import com.jiakao.ydt.agent.graph.config.AgentGraphConfigurationValidator;
 import com.jiakao.ydt.agent.graph.config.AgentGraphDefinition;
@@ -593,93 +595,32 @@ public class AgentGraphRegistry {
      * （{@code provider}/{@code routing}/{@code maxDeadline} 或异常类名）——Important 1：
      * 无法识别的崩溃也必须是显式降级，绝不能因为“归类不出来”就报成 {@code completed}。</p>
      *
+     * <p>SPEC-06 T6-2：委托给全链路唯一的 {@link FailureClassifier}。</p>
+     *
      * @return 失败类型（永不返回空串）与已脱敏的原因
      */
     private static Failure classify(Throwable failure) {
-        GuardrailTripException guardrailTrip = guardrailTripIn(failure);
-        if (guardrailTrip != null) {
-            // 用户 2026-09-20：内部配置键不得出现在用户可见文案里（这条原因会进 degradedReason）。
-            return new Failure(guardrailTrip.guardrail(),
-                    "护栏 " + AgentGraphGuardrail.displayName(guardrailTrip.guardrail())
-                            + " 触发（节点 " + guardrailTrip.agent() + "）："
-                            + guardrailTrip.reason());
-        }
-        DeadlineExceededException deadline = deadlineExceededIn(failure);
-        if (deadline != null) {
-            return new Failure(AgentGraphGuardrail.MAX_DEADLINE, deadlineReason());
-        }
-        AgentProviderFailureException providerFailure = providerFailureIn(failure);
-        if (providerFailure != null) {
-            if (swallowedDeadlineIn(providerFailure)) {
-                return new Failure(AgentGraphGuardrail.MAX_DEADLINE, deadlineReason());
-            }
-            return new Failure("provider", "模型服务调用失败（节点 " + providerFailure.agent() + "）");
-        }
-        if (routingFailureIn(failure) != null) {
-            return new Failure("routing", "调度未能在候选节点里给出合法目标");
-        }
-        // 兜底：不认识的崩溃同样是降级出口，类型用异常类名（不含业务文本），原因固定文案。
-        // 用户 2026-09-20：原因文案里不再回显那个英文类名——分类值本身仍在
-        // orchestration.guardrailTripped 里（契约），展示层把它读成「未识别的运行失败」。
-        String type = failureType(failure);
-        return new Failure(type.isEmpty() ? "unknown" : type,
-                "图运行提前中止（未识别的失败类型）");
-    }
-
-    /** 预算耗尽出口的固定文案：只含结构化数值语义，不含任何 prompt 或模型输出。 */
-    private static String deadlineReason() {
-        return "运行预算不足，无法再发起一次模型调用";
-    }
-
-    /**
-     * 被框架吞成哨兵文本的 deadline：{@link AgentProviderFailureException} 已经不存在原始
-     * 类型，只剩 {@link DeadlineExceededException} 的固定中文文案。这里只匹配那段文案，
-     * 不做任何“猜异常类型”的启发式。
-     */
-    private static boolean swallowedDeadlineIn(AgentProviderFailureException failure) {
-        String excerpt = failure.providerExcerpt();
-        return excerpt != null && excerpt.contains("未能获得一次可用模型调用额度");
+        ClassifiedFailure classified = FailureClassifier.classify(failure);
+        return new Failure(classified.graphKind(), classified.degradedReason());
     }
 
     /**
      * 遍历 cause 链找类型化失败。三条查找都带深度上限并防自环，避免异常链异常时死循环。
-     *
-     * <p>provider 失败的查找复用 {@link GraphExpertFactory#providerFailureIn(Throwable)}：
-     * “在链里找 provider 失败”只有一份实现，节点层的归一化与结果层的归类不会漂移。</p>
      */
     static AgentProviderFailureException providerFailureIn(Throwable failure) {
         return GraphExpertFactory.providerFailureIn(failure);
     }
 
     static DeadlineExceededException deadlineExceededIn(Throwable failure) {
-        return failureOfType(failure, DeadlineExceededException.class);
+        return FailureClassifier.findInChain(failure, DeadlineExceededException.class);
     }
 
     static GuardrailTripException guardrailTripIn(Throwable failure) {
-        return failureOfType(failure, GuardrailTripException.class);
+        return FailureClassifier.findInChain(failure, GuardrailTripException.class);
     }
 
     static GraphRoutingException routingFailureIn(Throwable failure) {
-        return failureOfType(failure, GraphRoutingException.class);
-    }
-
-    /**
-     * 在 cause 链里找第一个指定类型的异常；{@code null} 表示链上不存在。
-     *
-     * <p>深度上限 16 并对自环成因提前退出：异常链本身坏掉时不能把降级映射拖进死循环。</p>
-     */
-    private static <T extends Throwable> T failureOfType(Throwable failure, Class<T> type) {
-        Throwable current = failure;
-        for (int depth = 0; current != null && depth < CAUSE_CHAIN_LIMIT; depth++) {
-            if (type.isInstance(current)) {
-                return type.cast(current);
-            }
-            if (current.getCause() == current) {
-                return null;
-            }
-            current = current.getCause();
-        }
-        return null;
+        return FailureClassifier.findInChain(failure, GraphRoutingException.class);
     }
 
     /**
@@ -707,27 +648,6 @@ public class AgentGraphRegistry {
             return notice;
         }
         return notice + System.lineSeparator() + producedDelivery;
-    }
-
-    /**
-     * 最内层（cause 链末端）的异常类名，只用于区分故障种类，绝不携带业务文本。
-     *
-     * <p><b>必须有深度上限</b>（fix round 2，从 out-of-scope 提升）：本方法位于
-     * {@code classify} 的<strong>强制兜底路径</strong>上，而异常链可能是 A→B→A 的环；
-     * 无上限遍历会让整条降级路径挂死——比报错更糟（§12.2 要求出口一定可达）。
-     * 与 {@link #failureOfType}、{@code GraphExpertFactory} 和日志闸门同一契约：
-     * {@value #CAUSE_CHAIN_LIMIT} 深度 + 自环提前返回。</p>
-     */
-    private static String failureType(Throwable failure) {
-        Throwable current = failure;
-        for (int depth = 0; current != null && depth < CAUSE_CHAIN_LIMIT; depth++) {
-            Throwable cause = current.getCause();
-            if (cause == null || cause == current) {
-                return current.getClass().getSimpleName();
-            }
-            current = cause;
-        }
-        return failure == null ? "" : failure.getClass().getSimpleName();
     }
 
     /**
@@ -857,8 +777,7 @@ public class AgentGraphRegistry {
      * 角色图的服务端范围；学生图返回 {@code null}（它的身份范围是 {@code studentScope}）。
      *
      * <p>生产装配下由 {@link AgentScopeResolver} 解析真实数据边界（教练档案、驾校归属、
-     * 平台聚合），与旧 {@code RoleAgentExecutor} 链路用的是同一个解析器，因此图链路
-     * 既不放宽也不收紧旧边界。</p>
+     * 平台聚合），严格执行角色隔离，既不放宽也不收紧数据边界。</p>
      *
      * <p>解析器缺失时<strong>直接失败</strong>：这是安全路径，绝不能凭空造一个
      * {@code AgentScope}（把用户自己的 id 当成 {@code coachId}）交给工具去取数。</p>

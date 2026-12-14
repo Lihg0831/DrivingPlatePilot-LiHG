@@ -115,62 +115,33 @@
           </ul>
         </section>
 
-        <div
+        <AgentDashboardResult
           v-else-if="mainState === 'result'"
-          data-testid="driving-agent-dashboard"
-          class="dashboard-stack"
+          :result="result"
+          role-code="STUDENT"
+          :subtitle="studentSubtitle"
+          dashboard-test-id="driving-agent-dashboard"
         >
-          <StatusBannerCard
-            :badge="dashboard.statusBadge"
-            :subtitle="studentSubtitle"
-            :degraded="Boolean(result?.degraded)"
-          />
-
-          <MetricCardStrip :cards="dashboard.metricCards" />
-
-          <template
-            v-for="(series, index) in dashboard.chartSeries"
-            :key="`student-chart-${series.type}-${series.title}-${index}`"
-          >
-            <RiskSegmentBar
-              v-if="series.type === 'risk-segment'"
-              :title="series.title"
-              :items="series.items"
-            />
-            <SimpleBarChart
-              v-else
-              :title="series.title"
-              :items="series.items"
-            />
+          <template #extra>
+            <details
+              v-if="referenceSources.length"
+              data-testid="driving-agent-references"
+              class="references-details"
+            >
+              <summary class="references-summary">参考交规要点</summary>
+              <ul class="references-list">
+                <li
+                  v-for="(item, index) in referenceSources"
+                  :key="`student-ref-${index}`"
+                  class="references-item"
+                >
+                  <span class="ref-subject">{{ item.subjectLabel }}</span>
+                  <span class="ref-chapter">{{ item.chapter }}</span>
+                </li>
+              </ul>
+            </details>
           </template>
-
-          <HighlightActionList
-            :highlights="dashboard.highlights"
-            highlights-title="薄弱专项提醒"
-            :plain-actions="dashboard.plainActions"
-            actions-title="今天先练这 3 件事"
-            :delivery="deliveryText"
-            delivery-title="查看完整练习计划"
-          />
-
-          <details
-            v-if="referenceSources.length"
-            data-testid="driving-agent-references"
-            class="references-details"
-          >
-            <summary class="references-summary">参考交规要点</summary>
-            <ul class="references-list">
-              <li
-                v-for="(item, index) in referenceSources"
-                :key="`student-ref-${index}`"
-                class="references-item"
-              >
-                <span class="ref-subject">{{ item.subjectLabel }}</span>
-                <span class="ref-chapter">{{ item.chapter }}</span>
-              </li>
-            </ul>
-          </details>
-        </div>
+        </AgentDashboardResult>
 
         <section
           v-else-if="mainState === 'failed'"
@@ -217,12 +188,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { MagicStick, Refresh } from '@element-plus/icons-vue'
 
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
-import HighlightActionList from '@/components/ai/dashboard/HighlightActionList.vue'
-import MetricCardStrip from '@/components/ai/dashboard/MetricCardStrip.vue'
-import RiskSegmentBar from '@/components/ai/dashboard/RiskSegmentBar.vue'
-import SimpleBarChart from '@/components/ai/dashboard/SimpleBarChart.vue'
-import StatusBannerCard from '@/components/ai/dashboard/StatusBannerCard.vue'
-import { resolveStudentDashboard } from '@/components/ai/dashboard/dashboardFallback'
+import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
+import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
 
 const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
@@ -273,13 +240,10 @@ const result = computed(() => historyResult.value || shownResult.value)
 const failureMessage = computed(() => historyFailure.value || errorMessage.value || '')
 const mainState = computed(() => {
   if (isActive.value) return 'loading'
-  if (result.value) return 'result'
+  if (result.value && (!failureMessage.value || hasAgentReportPayload(result.value))) return 'result'
   if (failureMessage.value) return 'failed'
   return 'idle'
 })
-
-const dashboard = computed(() => resolveStudentDashboard(result.value))
-const deliveryText = computed(() => (typeof result.value?.delivery === 'string' ? result.value.delivery : ''))
 
 const studentSubtitle = computed(() => {
   const subjectNum = Number(result.value?.subject ?? form.subject)

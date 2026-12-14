@@ -1,6 +1,5 @@
 package com.jiakao.ydt.agent.role;
 
-import com.jiakao.ydt.agent.role.executor.RoleAgentExecutor;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
@@ -56,19 +55,6 @@ public final class RoleAgentTestFixtures {
         return new RoleAgentFactBundle(
                 RoleAgentAnalysisType.OPERATIONS_PULSE,
                 List.of(), List.of(), List.of(), theory, reviews, List.of(), AS_OF);
-    }
-
-    public static RoleAgentExecutor.ExecutionResult execution(
-            RoleAgentPlan plan, RoleAgentFactBundle facts) {
-        List<AiAgentToolTrace> traces = plan.steps().stream()
-                .map(step -> new AiAgentToolTrace(step.toolName(), "SUCCEEDED", null))
-                .toList();
-        List<RoleAgentExecutor.ToolOutcome> outcomes = plan.steps().stream()
-                .map(step -> new RoleAgentExecutor.ToolOutcome(
-                        step.toolName(), RoleAgentExecutor.ToolStatus.SUCCEEDED))
-                .toList();
-        return new RoleAgentExecutor.ExecutionResult(
-                plan, List.of(facts), traces, outcomes, plan.steps().size());
     }
 
     public static RoleAgentAnalysisResponse response(String summary) {

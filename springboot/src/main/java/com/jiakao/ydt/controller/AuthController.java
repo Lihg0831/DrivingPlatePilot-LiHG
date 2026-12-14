@@ -4,7 +4,6 @@ import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.dto.LoginRequest;
 import com.jiakao.ydt.dto.LoginResponse;
 import com.jiakao.ydt.dto.RegisterCoachRequest;
-import com.jiakao.ydt.dto.RegisterRequest;
 import com.jiakao.ydt.dto.RegisterSchoolRequest;
 import com.jiakao.ydt.dto.RegisterStudentRequest;
 import com.jiakao.ydt.dto.UserProfileVO;
@@ -28,12 +27,6 @@ public class AuthController {
     @PostMapping("/login")
     public R<LoginResponse> login(@Valid @RequestBody LoginRequest req) {
         return R.ok(authService.login(req));
-    }
-
-    @PostMapping("/register")
-    public R<Void> register(@Valid @RequestBody RegisterRequest req) {
-        authService.register(req);
-        return R.ok();
     }
 
     @PostMapping("/register/student")
