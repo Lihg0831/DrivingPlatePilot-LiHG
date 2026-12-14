@@ -197,6 +197,39 @@ class AiAgentRunDecompositionTest {
         assertThat(AiAgentRunService.currentPendingMetrics()).isNull();
     }
 
+    @Test
+    void withPendingQueuedAtPreservesQueuedAtAcrossFiveSixAndSevenArgStartOverloads() {
+        org.mockito.ArgumentCaptor<BizAiAgentRun> inserted = org.mockito.ArgumentCaptor.forClass(BizAiAgentRun.class);
+        when(mapper.insert(inserted.capture())).thenAnswer(inv -> {
+            BizAiAgentRun row = inv.getArgument(0);
+            row.setId(1000L);
+            return 1;
+        });
+
+        LocalDateTime queuedAt = LocalDateTime.of(2026, 12, 14, 11, 30, 0);
+        SecurityUser student = new SecurityUser(7L, "stu", "", "STUDENT", null, true);
+
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                facade.start(student, "STUDENT_DRIVING", "5参", Map.of("subject", 1), 30_000L));
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                facade.start(student, "STUDENT_DRIVING", "6参", Map.of("subject", 1), 30_000L, 60_000L));
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                facade.start(student, "STUDENT_DRIVING", "7参", Map.of("subject", 1),
+                        30_000L, 60_000L, "student_driving_graph"));
+
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                creationService.start(student, "STUDENT_DRIVING", "direct-5", Map.of("subject", 1), 30_000L));
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                creationService.start(student, "STUDENT_DRIVING", "direct-6", Map.of("subject", 1), 30_000L, 60_000L));
+        AiAgentRunService.withPendingQueuedAt(queuedAt, () ->
+                creationService.start(student, "STUDENT_DRIVING", "direct-7", Map.of("subject", 1),
+                        30_000L, 60_000L, "student_driving_graph"));
+
+        assertThat(inserted.getAllValues()).hasSize(6)
+                .allSatisfy(row -> assertThat(row.getQueuedAt()).isEqualTo(queuedAt));
+        assertThat(AgentRunCreationService.consumePendingQueuedAt()).isNull();
+    }
+
     private static BizAiAgentRun completedRow(
             Long id, Long userId, String roleCode, String agentType, String graphId) {
         BizAiAgentRun row = new BizAiAgentRun();

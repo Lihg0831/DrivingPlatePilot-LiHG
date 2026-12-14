@@ -80,7 +80,7 @@ public class AgentRunCreationService {
             Object request,
             long maxExecutionMillis) {
         return start(user, agentType, title, request, maxExecutionMillis,
-                AiAgentRunService.DEFAULT_STALE_GRACE_MILLIS, null, null, null);
+                AiAgentRunService.DEFAULT_STALE_GRACE_MILLIS);
     }
 
     @Transactional
@@ -91,7 +91,7 @@ public class AgentRunCreationService {
             Object request,
             long maxExecutionMillis,
             long staleGraceMillis) {
-        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis, null, null, null);
+        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis, null);
     }
 
     @Transactional
@@ -103,7 +103,7 @@ public class AgentRunCreationService {
             long maxExecutionMillis,
             long staleGraceMillis,
             String graphId) {
-        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis, graphId, null, null);
+        return start(user, agentType, title, request, maxExecutionMillis, staleGraceMillis, graphId, null);
     }
 
     @Transactional
