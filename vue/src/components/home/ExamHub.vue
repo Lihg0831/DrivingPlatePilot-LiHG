@@ -1,28 +1,82 @@
 <template>
   <section ref="sectionRef" id="exam" class="home-section" aria-labelledby="exam-title">
-    <div ref="examContentRef" data-testid="exam-content" :inert="undefined">
-      <div class="section-heading"><p class="eyebrow">PRACTICE HUB</p><h2 id="exam-title">模拟考试</h2><p>练习用于即时反馈，实战模拟保留完整考试节奏。</p></div>
+    <div ref="examContentRef" data-testid="exam-content" class="exam-shell" :inert="undefined">
+      <div class="exam-header-row">
+        <div class="section-heading">
+          <p class="eyebrow">
+            <svg class="eyebrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect x="5" y="4" width="14" height="17" rx="2" />
+              <path d="M9 4V2h6v2M9 11h6M9 15h4" />
+            </svg>
+            <span>全真理论考场</span>
+          </p>
+          <h2 id="exam-title">模拟考试</h2>
+          <p>练习用于即时反馈，实战模拟保留完整考试节奏。</p>
+        </div>
+        <span class="exam-mode-pill" aria-hidden="true">{{ guest ? '免登录即刻试刷' : '学员自动记错题' }}</span>
+      </div>
+
       <p v-if="guest" class="guest-note">公开练习模式：成绩仅在本次浏览中展示，登录学员后可保存错题和记录。</p>
+
       <div class="exam-grid">
-        <article v-for="exam in exams" :key="exam.subject" class="exam-entry">
-          <div><span class="subject-label">{{ exam.label }}</span><h3>{{ exam.title }}</h3><p>{{ exam.description }}</p></div>
-          <div class="exam-meta"><span>{{ exam.questions }} 题</span><span>45 分钟</span></div>
-          <div class="exam-actions">
-            <button type="button" class="primary-action" :data-testid="`open-practice-${exam.subject}`" @click="openPractice(exam.subject)">开始{{ exam.title }}练习</button>
-            <button type="button" class="secondary-action" :data-testid="`open-simulation-${exam.subject}`" @click="openSimulation(exam.subject)">{{ exam.title }}实战模拟</button>
+        <article
+          v-for="exam in exams"
+          :key="exam.subject"
+          :class="['exam-entry', `exam-entry--s${exam.subject}`]"
+        >
+          <header class="exam-entry-head">
+            <span class="subject-label">{{ exam.label }}</span>
+            <div class="exam-meta">
+              <span class="meta-chip">{{ exam.questions }} 题</span>
+              <span class="meta-chip">45 分钟</span>
+            </div>
+          </header>
+
+          <div class="exam-entry-body">
+            <h3>{{ exam.title }}</h3>
+            <p>{{ exam.description }}</p>
           </div>
+
+          <footer class="exam-actions">
+            <button
+              type="button"
+              class="primary-action"
+              :data-testid="`open-practice-${exam.subject}`"
+              @click="openPractice(exam.subject)"
+            >开始{{ exam.title }}练习</button>
+            <button
+              type="button"
+              class="secondary-action"
+              :data-testid="`open-simulation-${exam.subject}`"
+              @click="openSimulation(exam.subject)"
+            >{{ exam.title }}实战模拟</button>
+          </footer>
         </article>
       </div>
     </div>
+
     <Teleport v-if="focusedExam && canTeleport" to="body">
       <div ref="dialogRef" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
         <div data-testid="focused-exam-backdrop" class="focused-exam-backdrop" aria-hidden="true" @click="closeExam"></div>
         <div class="focused-exam-panel" @click.stop>
           <header class="focused-exam-header">
-            <div><p class="eyebrow">FOCUSED EXAM</p><h2 :id="dialogTitleId">{{ dialogTitle }}</h2></div>
+            <div>
+              <p class="eyebrow">专注答题模式</p>
+              <h2 :id="dialogTitleId">{{ dialogTitle }}</h2>
+            </div>
             <button type="button" class="close-button" data-testid="close-focused-exam" :aria-label="`关闭${dialogTitle}`" @click="closeExam">×</button>
           </header>
-          <MockExamPanel :key="panelKey" ref="panelRef" :guest="guest" :identity-key="identityKey" :subject="focusedExam.subject" :focus-mode="true" :start-config="focusedExam.startConfig" @start="handlePanelStart" @close="closeExam" />
+          <MockExamPanel
+            :key="panelKey"
+            ref="panelRef"
+            :guest="guest"
+            :identity-key="identityKey"
+            :subject="focusedExam.subject"
+            :focus-mode="true"
+            :start-config="focusedExam.startConfig"
+            @start="handlePanelStart"
+            @close="closeExam"
+          />
         </div>
       </div>
     </Teleport>
@@ -39,8 +93,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['open-practice', 'start-practice', 'open-simulation', 'start-simulation'])
 const exams = [
-  { subject: 1, label: 'SUBJECT 01', title: '科目一', questions: 100, description: '道路交通安全法律、法规和相关知识' },
-  { subject: 4, label: 'SUBJECT 04', title: '科目四', questions: 50, description: '安全文明驾驶常识与应急处置' },
+  { subject: 1, label: '理论 · 01', title: '科目一', questions: 100, description: '道路交通安全法律、法规和相关知识' },
+  { subject: 4, label: '理论 · 04', title: '科目四', questions: 50, description: '安全文明驾驶常识与应急处置' },
 ]
 const focusedExam = ref(null)
 const sectionRef = ref(null)
@@ -316,10 +370,357 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.home-section { position: relative; padding: 76px 0; }
-.section-heading { max-width: 620px; }.eyebrow { margin: 0 0 8px; color: var(--ydt-blue); font-size: 12px; font-weight: 800; letter-spacing: .08em; } h2 { margin: 0; color: var(--ydt-navy); font-size: 32px; }.section-heading p:last-child { margin: 10px 0 0; color: var(--ydt-muted); }
-.guest-note { margin: 22px 0 0; padding: 12px 14px; border-left: 3px solid var(--ydt-orange); color: var(--ydt-text-secondary); background: #fffaf2; }
-.exam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 26px; }.exam-entry { display: grid; gap: 20px; min-width: 0; padding: 24px; border: 1px solid var(--ydt-border); border-radius: 8px; background: var(--ydt-surface); }.subject-label { color: var(--ydt-blue); font-size: 11px; font-weight: 800; letter-spacing: .08em; }.exam-entry h3 { margin: 8px 0 0; color: var(--ydt-ink); font-size: 25px; }.exam-entry p { margin: 8px 0 0; color: var(--ydt-muted); }.exam-meta { display: flex; gap: 20px; color: var(--ydt-text-secondary); font-weight: 700; }.exam-actions { display: flex; flex-wrap: wrap; gap: 10px; } button { min-height: 40px; padding: 0 16px; border-radius: 6px; cursor: pointer; font: inherit; font-weight: 700; } button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 3px; }.primary-action { border: 1px solid var(--ydt-navy); background: var(--ydt-navy); color: #fff; }.secondary-action { border: 1px solid var(--ydt-blue); background: #fff; color: var(--ydt-blue); }
-.focused-exam { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 16px; }.focused-exam-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, .52); }.focused-exam-panel { position: relative; width: min(100%, 1080px); max-height: min(94vh, 900px); overflow: auto; padding: 28px; border: 1px solid var(--ydt-border); border-radius: 8px; background: #fff; box-shadow: 0 18px 48px rgba(15, 23, 42, .2); }.focused-exam-header { display: flex; justify-content: space-between; gap: 18px; margin-bottom: 22px; }.focused-exam-header h2 { font-size: 26px; }.close-button { min-height: 30px; align-self: flex-start; padding: 0 8px; border: 0; background: transparent; color: var(--ydt-muted); font-size: 24px; }
-@media (max-width: 640px) { .exam-grid { grid-template-columns: 1fr; } }
+.home-section {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding: clamp(24px, 3vw, 34px);
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 26px;
+  background: var(--hp-surface, #fffdf9);
+  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
+  container-type: inline-size;
+  scroll-margin-top: 96px;
+}
+
+.exam-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.exam-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.section-heading {
+  max-inline-size: 520px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--hp-amber-text, #8a5600);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.eyebrow-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+h2 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.section-heading p:last-child {
+  margin: 8px 0 0;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.exam-mode-pill {
+  padding: 5px 12px;
+  border: 1px solid var(--hp-green-line, #b5dfcc);
+  border-radius: 999px;
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.guest-note {
+  margin: 18px 0 0;
+  padding: 11px 14px;
+  border: 1px solid var(--hp-amber-line, #f0d188);
+  border-inline-start: 4px solid var(--hp-amber, #f5b027);
+  border-radius: 12px;
+  background: var(--hp-amber-tint, #fff6df);
+  color: var(--hp-amber-text, #8a5600);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.exam-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto 1fr auto;
+  gap: 18px;
+  margin-block-start: 22px;
+}
+
+.exam-entry {
+  position: relative;
+  grid-row: span 3;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-rows: subgrid;
+  row-gap: 16px;
+  min-inline-size: 0;
+  padding: 22px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 20px;
+  background: var(--hp-surface-soft, #f5efe2);
+  overflow: clip;
+  transition: transform 240ms var(--hp-ease, ease), border-color 240ms var(--hp-ease, ease), box-shadow 240ms var(--hp-ease, ease), background-color 240ms var(--hp-ease, ease);
+}
+
+.exam-entry::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 4px;
+}
+
+.exam-entry--s1::before {
+  background: linear-gradient(90deg, var(--hp-green, #0e6b4b), var(--hp-green-vivid, #158f64));
+}
+
+.exam-entry--s4::before {
+  background: linear-gradient(90deg, var(--hp-amber, #f5b027), var(--hp-coral, #e45e32));
+}
+
+.exam-entry:hover {
+  border-color: var(--hp-green-line, #b5dfcc);
+  background: #fbf7ee;
+  box-shadow: var(--hp-shadow-md, 0 14px 36px rgba(23, 35, 30, 0.08));
+  transform: translateY(-3px);
+}
+
+.exam-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subject-label {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--hp-surface, #fffdf9);
+  border: 1px solid var(--hp-border, #e2d9c8);
+  color: var(--hp-green, #0e6b4b);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.exam-entry--s4 .subject-label {
+  color: var(--hp-amber-text, #8a5600);
+}
+
+.exam-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meta-chip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(23, 35, 30, 0.06);
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-entry-body h3 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.exam-entry-body p {
+  margin: 8px 0 0;
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 13px;
+  line-height: 1.68;
+}
+
+.exam-actions {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 14px;
+  border-top: 1px dashed var(--hp-border-strong, #cfc3ad);
+}
+
+button {
+  min-block-size: 42px;
+  padding: 0 16px;
+  border-radius: 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 200ms var(--hp-ease, ease), background-color 200ms var(--hp-ease, ease), border-color 200ms var(--hp-ease, ease), color 200ms var(--hp-ease, ease);
+}
+
+button:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 3px;
+}
+
+.primary-action {
+  border: 1px solid var(--hp-asphalt, #14241e);
+  background: var(--hp-asphalt, #14241e);
+  color: #fffdf9;
+}
+
+.primary-action:hover:not(:disabled) {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  transform: translateY(-1px);
+}
+
+.secondary-action {
+  border: 1.5px solid var(--hp-green-line, #b5dfcc);
+  background: var(--hp-surface, #fffdf9);
+  color: var(--hp-green, #0e6b4b);
+}
+
+.secondary-action:hover:not(:disabled) {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green-tint, #eaf7f1);
+  transform: translateY(-1px);
+}
+
+.focused-exam {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.focused-exam-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 36, 30, 0.56);
+  backdrop-filter: blur(4px);
+}
+
+.focused-exam-panel {
+  position: relative;
+  inline-size: min(100%, 1080px);
+  max-block-size: min(94dvh, 900px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid #e2d9c8;
+  border-radius: 22px;
+  background: #fffdf9;
+  box-shadow: 0 24px 64px rgba(20, 36, 30, 0.28);
+}
+
+.focused-exam-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin-block-end: 22px;
+  padding-block-end: 16px;
+  border-bottom: 1px solid #ebe3d3;
+}
+
+.focused-exam-header h2 {
+  font-size: 24px;
+  color: #17231e;
+}
+
+.close-button {
+  min-block-size: 36px;
+  min-inline-size: 36px;
+  padding: 0 8px;
+  border: 1px solid #e2d9c8;
+  border-radius: 10px;
+  background: #faf7f0;
+  color: #485850;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.close-button:hover {
+  border-color: #0e6b4b;
+  color: #0e6b4b;
+}
+
+@container (max-width: 520px) {
+  .exam-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+
+  .exam-entry {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .home-section {
+    padding: 22px 18px;
+    border-radius: 20px;
+  }
+
+  .exam-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+
+  .exam-entry {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+  }
+
+  .focused-exam-panel {
+    padding: 18px;
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exam-entry,
+  button {
+    transition: none;
+  }
+
+  .exam-entry:hover,
+  .primary-action:hover:not(:disabled),
+  .secondary-action:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .focused-exam-backdrop {
+    backdrop-filter: none;
+  }
+}
 </style>

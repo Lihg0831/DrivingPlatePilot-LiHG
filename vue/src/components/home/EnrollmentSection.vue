@@ -1,59 +1,174 @@
 <template>
   <section id="enroll" class="home-section" aria-labelledby="enroll-title">
-    <div class="section-heading"><p class="eyebrow">MY ENROLLMENT</p><h2 id="enroll-title">报名与评价</h2></div>
-    <div v-if="kind !== 'STUDENT'" class="public-enrollment">
-      <template v-if="kind === 'GUEST'">
-        <h3>注册保存学习记录</h3>
-        <p>登录后可保存错题、成绩和报名状态，选择驾校后再开始稳定学习。</p>
-        <div class="section-actions"><button type="button" class="primary-action" @click="emit('login')">登录 / 注册</button><button type="button" class="secondary-action" @click="emit('find-school')">找驾校</button></div>
-      </template>
-      <template v-else>
-        <h3>报名驾校，开始完整学车流程</h3>
-        <p>学员可以在这里提交报名信息；教练和驾校账号请使用各自工作台管理业务。</p>
-        <button type="button" class="secondary-action" @click="emit('find-school')">浏览驾校榜单</button>
-      </template>
-      <div class="public-school-feedback" aria-live="polite">
-        <div v-if="schoolLoading" class="public-school-state state-loading state-skeleton" data-testid="public-school-loading"><span></span><span></span><p>公开驾校加载中...</p></div>
-        <div v-else-if="schoolError" class="public-school-state state-error" data-testid="public-school-error">公开驾校加载失败：{{ schoolError }} <button type="button" class="text-button" data-testid="retry-public-schools" @click="retrySchools">重试</button></div>
-        <div v-else-if="!schoolItems.length" class="public-school-state state-empty" data-testid="public-school-empty">暂无公开驾校 <button type="button" class="text-button" data-testid="retry-public-schools" @click="retrySchools">重新加载</button></div>
-        <div v-else class="public-school-block">
-          <p class="public-school-caption">已入驻驾校 <strong>{{ schoolItems.length }}</strong> 家</p>
-          <ul class="public-school-list" data-testid="public-school-list">
-            <li v-for="(school, index) in visiblePublicSchools" :key="school.id ?? index" class="public-school-card">
-              <span class="school-badge" aria-hidden="true">{{ schoolBadge(school) }}</span>
-              <div class="school-body">
-                <strong class="school-name">{{ schoolName(school) }}</strong>
-                <p v-if="schoolMeta(school)" class="public-school-meta">{{ schoolMeta(school) }}</p>
-                <p v-if="schoolAddress(school)" class="public-school-address">{{ schoolAddress(school) }}</p>
-                <template v-if="schoolTags(school).length">
-                  <button
-                    type="button"
-                    class="school-facts-toggle"
-                    :aria-expanded="factsExpanded(school, index) ? 'true' : 'false'"
-                    @click="toggleSchoolFacts(school, index)"
-                  >
-                    {{ factsExpanded(school, index) ? '收起价格与电话' : '查看价格与电话' }}
-                    <span class="school-facts-caret" aria-hidden="true">{{ factsExpanded(school, index) ? '▴' : '▾' }}</span>
-                  </button>
-                  <div v-if="factsExpanded(school, index)" class="school-tags">
-                    <span v-for="tag in schoolTags(school)" :key="tag.key" class="school-tag" :class="`school-tag-${tag.tone}`">{{ tag.label }}</span>
-                  </div>
-                </template>
+    <div class="section-heading">
+      <p class="eyebrow">
+        <svg class="eyebrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M5 12h14m-6-6 6 6-6 6" />
+        </svg>
+        <span>报名通道与合作入驻</span>
+      </p>
+      <h2 id="enroll-title">报名与评价</h2>
+    </div>
+
+    <div class="enroll-layout">
+      <div class="enroll-main">
+        <div v-if="kind !== 'STUDENT'" class="public-enrollment">
+          <template v-if="kind === 'GUEST'">
+            <div class="enroll-lead-row">
+              <div>
+                <h3>注册保存学习记录</h3>
+                <p>登录后可保存错题、成绩和报名状态，选择驾校后再开始稳定学习。</p>
               </div>
-            </li>
-          </ul>
-          <nav v-if="publicSchoolPageCount > 1" data-testid="public-school-pagination" class="public-school-pagination" aria-label="公开驾校分页">
-            <button v-for="page in paginationPages(publicSchoolPageCount, schoolPage)" :key="page" type="button" :data-testid="`public-school-page-${page}`" :aria-current="schoolPage === page ? 'page' : undefined" @click="schoolPage = page">{{ page }}</button>
-          </nav>
+              <div class="section-actions">
+                <button type="button" class="primary-action" @click="emit('login')">登录 / 注册</button>
+                <button type="button" class="secondary-action" @click="emit('find-school')">找驾校</button>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <div class="enroll-lead-row">
+              <div>
+                <h3>报名驾校，开始完整学车流程</h3>
+                <p>学员可以在这里提交报名信息；教练和驾校账号请使用各自工作台管理业务。</p>
+              </div>
+              <div class="section-actions">
+                <button type="button" class="secondary-action" @click="emit('find-school')">浏览驾校榜单</button>
+              </div>
+            </div>
+          </template>
+
+          <div class="public-school-feedback" aria-live="polite">
+            <div v-if="schoolLoading" class="public-school-state state-loading state-skeleton" data-testid="public-school-loading">
+              <span></span><span></span><p>公开驾校加载中...</p>
+            </div>
+            <div v-else-if="schoolError" class="public-school-state state-error" data-testid="public-school-error">
+              公开驾校加载失败：{{ schoolError }}
+              <button type="button" class="text-button" data-testid="retry-public-schools" @click="retrySchools">重试</button>
+            </div>
+            <div v-else-if="!schoolItems.length" class="public-school-state state-empty" data-testid="public-school-empty">
+              暂无公开驾校
+              <button type="button" class="text-button" data-testid="retry-public-schools" @click="retrySchools">重新加载</button>
+            </div>
+            <div v-else class="public-school-block">
+              <p class="public-school-caption">已入驻驾校 <strong>{{ schoolItems.length }}</strong> 家</p>
+              <ul class="public-school-list" data-testid="public-school-list">
+                <li v-for="(school, index) in visiblePublicSchools" :key="school.id ?? index" class="public-school-card">
+                  <span class="school-badge" aria-hidden="true">{{ schoolBadge(school) }}</span>
+                  <div class="school-body">
+                    <strong class="school-name">{{ schoolName(school) }}</strong>
+                    <p v-if="schoolMeta(school)" class="public-school-meta">{{ schoolMeta(school) }}</p>
+                    <p v-if="schoolAddress(school)" class="public-school-address">{{ schoolAddress(school) }}</p>
+                    <template v-if="schoolTags(school).length">
+                      <button
+                        type="button"
+                        class="school-facts-toggle"
+                        :aria-expanded="factsExpanded(school, index) ? 'true' : 'false'"
+                        @click="toggleSchoolFacts(school, index)"
+                      >
+                        {{ factsExpanded(school, index) ? '收起价格与电话' : '查看价格与电话' }}
+                        <span class="school-facts-caret" aria-hidden="true">{{ factsExpanded(school, index) ? '▴' : '▾' }}</span>
+                      </button>
+                      <div v-if="factsExpanded(school, index)" class="school-tags">
+                        <span v-for="tag in schoolTags(school)" :key="tag.key" class="school-tag" :class="`school-tag-${tag.tone}`">{{ tag.label }}</span>
+                      </div>
+                    </template>
+                  </div>
+                </li>
+              </ul>
+              <nav v-if="publicSchoolPageCount > 1" data-testid="public-school-pagination" class="public-school-pagination" aria-label="公开驾校分页">
+                <button v-for="page in paginationPages(publicSchoolPageCount, schoolPage)" :key="page" type="button" :data-testid="`public-school-page-${page}`" :aria-current="schoolPage === page ? 'page' : undefined" @click="schoolPage = page">{{ page }}</button>
+              </nav>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="studentError" class="state-error" data-testid="student-state-error">
+          学习状态加载失败：{{ studentError }}
+          <button type="button" class="text-button" data-testid="retry-student" @click="props.retryStudent?.()">重试</button>
+        </div>
+        <div v-else-if="studentLoading || !enrollment" class="state-loading state-skeleton" data-testid="student-state-loading">
+          <span></span><span></span><span></span><p>正在加载你的学习状态...</p>
+        </div>
+        <div v-else-if="!enrollment.enrolled && schoolError" class="state-error" data-testid="schools-state-error">
+          学校列表加载失败：{{ schoolError }}
+          <button type="button" class="text-button" data-testid="retry-schools" @click="retrySchools">重试</button>
+        </div>
+        <div v-else-if="!enrollment.enrolled && schoolLoading" class="state-loading state-skeleton">
+          <span></span><span></span><span></span><p>正在加载驾校列表...</p>
+        </div>
+        <div v-else-if="!enrollment.enrolled" class="enrollment-form">
+          <h3>提交报名信息</h3>
+          <div class="form-grid">
+            <label>选择驾校<el-select v-model="form.schoolId" placeholder="请选择" @change="handleSchoolChange"><el-option v-for="school in schoolItems" :key="school.id" :label="school.name" :value="school.id" /></el-select></label>
+            <label>选择教练<el-select v-model="form.coachId" placeholder="请先选择驾校" :disabled="!form.schoolId || coachLoading"><el-option v-for="coach in coaches" :key="coach.coachId || coach.id" :label="coach.coachName || coach.nickname || coach.name" :value="coach.coachId || coach.id" /></el-select></label>
+            <label>手机号<el-input v-model="form.phone" placeholder="11 位手机号" autocomplete="tel" /></label>
+            <label>邮箱<el-input v-model="form.email" placeholder="name@example.com" autocomplete="email" /></label>
+          </div>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+          <p v-if="coachError" class="form-error" role="alert">教练加载失败：{{ coachError }} <button type="button" class="text-button" @click="handleSchoolChange(form.schoolId)">重试</button></p>
+          <button type="button" class="primary-action" data-testid="submit-enrollment" :disabled="enrollmentSubmitting" @click="handleSubmit">{{ enrollmentSubmitting ? '提交中...' : '提交报名' }}</button>
+        </div>
+        <div v-else class="enrolled-state">
+          <div class="enrollment-details">
+            <h3>{{ enrollment.schoolName || '已报名驾校' }}</h3>
+            <p>教练：{{ enrollment.coachName || '—' }}</p>
+            <p>报名时间：{{ enrollment.enrollTime || enrollment.enrollDate || enrollment.createTime || '—' }}</p>
+            <p>手机：{{ enrollment.phone || '—' }} · 邮箱：{{ enrollment.email || '—' }}</p>
+          </div>
+          <div v-if="enrollment.reviewSubmitted || enrollment.reviewed" class="review-complete">评价已完成，感谢你的反馈。</div>
+          <div v-else-if="enrollment.canSubmitReview" class="review-form">
+            <h3>评价驾校与教练</h3>
+            <div class="rating-row">
+              <label>驾校评分<el-rate v-model="review.schoolStars" :max="5" @change="(value) => review.schoolStars = value" /></label>
+              <label>教练评分<el-rate v-model="review.coachStars" :max="5" @change="(value) => review.coachStars = value" /></label>
+            </div>
+            <label class="review-content-label">文字评价<textarea v-model="review.content" maxlength="500" placeholder="请输入对驾校和教练的评价（可选）"></textarea></label>
+            <p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p>
+            <button type="button" class="primary-action" data-testid="submit-review" :disabled="reviewSubmittingState" @click="handleReview">{{ reviewSubmittingState ? '提交中...' : '提交评价' }}</button>
+          </div>
         </div>
       </div>
+
+      <aside class="partner-wing" aria-label="驾校与教练合作入驻">
+        <div class="partner-top">
+          <p class="partner-eyebrow">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 20h16M6 20V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15" />
+              <path d="M9 8h2m2 0h2M9 12h2m2 0h2M10 20v-4h4v4" />
+            </svg>
+            <span>驾校 &amp; 教练合作通道</span>
+          </p>
+          <h3>用 AI 与透明口碑，<br />把好服务变成招生力</h3>
+          <ul class="partner-benefits">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>首页公开榜单与透明班型展示，直连意向学员</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>专属 AI 经营体检与带教预警，省心提通过率</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>预约练车、培训进度与报考状态一屏协同</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="partner-actions">
+          <button type="button" class="partner-cta-primary" data-testid="partner-school-cta" @click="emit('register-school')">
+            <span>申请驾校入驻</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+          </button>
+          <button type="button" class="partner-cta-secondary" data-testid="partner-coach-cta" @click="emit('register-coach')">
+            教练免费注册
+          </button>
+          <button type="button" class="partner-cta-link" @click="emit('open-ai')">
+            先体验 AI 学车助手 →
+          </button>
+        </div>
+      </aside>
     </div>
-    <div v-else-if="studentError" class="state-error" data-testid="student-state-error">学习状态加载失败：{{ studentError }} <button type="button" class="text-button" data-testid="retry-student" @click="props.retryStudent?.()">重试</button></div>
-    <div v-else-if="studentLoading || !enrollment" class="state-loading state-skeleton" data-testid="student-state-loading"><span></span><span></span><span></span><p>正在加载你的学习状态...</p></div>
-    <div v-else-if="!enrollment.enrolled && schoolError" class="state-error" data-testid="schools-state-error">学校列表加载失败：{{ schoolError }} <button type="button" class="text-button" data-testid="retry-schools" @click="retrySchools">重试</button></div>
-    <div v-else-if="!enrollment.enrolled && schoolLoading" class="state-loading state-skeleton"><span></span><span></span><span></span><p>正在加载驾校列表...</p></div>
-    <div v-else-if="!enrollment.enrolled" class="enrollment-form"><h3>提交报名信息</h3><div class="form-grid"><label>选择驾校<el-select v-model="form.schoolId" placeholder="请选择" @change="handleSchoolChange"><el-option v-for="school in schoolItems" :key="school.id" :label="school.name" :value="school.id" /></el-select></label><label>选择教练<el-select v-model="form.coachId" placeholder="请先选择驾校" :disabled="!form.schoolId || coachLoading"><el-option v-for="coach in coaches" :key="coach.coachId || coach.id" :label="coach.coachName || coach.nickname || coach.name" :value="coach.coachId || coach.id" /></el-select></label><label>手机号<el-input v-model="form.phone" placeholder="11 位手机号" /></label><label>邮箱<el-input v-model="form.email" placeholder="name@example.com" /></label></div><p v-if="formError" class="form-error" role="alert">{{ formError }}</p><p v-if="coachError" class="form-error" role="alert">教练加载失败：{{ coachError }} <button type="button" class="text-button" @click="handleSchoolChange(form.schoolId)">重试</button></p><button type="button" class="primary-action" data-testid="submit-enrollment" :disabled="enrollmentSubmitting" @click="handleSubmit">{{ enrollmentSubmitting ? '提交中...' : '提交报名' }}</button></div>
-    <div v-else class="enrolled-state"><div class="enrollment-details"><h3>{{ enrollment.schoolName || '已报名驾校' }}</h3><p>教练：{{ enrollment.coachName || '—' }}</p><p>报名时间：{{ enrollment.enrollTime || enrollment.enrollDate || enrollment.createTime || '—' }}</p><p>手机：{{ enrollment.phone || '—' }} · 邮箱：{{ enrollment.email || '—' }}</p></div><div v-if="enrollment.reviewSubmitted || enrollment.reviewed" class="review-complete">评价已完成，感谢你的反馈。</div><div v-else-if="enrollment.canSubmitReview" class="review-form"><h3>评价驾校与教练</h3><div class="rating-row"><label>驾校评分<el-rate v-model="review.schoolStars" :max="5" @change="(value) => review.schoolStars = value" /></label><label>教练评分<el-rate v-model="review.coachStars" :max="5" @change="(value) => review.coachStars = value" /></label></div><label class="review-content-label">文字评价<textarea v-model="review.content" maxlength="500" placeholder="请输入对驾校和教练的评价（可选）"></textarea></label><p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p><button type="button" class="primary-action" data-testid="submit-review" :disabled="reviewSubmittingState" @click="handleReview">{{ reviewSubmittingState ? '提交中...' : '提交评价' }}</button></div></div>
   </section>
 </template>
 
@@ -64,7 +179,7 @@ const props = defineProps({
   persona: { type: Object, default: () => ({ kind: 'GUEST' }) }, enrollment: { type: Object, default: null }, schools: { type: [Array, Object], default: () => [] }, coaches: { type: Array, default: () => [] }, coachLoading: Boolean, coachError: { type: String, default: '' }, studentLoading: Boolean, studentError: { type: String, default: '' }, retryStudent: { type: Function, default: null }, retrySchools: { type: Function, default: null }, submitting: Boolean, reviewSubmitting: Boolean, identityResetKey: { type: [Number, String], default: 0 },
   submitEnrollment: { type: Function, default: null }, loadCoaches: { type: Function, default: null }, submitReview: { type: Function, default: null },
 })
-const emit = defineEmits(['login', 'find-school', 'school-change'])
+const emit = defineEmits(['login', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai'])
 const kind = computed(() => props.persona?.kind || 'GUEST')
 const schoolItems = computed(() => Array.isArray(props.schools) ? props.schools : props.schools?.items || [])
 const schoolLoading = computed(() => !Array.isArray(props.schools) && Boolean(props.schools?.loading))
@@ -73,7 +188,6 @@ const PUBLIC_SCHOOL_PAGE_SIZE = 6
 const schoolPage = ref(1)
 const publicSchoolPageCount = computed(() => Math.max(1, Math.ceil(schoolItems.value.length / PUBLIC_SCHOOL_PAGE_SIZE)))
 const visiblePublicSchools = computed(() => schoolItems.value.slice((schoolPage.value - 1) * PUBLIC_SCHOOL_PAGE_SIZE, schoolPage.value * PUBLIC_SCHOOL_PAGE_SIZE))
-// 价格/电话默认折叠，按驾校（而不是格子位置）记住展开状态；翻页时收回，避免看到上一页残留的展开卡片。
 const expandedSchoolFacts = ref(new Set())
 function schoolFactsKey(school, index) { return school?.id === null || school?.id === undefined ? `idx:${index}` : `id:${school.id}` }
 function factsExpanded(school, index) { return expandedSchoolFacts.value.has(schoolFactsKey(school, index)) }
@@ -170,33 +284,622 @@ async function handleReview() {
 </script>
 
 <style scoped>
-.home-section { padding: 76px 0; }.section-heading { margin-bottom: 24px; }.eyebrow { margin: 0 0 8px; color: var(--ydt-blue); font-size: 12px; font-weight: 800; letter-spacing: .08em; } h2 { margin: 0; color: var(--ydt-navy); font-size: 32px; }.public-enrollment, .enrollment-form, .enrolled-state { max-width: 780px; padding: 24px; border: 1px solid var(--ydt-border); border-radius: 8px; background: var(--ydt-surface); }.public-enrollment h3, .enrollment-form h3, .enrollment-details h3, .review-form h3 { margin: 0; color: var(--ydt-ink); }.public-enrollment p { max-width: 620px; margin: 10px 0 20px; color: var(--ydt-muted); }.section-actions, .rating-row { display: flex; flex-wrap: wrap; gap: 12px; } button { min-height: 40px; padding: 0 16px; border-radius: 6px; cursor: pointer; font: inherit; font-weight: 700; } button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 3px; }.primary-action { border: 1px solid var(--ydt-navy); background: var(--ydt-navy); color: #fff; }.secondary-action { border: 1px solid var(--ydt-blue); background: #fff; color: var(--ydt-blue); }.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }.form-grid label, .rating-row label { display: grid; gap: 6px; color: var(--ydt-text-secondary); font-size: 13px; font-weight: 700; }.form-grid :deep(.el-input), .form-grid :deep(.el-select) { width: 100%; }.form-error { margin: 0 0 12px; color: var(--ydt-danger); }.text-button { min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--ydt-blue); font-size: 12px; }.enrollment-details { padding-bottom: 18px; border-bottom: 1px solid var(--ydt-border); }.enrollment-details p { margin: 7px 0 0; color: var(--ydt-text-secondary); }.review-form { padding-top: 20px; }.rating-row { margin: 16px 0; }.review-complete { margin-top: 18px; color: #168468; font-weight: 700; }
-  .state-loading, .state-error { max-width: 780px; padding: 24px; border: 1px solid var(--ydt-border); border-radius: 8px; background: var(--ydt-surface); }.state-error { color: var(--ydt-danger); }.state-skeleton { display: grid; gap: 10px; }.state-skeleton span { display: block; width: 100%; height: 14px; border-radius: 4px; background: var(--ydt-surface-muted); animation: ydt-skeleton-pulse 1.4s ease-in-out infinite; }.state-skeleton span:nth-child(2) { width: 82%; }.state-skeleton span:nth-child(3) { width: 58%; }.state-skeleton p { margin: 4px 0 0; color: var(--ydt-muted); }
-  @keyframes ydt-skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .state-skeleton span { animation: none; } }
-  .public-school-block { margin-top: 22px; }
-  .public-enrollment .public-school-caption { display: flex; align-items: baseline; gap: 6px; max-width: none; margin: 0; color: var(--ydt-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
-  .public-enrollment .public-school-caption strong { color: var(--ydt-blue); font-size: 14px; font-weight: 800; }
-  .public-school-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
-  .public-school-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: start; padding: 14px 16px; border: 1px solid var(--ydt-border); border-radius: 8px; background: var(--ydt-surface); transition: border-color .18s ease, box-shadow .18s ease; }
-  .public-school-card:hover { border-color: var(--ydt-blue); box-shadow: 0 6px 18px rgba(15, 23, 42, .07); }
-  .school-badge { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: var(--ydt-navy); color: #fff; font-size: 17px; font-weight: 800; }
-  .school-body { min-width: 0; }
-  .school-name { display: block; color: var(--ydt-navy); font-size: 15px; overflow-wrap: anywhere; }
-  .public-enrollment .public-school-meta, .public-enrollment .public-school-address { max-width: none; margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
-  .public-enrollment .public-school-meta { color: var(--ydt-muted); }
-  .public-enrollment .public-school-address { padding-left: 9px; border-left: 2px solid var(--ydt-border); color: var(--ydt-text-secondary); }
-  .school-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .school-facts-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-top: 10px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ydt-blue); font-size: 12px; font-weight: 700; }
-  .school-facts-toggle:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 2px; }
-  .school-facts-caret { font-size: 10px; line-height: 1; }
-  .school-tag { padding: 3px 9px; border: 1px solid var(--ydt-border); border-radius: 999px; background: var(--ydt-page); color: var(--ydt-text-secondary); font-size: 12px; font-weight: 700; }
-  .school-tag-price { border-color: #f5dfad; background: #fffaf0; color: #a16207; }
-  .public-school-pagination { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eef2f5; }
-  .public-school-pagination button { min-width: 32px; min-height: 32px; height: 32px; padding: 0 9px; border: 1px solid var(--ydt-border); border-radius: 6px; background: var(--ydt-surface); color: var(--ydt-text-secondary); font-size: 13px; font-weight: 700; }
-  .public-school-pagination button:hover { border-color: var(--ydt-blue); color: var(--ydt-blue); background: #f3f7ff; }
-  .public-school-pagination button[aria-current="page"] { border-color: var(--ydt-navy); background: var(--ydt-navy); color: #fff; }
-  .public-school-pagination button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 2px; }
-  @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } .public-enrollment, .enrollment-form, .enrolled-state { padding: 18px; } .public-school-list { grid-template-columns: 1fr; } }
-  @media (prefers-reduced-motion: reduce) { .public-school-card { transition: none; } }
+.home-section {
+  scroll-margin-top: 96px;
+}
+
+.section-heading {
+  margin-block-end: 26px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--hp-green, #0e6b4b);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.eyebrow-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+h2 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.enroll-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(300px, 4fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.enroll-main {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  --el-color-primary: #0e6b4b;
+}
+
+.public-enrollment,
+.enrollment-form,
+.enrolled-state,
+.enroll-main > .state-loading,
+.enroll-main > .state-error {
+  flex: 1;
+  padding: clamp(24px, 3vw, 34px);
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 26px;
+  background: var(--hp-surface, #fffdf9);
+  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
+}
+
+.enroll-lead-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 20px;
+}
+
+.public-enrollment h3,
+.enrollment-form h3,
+.enrollment-details h3,
+.review-form h3 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.public-enrollment p {
+  max-inline-size: 540px;
+  margin: 8px 0 0;
+  color: var(--hp-ink-secondary, #485850);
+  line-height: 1.68;
+}
+
+.section-actions,
+.rating-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+button {
+  min-block-size: 42px;
+  padding: 0 18px;
+  border-radius: 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 200ms var(--hp-ease, ease), background-color 200ms var(--hp-ease, ease), border-color 200ms var(--hp-ease, ease), color 200ms var(--hp-ease, ease);
+}
+
+button:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 3px;
+}
+
+.primary-action {
+  border: 1px solid var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  color: #fff;
+}
+
+.primary-action:hover:not(:disabled) {
+  border-color: var(--hp-green-vivid, #158f64);
+  background: var(--hp-green-vivid, #158f64);
+  transform: translateY(-1px);
+}
+
+.primary-action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondary-action {
+  border: 1.5px solid var(--hp-green-line, #b5dfcc);
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+}
+
+.secondary-action:hover:not(:disabled) {
+  border-color: var(--hp-green, #0e6b4b);
+  background: #dcf2e7;
+  transform: translateY(-1px);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+
+.form-grid label,
+.rating-row label,
+.review-content-label {
+  display: grid;
+  gap: 6px;
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-content-label {
+  margin-block-end: 16px;
+}
+
+.review-content-label textarea {
+  min-block-size: 96px;
+  padding: 12px;
+  border: 1px solid var(--hp-border-strong, #cfc3ad);
+  border-radius: 12px;
+  background: var(--hp-surface-soft, #f5efe2);
+  color: var(--hp-ink, #17231e);
+  font: inherit;
+  resize: vertical;
+}
+
+.form-grid :deep(.el-input),
+.form-grid :deep(.el-select) {
+  inline-size: 100%;
+}
+
+.form-error {
+  margin: 0 0 12px;
+  color: var(--hp-danger, #c94a4a);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.text-button {
+  min-block-size: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hp-green, #0e6b4b);
+  font-size: 12px;
+}
+
+.enrollment-details {
+  padding-block-end: 20px;
+  border-bottom: 1px solid var(--hp-border, #e2d9c8);
+}
+
+.enrollment-details p {
+  margin: 8px 0 0;
+  color: var(--hp-ink-secondary, #485850);
+}
+
+.review-form {
+  padding-block-start: 20px;
+}
+
+.rating-row {
+  margin: 16px 0;
+  gap: 24px;
+}
+
+.review-complete {
+  margin-block-start: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--hp-green-line, #b5dfcc);
+  border-radius: 12px;
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+  font-weight: 700;
+}
+
+.state-error {
+  color: var(--hp-danger, #c94a4a);
+}
+
+.state-skeleton {
+  display: grid;
+  gap: 10px;
+}
+
+.state-skeleton span {
+  display: block;
+  inline-size: 100%;
+  block-size: 14px;
+  border-radius: 6px;
+  background: #ece4d5;
+}
+
+.state-skeleton span:nth-child(2) { inline-size: 82%; }
+.state-skeleton span:nth-child(3) { inline-size: 58%; }
+
+.state-skeleton p {
+  margin: 4px 0 0;
+  color: var(--hp-ink-muted, #62716a);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .state-skeleton span {
+    animation: hp-enroll-pulse 1.5s ease-in-out infinite;
+  }
+}
+
+@keyframes hp-enroll-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.public-school-feedback {
+  margin-block-start: 24px;
+  padding-block-start: 20px;
+  border-top: 1px dashed var(--hp-border, #e2d9c8);
+}
+
+.public-enrollment .public-school-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-inline-size: none;
+  margin: 0;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.public-enrollment .public-school-caption strong {
+  color: var(--hp-green, #0e6b4b);
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.public-school-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.public-school-card {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 16px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 16px;
+  background: var(--hp-surface-soft, #f5efe2);
+  transition: border-color 200ms var(--hp-ease, ease), box-shadow 200ms var(--hp-ease, ease), transform 200ms var(--hp-ease, ease), background-color 200ms var(--hp-ease, ease);
+}
+
+.public-school-card:hover {
+  border-color: var(--hp-green, #0e6b4b);
+  background: #fbf8f1;
+  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
+  transform: translateY(-2px);
+}
+
+.school-badge {
+  display: grid;
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--hp-green-vivid, #158f64), var(--hp-green, #0e6b4b));
+  color: #fff;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.school-body {
+  min-inline-size: 0;
+}
+
+.school-name {
+  display: block;
+  color: var(--hp-ink, #17231e);
+  font-size: 15px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.public-enrollment .public-school-meta,
+.public-enrollment .public-school-address {
+  max-inline-size: none;
+  margin: 5px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.public-enrollment .public-school-meta {
+  color: var(--hp-ink-muted, #62716a);
+}
+
+.public-enrollment .public-school-address {
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--hp-amber, #f5b027);
+  color: var(--hp-ink-secondary, #485850);
+}
+
+.school-facts-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  margin-block-start: 10px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hp-green, #0e6b4b);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.school-facts-toggle:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 2px;
+}
+
+.school-facts-caret {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.school-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.school-tag {
+  padding: 3px 9px;
+  border: 1px solid var(--hp-border-strong, #cfc3ad);
+  border-radius: 999px;
+  background: var(--hp-surface, #fffdf9);
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.school-tag-price {
+  border-color: var(--hp-amber-line, #f0d188);
+  background: var(--hp-amber-tint, #fff6df);
+  color: var(--hp-amber-text, #8a5600);
+}
+
+.public-school-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-block-start: 18px;
+  padding-block-start: 14px;
+  border-top: 1px solid #efe8db;
+}
+
+.public-school-pagination button {
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  block-size: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 8px;
+  background: var(--hp-surface, #fffdf9);
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.public-school-pagination button:hover {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+}
+
+.public-school-pagination button[aria-current="page"] {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  color: #fff;
+}
+
+/* Right Partner Conversion Wing */
+.partner-wing {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: clamp(24px, 3vw, 32px);
+  border-radius: 26px;
+  background: linear-gradient(155deg, #117a55 0%, #0b533a 100%);
+  color: #fffdf9;
+  box-shadow: var(--hp-shadow-lg, 0 22px 54px rgba(14, 107, 75, 0.14));
+}
+
+.partner-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  color: #ffe08a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.partner-eyebrow svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.partner-wing h3 {
+  margin: 0;
+  color: #fffdf9;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.32;
+}
+
+.partner-benefits {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partner-benefits li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  color: rgba(255, 253, 249, 0.9);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.partner-benefits svg {
+  inline-size: 18px;
+  block-size: 18px;
+  margin-block-start: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(245, 176, 39, 0.24);
+  color: #ffe08a;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.partner-actions {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 18px;
+  border-top: 1px solid rgba(255, 253, 249, 0.16);
+}
+
+.partner-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-block-size: 46px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--hp-amber, #f5b027);
+  color: var(--hp-ink, #17231e);
+  font-weight: 900;
+  box-shadow: 0 10px 24px rgba(10, 42, 30, 0.22);
+}
+
+.partner-cta-primary svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.partner-cta-primary:hover {
+  background: #ffc54d;
+  transform: translateY(-2px);
+}
+
+.partner-cta-secondary {
+  min-block-size: 42px;
+  border: 1.5px solid rgba(255, 253, 249, 0.36);
+  border-radius: 12px;
+  background: rgba(255, 253, 249, 0.1);
+  color: #fffdf9;
+}
+
+.partner-cta-secondary:hover {
+  border-color: #fffdf9;
+  background: rgba(255, 253, 249, 0.18);
+  transform: translateY(-1px);
+}
+
+.partner-cta-link {
+  min-block-size: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffe08a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.partner-cta-link:hover {
+  color: #fffdf9;
+}
+
+.partner-wing button:focus-visible {
+  outline: 3px solid var(--hp-amber, #f5b027);
+  outline-offset: 2px;
+}
+
+@media (max-width: 980px) {
+  .enroll-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .public-enrollment,
+  .enrollment-form,
+  .enrolled-state,
+  .partner-wing {
+    padding: 20px 18px;
+    border-radius: 20px;
+  }
+
+  .public-school-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-school-card,
+  button {
+    transition: none;
+  }
+
+  .public-school-card:hover,
+  .primary-action:hover:not(:disabled),
+  .secondary-action:hover:not(:disabled),
+  .partner-cta-primary:hover,
+  .partner-cta-secondary:hover {
+    transform: none;
+  }
+}
 </style>

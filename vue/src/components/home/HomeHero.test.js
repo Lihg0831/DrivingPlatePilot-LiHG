@@ -164,4 +164,14 @@ describe('HomeHero', () => {
       alt: '学员在教练陪同下进行车内驾驶练习',
     })
   })
+
+  it('renders a single semantic h1 heading and exposes the AI highlight trigger', async () => {
+    const wrapper = mount(HomeHero, { props: { persona: { kind: 'GUEST' }, stats: publicStats } })
+
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.get('h1').attributes('id')).toBe('home-hero-title')
+
+    await wrapper.get('.ai-pill-trigger').trigger('click')
+    expect(wrapper.emitted('open-ai')).toHaveLength(1)
+  })
 })
