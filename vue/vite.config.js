@@ -1,10 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import AutoImport from 'unplugin-auto-import/vite'
-import Components from 'unplugin-vue-components/vite'
-import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
-import ElementPlus from 'unplugin-element-plus/vite'
+import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -13,6 +10,7 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       clearMocks: true,
+      setupFiles: ['src/test-setup.js'],
       exclude: ['e2e/**', '**/node_modules/**', '**/dist/**'],
       server: {
         deps: {
@@ -22,17 +20,61 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       vue(),
-      AutoImport({ resolvers: [ElementPlusResolver({ importStyle: 'sass' })] }),
-      Components({ resolvers: [ElementPlusResolver({ importStyle: 'sass' })] }),
-      ElementPlus({ useSource: true }),
+      tailwindcss(),
     ],
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
+    optimizeDeps: {
+      include: [
+        'vue',
+        'vue-router',
+        'pinia',
+        'axios',
+        'element-plus',
+        'element-plus/dist/locale/zh-cn.mjs',
+        '@element-plus/icons-vue',
+        'reka-ui',
+        'lucide-vue-next',
+        'class-variance-authority',
+        'clsx',
+        'tailwind-merge',
+        '@vueuse/core',
+        'echarts',
+        'echarts/core',
+      ],
+    },
     css: {
       preprocessorOptions: {
         scss: {
-          additionalData: `@use "@/assets/css/index.scss" as *;`,
+          api: 'modern-compiler',
+        },
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normalized = id.replace(/\\/g, '/')
+            if (!normalized.includes('node_modules')) return
+            if (normalized.includes('/echarts/') || normalized.includes('/zrender/')) {
+              return 'vendor-charts'
+            }
+            if (normalized.includes('/element-plus/') || normalized.includes('/@element-plus/')) {
+              return 'vendor-element'
+            }
+            if (normalized.includes('/reka-ui/') || normalized.includes('/lucide-vue-next/')) {
+              return 'vendor-ui'
+            }
+            if (
+              normalized.includes('/node_modules/vue/') ||
+              normalized.includes('/node_modules/@vue/') ||
+              normalized.includes('/node_modules/pinia/') ||
+              normalized.includes('/node_modules/vue-router/')
+            ) {
+              return 'vendor-vue'
+            }
+          },
         },
       },
     },

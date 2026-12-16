@@ -9,4 +9,19 @@ describe('vite test configuration', () => {
     expect(source).toContain('loadEnv(mode, process.cwd(), \'\')')
     expect(source).toContain("env.VITE_API_TARGET || 'http://127.0.0.1:8080'")
   })
+
+  it('configures Tailwind CSS v4, modern Sass compiler, pre-bundled deps, and manualChunks without ElementPlus auto-plugins', () => {
+    const source = readFileSync('vite.config.js', 'utf8')
+
+    expect(source).toContain("from '@tailwindcss/vite'")
+    expect(source).toContain("api: 'modern-compiler'")
+    expect(source).toContain('optimizeDeps')
+    expect(source).toContain("'element-plus'")
+    expect(source).toContain("'reka-ui'")
+    expect(source).toContain("'lucide-vue-next'")
+    expect(source).toContain("'echarts/core'")
+    expect(source).toContain('manualChunks')
+    expect(source).not.toContain('ElementPlusResolver')
+    expect(source).not.toContain('unplugin-element-plus')
+  })
 })
