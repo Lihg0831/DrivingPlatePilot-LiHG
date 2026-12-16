@@ -405,6 +405,47 @@ describe('MainLayout mobile navigation', () => {
     await nextTick()
     expect(mountCount).toBe(2)
     expect(wrapper.get('[data-testid="inc-btn"]').text()).toBe('count=0')
+
+    mocks.store.user = null
+    await nextTick()
+    expect(mountCount).toBe(2)
+    expect(wrapper.find('[data-testid="inc-btn"]').exists()).toBe(false)
+    expect(wrapper.get('[data-session-key]').attributes('data-session-key')).toBe('ANON:0')
+  })
+
+  it('keeps closed mobile drawer transform intact under prefers-reduced-motion', () => {
+    const reducedMotionMatch = mainLayoutSource.match(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{([\s\S]*)\}\s*<\/style>/)
+    expect(reducedMotionMatch).not.toBeNull()
+    const reducedMotionBlock = reducedMotionMatch[1]
+    const transformNoneRule = reducedMotionBlock.match(/([^{}]+)\{[^}]*transform:\s*none\s*!important[^}]*\}/)
+    expect(transformNoneRule).not.toBeNull()
+    expect(transformNoneRule[1]).not.toContain('.ws-sidebar')
+  })
+
+  it('moves focus to #workspace-main on route change while preserving active dialog focus', async () => {
+    const layoutWrapper = mountLayout()
+    const mainRegion = layoutWrapper.get('#workspace-main').element
+
+    expect(document.activeElement).not.toBe(mainRegion)
+
+    mocks.route.fullPath = '/app/appointments'
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(mainRegion)
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const dialogBtn = document.createElement('button')
+    dialogBtn.textContent = '对话框操作'
+    dialog.appendChild(dialogBtn)
+    document.body.appendChild(dialog)
+    dialogBtn.focus()
+    expect(document.activeElement).toBe(dialogBtn)
+
+    mocks.route.fullPath = '/app/trainings'
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(dialogBtn)
   })
 
   it('updates transition direction between ws-route-forward and ws-route-backward by appChildRoutes order', async () => {

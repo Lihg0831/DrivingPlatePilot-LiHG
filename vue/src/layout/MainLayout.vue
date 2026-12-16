@@ -22,6 +22,7 @@
             type="button"
             class="ws-brand-btn flex items-center gap-2.5 min-w-0 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-[var(--ws-surface-muted)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
             :class="effectiveCollapsed ? 'mx-auto justify-center px-1.5' : 'flex-1'"
+            aria-label="驾考一点通 · 返回门户首页"
             title="返回门户首页"
             @click="router.push('/')"
           >
@@ -155,14 +156,6 @@
 
       <div class="ws-inset-shell flex-1 min-w-0 flex flex-col p-2 md:p-2.5">
         <div class="ws-inset-panel relative flex-1 min-w-0 flex flex-col bg-[var(--ws-surface)] rounded-xl border border-[var(--ws-border)] shadow-[0_1px_3px_rgba(9,9,11,0.05)]">
-          <div
-            v-if="isNavigating"
-            class="ws-route-progress"
-            role="progressbar"
-            aria-label="页面切换中"
-            aria-valuetext="加载中"
-          />
-
           <header class="ws-header sticky top-0 z-30 h-14 px-4 md:px-6 flex items-center justify-between gap-3 border-b border-[var(--ws-border)] rounded-t-xl">
             <div class="header-leading flex items-center gap-2 min-w-0">
               <button
@@ -263,6 +256,13 @@
                 <span>退出</span>
               </button>
             </div>
+            <div
+              v-if="isNavigating"
+              class="ws-route-progress"
+              role="progressbar"
+              aria-label="页面切换中"
+              aria-valuetext="加载中"
+            />
           </header>
 
           <main class="ws-main flex-1 p-4 md:p-6">
@@ -283,7 +283,7 @@
                     <KeepAlive :include="KEEP_ALIVE_VIEWS" :max="8">
                       <component
                         :is="Component"
-                        v-if="Component"
+                        v-if="Component && user"
                         :key="viewRoute?.fullPath || route.fullPath"
                       />
                     </KeepAlive>
@@ -624,7 +624,12 @@ watch(
 
 watch(
   () => route.fullPath,
-  () => closeNav({ restoreFocus: false }),
+  async () => {
+    closeNav({ restoreFocus: false })
+    await nextTick()
+    if (document.activeElement?.closest?.('[role="dialog"]')) return
+    mainRegionRef.value?.focus?.({ preventScroll: true })
+  },
 )
 
 watch(
@@ -693,14 +698,12 @@ function logout() {
 
 .ws-route-progress {
   position: absolute;
-  top: 0;
   left: 0;
   right: 0;
-  z-index: 40;
+  bottom: 0;
+  z-index: 1;
   height: 2px;
   overflow: hidden;
-  border-top-left-radius: 12px;
-  border-top-right-radius: 12px;
   background: color-mix(in srgb, var(--ws-primary) 18%, transparent);
 }
 
@@ -852,6 +855,14 @@ function logout() {
   .ws-root[data-portal-reveal="true"] .ws-main-region {
     animation: none !important;
     transition: none !important;
+  }
+
+  .ws-route-forward-enter-from,
+  .ws-route-forward-leave-to,
+  .ws-route-backward-enter-from,
+  .ws-route-backward-leave-to,
+  .ws-root[data-portal-reveal="true"] .ws-header,
+  .ws-root[data-portal-reveal="true"] .ws-main-region {
     transform: none !important;
   }
 }
