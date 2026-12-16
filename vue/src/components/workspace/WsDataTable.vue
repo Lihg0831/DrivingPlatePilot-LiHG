@@ -45,7 +45,7 @@ const tableStyle = computed(() => (props.minWidth ? { minWidth: props.minWidth }
       >
         <TableHeader
           v-if="$slots.header"
-          class="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted/95"
+          class="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-muted/95 [&_th]:text-zinc-600 dark:[&_th]:text-zinc-300"
         >
           <slot name="header" />
         </TableHeader>

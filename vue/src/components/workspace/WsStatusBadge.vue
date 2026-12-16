@@ -57,6 +57,18 @@ const STAGE_MAP = {
   '5': { label: '已结业', tone: 'success' },
 }
 
+const EXTRA_STATUS_LABELS = {
+  '1': '正常',
+  '0': '停用',
+  ACTIVE: '正常',
+  ENABLED: '正常',
+  DISABLED: '已停用',
+  INACTIVE: '停用',
+  FAILED: '失败',
+  ERROR: '异常',
+  TIMEOUT: '超时',
+}
+
 const props = defineProps({
   value: { type: [String, Number, Boolean], default: undefined },
   kind: {
@@ -137,14 +149,8 @@ const resolved = computed(() => {
   }
 
   // kind === 'status'
-  let label = ''
-  if (raw === 1 || text === '1' || upper === 'ACTIVE' || upper === 'ENABLED') {
-    label = '正常'
-  } else if (raw === 0 || text === '0') {
-    label = '停用'
-  } else if (upper === 'DISABLED') {
-    label = '已停用'
-  } else {
+  let label = EXTRA_STATUS_LABELS[upper] || ''
+  if (!label) {
     const mapped = upper ? formatStatus(upper) : formatStatus(raw)
     label = mapped !== upper ? mapped : formatStatus(raw)
   }

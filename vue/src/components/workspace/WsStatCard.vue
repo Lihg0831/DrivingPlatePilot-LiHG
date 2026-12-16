@@ -13,7 +13,7 @@ const TONE_BORDER = {
 }
 
 const TONE_ICON = {
-  default: 'bg-muted text-muted-foreground',
+  default: 'bg-muted text-zinc-600 dark:text-zinc-300',
   primary: 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
   success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
   warning: 'bg-amber-50 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',

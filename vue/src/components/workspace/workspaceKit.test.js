@@ -73,6 +73,14 @@ describe('Workspace Composite Kit (Ws*)', () => {
     expect(wrapper.get('[data-testid="stat-icon"]').exists()).toBe(true)
     expect(wrapper.find('.tabular-nums').exists()).toBe(true)
 
+    const defaultIconCard = mount(WsStatCard, {
+      props: { label: '总数量', value: 12 },
+      slots: { icon: '<span data-testid="default-stat-icon">icon</span>' },
+    })
+    const iconBox = defaultIconCard.get('[data-testid="default-stat-icon"]').element.parentElement
+    expect(iconBox.classList.contains('text-zinc-600')).toBe(true)
+    expect(iconBox.classList.contains('dark:text-zinc-300')).toBe(true)
+
     const loadingWrapper = mount(WsStatCard, {
       props: {
         label: '在培学员',
@@ -108,7 +116,7 @@ describe('Workspace Composite Kit (Ws*)', () => {
       { value: 'PENDING', label: '待审核', tone: 'warning' },
       { value: 'SUBMITTED', label: '已提交', tone: 'warning' },
       { value: 'REJECTED', label: '已拒绝', tone: 'danger' },
-      { value: 'FAILED', label: 'FAILED', tone: 'danger' },
+      { value: 'FAILED', label: '失败', tone: 'danger' },
       { value: 'BOOKED', label: '已预约', tone: 'info' },
       { value: 'CHECKED_IN', label: '已签到', tone: 'info' },
       { value: 'CANCELLED', label: '已取消', tone: 'neutral' },
@@ -174,6 +182,8 @@ describe('Workspace Composite Kit (Ws*)', () => {
 
     const prevBtn = firstPage.get('[data-testid="ws-pagination-prev"]')
     const nextBtn = firstPage.get('[data-testid="ws-pagination-next"]')
+    expect(prevBtn.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(nextBtn.get('svg').attributes('aria-hidden')).toBe('true')
     expect(prevBtn.attributes('disabled')).toBeDefined()
     expect(nextBtn.attributes('disabled')).toBeUndefined()
 
@@ -266,6 +276,9 @@ describe('Workspace Composite Kit (Ws*)', () => {
         footer: '<div data-testid="table-footer">分页栏</div>',
       },
     })
+    const headerClasses = contentTable.get('thead').classes()
+    expect(headerClasses).toContain('[&_th]:text-zinc-600')
+    expect(headerClasses).toContain('dark:[&_th]:text-zinc-300')
     expect(contentTable.find('thead').text()).toContain('学员')
     expect(contentTable.find('tbody').text()).toContain('张三')
     expect(contentTable.get('[data-testid="table-footer"]').text()).toBe('分页栏')

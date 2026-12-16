@@ -70,7 +70,7 @@ function goToPage(page) {
         data-testid="ws-pagination-prev"
         @click="goToPage(safeCurrent - 1)"
       >
-        <ChevronLeft class="size-4" />
+        <ChevronLeft class="size-4" aria-hidden="true" />
         <span>上一页</span>
       </Button>
 
@@ -107,7 +107,7 @@ function goToPage(page) {
         @click="goToPage(safeCurrent + 1)"
       >
         <span>下一页</span>
-        <ChevronRight class="size-4" />
+        <ChevronRight class="size-4" aria-hidden="true" />
       </Button>
     </div>
   </nav>
