@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { KeepAlive, defineComponent, h, inject, nextTick, provide, reactive, ref } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import AppointmentList from './AppointmentList.vue'
 
 const { api, message, store } = vi.hoisted(() => ({
@@ -332,5 +332,41 @@ describe('AppointmentList Precision Zinc Studio workspace (WsAppointmentList)', 
     expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
     await flushPromises()
     expect(hostWrapper.text()).toContain('后台更新预约')
+  })
+
+  it('keeps el-date-picker popper inside DialogContent and shows empty-options feedback when no coaches exist', async () => {
+    Object.assign(store, { isStudent: true, isCoach: false, isSchool: false, isAdmin: false })
+    api.coachOptions.mockResolvedValueOnce([])
+
+    const wrapper = mountWs()
+    await flushPromises()
+
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    const dialogContent = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(dialogContent).toBeTruthy()
+    expect(dialogContent.className).toContain('overflow-visible')
+    expect(dialogContent.querySelector('[role="group"][aria-label="练习科目"]')).toBeTruthy()
+
+    const popperHost = dialogContent.querySelector('[data-testid="appointment-date-popper-host"]')
+    expect(popperHost).toBeTruthy()
+    const poppers = Array.from(document.body.querySelectorAll('.el-picker__popper'))
+    expect(poppers.length).toBeGreaterThanOrEqual(1)
+    for (const popper of poppers) {
+      expect(dialogContent.contains(popper)).toBe(true)
+      expect(popperHost.contains(popper)).toBe(true)
+    }
+
+    const trigger = dialogContent.querySelector('[data-testid="appointment-field-coachId"]')
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    await nextTick()
+
+    const emptyRow = document.body.querySelector('[data-testid="appointment-coach-empty"]')
+    expect(emptyRow).toBeTruthy()
+    expect(emptyRow.textContent).toContain('暂无可选教练')
   })
 })

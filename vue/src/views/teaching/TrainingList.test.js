@@ -256,4 +256,90 @@ describe('TrainingList Precision Zinc Studio workspace (WsTrainingList)', () => 
     await flushPromises()
     expect(hostWrapper.text()).toContain('后台培训')
   })
+
+  it('keeps el-date-picker inside DialogContent, preserves selected student label when filtered out, shows empty dropdown feedback, and guards auto-selection', async () => {
+    const wrapper = mountWs()
+    await flushPromises()
+
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    const dialogContent = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(dialogContent).toBeTruthy()
+    expect(dialogContent.className).toContain('overflow-visible')
+    expect(dialogContent.querySelector('[role="group"][aria-label="培训科目"]')).toBeTruthy()
+
+    const popperHost = dialogContent.querySelector('[data-testid="training-date-popper-host"]')
+    expect(popperHost).toBeTruthy()
+    const poppers = Array.from(document.body.querySelectorAll('.el-picker__popper'))
+    expect(poppers.length).toBeGreaterThanOrEqual(1)
+    for (const popper of poppers) {
+      expect(dialogContent.contains(popper)).toBe(true)
+      expect(popperHost.contains(popper)).toBe(true)
+    }
+
+    wrapper.vm.form.studentId = 4
+    await nextTick()
+    const studentTrigger = dialogContent.querySelector('[data-testid="training-field-studentId"]')
+    expect(studentTrigger.textContent).toContain('张学员（李教练）')
+
+    const searchInput = dialogContent.querySelector('[data-testid="training-student-search"]')
+    await new DOMWrapper(searchInput).setValue('不存在的关键词')
+    await nextTick()
+    expect(wrapper.vm.filteredStudents).toEqual([])
+    expect(studentTrigger.textContent).toContain('张学员（李教练）')
+    expect(studentTrigger.textContent).not.toContain('请选择学员')
+
+    studentTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    await nextTick()
+    const emptyStudent = document.body.querySelector('[data-testid="training-student-empty"]')
+    expect(emptyStudent).toBeTruthy()
+    expect(emptyStudent.textContent).toContain('未找到匹配学员')
+    studentTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+
+    Object.assign(store, { isCoach: false, isSchool: true })
+    api.studentsOptions.mockResolvedValueOnce([])
+    api.coachOptions.mockResolvedValueOnce([])
+    await wrapper.vm.loadOptions()
+    await flushPromises()
+    await nextTick()
+
+    const coachTrigger = dialogContent.querySelector('[data-testid="training-field-coachId"]')
+    coachTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    await nextTick()
+    const emptyCoach = document.body.querySelector('[data-testid="training-coach-empty"]')
+    expect(emptyCoach).toBeTruthy()
+    expect(emptyCoach.textContent).toContain('暂无可选教练')
+
+    wrapper.vm.dlg = false
+    await nextTick()
+
+    Object.assign(store, { isCoach: true, isSchool: false })
+    api.studentsOptions.mockRejectedValueOnce(new Error('学员加载失败'))
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    expect(wrapper.vm.form.studentId).toBeNull()
+
+    api.studentsOptions.mockResolvedValueOnce([{ id: 42, nickname: '唯一学员' }])
+    await wrapper.vm.loadOptions()
+    await flushPromises()
+    expect(wrapper.vm.form.studentId).toBe(42)
+
+    wrapper.vm.dlg = false
+    await nextTick()
+    const staleReq = deferred()
+    api.studentsOptions.mockReturnValueOnce(staleReq.promise)
+    const openPromise = wrapper.vm.openDlg()
+    await nextTick()
+    wrapper.vm.dlg = false
+    await nextTick()
+    staleReq.resolve([{ id: 88, nickname: '关闭后到达的学员' }])
+    await openPromise
+    expect(wrapper.vm.form.studentId).toBeNull()
+  })
 })

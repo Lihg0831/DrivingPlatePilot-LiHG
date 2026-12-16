@@ -349,14 +349,6 @@ const STAGE_FILTERS = [
   { value: 5, label: '已结业', testId: 'stage-filter-5' },
 ]
 
-const STAGE_LABELS = {
-  1: '科目一',
-  2: '科目二',
-  3: '科目三',
-  4: '科目四',
-  5: '已结业',
-}
-
 const store = useUserStore()
 const loading = ref(false)
 const refreshing = ref(false)
@@ -408,10 +400,6 @@ const filteredList = computed(() => {
     )
   })
 })
-
-function stageLabel(stage) {
-  return STAGE_LABELS[stage] || '科目一'
-}
 
 async function load({ background = false } = {}) {
   const loadId = ++latestLoadId
@@ -485,6 +473,5 @@ defineExpose({
   openDetail,
   selectStage,
   resetFilters,
-  stageLabel,
 })
 </script>

@@ -184,7 +184,7 @@
 
     <Dialog v-model:open="dlg">
       <DialogContent
-        class="max-w-[92vw] sm:max-w-lg max-h-[90vh] overflow-y-auto"
+        class="max-w-[92vw] sm:max-w-lg overflow-visible"
         @interact-outside="preventElPopperDismiss"
         @pointer-down-outside="preventElPopperDismiss"
       >
@@ -195,28 +195,28 @@
           </DialogDescription>
         </DialogHeader>
 
-        <Alert v-if="coachError" variant="destructive" data-testid="coach-options-error">
-          <AlertCircle class="size-4" aria-hidden="true" />
-          <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="space-y-0.5">
-              <AlertTitle>教练列表加载失败</AlertTitle>
-              <AlertDescription>{{ coachError }}</AlertDescription>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="coach-options-retry"
-              :disabled="coachLoading"
-              @click="loadCoaches"
-            >
-              重试
-            </Button>
-          </div>
-        </Alert>
-
         <form class="space-y-4" @submit.prevent="saveAppt">
-          <div class="space-y-3">
+          <div class="max-h-[calc(90vh-11rem)] space-y-3 overflow-y-auto pr-1">
+            <Alert v-if="coachError" variant="destructive" data-testid="coach-options-error">
+              <AlertCircle class="size-4" aria-hidden="true" />
+              <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="space-y-0.5">
+                  <AlertTitle>教练列表加载失败</AlertTitle>
+                  <AlertDescription>{{ coachError }}</AlertDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="coach-options-retry"
+                  :disabled="coachLoading"
+                  @click="loadCoaches"
+                >
+                  重试
+                </Button>
+              </div>
+            </Alert>
+
             <div class="space-y-1.5">
               <div class="flex items-center justify-between gap-2">
                 <Label>教练 <span class="text-destructive">*</span></Label>
@@ -241,13 +241,20 @@
                   >
                     {{ c.nickname || c.username || `教练#${c.coachId}` }}（{{ c.specialty || '-' }}）
                   </SelectItem>
+                  <div
+                    v-if="coaches.length === 0"
+                    data-testid="appointment-coach-empty"
+                    class="px-2 py-3 text-center text-xs text-muted-foreground"
+                  >
+                    暂无可选教练
+                  </div>
                 </SelectContent>
               </Select>
             </div>
 
             <div class="space-y-1.5">
               <Label>科目 <span class="text-destructive">*</span></Label>
-              <div role="radiogroup" aria-label="练习科目" class="grid grid-cols-2 gap-2">
+              <div role="group" aria-label="练习科目" class="grid grid-cols-2 gap-2">
                 <Button
                   v-for="item in SUBJECT_OPTIONS"
                   :key="item.value"
@@ -270,6 +277,7 @@
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
                 placeholder="请选择预约练车时间"
+                :append-to="datePopperHostRef || undefined"
                 class="w-full!"
                 data-testid="appointment-field-time"
               />
@@ -302,6 +310,12 @@
             </Button>
           </DialogFooter>
         </form>
+
+        <div
+          ref="datePopperHostRef"
+          data-testid="appointment-date-popper-host"
+          class="absolute top-0 left-0 h-0 w-0 overflow-visible"
+        />
       </DialogContent>
     </Dialog>
   </div>
@@ -395,6 +409,7 @@ const exporting = ref(false)
 const query = reactive({ current: 1, size: 10, status: '' })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
+const datePopperHostRef = ref(null)
 const coaches = ref([])
 const coachLoading = ref(false)
 const coachError = ref('')

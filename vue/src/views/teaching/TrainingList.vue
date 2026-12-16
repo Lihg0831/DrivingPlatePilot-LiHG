@@ -152,7 +152,7 @@
 
     <Dialog v-model:open="dlg" @update:open="handleDialogOpenChange">
       <DialogContent
-        class="max-w-[92vw] sm:max-w-xl max-h-[90vh] overflow-y-auto"
+        class="max-w-[92vw] sm:max-w-xl overflow-visible"
         @interact-outside="preventElPopperDismiss"
         @pointer-down-outside="preventElPopperDismiss"
       >
@@ -163,157 +163,177 @@
           </DialogDescription>
         </DialogHeader>
 
-        <Alert v-if="optionsError" variant="destructive" data-testid="training-options-error">
-          <AlertCircle class="size-4" aria-hidden="true" />
-          <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
-            <div class="space-y-0.5">
-              <AlertTitle>候选项加载失败</AlertTitle>
-              <AlertDescription>{{ optionsError }}</AlertDescription>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="training-options-retry"
-              :disabled="optionsLoading"
-              @click="loadOptions"
-            >
-              重试
-            </Button>
-          </div>
-        </Alert>
-
         <form class="space-y-4" @submit.prevent="save">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5 sm:col-span-2">
-              <div class="flex items-center justify-between gap-2">
-                <Label>学员 <span class="text-destructive">*</span></Label>
-                <span class="text-xs text-muted-foreground tabular-nums">
-                  可选 {{ filteredStudents.length }} / {{ studentOpts.length }} 人
-                </span>
-              </div>
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div class="relative">
-                  <Search
-                    class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    v-model="studentKeyword"
-                    data-testid="training-student-search"
-                    aria-label="筛选学员"
-                    placeholder="输入姓名关键字筛选学员..."
-                    class="pl-8"
-                  />
+          <div class="max-h-[calc(90vh-11rem)] space-y-4 overflow-y-auto pr-1">
+            <Alert v-if="optionsError" variant="destructive" data-testid="training-options-error">
+              <AlertCircle class="size-4" aria-hidden="true" />
+              <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="space-y-0.5">
+                  <AlertTitle>候选项加载失败</AlertTitle>
+                  <AlertDescription>{{ optionsError }}</AlertDescription>
                 </div>
-                <Select v-model="form.studentId" :disabled="optionsLoading">
-                  <SelectTrigger class="w-full" data-testid="training-field-studentId">
-                    <SelectValue :placeholder="optionsLoading ? '加载学员中...' : '请选择学员'" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="training-options-retry"
+                  :disabled="optionsLoading"
+                  @click="loadOptions"
+                >
+                  重试
+                </Button>
+              </div>
+            </Alert>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5 sm:col-span-2">
+                <div class="flex items-center justify-between gap-2">
+                  <Label>学员 <span class="text-destructive">*</span></Label>
+                  <span class="text-xs text-muted-foreground tabular-nums">
+                    可选 {{ filteredStudents.length }} / {{ studentOpts.length }} 人
+                  </span>
+                </div>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div class="relative">
+                    <Search
+                      class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      v-model="studentKeyword"
+                      data-testid="training-student-search"
+                      aria-label="筛选学员"
+                      placeholder="输入姓名关键字筛选学员..."
+                      class="pl-8"
+                    />
+                  </div>
+                  <Select v-model="form.studentId" :disabled="optionsLoading">
+                    <SelectTrigger class="w-full" data-testid="training-field-studentId">
+                      <SelectValue :placeholder="optionsLoading ? '加载学员中...' : '请选择学员'">
+                        <span v-if="selectedStudentLabel" class="text-foreground">{{ selectedStudentLabel }}</span>
+                        <span v-else>{{ optionsLoading ? '加载学员中...' : '请选择学员' }}</span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="s in filteredStudents"
+                        :key="s.id"
+                        :value="s.id"
+                      >
+                        {{ formatStudentOptionLabel(s) }}
+                      </SelectItem>
+                      <div
+                        v-if="filteredStudents.length === 0"
+                        data-testid="training-student-empty"
+                        class="px-2 py-3 text-center text-xs text-muted-foreground"
+                      >
+                        未找到匹配学员
+                      </div>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div v-if="store.isAdmin || store.isSchool" class="space-y-1.5">
+                <Label>教练</Label>
+                <Select v-model="form.coachId" :disabled="optionsLoading">
+                  <SelectTrigger class="w-full" data-testid="training-field-coachId">
+                    <SelectValue placeholder="请选择带教教练" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem
-                      v-for="s in filteredStudents"
-                      :key="s.id"
-                      :value="s.id"
+                      v-for="c in coachOpts"
+                      :key="c.coachId"
+                      :value="c.coachId"
                     >
-                      {{ s.nickname || `学员#${s.id}` }}{{ s.coachNickname ? `（${s.coachNickname}）` : '' }}
+                      {{ c.nickname || c.username || `教练#${c.coachId}` }}
                     </SelectItem>
+                    <div
+                      v-if="coachOpts.length === 0"
+                      data-testid="training-coach-empty"
+                      class="px-2 py-3 text-center text-xs text-muted-foreground"
+                    >
+                      暂无可选教练
+                    </div>
                   </SelectContent>
                 </Select>
               </div>
-            </div>
 
-            <div v-if="store.isAdmin || store.isSchool" class="space-y-1.5">
-              <Label>教练</Label>
-              <Select v-model="form.coachId" :disabled="optionsLoading">
-                <SelectTrigger class="w-full" data-testid="training-field-coachId">
-                  <SelectValue placeholder="请选择带教教练" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem
-                    v-for="c in coachOpts"
-                    :key="c.coachId"
-                    :value="c.coachId"
+              <div class="space-y-1.5" :class="{ 'sm:col-span-2': !(store.isAdmin || store.isSchool) }">
+                <Label>科目 <span class="text-destructive">*</span></Label>
+                <div role="group" aria-label="培训科目" class="grid grid-cols-2 gap-2">
+                  <Button
+                    v-for="item in SUBJECT_OPTIONS"
+                    :key="item.value"
+                    type="button"
+                    size="sm"
+                    :variant="form.subjectType === item.value ? 'default' : 'outline'"
+                    :aria-pressed="form.subjectType === item.value"
+                    :data-testid="`training-subject-${item.value}`"
+                    @click="form.subjectType = item.value"
                   >
-                    {{ c.nickname || c.username || `教练#${c.coachId}` }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div class="space-y-1.5" :class="{ 'sm:col-span-2': !(store.isAdmin || store.isSchool) }">
-              <Label>科目 <span class="text-destructive">*</span></Label>
-              <div role="radiogroup" aria-label="培训科目" class="grid grid-cols-2 gap-2">
-                <Button
-                  v-for="item in SUBJECT_OPTIONS"
-                  :key="item.value"
-                  type="button"
-                  size="sm"
-                  :variant="form.subjectType === item.value ? 'default' : 'outline'"
-                  :aria-pressed="form.subjectType === item.value"
-                  :data-testid="`training-subject-${item.value}`"
-                  @click="form.subjectType = item.value"
-                >
-                  {{ item.label }}
-                </Button>
+                    {{ item.label }}
+                  </Button>
+                </div>
               </div>
-            </div>
 
-            <div class="space-y-1.5">
-              <Label>培训日期 <span class="text-destructive">*</span></Label>
-              <el-date-picker
-                v-model="form.trainingDate"
-                type="date"
-                value-format="YYYY-MM-DD"
-                placeholder="选择培训日期"
-                class="w-full!"
-                data-testid="training-field-date"
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <Label for="training-duration">学时（小时）</Label>
-                <span class="text-xs text-muted-foreground tabular-nums">
-                  约 {{ formDurationMinutes }} 分钟
-                </span>
+              <div class="space-y-1.5">
+                <Label>培训日期 <span class="text-destructive">*</span></Label>
+                <el-date-picker
+                  v-model="form.trainingDate"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="选择培训日期"
+                  :append-to="datePopperHostRef || undefined"
+                  class="w-full!"
+                  data-testid="training-field-date"
+                />
               </div>
-              <Input
-                id="training-duration"
-                type="number"
-                min="0.5"
-                max="12"
-                step="0.5"
-                :model-value="form.durationHours ?? ''"
-                data-testid="training-field-durationHours"
-                class="tabular-nums"
-                @update:model-value="form.durationHours = parseOptionalNumber($event, 0)"
-              />
-            </div>
 
-            <div class="space-y-1.5">
-              <Label for="training-score">评分（0–100）</Label>
-              <Input
-                id="training-score"
-                type="number"
-                min="0"
-                max="100"
-                :model-value="form.score ?? ''"
-                data-testid="training-field-score"
-                class="tabular-nums"
-                @update:model-value="form.score = parseOptionalNumber($event, null)"
-              />
-            </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="training-duration">学时（小时）</Label>
+                  <span class="text-xs text-muted-foreground tabular-nums">
+                    约 {{ formDurationMinutes }} 分钟
+                  </span>
+                </div>
+                <Input
+                  id="training-duration"
+                  type="number"
+                  min="0.5"
+                  max="12"
+                  step="0.5"
+                  :model-value="form.durationHours ?? ''"
+                  data-testid="training-field-durationHours"
+                  class="tabular-nums"
+                  @update:model-value="form.durationHours = parseOptionalNumber($event, 0)"
+                />
+              </div>
 
-            <div class="space-y-1.5 sm:col-span-2">
-              <Label for="training-content">培训内容</Label>
-              <Textarea
-                id="training-content"
-                v-model="form.content"
-                rows="2"
-                data-testid="training-field-content"
-                placeholder="例如：倒车入库、侧方位停车与坡道起步综合练习"
-              />
+              <div class="space-y-1.5">
+                <Label for="training-score">评分（0–100）</Label>
+                <Input
+                  id="training-score"
+                  type="number"
+                  min="0"
+                  max="100"
+                  :model-value="form.score ?? ''"
+                  data-testid="training-field-score"
+                  class="tabular-nums"
+                  @update:model-value="form.score = parseOptionalNumber($event, null)"
+                />
+              </div>
+
+              <div class="space-y-1.5 sm:col-span-2">
+                <Label for="training-content">培训内容</Label>
+                <Textarea
+                  id="training-content"
+                  v-model="form.content"
+                  rows="2"
+                  data-testid="training-field-content"
+                  placeholder="例如：倒车入库、侧方位停车与坡道起步综合练习"
+                />
+              </div>
             </div>
           </div>
 
@@ -332,6 +352,12 @@
             </Button>
           </DialogFooter>
         </form>
+
+        <div
+          ref="datePopperHostRef"
+          data-testid="training-date-popper-host"
+          class="absolute top-0 left-0 h-0 w-0 overflow-visible"
+        />
       </DialogContent>
     </Dialog>
   </div>
@@ -424,6 +450,11 @@ function formatHoursHint(durationHours) {
   return `${durationHours} 学时`
 }
 
+function formatStudentOptionLabel(student) {
+  if (!student) return ''
+  return `${student.nickname || `学员#${student.id}`}${student.coachNickname ? `（${student.coachNickname}）` : ''}`
+}
+
 function preventElPopperDismiss(event) {
   const target = event?.target || event?.detail?.originalEvent?.target
   if (target?.closest?.('.el-popper, .el-picker-panel, .el-select-dropdown')) {
@@ -440,6 +471,7 @@ const exporting = ref(false)
 const query = reactive({ current: 1, size: 10 })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
+const datePopperHostRef = ref(null)
 const studentOpts = ref([])
 const coachOpts = ref([])
 const studentKeyword = ref('')
@@ -469,10 +501,17 @@ const formattedPageHours = computed(() => {
     const val = Number(row?.durationHours)
     return sum + (Number.isFinite(val) && val > 0 ? val : 0)
   }, 0)
-  return Number.isInteger(hours) ? String(hours) : hours.toFixed(1)
+  const rounded = Math.round(hours * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
 })
 
 const formDurationMinutes = computed(() => toDurationMinutes(form.durationHours) ?? 0)
+
+const selectedStudentLabel = computed(() => {
+  if (form.studentId === null || form.studentId === undefined || form.studentId === '') return ''
+  const matched = studentOpts.value.find((s) => s.id === form.studentId)
+  return matched ? formatStudentOptionLabel(matched) : `学员#${form.studentId}`
+})
 
 const filteredStudents = computed(() => {
   const kw = studentKeyword.value.trim().toLowerCase()
@@ -517,6 +556,16 @@ async function loadOptions() {
   optionsError.value = ''
   try {
     await Promise.all([loadStudents(optionsLoadId), loadCoaches(optionsLoadId)])
+    if (
+      !disposed &&
+      dlg.value &&
+      optionsLoadId === latestOptionsLoadId &&
+      store.isCoach &&
+      studentOpts.value.length === 1 &&
+      !form.studentId
+    ) {
+      form.studentId = studentOpts.value[0].id
+    }
   } finally {
     if (!disposed && optionsLoadId === latestOptionsLoadId) {
       optionsLoading.value = false
@@ -537,9 +586,6 @@ async function openDlg() {
   resetForm()
   dlg.value = true
   await loadOptions()
-  if (!disposed && store.isCoach && studentOpts.value.length === 1) {
-    form.studentId = studentOpts.value[0].id
-  }
 }
 
 async function load({ background = false } = {}) {
