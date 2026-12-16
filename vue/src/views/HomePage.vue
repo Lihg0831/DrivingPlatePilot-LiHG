@@ -222,6 +222,7 @@ import {
 import { defaultWorkspacePath } from '@/router'
 import { buildHomePersona, buildPublicStats } from '@/features/home/homeData'
 import { useHomeMotion } from '@/features/home/useHomeMotion'
+import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 
 const router = useRouter()
 const route = useRoute()
@@ -229,6 +230,7 @@ const store = useUserStore()
 const homeRootRef = ref(null)
 const examHub = ref(null)
 const { activeSection, scrolled, setActiveSection } = useHomeMotion(homeRootRef)
+const { launchWorkspace } = useWorkspacePortal()
 const enrollment = ref(null)
 const wrongBook = ref(null)
 const latestExam = ref(null)
@@ -468,12 +470,20 @@ function startExam(payload) { saveExam(payload); scrollTo('exam') }
 function openSimulation(payload) { saveExam(payload); scrollTo('exam') }
 function findSchool() { scrollTo('schools') }
 function openAi() { scrollTo('ai') }
-function openWorkspace() { store.token ? goWorkspace() : goLogin() }
+function openWorkspace(event) { store.token ? goWorkspace(event) : goLogin() }
 function goLogin() { router.push({ path: '/login', query: { redirect: '/' } }) }
 function goRegister() { router.push('/register') }
 function goCoachRegister() { router.push('/register/coach') }
 function goSchoolRegister() { router.push('/register/school') }
-function goWorkspace() { router.push(defaultWorkspacePath(store.user?.roleCode)) }
+function goWorkspace(event) {
+  return launchWorkspace({
+    event,
+    roleCode: store.user?.roleCode,
+    targetPath: defaultWorkspacePath(store.user?.roleCode),
+    router,
+    authenticated: Boolean(store.token),
+  })
+}
 function logout() { identityEpoch += 1; resetPrivateState(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
 async function loadSchoolDetail(id) {
   const requestId = ++detailRequestId

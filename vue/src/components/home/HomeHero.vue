@@ -36,7 +36,7 @@
       </div>
 
       <div class="hero-support-actions">
-        <button type="button" class="text-action" data-testid="open-workspace" @click="emit('open-workspace')">
+        <button type="button" class="text-action" data-testid="open-workspace" @click="emit('open-workspace', $event)">
           {{ isStudent ? '进入学习工作台' : '登录 / 注册' }}
         </button>
         <button type="button" class="text-action text-action-ai" @click="emit('open-ai')">

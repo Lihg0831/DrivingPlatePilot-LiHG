@@ -31,7 +31,7 @@
             type="button"
             class="ai-role-action"
             data-testid="ai-role-student-cta"
-            @click="emit(authenticated ? 'open-workspace' : 'register-student')"
+            @click="authenticated ? emit('open-workspace', $event) : emit('register-student')"
           >
             <span>{{ authenticated ? '进入工作台体验' : '学员注册解锁档案' }}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
@@ -51,7 +51,7 @@
             type="button"
             class="ai-role-action"
             data-testid="ai-role-coach-cta"
-            @click="emit(authenticated ? 'open-workspace' : 'register-coach')"
+            @click="authenticated ? emit('open-workspace', $event) : emit('register-coach')"
           >
             <span>{{ authenticated ? '前往工作台查看' : '教练免费注册' }}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
@@ -71,7 +71,7 @@
             type="button"
             class="ai-role-action ai-role-action--highlight"
             data-testid="ai-role-school-cta"
-            @click="emit(authenticated ? 'open-workspace' : 'register-school')"
+            @click="authenticated ? emit('open-workspace', $event) : emit('register-school')"
           >
             <span>{{ authenticated ? '查看经营看板' : '申请驾校入驻' }}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
