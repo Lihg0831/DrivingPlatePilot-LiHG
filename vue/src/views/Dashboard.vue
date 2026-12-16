@@ -1,59 +1,318 @@
 <template>
-  <el-card>
-    <template #header>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <div>数据看板</div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <RoleAgentShortcut
-            v-if="store.isSchool"
-            :suggestion="{ analysisType: 'OPERATIONS_PULSE', periodDays: 365, label: '智能分析' }"
+  <div class="space-y-6">
+    <WsPageHeader
+      title="数据看板"
+      :description="pageDescription"
+      :badge="store.isAdmin ? '全平台态势' : '本校态势'"
+    >
+      <template #actions>
+        <RoleAgentShortcut
+          v-if="store.isSchool"
+          :suggestion="{ analysisType: 'OPERATIONS_PULSE', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isAdmin"
+          :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
+        />
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="dashboard-refresh"
+          :disabled="loading || refreshing"
+          @click="handleRefresh"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="{ 'animate-spin': loading || refreshing }"
+            aria-hidden="true"
           />
-          <RoleAgentShortcut
-            v-if="store.isAdmin"
-            :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
-          />
-          <el-dropdown>
-            <el-button type="primary" size="small">导出报表</el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item @click="exportEnrollments">导出招生</el-dropdown-item>
-                <el-dropdown-item @click="exportAppointments">导出预约</el-dropdown-item>
-                <el-dropdown-item @click="exportTrainings">导出培训</el-dropdown-item>
-                <el-dropdown-item @click="exportExamRegs">导出报考</el-dropdown-item>
-                <el-dropdown-item @click="exportUsers">导出账号</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </div>
+          <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="dashboard-export-trigger"
+            >
+              <Download class="size-3.5" aria-hidden="true" />
+              <span>导出报表</span>
+              <ChevronDown class="size-3.5 opacity-80" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-44">
+            <DropdownMenuLabel>快速导出 CSV</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              v-for="item in QUICK_EXPORTS"
+              :key="item.key"
+              :disabled="exportingKeys.has(item.key)"
+              @select="runQuickExport(item)"
+            >
+              <component :is="item.icon" class="size-4" aria-hidden="true" />
+              <span>{{ item.label }}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </template>
+    </WsPageHeader>
+
+    <WsErrorBanner
+      v-if="error"
+      :message="error"
+      :loading="loading"
+      test-id="dashboard-error"
+      retry-test-id="dashboard-retry"
+      @retry="handleRetry"
+    />
+
+    <template v-else>
+      <section
+        aria-label="核心运营指标"
+        class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <WsStatCard
+          label="学员总数"
+          :value="data.studentTotal ?? 0"
+          :hint="store.isAdmin ? '全平台在册学员规模' : '本校在册学员规模'"
+          tone="primary"
+          :loading="loading"
+        >
+          <template #icon>
+            <Users class="size-4" aria-hidden="true" />
+          </template>
+        </WsStatCard>
+
+        <WsStatCard
+          label="模拟考试均分"
+          :value="formattedAvgScore"
+          hint="理论模拟考试平均得分"
+          tone="success"
+          :loading="loading"
+        >
+          <template #icon>
+            <GraduationCap class="size-4" aria-hidden="true" />
+          </template>
+        </WsStatCard>
+
+        <WsStatCard
+          label="招生与预约总量"
+          :value="enrollmentAndAppointmentTotal"
+          :hint="`招生 ${enrollmentTotal} · 预约 ${appointmentTotal}`"
+          tone="primary"
+          :loading="loading"
+        >
+          <template #icon>
+            <CalendarRange class="size-4" aria-hidden="true" />
+          </template>
+        </WsStatCard>
+
+        <WsStatCard
+          label="考场报考总量"
+          :value="examRegTotal"
+          hint="各环节考场报考累计"
+          tone="warning"
+          :loading="loading"
+        >
+          <template #icon>
+            <FileCheck2 class="size-4" aria-hidden="true" />
+          </template>
+        </WsStatCard>
+      </section>
+
+      <Card class="gap-0 overflow-hidden py-0">
+        <CardHeader class="border-b border-border/70 px-6 py-5">
+          <div class="flex items-center gap-2">
+            <span class="flex size-7 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+              <BarChart3 class="size-4" aria-hidden="true" />
+            </span>
+            <CardTitle class="text-base">招生 / 预约 / 报考状态分布</CardTitle>
+          </div>
+          <CardDescription>
+            按业务状态实时汇总报名审批、练车预约与考场报考处理进展
+          </CardDescription>
+
+          <CardAction>
+            <div class="flex flex-wrap items-center justify-end gap-1.5">
+              <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
+                <span class="size-2 rounded-full bg-blue-600 dark:bg-blue-400" aria-hidden="true" />
+                <span>招生</span>
+                <span class="font-semibold">{{ enrollmentTotal }}</span>
+              </Badge>
+              <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
+                <span class="size-2 rounded-full bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
+                <span>预约</span>
+                <span class="font-semibold">{{ appointmentTotal }}</span>
+              </Badge>
+              <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
+                <span class="size-2 rounded-full bg-amber-600 dark:bg-amber-400" aria-hidden="true" />
+                <span>报考</span>
+                <span class="font-semibold">{{ examRegTotal }}</span>
+              </Badge>
+            </div>
+          </CardAction>
+
+          <div
+            v-if="!loading && statusPills.length > 0"
+            class="col-span-full flex flex-wrap items-center gap-1.5 pt-2"
+          >
+            <Badge
+              v-for="pill in statusPills"
+              :key="pill.key"
+              variant="secondary"
+              class="gap-1.5 font-normal text-muted-foreground tabular-nums"
+            >
+              <span>{{ pill.label }}</span>
+              <span class="font-semibold text-foreground">{{ pill.count }}</span>
+            </Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent class="p-6">
+          <div
+            v-if="loading"
+            data-testid="dashboard-chart-skeleton"
+            class="space-y-4"
+          >
+            <div class="flex items-center justify-center gap-6">
+              <Skeleton class="h-3.5 w-14" />
+              <Skeleton class="h-3.5 w-14" />
+              <Skeleton class="h-3.5 w-14" />
+            </div>
+            <Skeleton class="h-[316px] w-full rounded-lg" />
+          </div>
+
+          <div v-else class="relative">
+            <div
+              ref="chartRef"
+              data-testid="dashboard-chart"
+              class="h-[360px] w-full"
+              aria-label="招生、预约与报考状态分布柱状图"
+            />
+            <WsEmptyState
+              v-if="statusPills.length === 0"
+              title="暂无状态分布数据"
+              description="当前权限范围内尚未产生招生、预约或报考状态记录。"
+              class="pointer-events-none absolute inset-0 rounded-lg bg-card/85 backdrop-blur-[1px]"
+            />
+          </div>
+        </CardContent>
+      </Card>
     </template>
-    <div v-if="error" class="dashboard-error">
-      <span>加载看板失败：{{ error }}</span>
-      <el-button data-testid="dashboard-retry" type="primary" size="small" @click="loadDashboard">重试</el-button>
-    </div>
-    <el-row v-else :gutter="16">
-      <el-col :span="8">
-        <div class="stat">学员总数：<b>{{ data.studentTotal ?? 0 }}</b></div>
-      </el-col>
-      <el-col :span="8">
-        <div class="stat">模拟考试均分：<b>{{ (data.mockAvgScore ?? 0).toFixed(1) }}</b></div>
-      </el-col>
-    </el-row>
-    <div v-if="!error" ref="chartRef" class="chart" />
-  </el-card>
+  </div>
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, reactive } from 'vue'
-import { reportDashboard, reportExportEnrollments, reportExportAppointments, reportExportTrainings, reportExportExamRegs, reportExportUsers } from '@/api/biz'
-import { formatStatus } from '@/utils/labelMaps'
-import { downloadBlob } from '@/utils/download'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from 'vue'
+import { init, use } from 'echarts/core'
+import { BarChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import {
+  BarChart3,
+  CalendarClock,
+  CalendarRange,
+  ChevronDown,
+  ClipboardCheck,
+  Download,
+  FileCheck2,
+  GraduationCap,
+  RefreshCw,
+  UserCog,
+  UserPlus,
+  Users,
+} from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
+import {
+  reportDashboard,
+  reportExportAppointments,
+  reportExportEnrollments,
+  reportExportExamRegs,
+  reportExportTrainings,
+  reportExportUsers,
+} from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
+import { WsEmptyState, WsErrorBanner, WsPageHeader, WsStatCard } from '@/components/workspace'
+import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 import { useUserStore } from '@/stores/user'
+import { downloadBlob } from '@/utils/download'
+import { formatStatus } from '@/utils/labelMaps'
+
+defineOptions({ name: 'WsDashboard' })
+
+const QUICK_EXPORTS = [
+  {
+    key: 'enrollments',
+    label: '导出招生',
+    filename: 'enrollments.csv',
+    request: reportExportEnrollments,
+    icon: UserPlus,
+  },
+  {
+    key: 'appointments',
+    label: '导出预约',
+    filename: 'appointments.csv',
+    request: reportExportAppointments,
+    icon: CalendarClock,
+  },
+  {
+    key: 'trainings',
+    label: '导出培训',
+    filename: 'trainings.csv',
+    request: reportExportTrainings,
+    icon: ClipboardCheck,
+  },
+  {
+    key: 'exam-regs',
+    label: '导出报考',
+    filename: 'exam_registrations.csv',
+    request: reportExportExamRegs,
+    icon: FileCheck2,
+  },
+  {
+    key: 'users',
+    label: '导出账号',
+    filename: 'users.csv',
+    request: reportExportUsers,
+    icon: UserCog,
+  },
+]
 
 const store = useUserStore()
-const chartRef = ref()
+const { isDark } = useWorkspaceTheme()
+
+const chartRef = ref(null)
+const loading = ref(true)
+const refreshing = ref(false)
+const error = ref('')
+const exportingKeys = reactive(new Set())
+
 const data = reactive({
   studentTotal: 0,
   mockAvgScore: 0,
@@ -61,136 +320,338 @@ const data = reactive({
   appointmentByStatus: {},
   examRegByStatus: {},
 })
-const error = ref('')
+
 let chart
+let chartHostElement = null
+let resizeObserver
+let windowResizeAttached = false
 let isMounted = false
+let isActive = false
+let hasLoadedOnce = false
 let loadEpoch = 0
+
+const pageDescription = computed(() =>
+  store.isAdmin ? '全平台招生、培训与考务运行态势总览' : '本校招生、培训与考试准备运行总览',
+)
+
+function sumStatusMap(map) {
+  return Object.values(map || {}).reduce((acc, value) => acc + (Number(value) || 0), 0)
+}
+
+const enrollmentTotal = computed(() => sumStatusMap(data.enrollmentByStatus))
+const appointmentTotal = computed(() => sumStatusMap(data.appointmentByStatus))
+const examRegTotal = computed(() => sumStatusMap(data.examRegByStatus))
+const enrollmentAndAppointmentTotal = computed(() => enrollmentTotal.value + appointmentTotal.value)
+const formattedAvgScore = computed(() => Number(data.mockAvgScore ?? 0).toFixed(1))
+
+const statusKeys = computed(() => {
+  const keys = new Set([
+    ...Object.keys(data.enrollmentByStatus || {}),
+    ...Object.keys(data.appointmentByStatus || {}),
+    ...Object.keys(data.examRegByStatus || {}),
+  ])
+  return [...keys]
+})
+
+const statusPills = computed(() =>
+  statusKeys.value.map((key) => ({
+    key,
+    label: formatStatus(key),
+    count:
+      Number(data.enrollmentByStatus?.[key] || 0) +
+      Number(data.appointmentByStatus?.[key] || 0) +
+      Number(data.examRegByStatus?.[key] || 0),
+  })),
+)
+
+function buildChartOption(dark) {
+  const keys = statusKeys.value
+  const categories = keys.map((key) => formatStatus(key))
+  const textColor = dark ? '#a1a1aa' : '#52525b'
+  const axisLabelColor = dark ? '#d4d4d8' : '#3f3f46'
+  const axisLineColor = dark ? '#27272a' : '#e4e4e7'
+  const splitLineColor = dark ? 'rgba(39, 39, 42, 0.72)' : 'rgba(228, 228, 231, 0.85)'
+  const tooltipBg = dark ? '#18181f' : '#ffffff'
+  const tooltipBorder = dark ? '#27272a' : '#e4e4e7'
+  const tooltipText = dark ? '#fafafa' : '#09090b'
+  const palette = dark ? ['#3b82f6', '#10b981', '#f59e0b'] : ['#2563eb', '#059669', '#d97706']
+
+  return {
+    color: palette,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {
+        type: 'shadow',
+        shadowStyle: {
+          color: dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(9, 9, 11, 0.04)',
+        },
+      },
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      borderWidth: 1,
+      padding: [10, 14],
+      textStyle: {
+        color: tooltipText,
+        fontSize: 12,
+      },
+    },
+    legend: {
+      top: 4,
+      left: 'center',
+      icon: 'roundRect',
+      itemWidth: 10,
+      itemHeight: 10,
+      itemGap: 20,
+      textStyle: {
+        color: textColor,
+        fontSize: 12,
+        fontWeight: 500,
+      },
+      data: ['招生', '预约', '报考'],
+    },
+    grid: {
+      top: 44,
+      left: 40,
+      right: 20,
+      bottom: 28,
+      containLabel: true,
+    },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisTick: { show: false },
+      axisLine: {
+        lineStyle: { color: axisLineColor },
+      },
+      axisLabel: {
+        color: axisLabelColor,
+        fontSize: 12,
+        margin: 10,
+      },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        color: textColor,
+        fontSize: 12,
+      },
+      splitLine: {
+        lineStyle: {
+          color: splitLineColor,
+          type: 'dashed',
+        },
+      },
+    },
+    series: [
+      {
+        name: '招生',
+        type: 'bar',
+        barMaxWidth: 28,
+        barGap: '24%',
+        itemStyle: {
+          color: palette[0],
+          borderRadius: [6, 6, 0, 0],
+        },
+        data: keys.map((key) => Number(data.enrollmentByStatus?.[key] || 0)),
+      },
+      {
+        name: '预约',
+        type: 'bar',
+        barMaxWidth: 28,
+        itemStyle: {
+          color: palette[1],
+          borderRadius: [6, 6, 0, 0],
+        },
+        data: keys.map((key) => Number(data.appointmentByStatus?.[key] || 0)),
+      },
+      {
+        name: '报考',
+        type: 'bar',
+        barMaxWidth: 28,
+        itemStyle: {
+          color: palette[2],
+          borderRadius: [6, 6, 0, 0],
+        },
+        data: keys.map((key) => Number(data.examRegByStatus?.[key] || 0)),
+      },
+    ],
+  }
+}
 
 function handleResize() {
   chart?.resize()
 }
 
+function detachResizeObserver() {
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = undefined
+  }
+  if (windowResizeAttached && typeof window !== 'undefined') {
+    window.removeEventListener('resize', handleResize)
+    windowResizeAttached = false
+  }
+}
+
+function attachResizeObserver() {
+  detachResizeObserver()
+  if (typeof ResizeObserver === 'function' && chartRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      handleResize()
+    })
+    resizeObserver.observe(chartRef.value)
+    return
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', handleResize)
+    windowResizeAttached = true
+  }
+}
+
 function disposeChart() {
+  detachResizeObserver()
   if (chart) {
     chart.dispose()
     chart = undefined
   }
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('resize', handleResize)
-  }
+  chartHostElement = null
 }
 
-async function loadDashboard() {
+function renderChart() {
+  if (!chartRef.value) return
+  if (!chart || chartHostElement !== chartRef.value) {
+    disposeChart()
+    use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+    chart = init(chartRef.value)
+    chartHostElement = chartRef.value
+    attachResizeObserver()
+  }
+  chart.setOption(buildChartOption(isDark.value))
+}
+
+function toSafeNumber(value) {
+  const num = Number(value ?? 0)
+  return Number.isFinite(num) ? num : 0
+}
+
+function applyDashboardData(payload) {
+  const next = payload && typeof payload === 'object' ? payload : {}
+  data.studentTotal = toSafeNumber(next.studentTotal)
+  data.mockAvgScore = toSafeNumber(next.mockAvgScore)
+  data.enrollmentByStatus =
+    next.enrollmentByStatus && typeof next.enrollmentByStatus === 'object'
+      ? next.enrollmentByStatus
+      : {}
+  data.appointmentByStatus =
+    next.appointmentByStatus && typeof next.appointmentByStatus === 'object'
+      ? next.appointmentByStatus
+      : {}
+  data.examRegByStatus =
+    next.examRegByStatus && typeof next.examRegByStatus === 'object'
+      ? next.examRegByStatus
+      : {}
+}
+
+async function loadDashboard({ background = false, notifyOnError = false } = {}) {
   const epoch = ++loadEpoch
-  error.value = ''
-  disposeChart()
+  if (background) {
+    refreshing.value = true
+  } else {
+    error.value = ''
+    loading.value = true
+    disposeChart()
+  }
+
   try {
-    Object.assign(data, await reportDashboard())
+    const payload = await reportDashboard()
     if (!isMounted || epoch !== loadEpoch) return
-    const echarts = await import('echarts')
+    applyDashboardData(payload)
+    hasLoadedOnce = true
+    error.value = ''
+    loading.value = false
+    refreshing.value = false
+
     await nextTick()
-    if (!isMounted || epoch !== loadEpoch) return
-    const keys = mergeKeys()
-    chart = (echarts.default || echarts).init(chartRef.value)
-    chart.setOption({
-      title: { text: '招生 / 预约 / 报考状态分布' },
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['招生', '预约', '报考'] },
-      xAxis: { type: 'category', data: keys.map((k) => formatStatus(k)) },
-      yAxis: { type: 'value' },
-      series: [
-        { name: '招生', type: 'bar', data: keys.map((k) => data.enrollmentByStatus[k] || 0) },
-        { name: '预约', type: 'bar', data: keys.map((k) => data.appointmentByStatus[k] || 0) },
-        { name: '报考', type: 'bar', data: keys.map((k) => data.examRegByStatus[k] || 0) },
-      ],
-    })
-    if (isMounted && epoch === loadEpoch && typeof window !== 'undefined') {
-      window.addEventListener('resize', handleResize)
-    }
+    if (!isMounted || !isActive || epoch !== loadEpoch) return
+    renderChart()
   } catch (e) {
+    if (!isMounted || epoch !== loadEpoch) return
+    refreshing.value = false
+    if (background) {
+      if (notifyOnError && !isHandledApiError(e)) {
+        ElMessage.error(e?.message || '刷新看板失败')
+      }
+      return
+    }
+    loading.value = false
     disposeChart()
     error.value = e?.message || '加载看板失败'
   }
 }
 
+function handleRetry() {
+  void loadDashboard({ background: false })
+}
+
+function handleRefresh() {
+  if (hasLoadedOnce && !error.value) {
+    void loadDashboard({ background: true, notifyOnError: true })
+    return
+  }
+  void loadDashboard({ background: false })
+}
+
+async function runQuickExport(item) {
+  if (exportingKeys.has(item.key)) return
+  exportingKeys.add(item.key)
+  try {
+    const blob = await item.request()
+    downloadBlob(blob, item.filename)
+    ElMessage.success('导出已开始')
+  } catch (e) {
+    if (!isHandledApiError(e)) {
+      ElMessage.error(e?.message || '导出失败')
+    }
+  } finally {
+    exportingKeys.delete(item.key)
+  }
+}
+
+watch(isDark, (dark) => {
+  if (chart && isMounted && isActive && !error.value && !loading.value) {
+    chart.setOption(buildChartOption(dark))
+  }
+})
+
 onMounted(() => {
   isMounted = true
-  void loadDashboard()
+  isActive = true
+  void loadDashboard({ background: false })
 })
+
+onActivated(() => {
+  isActive = true
+  if (hasLoadedOnce && !error.value) {
+    void nextTick().then(() => {
+      if (isActive && chart) {
+        chart.resize()
+      }
+    })
+    void loadDashboard({ background: true, notifyOnError: false })
+  }
+})
+
+onDeactivated(() => {
+  isActive = false
+})
+
 onBeforeUnmount(() => {
   isMounted = false
+  isActive = false
   loadEpoch += 1
   disposeChart()
 })
-
-function mergeKeys() {
-  const s = new Set([
-    ...Object.keys(data.enrollmentByStatus || {}),
-    ...Object.keys(data.appointmentByStatus || {}),
-    ...Object.keys(data.examRegByStatus || {}),
-  ])
-  return [...s]
-}
-
-async function exportEnrollments() {
-  try {
-    const blob = await reportExportEnrollments()
-    downloadBlob(blob, 'enrollments.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
-  }
-}
-
-async function exportAppointments() {
-  try {
-    const blob = await reportExportAppointments()
-    downloadBlob(blob, 'appointments.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
-  }
-}
-
-async function exportTrainings() {
-  try {
-    const blob = await reportExportTrainings()
-    downloadBlob(blob, 'trainings.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
-  }
-}
-
-async function exportExamRegs() {
-  try {
-    const blob = await reportExportExamRegs()
-    downloadBlob(blob, 'exam_registrations.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
-  }
-}
-
-async function exportUsers() {
-  try {
-    const blob = await reportExportUsers()
-    downloadBlob(blob, 'users.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
-  }
-}
 </script>
-
-<style scoped>
-.chart {
-  height: 360px;
-  margin-top: 24px;
-}
-.stat {
-  padding: 16px;
-  background: #f0f9ff;
-  border-radius: 8px;
-}
-</style>

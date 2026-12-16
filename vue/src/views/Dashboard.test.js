@@ -1,35 +1,237 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import Dashboard from './Dashboard.vue'
+import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 
 const api = vi.hoisted(() => ({
   reportDashboard: vi.fn(),
-}))
-
-const chart = vi.hoisted(() => ({
-  init: vi.fn(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() })),
-}))
-
-vi.mock('@/api/biz', () => ({
-  reportDashboard: api.reportDashboard,
   reportExportEnrollments: vi.fn(),
   reportExportAppointments: vi.fn(),
   reportExportTrainings: vi.fn(),
   reportExportExamRegs: vi.fn(),
   reportExportUsers: vi.fn(),
 }))
-vi.mock('echarts', () => ({ default: chart }))
-vi.mock('@/stores/user', () => ({
-  useUserStore: () => ({ isAdmin: true, isSchool: false }),
+
+const download = vi.hoisted(() => ({
+  downloadBlob: vi.fn(),
 }))
 
-describe('Dashboard resilience', () => {
+const message = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+
+const echartsCore = vi.hoisted(() => ({
+  use: vi.fn(),
+  init: vi.fn(),
+}))
+
+const echartsParts = vi.hoisted(() => ({
+  BarChart: { name: 'BarChart' },
+  GridComponent: { name: 'GridComponent' },
+  TooltipComponent: { name: 'TooltipComponent' },
+  LegendComponent: { name: 'LegendComponent' },
+  CanvasRenderer: { name: 'CanvasRenderer' },
+}))
+
+const store = reactive({
+  isAdmin: true,
+  isSchool: false,
+  user: { roleCode: 'ADMIN' },
+})
+
+vi.mock('@/api/biz', () => api)
+vi.mock('@/utils/download', () => download)
+vi.mock('element-plus', async (importOriginal) => ({
+  ...(await importOriginal()),
+  ElMessage: message,
+}))
+vi.mock('@/stores/user', () => ({
+  useUserStore: () => store,
+}))
+vi.mock('echarts/core', () => echartsCore)
+vi.mock('echarts/charts', () => ({ BarChart: echartsParts.BarChart }))
+vi.mock('echarts/components', () => ({
+  GridComponent: echartsParts.GridComponent,
+  TooltipComponent: echartsParts.TooltipComponent,
+  LegendComponent: echartsParts.LegendComponent,
+}))
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: echartsParts.CanvasRenderer }))
+
+let chartInstance
+
+function createChartInstance() {
+  return {
+    setOption: vi.fn(),
+    resize: vi.fn(),
+    dispose: vi.fn(),
+  }
+}
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function mountDashboard(options = {}) {
+  return mount(Dashboard, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        RoleAgentShortcut: {
+          props: ['suggestion'],
+          template: '<button data-testid="role-agent-shortcut">{{ suggestion?.label || "智能分析" }}</button>',
+        },
+        ...(options.stubs || {}),
+      },
+    },
+  })
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
+
+describe('Dashboard workspace (WsDashboard)', () => {
   beforeEach(() => {
+    store.isAdmin = true
+    store.isSchool = false
+    store.user = { roleCode: 'ADMIN' }
+
+    chartInstance = createChartInstance()
+    echartsCore.use.mockReset()
+    echartsCore.init.mockReset()
+    echartsCore.init.mockReturnValue(chartInstance)
+
     api.reportDashboard.mockReset()
-    chart.init.mockClear()
+    api.reportExportEnrollments.mockReset()
+    api.reportExportAppointments.mockReset()
+    api.reportExportTrainings.mockReset()
+    api.reportExportExamRegs.mockReset()
+    api.reportExportUsers.mockReset()
+    download.downloadBlob.mockReset()
+    message.success.mockReset()
+    message.error.mockReset()
+
+    useWorkspaceTheme().setTheme('light')
   })
 
-  it('loads chart data and initializes ECharts after the dashboard request succeeds', async () => {
+  it('registers WsDashboard name for KeepAlive and displays loading skeletons while pending', async () => {
+    expect(Dashboard.name).toBe('WsDashboard')
+
+    const pending = deferred()
+    api.reportDashboard.mockReturnValueOnce(pending.promise)
+
+    const wrapper = mountDashboard()
+    await nextTick()
+
+    expect(wrapper.findAll('[data-slot="skeleton"]').length).toBeGreaterThanOrEqual(4)
+    expect(echartsCore.init).not.toHaveBeenCalled()
+
+    pending.resolve({
+      studentTotal: 12,
+      mockAvgScore: 91.5,
+      enrollmentByStatus: { APPROVED: 3 },
+      appointmentByStatus: { COMPLETED: 2 },
+      examRegByStatus: { PASSED: 1 },
+    })
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.find('[data-slot="ws-stat-card"] [data-slot="skeleton"]').exists()).toBe(false)
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders 4 KPI stat cards with tabular-nums and role-scoped page header descriptions', async () => {
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 48,
+      mockAvgScore: 92.34,
+      enrollmentByStatus: { APPROVED: 10, PENDING: 5 },
+      appointmentByStatus: { BOOKED: 7, COMPLETED: 8 },
+      examRegByStatus: { PASSED: 6, PENDING: 3 },
+    })
+
+    const adminWrapper = mountDashboard()
+    await flushPromises()
+
+    expect(adminWrapper.text()).toContain('数据看板')
+    expect(adminWrapper.text()).toContain('全平台招生、培训与考务运行态势总览')
+
+    const statCards = adminWrapper.findAll('[data-slot="ws-stat-card"]')
+    expect(statCards).toHaveLength(4)
+    expect(statCards[0].text()).toContain('学员总数')
+    expect(statCards[0].text()).toContain('48')
+    expect(statCards[1].text()).toContain('模拟考试均分')
+    expect(statCards[1].text()).toContain('92.3')
+    expect(statCards[2].text()).toContain('招生与预约总量')
+    expect(statCards[2].text()).toContain('30')
+    expect(statCards[3].text()).toContain('考场报考总量')
+    expect(statCards[3].text()).toContain('9')
+    expect(adminWrapper.findAll('.tabular-nums').length).toBeGreaterThanOrEqual(4)
+
+    adminWrapper.unmount()
+
+    store.isAdmin = false
+    store.isSchool = true
+    store.user = { roleCode: 'SCHOOL' }
+    const schoolWrapper = mountDashboard()
+    await flushPromises()
+
+    expect(schoolWrapper.text()).toContain('本校招生、培训与考试准备运行总览')
+    expect(schoolWrapper.get('[data-testid="role-agent-shortcut"]').text()).toBe('智能分析')
+  })
+
+  it('passes role-appropriate analysisType to RoleAgentShortcut and refreshes smoothly via header button', async () => {
+    api.reportDashboard
+      .mockResolvedValueOnce({
+        studentTotal: 10,
+        mockAvgScore: 85,
+        enrollmentByStatus: { PENDING: 2 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+      .mockResolvedValueOnce({
+        studentTotal: 14,
+        mockAvgScore: 89.5,
+        enrollmentByStatus: { PENDING: 1, APPROVED: 4 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+
+    const wrapper = mount(Dashboard, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RoleAgentShortcut: {
+            props: ['suggestion'],
+            template: '<button data-testid="role-agent-shortcut" :data-analysis="suggestion?.analysisType">{{ suggestion?.label }}</button>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="role-agent-shortcut"]').attributes('data-analysis')).toBe('PLATFORM_PULSE')
+    expect(wrapper.text()).toContain('10')
+
+    await wrapper.get('[data-testid="dashboard-refresh"]').trigger('click')
+    await flushPromises()
+
+    expect(api.reportDashboard).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('14')
+    expect(wrapper.text()).toContain('89.5')
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses tree-shaken echarts/core with separated Card header, legend top: 4, generous grid, and zero title collision', async () => {
     api.reportDashboard.mockResolvedValue({
       studentTotal: 12,
       mockAvgScore: 91.5,
@@ -38,19 +240,201 @@ describe('Dashboard resilience', () => {
       examRegByStatus: { PASSED: 1 },
     })
 
-    const wrapper = mount(Dashboard, { global: { stubs: {
-      RoleAgentShortcut: true,
-      ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-      ElButton: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-      ElDropdown: { template: '<div><slot /><slot name="dropdown" /></div>' },
-      ElDropdownMenu: { template: '<div><slot /></div>' },
-      ElDropdownItem: { template: '<button><slot /></button>' },
-    } } })
+    const wrapper = mountDashboard()
     await flushPromises()
+    await nextTick()
 
-    expect(wrapper.text()).toContain('12')
-    expect(chart.init).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
+    expect(echartsCore.use).toHaveBeenCalledWith([
+      echartsParts.BarChart,
+      echartsParts.GridComponent,
+      echartsParts.TooltipComponent,
+      echartsParts.LegendComponent,
+      echartsParts.CanvasRenderer,
+    ])
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+
+    const option = chartInstance.setOption.mock.calls[0][0]
+    expect(option.title).toBeUndefined()
+    expect(option.legend).toMatchObject({
+      top: 4,
+      data: ['招生', '预约', '报考'],
+    })
+    expect(option.grid).toMatchObject({
+      top: 44,
+      left: 40,
+      right: 20,
+      bottom: 28,
+    })
+    expect(option.series).toHaveLength(3)
+    expect(option.series[0].itemStyle?.borderRadius).toEqual([6, 6, 0, 0])
+
+    expect(wrapper.text()).toContain('招生 / 预约 / 报考状态分布')
+    expect(wrapper.text()).toContain('已通过')
+    expect(wrapper.text()).toContain('已完成')
+    expect(wrapper.text()).toContain('考试通过')
+  })
+
+  it('reactively updates ECharts colors when workspace theme toggles between light and dark', async () => {
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 12,
+      mockAvgScore: 91.5,
+      enrollmentByStatus: { APPROVED: 3 },
+      appointmentByStatus: { COMPLETED: 2 },
+      examRegByStatus: { PASSED: 1 },
+    })
+
+    mountDashboard()
+    await flushPromises()
+    await nextTick()
+
+    const lightOption = chartInstance.setOption.mock.calls.at(-1)[0]
+    const callsBeforeToggle = chartInstance.setOption.mock.calls.length
+
+    useWorkspaceTheme().setTheme('dark')
+    await nextTick()
+
+    expect(chartInstance.setOption.mock.calls.length).toBe(callsBeforeToggle + 1)
+    const darkOption = chartInstance.setOption.mock.calls.at(-1)[0]
+    expect(darkOption.xAxis.axisLabel.color).not.toBe(lightOption.xAxis.axisLabel.color)
+    expect(darkOption.tooltip.backgroundColor).not.toBe(lightOption.tooltip.backgroundColor)
+    expect(darkOption.color).not.toEqual(lightOption.color)
+  })
+
+  it('observes container resize via ResizeObserver and cleans up on unmount', async () => {
+    const observeSpy = vi.fn()
+    const disconnectSpy = vi.fn()
+    const OriginalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb) {
+        this.cb = cb
+      }
+      observe(el) {
+        observeSpy(el)
+      }
+      unobserve() {}
+      disconnect() {
+        disconnectSpy()
+      }
+    }
+
+    try {
+      api.reportDashboard.mockResolvedValue({
+        studentTotal: 12,
+        mockAvgScore: 91.5,
+        enrollmentByStatus: { APPROVED: 3 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+
+      const wrapper = mountDashboard()
+      await flushPromises()
+      await nextTick()
+
+      expect(observeSpy).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+
+      expect(disconnectSpy).toHaveBeenCalledTimes(1)
+      expect(chartInstance.dispose).toHaveBeenCalledTimes(1)
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver
+    }
+  })
+
+  it('falls back to window resize listener when ResizeObserver is unavailable and cleans up on unmount', async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = undefined
+    const addSpy = vi.spyOn(window, 'addEventListener')
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+
+    try {
+      api.reportDashboard.mockResolvedValue({
+        studentTotal: 12,
+        mockAvgScore: 91.5,
+        enrollmentByStatus: { APPROVED: 3 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+
+      const wrapper = mountDashboard()
+      await flushPromises()
+      await nextTick()
+
+      const resizeCalls = addSpy.mock.calls.filter(([eventName]) => eventName === 'resize')
+      expect(resizeCalls).toHaveLength(1)
+      window.dispatchEvent(new Event('resize'))
+      expect(chartInstance.resize).toHaveBeenCalledTimes(1)
+
+      wrapper.unmount()
+      const removeResizeCalls = removeSpy.mock.calls.filter(([eventName]) => eventName === 'resize')
+      expect(removeResizeCalls).toHaveLength(1)
+      expect(chartInstance.dispose).toHaveBeenCalledTimes(1)
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
+  })
+
+  it('supports KeepAlive onActivated gentle background refresh without skeleton flicker', async () => {
+    api.reportDashboard
+      .mockResolvedValueOnce({
+        studentTotal: 12,
+        mockAvgScore: 90,
+        enrollmentByStatus: { APPROVED: 3 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+      .mockResolvedValueOnce({
+        studentTotal: 15,
+        mockAvgScore: 93,
+        enrollmentByStatus: { APPROVED: 5 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+
+    const activeView = ref('dashboard')
+    const DummyOther = defineComponent({
+      name: 'DummyOther',
+      render: () => h('div', 'other-view'),
+    })
+
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'dashboard'
+                ? h(Dashboard, { key: 'dash' })
+                : h(DummyOther, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RoleAgentShortcut: true,
+        },
+      },
+    })
+    await flushPromises()
+    expect(api.reportDashboard).toHaveBeenCalledTimes(1)
+    expect(hostWrapper.text()).toContain('12')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'dashboard'
+    await nextTick()
+
+    // Background refresh keeps existing values visible without flashing skeleton
+    expect(hostWrapper.find('[data-slot="ws-stat-card"] [data-slot="skeleton"]').exists()).toBe(false)
+    expect(hostWrapper.text()).toContain('12')
+
+    await flushPromises()
+    expect(api.reportDashboard).toHaveBeenCalledTimes(2)
+    expect(hostWrapper.text()).toContain('15')
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
   })
 
   it('recovers from an initial failure when the dashboard is retried', async () => {
@@ -64,36 +448,24 @@ describe('Dashboard resilience', () => {
         examRegByStatus: {},
       })
 
-    const wrapper = mount(Dashboard, { global: { stubs: {
-      RoleAgentShortcut: true,
-      ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-      ElButton: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-      ElDropdown: { template: '<div><slot /><slot name="dropdown" /></div>' },
-      ElDropdownMenu: { template: '<div><slot /></div>' },
-      ElDropdownItem: { template: '<button><slot /></button>' },
-    } } })
+    const wrapper = mountDashboard()
     await flushPromises()
     expect(wrapper.text()).toContain('首次请求失败')
+    expect(echartsCore.init).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="dashboard-retry"]').trigger('click')
     await flushPromises()
+    await nextTick()
 
     expect(wrapper.text()).not.toContain('首次请求失败')
-    expect(chart.init).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
+    expect(wrapper.text()).toContain('8')
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
   })
 
   it('does not initialize a chart if the request completes after unmount', async () => {
     let resolveRequest
     api.reportDashboard.mockReturnValue(new Promise((resolve) => { resolveRequest = resolve }))
-    const wrapper = mount(Dashboard, { global: { stubs: {
-      RoleAgentShortcut: true,
-      ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-      ElButton: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-      ElDropdown: { template: '<div><slot /><slot name="dropdown" /></div>' },
-      ElDropdownMenu: { template: '<div><slot /></div>' },
-      ElDropdownItem: { template: '<button><slot /></button>' },
-    } } })
+    const wrapper = mountDashboard()
 
     wrapper.unmount()
     resolveRequest({
@@ -105,28 +477,63 @@ describe('Dashboard resilience', () => {
     })
     await flushPromises()
 
-    expect(chart.init).not.toHaveBeenCalled()
+    expect(echartsCore.init).not.toHaveBeenCalled()
   })
 
   it('keeps the workspace usable and offers retry when dashboard data fails', async () => {
     api.reportDashboard.mockRejectedValueOnce(new Error('看板服务暂时不可用'))
-    const wrapper = mount(Dashboard, {
-      global: {
-        stubs: {
-          RoleAgentShortcut: true,
-          ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-          ElButton: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-          ElDropdown: { template: '<div><slot /><slot name="dropdown" /></div>' },
-          ElDropdownMenu: { template: '<div><slot /></div>' },
-          ElDropdownItem: { template: '<button><slot /></button>' },
-        },
-      },
-    })
+    const wrapper = mountDashboard()
     await flushPromises()
 
     expect(wrapper.text()).toContain('数据看板')
     expect(wrapper.text()).toContain('看板服务暂时不可用')
     expect(wrapper.get('[data-testid="dashboard-retry"]').exists()).toBe(true)
-    expect(chart.init).not.toHaveBeenCalled()
+    expect(echartsCore.init).not.toHaveBeenCalled()
+  })
+
+  it('exports reports from the header DropdownMenu and suppresses duplicate interceptor error toasts', async () => {
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 12,
+      mockAvgScore: 91.5,
+      enrollmentByStatus: { APPROVED: 3 },
+      appointmentByStatus: {},
+      examRegByStatus: {},
+    })
+    const blob = new Blob(['id\n1'])
+    api.reportExportEnrollments.mockResolvedValueOnce(blob)
+    const handledError = Object.assign(new Error('服务端拒绝'), { __handledByInterceptor: true })
+    api.reportExportUsers.mockRejectedValueOnce(handledError)
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    const trigger = wrapper.get('[data-testid="dashboard-export-trigger"]')
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await nextTick()
+
+    const items = Array.from(document.body.querySelectorAll('[data-slot="dropdown-menu-item"]'))
+    expect(items.map((el) => el.textContent.trim())).toEqual([
+      '导出招生',
+      '导出预约',
+      '导出培训',
+      '导出报考',
+      '导出账号',
+    ])
+
+    items[0].click()
+    await flushPromises()
+    expect(api.reportExportEnrollments).toHaveBeenCalledTimes(1)
+    expect(download.downloadBlob).toHaveBeenCalledWith(blob, 'enrollments.csv')
+    expect(message.success).toHaveBeenCalledWith('导出已开始')
+
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await nextTick()
+    const itemsReopened = Array.from(document.body.querySelectorAll('[data-slot="dropdown-menu-item"]'))
+    itemsReopened[4].click()
+    await flushPromises()
+    expect(api.reportExportUsers).toHaveBeenCalledTimes(1)
+    expect(message.error).not.toHaveBeenCalled()
   })
 })
