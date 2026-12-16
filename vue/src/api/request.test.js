@@ -148,6 +148,28 @@ describe('api/request hardening', () => {
     expect(messageMock.error.mock.calls[0][0]).toMatch(/[\u4e00-\u9fa5]/)
   })
 
+  it('still clears auth and redirects on HTTP 401 when silentError is true without toasting', async () => {
+    const { rejected } = responseInterceptor()
+    const err = Object.assign(new Error('Request failed with status code 401'), {
+      config: { silentError: true },
+      response: { status: 401, data: {} },
+    })
+
+    let caught
+    try {
+      await rejected(err)
+    } catch (e) {
+      caught = e
+    }
+
+    expect(caught).toBe(err)
+    expect(caught.httpStatus).toBe(401)
+    expect(isHandledApiError(caught)).toBe(false)
+    expect(storeMock.clearAuth).toHaveBeenCalledTimes(1)
+    expect(routerMock.push).toHaveBeenCalledWith({ name: 'Login' })
+    expect(messageMock.error).not.toHaveBeenCalled()
+  })
+
   it('maps HTTP 500 transport error to Chinese copy instead of raw English axios text', async () => {
     const { rejected } = responseInterceptor()
     const err = Object.assign(new Error('Request failed with status code 500'), {

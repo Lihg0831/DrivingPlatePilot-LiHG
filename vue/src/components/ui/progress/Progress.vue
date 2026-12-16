@@ -4,7 +4,7 @@ import { ProgressIndicator, ProgressRoot, useForwardProps } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
 const props = defineProps({
-  modelValue: { type: Number, default: 0 },
+  modelValue: { type: null, default: 0 },
   max: { type: Number, default: 100 },
   getValueLabel: { type: Function, default: undefined },
   getValueText: { type: Function, default: undefined },
@@ -22,7 +22,8 @@ const forwarded = useForwardProps(delegatedProps)
 
 const offsetPercent = computed(() => {
   const max = props.max > 0 ? props.max : 100
-  const raw = ((props.modelValue ?? 0) / max) * 100
+  const numericValue = typeof props.modelValue === 'number' && Number.isFinite(props.modelValue) ? props.modelValue : 0
+  const raw = (numericValue / max) * 100
   const clamped = Math.min(100, Math.max(0, raw))
   return 100 - clamped
 })

@@ -4,8 +4,8 @@ import { SelectRoot, useForwardPropsEmits } from 'reka-ui'
 const props = defineProps({
   open: { type: Boolean, default: undefined },
   defaultOpen: { type: Boolean, default: undefined },
-  defaultValue: { type: [String, Number, Object, Array], default: undefined },
-  modelValue: { type: [String, Number, Object, Array], default: undefined },
+  defaultValue: { type: null, default: undefined },
+  modelValue: { type: null, default: undefined },
   by: { type: [String, Function], default: undefined },
   dir: { type: String, default: undefined },
   multiple: { type: Boolean, default: undefined },

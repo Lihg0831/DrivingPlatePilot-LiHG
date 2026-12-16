@@ -113,6 +113,9 @@ request.interceptors.response.use(
     }
 
     if (err?.config?.silentError) {
+      if (status === 401) {
+        handleUnauthorized()
+      }
       return Promise.reject(err)
     }
 

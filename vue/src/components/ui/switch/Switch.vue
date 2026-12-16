@@ -4,8 +4,8 @@ import { SwitchRoot, SwitchThumb, useForwardPropsEmits } from 'reka-ui'
 import { cn } from '@/lib/utils'
 
 const props = defineProps({
-  defaultValue: { type: [Boolean, String, Number], default: undefined },
-  modelValue: { type: [Boolean, String, Number], default: undefined },
+  defaultValue: { type: null, default: undefined },
+  modelValue: { type: null, default: undefined },
   disabled: { type: Boolean, default: undefined },
   id: { type: String, default: undefined },
   value: { type: String, default: undefined },

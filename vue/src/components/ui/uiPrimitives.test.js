@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { Button, buttonVariants } from './button'
 import {
@@ -222,9 +222,33 @@ describe('shadcn-vue UI primitives', () => {
 
     expect(wrapper.text()).toContain('内容A')
     const tabB = wrapper.findAll('[data-slot="tabs-trigger"]')[1]
-    await tabB.trigger('mousedown')
-    await tabB.trigger('click')
-    expect(wrapper.get('[data-slot="tabs"]').exists()).toBe(true)
+    await tabB.trigger('mousedown', { button: 0 })
+    await nextTick()
+    expect(wrapper.vm.tab).toBe('b')
+    expect(wrapper.text()).toContain('内容B')
+  })
+
+  it('accepts null modelValue on Select, Switch, and Progress without Vue prop warnings', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const wrapper = mount({
+        components: { Select, SelectTrigger, SelectValue, Switch, Progress },
+        template: `
+          <div>
+            <Select :model-value="null">
+              <SelectTrigger><SelectValue placeholder="请选择" /></SelectTrigger>
+            </Select>
+            <Switch :model-value="null" aria-label="可空开关" />
+            <Progress :model-value="null" />
+          </div>
+        `,
+      })
+
+      expect(wrapper.get('[data-slot="progress-indicator"]').attributes('style')).toContain('translateX(-100%)')
+      expect(warnSpy).not.toHaveBeenCalled()
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 
   it('marks teleported Dialog and Sheet portal nodes with data-ws-portal', async () => {
@@ -292,7 +316,7 @@ describe('shadcn-vue UI primitives', () => {
               <SelectTrigger><SelectValue placeholder="请选择" /></SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectLabel>分组</SelectLabel>
+                  <SelectLabel as="span">分组</SelectLabel>
                   <SelectItem value="one">选项一</SelectItem>
                   <SelectSeparator />
                 </SelectGroup>
@@ -328,6 +352,7 @@ describe('shadcn-vue UI primitives', () => {
     expect(document.body.textContent).toContain('抽屉标题')
     expect(document.body.textContent).toContain('选项一')
     expect(document.body.textContent).toContain('操作')
+    expect(document.body.querySelector('[data-slot="select-label"]')?.tagName).toBe('SPAN')
 
     wrapper.unmount()
     await flushPromises()
