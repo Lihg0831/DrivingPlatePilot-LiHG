@@ -437,6 +437,120 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(echartsCore.init).toHaveBeenCalledTimes(1)
   })
 
+  it('re-syncs theme colors immediately on KeepAlive reactivation when theme changed while inactive', async () => {
+    const refreshDeferred = deferred()
+    api.reportDashboard
+      .mockResolvedValueOnce({
+        studentTotal: 12,
+        mockAvgScore: 90,
+        enrollmentByStatus: { APPROVED: 3 },
+        appointmentByStatus: {},
+        examRegByStatus: {},
+      })
+      .mockReturnValueOnce(refreshDeferred.promise)
+
+    const activeView = ref('dashboard')
+    const DummyOther = defineComponent({
+      name: 'DummyOther',
+      render: () => h('div', 'other-view'),
+    })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'dashboard'
+                ? h(Dashboard, { key: 'dash' })
+                : h(DummyOther, { key: 'other' }),
+          })
+      },
+    })
+
+    mount(Host, {
+      attachTo: document.body,
+      global: { stubs: { RoleAgentShortcut: true } },
+    })
+    await flushPromises()
+    await nextTick()
+
+    const lightOption = chartInstance.setOption.mock.calls.at(-1)[0]
+    const callsBeforeDeactivate = chartInstance.setOption.mock.calls.length
+
+    activeView.value = 'other'
+    await nextTick()
+
+    useWorkspaceTheme().setTheme('dark')
+    await nextTick()
+    expect(chartInstance.setOption.mock.calls.length).toBe(callsBeforeDeactivate)
+
+    activeView.value = 'dashboard'
+    await nextTick()
+    await nextTick()
+
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(chartInstance.setOption.mock.calls.length).toBeGreaterThan(callsBeforeDeactivate)
+    const syncedOption = chartInstance.setOption.mock.calls.at(-1)[0]
+    expect(syncedOption.xAxis.axisLabel.color).not.toBe(lightOption.xAxis.axisLabel.color)
+    expect(syncedOption.tooltip.backgroundColor).not.toBe(lightOption.tooltip.backgroundColor)
+    expect(chartInstance.resize).toHaveBeenCalled()
+
+    refreshDeferred.reject(new Error('后台刷新失败'))
+    await flushPromises()
+  })
+
+  it('initializes deferred chart on KeepAlive reactivation when initial request resolved while inactive', async () => {
+    const initialDeferred = deferred()
+    api.reportDashboard
+      .mockReturnValueOnce(initialDeferred.promise)
+      .mockRejectedValueOnce(new Error('后台刷新失败'))
+
+    const activeView = ref('dashboard')
+    const DummyOther = defineComponent({
+      name: 'DummyOther',
+      render: () => h('div', 'other-view'),
+    })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'dashboard'
+                ? h(Dashboard, { key: 'dash' })
+                : h(DummyOther, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, {
+      attachTo: document.body,
+      global: { stubs: { RoleAgentShortcut: true } },
+    })
+    await nextTick()
+
+    // User leaves before initial request finishes
+    activeView.value = 'other'
+    await nextTick()
+
+    initialDeferred.resolve({
+      studentTotal: 19,
+      mockAvgScore: 94.2,
+      enrollmentByStatus: { APPROVED: 4 },
+      appointmentByStatus: {},
+      examRegByStatus: {},
+    })
+    await flushPromises()
+    expect(echartsCore.init).not.toHaveBeenCalled()
+
+    // User returns while background refresh fails; deferred chart still renders immediately
+    activeView.value = 'dashboard'
+    await nextTick()
+    await flushPromises()
+
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(chartInstance.setOption).toHaveBeenCalledTimes(1)
+    expect(hostWrapper.text()).toContain('19')
+  })
+
   it('recovers from an initial failure when the dashboard is retried', async () => {
     api.reportDashboard
       .mockRejectedValueOnce(new Error('首次请求失败'))

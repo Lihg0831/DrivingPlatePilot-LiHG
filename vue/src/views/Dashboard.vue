@@ -636,8 +636,9 @@ onActivated(() => {
   isActive = true
   if (hasLoadedOnce && !error.value) {
     void nextTick().then(() => {
-      if (isActive && chart) {
-        chart.resize()
+      if (isMounted && isActive && !error.value && !loading.value && hasLoadedOnce) {
+        renderChart()
+        chart?.resize()
       }
     })
     void loadDashboard({ background: true, notifyOnError: false })
