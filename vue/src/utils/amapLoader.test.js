@@ -141,6 +141,7 @@ describe('loadAmapScript', () => {
     window.AMap = { Map: vi.fn() }
     script.onload()
     await expect(pending).resolves.toBe(window.AMap)
+    expect(vi.getTimerCount()).toBe(0)
 
     await vi.advanceTimersByTimeAsync(1000)
     expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(1)
@@ -153,6 +154,7 @@ describe('loadAmapScript', () => {
     const firstScript = document.head.querySelector('script[src*="webapi.amap.com"]')
     firstScript.onerror()
     await expect(first).rejects.toThrow('高德地图脚本加载失败')
+    expect(vi.getTimerCount()).toBe(0)
 
     const second = loadAmapScript('test-key', undefined, { timeoutMs: 500 })
     await vi.advanceTimersByTimeAsync(300)
@@ -162,5 +164,6 @@ describe('loadAmapScript', () => {
     window.AMap = { Map: vi.fn() }
     scripts[scripts.length - 1].onload()
     await expect(second).resolves.toBe(window.AMap)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

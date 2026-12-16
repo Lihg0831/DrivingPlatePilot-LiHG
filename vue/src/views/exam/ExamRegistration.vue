@@ -830,8 +830,7 @@ async function save() {
     await examRegCreate(form)
     if (disposed || contextId !== registrationContextId) return
     ElMessage.success('已提交')
-    dlg.value = false
-    saveLoading.value = false
+    handleDlgOpenChange(false)
     void load()
   } catch (e) {
     if (!disposed && contextId === registrationContextId && !isHandledApiError(e)) {
@@ -924,6 +923,9 @@ onActivated(() => {
 
 onDeactivated(() => {
   stopAutoRefresh()
+  if (dlg.value) {
+    handleDlgOpenChange(false)
+  }
 })
 
 onUnmounted(() => {

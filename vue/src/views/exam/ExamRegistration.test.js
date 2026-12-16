@@ -1,5 +1,5 @@
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { nextTick, reactive } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExamRegistration, { resetOfficialInfoCache } from './ExamRegistration.vue'
 
@@ -598,6 +598,37 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     await vi.advanceTimersByTimeAsync(60000)
     await flushPromises()
     expect(api.examRegPage).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes an open booking dialog cleanly on KeepAlive deactivation', async () => {
+    const activeView = ref('exam-reg')
+    const examRegRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'exam-reg'
+                ? h(ExamRegistration, { key: 'exam-reg', ref: examRegRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    mount(Host, { attachTo: document.body, global: { stubs } })
+    await flushPromises()
+
+    const vm = examRegRef.value
+    await vm.openDlg()
+    await nextTick()
+    expect(vm.dlg).toBe(true)
+
+    activeView.value = 'other'
+    await nextTick()
+    await flushPromises()
+
+    expect(vm.dlg).toBe(false)
   })
 })
 

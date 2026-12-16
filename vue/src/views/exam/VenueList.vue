@@ -578,7 +578,7 @@
     </Dialog>
 
     <Dialog :open="mapDlg" @update:open="handleMapDlgOpenChange">
-      <DialogContent class="max-w-[92vw] sm:max-w-4xl">
+      <DialogContent class="max-w-[92vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ mapTarget ? `地图 · ${mapTarget.name}` : '地图' }}</DialogTitle>
           <DialogDescription>
@@ -623,7 +623,7 @@
     </Dialog>
 
     <Dialog :open="routeMapDlg" @update:open="handleRouteMapDlgOpenChange">
-      <DialogContent class="max-w-[92vw] sm:max-w-4xl">
+      <DialogContent class="max-w-[92vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ routeMapRoute ? `路线 · ${routeMapRoute.routeName}` : '路线地图' }}</DialogTitle>
           <DialogDescription>
@@ -679,7 +679,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import {
   AlertCircle,
   ChevronDown,
@@ -1040,9 +1040,8 @@ async function saveVenue() {
       await venueCreate(vForm)
     }
     if (!isRequestActive(requestId, venueSaveRequestId) || contextId !== venueFormContextId) return
-    venueSaving.value = false
     ElMessage.success('已保存')
-    vDlg.value = false
+    handleVenueDlgOpenChange(false)
     void load()
   } catch (error) {
     if (!isRequestActive(requestId, venueSaveRequestId) || contextId !== venueFormContextId) return
@@ -1140,9 +1139,8 @@ async function saveRoute() {
       await routeCreate(venueId, rForm)
     }
     if (!isRequestActive(requestId, routeSaveRequestId) || contextId !== routeFormContextId) return
-    routeSaving.value = false
     ElMessage.success('已保存')
-    rDlg.value = false
+    handleRouteDlgOpenChange(false)
     void loadRoutes(venueId)
   } catch (error) {
     if (!isRequestActive(requestId, routeSaveRequestId) || contextId !== routeFormContextId) return
@@ -1420,6 +1418,15 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !pageError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  handleMapDlgOpenChange(false)
+  handleRouteMapDlgOpenChange(false)
+  handleVenueDlgOpenChange(false)
+  handleRouteDlgOpenChange(false)
+  deleteConfirmOpen.value = false
+  pendingDeleteTarget.value = null
 })
 
 onBeforeUnmount(() => {

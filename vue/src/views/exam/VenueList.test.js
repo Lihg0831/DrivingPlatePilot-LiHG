@@ -50,7 +50,7 @@ function bodyWrapper() {
 
 describe('VenueList async isolation', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     store.isAdmin = true
     api.venuesPage.mockResolvedValue({ records: [venue], total: 1 })
     api.venueRoutes.mockResolvedValue([])
@@ -889,7 +889,7 @@ describe('VenueList async isolation', () => {
 
 describe('VenueList Precision Zinc Studio workspace (WsVenueList)', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     store.isAdmin = true
     api.venuesPage.mockResolvedValue({
       records: [
@@ -923,6 +923,10 @@ describe('VenueList Precision Zinc Studio workspace (WsVenueList)', () => {
         sortOrder: 2,
       },
     ])
+    api.venueCreate.mockResolvedValue({})
+    api.venueUpdate.mockResolvedValue({})
+    api.routeDelete.mockResolvedValue({})
+    api.venueGeocode.mockResolvedValue({ longitude: 116.4, latitude: 39.9 })
     amap.loadAmapScript.mockResolvedValue({
       Map: vi.fn(() => ({ destroy: vi.fn(), setFitView: vi.fn() })),
       Marker: vi.fn(() => ({ setMap: vi.fn() })),
@@ -1006,6 +1010,81 @@ describe('VenueList Precision Zinc Studio workspace (WsVenueList)', () => {
     await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
     expect(api.routeDelete).toHaveBeenCalledWith(11)
+  })
+
+  it('invalidates an in-flight venueGeocode request when saveVenue succeeds', async () => {
+    const geocodeReq = deferred()
+    api.venueGeocode.mockReturnValueOnce(geocodeReq.promise)
+    api.venueUpdate.mockResolvedValueOnce({})
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    wrapper.vm.openVenue({ ...venue, longitude: null, latitude: null })
+    await nextTick()
+    const pendingGeocode = wrapper.vm.fillCoordsFromAddress()
+    await flushPromises()
+    expect(wrapper.vm.geoLoading).toBe(true)
+
+    await wrapper.vm.saveVenue()
+    await flushPromises()
+    expect(wrapper.vm.vDlg).toBe(false)
+    expect(wrapper.vm.geoLoading).toBe(false)
+    expect(message.success).toHaveBeenCalledTimes(1)
+    expect(message.success).toHaveBeenCalledWith('已保存')
+
+    geocodeReq.resolve({ longitude: 121.47, latitude: 31.23, formattedAddress: '迟到解析地址' })
+    await pendingGeocode
+    await flushPromises()
+
+    expect(wrapper.vm.vForm.longitude).toBeUndefined()
+    expect(wrapper.vm.vForm.latitude).toBeUndefined()
+    expect(message.success).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes open dialogs and destroys active AMap instances on KeepAlive deactivation', async () => {
+    const mapInstance = { destroy: vi.fn() }
+    const mapMarker = { setMap: vi.fn() }
+    amap.loadAmapScript.mockResolvedValueOnce({
+      Map: vi.fn(() => mapInstance),
+      Marker: vi.fn(() => mapMarker),
+    })
+
+    const activeView = ref('venues')
+    const venueRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'venues'
+                ? h(VenueList, { key: 'venues', ref: venueRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    mount(Host, { attachTo: document.body })
+    await flushPromises()
+
+    const vm = venueRef.value
+    await vm.openMap(venue)
+    await nextTick()
+    expect(vm.mapDlg).toBe(true)
+
+    vm.openVenue(venue)
+    await nextTick()
+    expect(vm.vDlg).toBe(true)
+
+    activeView.value = 'other'
+    await nextTick()
+    await flushPromises()
+
+    expect(vm.mapDlg).toBe(false)
+    expect(vm.vDlg).toBe(false)
+    expect(mapMarker.setMap).toHaveBeenCalledWith(null)
+    expect(mapInstance.destroy).toHaveBeenCalledTimes(1)
   })
 
   it('uses responsive max-w-[92vw] dialogs and supports KeepAlive background refresh', async () => {
