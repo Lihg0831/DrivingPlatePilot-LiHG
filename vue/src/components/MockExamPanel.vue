@@ -172,5 +172,31 @@ defineExpose({
 </script>
 
 <style scoped>
-.mock-exam-panel { min-width: 0; }
+.mock-exam-panel {
+  min-width: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  --el-color-primary: var(--exam-primary, var(--hp-green, #0e6b4b));
+  --el-color-primary-light-3: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  --el-color-primary-light-5: var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  --el-color-primary-light-7: var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  --el-color-primary-light-8: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  --el-color-primary-light-9: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  --el-color-primary-dark-2: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  --el-bg-color: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-bg-color-overlay: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-fill-color: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-fill-color-blank: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-fill-color-light: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-fill-color-lighter: var(--exam-surface-muted, #faf7f0);
+  --el-border-color: var(--exam-border, var(--hp-border, #e2d9c8));
+  --el-border-color-light: var(--exam-border, var(--hp-border, #e2d9c8));
+  --el-border-color-lighter: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-text-color-primary: var(--exam-ink, var(--hp-ink, #17231e));
+  --el-text-color-regular: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  --el-text-color-secondary: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  --el-color-success: var(--exam-success, var(--hp-green, #0e6b4b));
+  --el-color-warning: var(--exam-warning, var(--hp-amber-text, #8a5600));
+  --el-color-warning-light-9: var(--exam-warning-soft, var(--hp-amber-tint, #fff6df));
+  --el-color-danger: var(--exam-danger, var(--hp-danger, #c94a4a));
+}
 </style>

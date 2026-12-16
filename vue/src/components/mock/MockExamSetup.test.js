@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import MockExamSetup from './MockExamSetup.vue'
@@ -48,5 +49,14 @@ describe('MockExamSetup', () => {
     })
 
     expect(wrapper.find('[data-testid="setup-subject-field"]').exists()).toBe(true)
+  })
+
+  it('uses value instead of deprecated label on el-radio-button and consumes --exam-* tokens', () => {
+    const source = readFileSync('src/components/mock/MockExamSetup.vue', 'utf8')
+    expect(source).not.toMatch(/<el-radio-button\b[^>]*\blabel=/)
+    expect(source).toContain('value="RANDOM"')
+    expect(source).toContain('value="SEQUENTIAL"')
+    expect(source).toContain('value="SIMULATION"')
+    expect(source).toContain('var(--exam-')
   })
 })

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { nextTick, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -370,5 +371,30 @@ describe('MockExamPanel', () => {
     expect(activeSession.state.error).toContain('登录状态')
     await expect(activeSession.toggleFavorite()).resolves.toBe(false)
     expect(mocks.mockQuestionAction).not.toHaveBeenCalled()
+  })
+
+  it('bridges dual-theme --exam-* tokens: warm parchment/emerald defaults outside .ws-root and Precision Zinc Studio light/dark overrides inside .ws-root', () => {
+    const tailwindCss = readFileSync('src/assets/css/tailwind.css', 'utf8')
+    const panelSource = readFileSync('src/components/MockExamPanel.vue', 'utf8')
+    const subcomponents = [
+      'src/components/mock/MockExamSetup.vue',
+      'src/components/mock/ExamWorkspace.vue',
+      'src/components/mock/ExamQuestion.vue',
+      'src/components/mock/ExamAnswerSheet.vue',
+      'src/components/mock/ExamFeedback.vue',
+      'src/components/mock/ExamResult.vue',
+    ]
+
+    expect(tailwindCss).toContain('--exam-surface: var(--ws-surface)')
+    expect(tailwindCss).toContain('--exam-primary: var(--ws-primary)')
+    expect(panelSource).toContain('--exam-primary')
+    expect(panelSource).toContain('--hp-green')
+    expect(panelSource).toContain('#0e6b4b')
+    expect(panelSource).toContain('#fffdf9')
+
+    for (const file of subcomponents) {
+      const source = readFileSync(file, 'utf8')
+      expect(source, `${file} should consume semantic --exam-* tokens`).toContain('var(--exam-')
+    }
   })
 })

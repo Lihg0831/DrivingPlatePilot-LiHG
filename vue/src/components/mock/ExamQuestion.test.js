@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ExamQuestion from './ExamQuestion.vue'
@@ -56,5 +57,13 @@ describe('ExamQuestion', () => {
     expect(single.findAll('[data-answer]').map((node) => node.attributes('data-answer'))).toEqual(['A', 'B'])
     const multi = mount(ExamQuestion, { props: { question: { ...question, qType: 3 } }, global: { stubs } })
     expect(multi.findAll('[data-answer]').map((node) => node.attributes('data-answer'))).toEqual(['A', 'B'])
+  })
+
+  it('uses :value instead of deprecated :label on el-radio and el-checkbox and consumes --exam-* tokens', () => {
+    const source = readFileSync('src/components/mock/ExamQuestion.vue', 'utf8')
+    expect(source).not.toMatch(/<el-(?:radio|checkbox)\b[^>]*:label=/)
+    expect(source).toMatch(/<el-checkbox\b[^>]*:value="option\.value"/)
+    expect(source).toMatch(/<el-radio\b[^>]*:value="option\.value"/)
+    expect(source).toContain('var(--exam-')
   })
 })

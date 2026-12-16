@@ -115,6 +115,32 @@
   --el-fill-color-light: #fafafa;
   --el-fill-color-lighter: #fafafa;
   --el-fill-color-blank: #ffffff;
+
+  /* Dual-theme MockExam tokens — Precision Zinc Studio Light inside workbench */
+  --exam-surface: var(--ws-surface);
+  --exam-surface-soft: var(--ws-surface-muted);
+  --exam-surface-muted: #fafafa;
+  --exam-border: var(--ws-border);
+  --exam-border-strong: #d4d4d8;
+  --exam-ink: var(--ws-ink);
+  --exam-ink-secondary: var(--ws-ink-secondary);
+  --exam-ink-muted: var(--ws-ink-muted);
+  --exam-primary: var(--ws-primary);
+  --exam-primary-hover: var(--ws-primary-hover);
+  --exam-primary-soft: var(--ws-primary-soft);
+  --exam-primary-border: #bfdbfe;
+  --exam-primary-fg: #ffffff;
+  --exam-success: #059669;
+  --exam-success-soft: #ecfdf5;
+  --exam-success-border: #a7f3d0;
+  --exam-warning: #b45309;
+  --exam-warning-soft: #fffbeb;
+  --exam-warning-border: #fde68a;
+  --exam-danger: #dc2626;
+  --exam-danger-soft: #fef2f2;
+  --exam-danger-border: #fecaca;
+  --exam-overlay: rgba(9, 9, 11, 0.52);
+  --exam-shadow: 0 20px 44px rgba(9, 9, 11, 0.22);
 }
 
 /* Precision Zinc Studio — Dark Tokens (inherited by teleported reka-ui portals & Element Plus pickers while in dark workbench) */
@@ -195,6 +221,32 @@
   --el-mask-color: rgba(9, 9, 11, 0.72);
   --el-box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   --el-box-shadow-light: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* Dual-theme MockExam tokens — Precision Zinc Studio Dark inside workbench */
+  --exam-surface: var(--ws-surface);
+  --exam-surface-soft: var(--ws-surface-muted);
+  --exam-surface-muted: #18181f;
+  --exam-border: var(--ws-border);
+  --exam-border-strong: #3f3f46;
+  --exam-ink: var(--ws-ink);
+  --exam-ink-secondary: var(--ws-ink-secondary);
+  --exam-ink-muted: var(--ws-ink-muted);
+  --exam-primary: var(--ws-primary);
+  --exam-primary-hover: var(--ws-primary-hover);
+  --exam-primary-soft: var(--ws-primary-soft);
+  --exam-primary-border: rgba(59, 130, 246, 0.42);
+  --exam-primary-fg: #ffffff;
+  --exam-success: #10b981;
+  --exam-success-soft: rgba(16, 185, 129, 0.14);
+  --exam-success-border: rgba(16, 185, 129, 0.36);
+  --exam-warning: #fbbf24;
+  --exam-warning-soft: rgba(245, 158, 11, 0.14);
+  --exam-warning-border: rgba(245, 158, 11, 0.36);
+  --exam-danger: #f87171;
+  --exam-danger-soft: rgba(239, 68, 68, 0.14);
+  --exam-danger-border: rgba(239, 68, 68, 0.36);
+  --exam-overlay: rgba(0, 0, 0, 0.68);
+  --exam-shadow: 0 24px 48px rgba(0, 0, 0, 0.52);
 }
 
 :root[data-ws-theme="dark"] [data-ws-portal],

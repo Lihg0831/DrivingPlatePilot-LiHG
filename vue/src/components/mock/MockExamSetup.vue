@@ -12,9 +12,9 @@
       </el-form-item>
       <el-form-item label="模式" class="field-wide">
         <el-radio-group v-model="localMode" class="mode-group" aria-label="选择考试模式">
-          <el-radio-button label="RANDOM">随机做题</el-radio-button>
-          <el-radio-button label="SEQUENTIAL">顺序做题</el-radio-button>
-          <el-radio-button label="SIMULATION">实战模拟</el-radio-button>
+          <el-radio-button value="RANDOM">随机做题</el-radio-button>
+          <el-radio-button value="SEQUENTIAL">顺序做题</el-radio-button>
+          <el-radio-button value="SIMULATION">实战模拟</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item v-if="localMode === 'SEQUENTIAL'" label="起始题号">
@@ -68,22 +68,88 @@ function start(event) {
 </script>
 
 <style scoped>
-/*
- * 原先这里写死 max-width: 680px，而外层卡片有 1400px 宽（工作台 .main-inner），
- * 于是表单挤在左半边，右半边全空，里面的下拉还被拉到 680px 宽、数字框却只有 150px。
- * 现在改成让表单铺满所在卡片，用两列网格给出节奏：模式整行占满，其余控件各占一格。
- */
-.exam-setup { min-width: 0; }
-h2 { margin: 0 0 20px; font-size: 20px; }
-.setup-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
-.setup-form :deep(.el-form-item) { margin-bottom: 18px; }
-.setup-form :deep(.el-select), .setup-form :deep(.el-input-number) { width: 100%; }
-.field-wide { grid-column: 1 / -1; }
-.submit-button { justify-self: start; }
-.mode-group { display: flex; width: 100%; }
-.mode-group :deep(.el-radio-button) { flex: 1 1 0; }
-.mode-group :deep(.el-radio-button__inner) { width: 100%; }
-.field-hint { margin-left: 10px; color: var(--el-text-color-secondary); font-size: 12px; }
-.setup-form :deep(.el-alert) { margin-bottom: 16px; }
-@media (max-width: 640px) { .setup-form { grid-template-columns: 1fr; } }
+.exam-setup {
+  min-width: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+}
+
+h2 {
+  margin: 0 0 20px;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.setup-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  align-items: start;
+}
+
+.setup-form :deep(.el-form-item) {
+  margin-bottom: 18px;
+}
+
+.setup-form :deep(.el-form-item__label) {
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font-weight: 500;
+}
+
+.setup-form :deep(.el-select),
+.setup-form :deep(.el-input-number) {
+  width: 100%;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.submit-button {
+  justify-self: start;
+  min-width: 128px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.mode-group {
+  display: flex;
+  width: 100%;
+}
+
+.mode-group :deep(.el-radio-button) {
+  flex: 1 1 0;
+}
+
+.mode-group :deep(.el-radio-button__inner) {
+  width: 100%;
+  border-color: var(--exam-border, var(--hp-border, #e2d9c8));
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.mode-group :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary, var(--hp-green, #0e6b4b));
+  color: var(--exam-primary-fg, #ffffff);
+  box-shadow: -1px 0 0 0 var(--exam-primary, var(--hp-green, #0e6b4b));
+}
+
+.field-hint {
+  margin-left: 10px;
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 12px;
+}
+
+.setup-form :deep(.el-alert) {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 640px) {
+  .setup-form {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

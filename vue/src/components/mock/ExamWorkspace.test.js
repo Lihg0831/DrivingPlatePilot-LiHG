@@ -253,4 +253,16 @@ describe('ExamWorkspace', () => {
     await wrapper.get('[data-submit-confirm]').trigger('click')
     expect(wrapper.emitted('next')).toBeUndefined()
   })
+
+  it('merges mobile-sheet-button inside the single sticky workspace-nav bar and positions submit confirmation as a fixed modal', () => {
+    const wrapper = mount(ExamWorkspace, { props: { state: state() }, global: { stubs } })
+    const nav = wrapper.get('.workspace-nav')
+    expect(nav.find('.mobile-sheet-button').exists()).toBe(true)
+
+    const source = readFileSync('src/components/mock/ExamWorkspace.vue', 'utf8')
+    const stickyMatches = source.match(/position:\s*sticky/g) || []
+    expect(stickyMatches).toHaveLength(1)
+    expect(source).toMatch(/\.submit-confirmation-backdrop\s*\{[^}]*position:\s*fixed/)
+    expect(source).toMatch(/\.submit-confirmation\s*\{[^}]*position:\s*fixed/)
+  })
 })
