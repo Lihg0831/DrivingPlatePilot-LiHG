@@ -1,7 +1,7 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import ExamRegistration from './ExamRegistration.vue'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ExamRegistration, { resetOfficialInfoCache } from './ExamRegistration.vue'
 
 const api = vi.hoisted(() => ({
   examRegPage: vi.fn(),
@@ -25,45 +25,32 @@ vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('@/utils/download', () => download)
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 
+afterEach(() => {
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
+
 const stubs = {
-  RoleAgentShortcut: true,
-  ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-  ElButton: { props: ['loading', 'disabled'], template: '<button :disabled="disabled" :data-loading="loading" @click="$emit(\'click\')"><slot /></button>' },
-  ElAlert: { template: '<div><slot /></div>' },
-  ElTable: {
-    props: ['data'],
-    template: '<div data-testid="exam-reg-table"><span v-for="row in data" :key="row.id">{{ row.studentNickname || row.venueName || row.status }}</span><slot /></div>',
+  RoleAgentShortcut: {
+    props: ['suggestion'],
+    template: '<button data-testid="role-agent-shortcut" :data-analysis-type="suggestion?.analysisType">{{ suggestion?.label || "智能分析" }}</button>',
   },
-  ElTableColumn: {
-    props: ['label'],
-    template: '<div v-if="label === \'审核\'"><slot name="default" :row="{ id: 3, status: \'SUBMITTED\' }" /></div>',
-  },
-  ElEmpty: true,
-  ElPagination: true,
-  ElDialog: {
-    props: ['modelValue', 'title'],
-    emits: ['update:modelValue', 'close', 'closed'],
-    methods: {
-      close() {
-        this.$emit('close')
-        this.$emit('update:modelValue', false)
-        this.$emit('closed')
-      },
-    },
-    template: '<div v-if="modelValue" role="dialog"><button v-if="title === \'提交报考\'" data-testid="close-exam-dialog" @click="close">关闭</button><slot /><slot name="footer" /></div>',
-  },
-  ElForm: { template: '<form><slot /></form>' },
-  ElFormItem: { template: '<div><slot /></div>' },
-  ElSelect: { template: '<select><slot /></select>' },
-  ElOption: { template: '<option><slot /></option>' },
-  ElInput: true,
-  ElDatePicker: true,
-  ElTag: true,
+}
+
+function mountPage() {
+  return mount(ExamRegistration, { attachTo: document.body, global: { stubs } })
+}
+
+function bodyWrapper() {
+  return new DOMWrapper(document.body)
 }
 
 describe('ExamRegistration resilience', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetOfficialInfoCache()
     Object.assign(store, { isCoach: false, isStudent: true, isAdmin: false, isSchool: false })
     api.examRegPage.mockResolvedValue({ records: [], total: 0 })
     api.examRegCreate.mockResolvedValue({})
@@ -77,22 +64,23 @@ describe('ExamRegistration resilience', () => {
   })
 
   it('opens the student registration form with a retry state when venues fail', async () => {
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('[data-testid="exam-reg-add-btn"]').trigger('click')
     await flushPromises()
+    await nextTick()
 
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('考场服务暂时不可用')
-    expect(wrapper.get('[data-testid="retry-venues"]').exists()).toBe(true)
+    expect(bodyWrapper().find('[role="dialog"]').exists()).toBe(true)
+    expect(bodyWrapper().text()).toContain('考场服务暂时不可用')
+    expect(bodyWrapper().get('[data-testid="retry-venues"]').exists()).toBe(true)
   })
 
   it('keeps the latest successful venues retry state when the stale request resolves later', async () => {
     const firstRequest = deferred()
     const secondRequest = deferred()
     api.venuesPage.mockReturnValueOnce(firstRequest.promise).mockReturnValueOnce(secondRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const firstLoad = wrapper.vm.openDlg()
@@ -117,7 +105,7 @@ describe('ExamRegistration resilience', () => {
     const firstRequest = deferred()
     const secondRequest = deferred()
     api.venuesPage.mockReturnValueOnce(firstRequest.promise).mockReturnValueOnce(secondRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const firstLoad = wrapper.vm.openDlg()
@@ -141,16 +129,17 @@ describe('ExamRegistration resilience', () => {
   it('ignores a successful venues response after the registration dialog closes', async () => {
     const venueRequest = deferred()
     api.venuesPage.mockReturnValue(venueRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const openRequest = wrapper.vm.openDlg()
     await flushPromises()
+    await nextTick()
     expect(wrapper.vm.venueOpts).toEqual([])
     expect(wrapper.vm.venueError).toBe('')
     expect(wrapper.vm.venuesLoading).toBe(true)
 
-    await wrapper.get('[data-testid="close-exam-dialog"]').trigger('click')
+    await bodyWrapper().get('[data-testid="close-exam-dialog"]').trigger('click')
     expect(wrapper.vm.venuesLoading).toBe(false)
     venueRequest.resolve({ records: [{ id: 3, name: '关闭后不应写入' }] })
     await openRequest
@@ -163,16 +152,17 @@ describe('ExamRegistration resilience', () => {
   it('ignores a failed venues response after the registration dialog closes', async () => {
     const venueRequest = deferred()
     api.venuesPage.mockReturnValue(venueRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const openRequest = wrapper.vm.openDlg()
     await flushPromises()
+    await nextTick()
     expect(wrapper.vm.venueOpts).toEqual([])
     expect(wrapper.vm.venueError).toBe('')
     expect(wrapper.vm.venuesLoading).toBe(true)
 
-    await wrapper.get('[data-testid="close-exam-dialog"]').trigger('click')
+    await bodyWrapper().get('[data-testid="close-exam-dialog"]').trigger('click')
     expect(wrapper.vm.venuesLoading).toBe(false)
     venueRequest.reject(new Error('关闭后不应写入错误'))
     await openRequest
@@ -185,7 +175,7 @@ describe('ExamRegistration resilience', () => {
   it('does not write venue state after the component is unmounted', async () => {
     const venueRequest = deferred()
     api.venuesPage.mockReturnValue(venueRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const loadRequest = wrapper.vm.openDlg()
@@ -206,7 +196,7 @@ describe('ExamRegistration resilience', () => {
     api.examRegPage
       .mockRejectedValueOnce(new Error('报考记录服务暂时不可用'))
       .mockResolvedValue({ records: [{ id: 7, studentNickname: '最新学员' }], total: 1 })
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     expect(wrapper.text()).toContain('考场报考')
@@ -226,7 +216,7 @@ describe('ExamRegistration resilience', () => {
     store.isStudent = false
     store.isAdmin = true
     api.examRegStatus.mockRejectedValueOnce(new Error('状态更新服务暂时不可用'))
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     await expect(wrapper.vm.setS({ id: 3 }, 'APPROVED')).resolves.toBeUndefined()
@@ -240,7 +230,7 @@ describe('ExamRegistration resilience', () => {
     const statusRequest = deferred()
     api.examRegPage.mockResolvedValueOnce({ records: [{ id: 3, status: 'SUBMITTED' }], total: 1 })
     api.examRegStatus.mockReturnValueOnce(statusRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const first = wrapper.vm.setS({ id: 3 }, 'APPROVED')
@@ -264,7 +254,7 @@ describe('ExamRegistration resilience', () => {
     store.isStudent = false
     store.isAdmin = true
     api.examRegStatus.mockRejectedValueOnce(new Error('审核失败')).mockResolvedValueOnce({})
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     await wrapper.vm.setS({ id: 3 }, 'APPROVED')
@@ -280,7 +270,7 @@ describe('ExamRegistration resilience', () => {
     store.isAdmin = true
     const statusRequest = deferred()
     api.examRegStatus.mockReturnValueOnce(statusRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const pending = wrapper.vm.setS({ id: 3 }, 'APPROVED')
@@ -298,7 +288,7 @@ describe('ExamRegistration resilience', () => {
     store.isStudent = false
     store.isAdmin = true
     api.examRegPage.mockResolvedValueOnce({ records: [{ id: 3, status: 'SUBMITTED' }], total: 1 })
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const requests = []
@@ -323,7 +313,7 @@ describe('ExamRegistration resilience', () => {
     const listRequest = deferred()
     api.officialExamScheduleInfo.mockReturnValue(officialRequest.promise)
     api.examRegPage.mockReturnValue(listRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     wrapper.unmount()
@@ -340,7 +330,7 @@ describe('ExamRegistration resilience', () => {
   it('does not close the form or clear saving state after registration resolves post-unmount', async () => {
     const createRequest = deferred()
     api.examRegCreate.mockReturnValue(createRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     wrapper.vm.dlg = true
@@ -362,7 +352,7 @@ describe('ExamRegistration resilience', () => {
     const oldSave = deferred()
     const newSave = deferred()
     api.examRegCreate.mockReturnValueOnce(oldSave.promise).mockReturnValueOnce(newSave.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     wrapper.vm.dlg = true
@@ -398,7 +388,7 @@ describe('ExamRegistration resilience', () => {
 
   it('releases registration saving before a pending list refresh settles', async () => {
     let resolveRefresh
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
     api.examRegPage.mockReturnValueOnce(new Promise((resolve) => { resolveRefresh = resolve }))
 
@@ -420,7 +410,7 @@ describe('ExamRegistration resilience', () => {
   it('does not download or show a success message when export resolves after unmount', async () => {
     const exportRequest = deferred()
     api.reportExportExamRegs.mockReturnValue(exportRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const exportPromise = wrapper.vm.exportExamRegs()
@@ -437,7 +427,7 @@ describe('ExamRegistration resilience', () => {
   it('does not show an error message when export fails after unmount', async () => {
     const exportRequest = deferred()
     api.reportExportExamRegs.mockReturnValue(exportRequest.promise)
-    const wrapper = mount(ExamRegistration, { global: { stubs } })
+    const wrapper = mountPage()
     await flushPromises()
 
     const exportPromise = wrapper.vm.exportExamRegs()
@@ -449,6 +439,165 @@ describe('ExamRegistration resilience', () => {
     expect(download.downloadBlob).not.toHaveBeenCalled()
     expect(message.success).not.toHaveBeenCalled()
     expect(message.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetOfficialInfoCache()
+    Object.assign(store, { isCoach: false, isStudent: true, isAdmin: false, isSchool: false })
+    api.examRegPage.mockResolvedValue({ records: [], total: 0 })
+    api.examRegCreate.mockResolvedValue({})
+    api.examRegStatus.mockResolvedValue({})
+    api.officialExamScheduleInfo.mockResolvedValue({
+      title: '12123 官方考试能力 / 时间查询',
+      description: '以湖北交管平台实时公布为准',
+      officialPageUrl: 'https://hb.122.gov.cn/',
+      remoteReachable: true,
+    })
+    api.venuesPage.mockResolvedValue({
+      records: [
+        { id: 1, name: '东城考场' },
+        { id: 2, name: '光谷考场' },
+      ],
+      total: 2,
+    })
+    api.reportExportExamRegs.mockResolvedValue(new Blob(['csv']))
+  })
+
+  it('registers WsExamRegistration name, caches official info across remounts, and supports collapse toggle + explicit refresh', async () => {
+    expect(ExamRegistration.name).toBe('WsExamRegistration')
+    expect(typeof resetOfficialInfoCache).toBe('function')
+
+    const first = mountPage()
+    await flushPromises()
+
+    expect(api.officialExamScheduleInfo).toHaveBeenCalledTimes(1)
+    expect(first.get('[data-testid="official-info-banner"]').text()).toContain('12123 官方考试能力 / 时间查询')
+    expect(first.find('[data-testid="official-info-details"]').exists()).toBe(false)
+
+    await first.get('[data-testid="toggle-official-info"]').trigger('click')
+    await nextTick()
+    expect(first.get('[data-testid="official-info-details"]').text()).toContain('以湖北交管平台实时公布为准')
+
+    first.unmount()
+
+    const second = mountPage()
+    await flushPromises()
+    expect(api.officialExamScheduleInfo).toHaveBeenCalledTimes(1)
+    expect(second.get('[data-testid="official-info-banner"]').text()).toContain('12123 官方考试能力 / 时间查询')
+
+    await second.get('[data-testid="refresh-official-info"]').trigger('click')
+    await flushPromises()
+    expect(api.officialExamScheduleInfo).toHaveBeenCalledTimes(2)
+  })
+
+  it('renders single WsEmptyState (no duplicate el-empty) and labels coach local filter clearly', async () => {
+    Object.assign(store, { isCoach: true, isStudent: false, isAdmin: false, isSchool: false })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(api.examRegPage).toHaveBeenCalledWith({ current: 1, size: 50 })
+    expect(wrapper.find('.el-empty').exists()).toBe(false)
+    expect(wrapper.findAll('[data-slot="ws-empty-state"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="coach-local-filter-label"]').text()).toContain('筛选当前页（按学员/状态）')
+  })
+
+  it('disables approve/reject buttons on terminal statuses (APPROVED, REJECTED, PASSED) while enabling SUBMITTED', async () => {
+    Object.assign(store, { isCoach: false, isStudent: false, isAdmin: true, isSchool: false })
+    api.examRegPage.mockResolvedValueOnce({
+      records: [
+        { id: 1, studentNickname: '甲学员', venueName: '东城考场', examSubject: 'SUBJECT2', examDate: '2026-12-20', status: 'SUBMITTED' },
+        { id: 2, studentNickname: '乙学员', venueName: '东城考场', examSubject: 'SUBJECT2', examDate: '2026-12-21', status: 'APPROVED' },
+        { id: 3, studentNickname: '丙学员', venueName: '东城考场', examSubject: 'SUBJECT3', examDate: '2026-12-22', status: 'REJECTED' },
+        { id: 4, studentNickname: '丁学员', venueName: '东城考场', examSubject: 'SUBJECT3', examDate: '2026-12-23', status: 'PASSED' },
+      ],
+      total: 4,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="approve-exam-status-1"]').element.disabled).toBe(false)
+    expect(wrapper.get('[data-testid="reject-exam-status-1"]').element.disabled).toBe(false)
+
+    for (const id of [2, 3, 4]) {
+      expect(wrapper.get(`[data-testid="approve-exam-status-${id}"]`).element.disabled).toBe(true)
+      expect(wrapper.get(`[data-testid="reject-exam-status-${id}"]`).element.disabled).toBe(true)
+    }
+
+    await wrapper.vm.setS({ id: 2, status: 'APPROVED' }, 'REJECTED')
+    expect(api.examRegStatus).not.toHaveBeenCalled()
+  })
+
+  it('caches venue options across booking dialog openings, keeps el-date-picker popper inside DialogContent, uses WsErrorBanner, and suppresses handled API errors', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    expect(api.venuesPage).toHaveBeenCalledTimes(1)
+    expect(api.venuesPage).toHaveBeenCalledWith({ current: 1, size: 200 })
+
+    const dialogContent = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(dialogContent).toBeTruthy()
+    expect(dialogContent.className).toContain('overflow-visible')
+    const popperHost = dialogContent.querySelector('[data-testid="exam-reg-date-popper-host"]')
+    expect(popperHost).toBeTruthy()
+    const poppers = Array.from(document.body.querySelectorAll('.el-picker__popper'))
+    expect(poppers.length).toBeGreaterThanOrEqual(1)
+    for (const popper of poppers) {
+      expect(dialogContent.contains(popper)).toBe(true)
+      expect(popperHost.contains(popper)).toBe(true)
+    }
+
+    wrapper.vm.dlg = false
+    await nextTick()
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    expect(api.venuesPage).toHaveBeenCalledTimes(1)
+
+    const handled = Object.assign(new Error('拦截器已提示'), { __handledByInterceptor: true })
+    api.examRegCreate.mockRejectedValueOnce(handled)
+    wrapper.vm.form.venueName = '东城考场'
+    await wrapper.vm.save()
+
+    Object.assign(store, { isStudent: false, isAdmin: true })
+    api.examRegStatus.mockRejectedValueOnce(handled)
+    await wrapper.vm.setS({ id: 9, status: 'SUBMITTED' }, 'APPROVED')
+
+    api.reportExportExamRegs.mockRejectedValueOnce(handled)
+    await wrapper.vm.exportExamRegs()
+    expect(message.error).not.toHaveBeenCalled()
+
+    api.examRegPage.mockRejectedValueOnce(new Error('列表接口故障'))
+    await wrapper.vm.load()
+    await flushPromises()
+    expect(wrapper.find('.local-error').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="exam-reg-error"]').attributes('data-slot')).toBe('ws-error-banner')
+  })
+
+  it('keeps coach 30s visibility-aware auto-refresh active and cleans up timer on unmount', async () => {
+    vi.useFakeTimers()
+    Object.assign(store, { isCoach: true, isStudent: false, isAdmin: false, isSchool: false })
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(api.examRegPage).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(30000)
+    await flushPromises()
+    expect(api.examRegPage).toHaveBeenCalledTimes(2)
+
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(60000)
+    await flushPromises()
+    expect(api.examRegPage).toHaveBeenCalledTimes(2)
   })
 })
 

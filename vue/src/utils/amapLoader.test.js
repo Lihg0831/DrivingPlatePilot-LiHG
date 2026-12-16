@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let loadAmapScript
 
@@ -7,6 +7,10 @@ beforeEach(async () => {
   window.AMap = undefined
   document.head.querySelectorAll('script[src*="webapi.amap.com"]').forEach((script) => script.remove())
   loadAmapScript = (await import('./amapLoader')).loadAmapScript
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('loadAmapScript', () => {
@@ -91,6 +95,72 @@ describe('loadAmapScript', () => {
     window.AMap = { Map: vi.fn() }
     script.onload()
 
+    await expect(second).resolves.toBe(window.AMap)
+  })
+
+  it('rejects on timeout, removes the attached script, resets cache, and allows retry', async () => {
+    vi.useFakeTimers()
+
+    const first = loadAmapScript('test-key', undefined, { timeoutMs: 250 })
+    expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(1)
+
+    const rejection = expect(first).rejects.toThrow('高德地图加载超时，请稍后重试')
+    await vi.advanceTimersByTimeAsync(250)
+    await rejection
+
+    expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(0)
+
+    const second = loadAmapScript('test-key', undefined, { timeoutMs: 250 })
+    expect(second).not.toBe(first)
+    const scripts = document.head.querySelectorAll('script[src*="webapi.amap.com"]')
+    expect(scripts).toHaveLength(1)
+
+    window.AMap = { Map: vi.fn() }
+    scripts[0].onload()
+    await expect(second).resolves.toBe(window.AMap)
+  })
+
+  it('defaults timeoutMs to 15000ms when options are omitted', async () => {
+    vi.useFakeTimers()
+
+    const pending = loadAmapScript('test-key')
+    await vi.advanceTimersByTimeAsync(14999)
+    expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(1)
+
+    const rejection = expect(pending).rejects.toThrow('高德地图加载超时，请稍后重试')
+    await vi.advanceTimersByTimeAsync(1)
+    await rejection
+    expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(0)
+  })
+
+  it('clears the timeout timer when onload fires before deadline', async () => {
+    vi.useFakeTimers()
+
+    const pending = loadAmapScript('test-key', undefined, { timeoutMs: 500 })
+    const script = document.head.querySelector('script[src*="webapi.amap.com"]')
+    window.AMap = { Map: vi.fn() }
+    script.onload()
+    await expect(pending).resolves.toBe(window.AMap)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(document.head.querySelectorAll('script[src*="webapi.amap.com"]')).toHaveLength(1)
+  })
+
+  it('clears the timeout timer when onerror fires before deadline', async () => {
+    vi.useFakeTimers()
+
+    const first = loadAmapScript('test-key', undefined, { timeoutMs: 500 })
+    const firstScript = document.head.querySelector('script[src*="webapi.amap.com"]')
+    firstScript.onerror()
+    await expect(first).rejects.toThrow('高德地图脚本加载失败')
+
+    const second = loadAmapScript('test-key', undefined, { timeoutMs: 500 })
+    await vi.advanceTimersByTimeAsync(300)
+    const scripts = document.head.querySelectorAll('script[src*="webapi.amap.com"]')
+    expect(scripts).toHaveLength(2)
+
+    window.AMap = { Map: vi.fn() }
+    scripts[scripts.length - 1].onload()
     await expect(second).resolves.toBe(window.AMap)
   })
 })

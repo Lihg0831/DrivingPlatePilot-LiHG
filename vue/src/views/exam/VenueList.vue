@@ -1,215 +1,752 @@
 <template>
-  <el-card class="ydt-card" shadow="hover">
-    <template #header>
-      <div class="page-head">
-        <div>
-          <div class="page-title">考场与线路</div>
-        </div>
-        <el-button v-if="store.isAdmin" type="primary" @click="openVenue()">新增考场</el-button>
-      </div>
-    </template>
-    <div class="toolbar-row">
-      <el-input
-        v-model="query.keyword"
-        clearable
-        placeholder="搜索考场名称或地址"
-        class="search-input"
-        @clear="load"
-        @keyup.enter="load"
-      >
-        <template #append>
-          <el-button @click="load">查询</el-button>
-        </template>
-      </el-input>
-    </div>
-    <div v-if="pageError" class="local-error" data-testid="venues-error">
-      <span>{{ pageError }}</span>
-      <el-button data-testid="retry-venues" size="small" @click="load">重试</el-button>
-    </div>
-    <el-table :data="table.records" v-loading="loading" border stripe row-key="id" @expand-change="onExpand">
-      <el-table-column type="expand">
-        <template #default="{ row: venueRow }">
-          <div class="routes">
-            <div v-if="routesError[venueRow.id]" class="local-error" :data-testid="`routes-error-${venueRow.id}`">
-              <span>{{ routesError[venueRow.id] }}</span>
-              <el-button
-                :data-testid="`retry-routes-${venueRow.id}`"
-                size="small"
-                :loading="routesLoading[venueRow.id]"
-                :disabled="routesLoading[venueRow.id]"
-                @click="loadRoutes(venueRow.id)"
-              >重试</el-button>
-            </div>
-            <div v-if="routesLoading[venueRow.id]" class="route-loading" :data-testid="`routes-loading-${venueRow.id}`">线路加载中…</div>
-            <el-table :data="routesMap[venueRow.id] || []" size="small" border>
-              <el-table-column prop="routeName" label="线路" min-width="100" />
-              <el-table-column prop="routeDesc" label="说明" min-width="140" show-overflow-tooltip />
-              <el-table-column label="示意图" width="100">
-                <template #default="{ row: r }">
-                  <el-image v-if="r.mapImageUrl" :src="r.mapImageUrl" style="height: 56px; width: 88px" fit="cover" preview-teleported />
-                  <span v-else class="text-muted">—</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="路线地图" width="200">
-                <template #default="{ row: r }">
-                  <el-button link type="primary" :disabled="!hasRoutePath(r)" @click="openRouteMap(r)">
-                    高德路线
-                  </el-button>
-                </template>
-              </el-table-column>
-              <el-table-column v-if="store.isAdmin" label="操作" width="200">
-                <template #default="{ row: r }">
-                  <el-button link type="primary" @click="openRoute(venueRow, r)">编辑</el-button>
-                  <el-button
-                    link
-                    type="danger"
-                    :loading="routeDeleting[venueRow.id]?.[r.id]"
-                    :disabled="routeDeleting[venueRow.id]?.[r.id]"
-                    @click="delRoute(r.id, venueRow.id)"
-                  >删除</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-            <el-button v-if="store.isAdmin" class="mt" size="small" @click="openRoute(venueRow)">添加线路</el-button>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="考场名称" min-width="120" />
-      <el-table-column prop="address" label="地址" min-width="160" show-overflow-tooltip />
-      <el-table-column prop="phone" label="电话" width="120" />
-      <el-table-column prop="region" label="区县" width="100" />
-      <el-table-column label="坐标" width="120">
-        <template #default="{ row }">
-          <span v-if="row.longitude != null && row.latitude != null" class="coord">
-            {{ fmtCoord(row.longitude) }}, {{ fmtCoord(row.latitude) }}
-          </span>
-          <span v-else class="text-muted">未标注</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="地图" width="200" fixed="right">
-        <template #default="{ row }">
-          <el-button type="primary" link @click="openMap(row)">查看地图</el-button>
-          <el-button v-if="store.isAdmin" type="primary" link @click="openVenue(row)">编辑</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
-    />
-    <el-dialog v-model="vDlg" :title="venueEditId ? '编辑考场' : '新增考场'" width="560px" destroy-on-close @close="onVenueDlgClosed">
-      <el-form :model="vForm" label-width="96px">
-        <el-form-item label="名称"><el-input v-model="vForm.name" /></el-form-item>
-        <el-form-item label="地址">
-          <el-input v-model="vForm.address" type="textarea" :rows="2" @update:modelValue="onVenueAddressInput" />
-        </el-form-item>
-        <el-form-item label="坐标">
-          <div class="coord-row">
-            <el-input-number v-model="vForm.longitude" :precision="6" :step="0.000001" controls-position="right" placeholder="经度" />
-            <el-input-number v-model="vForm.latitude" :precision="6" :step="0.000001" controls-position="right" placeholder="纬度" />
-            <el-button :loading="geoLoading" @click="fillCoordsFromAddress">按地址解析</el-button>
-          </div>
-        </el-form-item>
-        <el-form-item label="电话"><el-input v-model="vForm.phone" /></el-form-item>
-        <el-form-item label="区县"><el-input v-model="vForm.region" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="vForm.remark" type="textarea" /></el-form-item>
-      </el-form>
-      <div v-if="geoError" class="local-error" data-testid="venue-geocode-error">{{ geoError }}</div>
-      <div v-if="venueFormError" class="local-error" data-testid="venue-form-error">{{ venueFormError }}</div>
-      <template #footer>
-        <el-button @click="vDlg = false">取消</el-button>
-        <el-button data-testid="save-venue" type="primary" :loading="venueSaving" :disabled="venueSaving" @click="saveVenue">保存</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="考场与线路"
+      description="浏览合作考场分布、实景路线示意图与高德驾车规划，支持展开查看各考场考试线路详情。"
+      :badge="store.isAdmin ? '平台管理' : '考场导览'"
+    >
+      <template #actions>
+        <Button
+          v-if="store.isAdmin"
+          type="button"
+          size="sm"
+          data-testid="venue-add-btn"
+          @click="openVenue()"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>新增考场</span>
+        </Button>
       </template>
-    </el-dialog>
-    <el-dialog v-model="rDlg" :title="rForm.id ? '编辑线路' : '添加线路'" width="560px" destroy-on-close @close="onRouteDlgClosed">
-      <el-form :model="rForm" label-width="108px">
-        <el-form-item label="线路名"><el-input v-model="rForm.routeName" /></el-form-item>
-        <el-form-item label="示意图URL">
-          <el-input v-model="rForm.mapImageUrl" placeholder="可选，静态示意图地址" />
-        </el-form-item>
-        <el-form-item label="路线坐标JSON">
-          <el-input
-            v-model="rForm.routePathJson"
-            type="textarea"
-            :rows="4"
-            placeholder="路径规划锚点 [[lng,lat],...]，至少 2 个点；途经点将作为驾车途经点参与规划"
+    </WsPageHeader>
+
+    <WsFilterBar>
+      <form class="flex flex-wrap items-center gap-2" @submit.prevent="handleSearch">
+        <div class="relative w-64 sm:w-80">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
           />
-        </el-form-item>
-        <el-form-item label="说明"><el-input v-model="rForm.routeDesc" type="textarea" /></el-form-item>
-        <el-form-item label="排序"><el-input-number v-model="rForm.sortOrder" /></el-form-item>
-      </el-form>
-      <div v-if="routeFormError" class="local-error" data-testid="route-form-error">{{ routeFormError }}</div>
-      <template #footer>
-        <el-button @click="rDlg = false">取消</el-button>
-        <el-button data-testid="save-route" type="primary" :loading="routeSaving" :disabled="routeSaving" @click="saveRoute">保存</el-button>
+          <Input
+            v-model="query.keyword"
+            data-testid="venue-search-input"
+            aria-label="搜索考场名称或地址"
+            placeholder="搜索考场名称或地址..."
+            class="h-8 pr-8 pl-8"
+          />
+          <button
+            v-if="query.keyword"
+            type="button"
+            data-testid="venue-search-clear"
+            aria-label="清空搜索条件"
+            class="absolute top-1/2 right-2 -translate-y-1/2 rounded-xs p-0.5 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+            @click="handleClearSearch"
+          >
+            <X class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <Button
+          type="submit"
+          size="sm"
+          data-testid="venue-search-submit"
+          :disabled="loading"
+        >
+          查询
+        </Button>
+      </form>
+
+      <template #actions>
+        <div class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <span>共 {{ table.total }} 个考场</span>
+          <Button
+            v-if="query.keyword"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="venue-filter-reset"
+            :disabled="loading"
+            @click="handleClearSearch"
+          >
+            重置
+          </Button>
+        </div>
       </template>
-    </el-dialog>
-    <el-dialog
-      v-model="mapDlg"
-      :title="mapTarget ? `地图 · ${mapTarget.name}` : '地图'"
-      width="min(920px, 96vw)"
-      destroy-on-close
-      class="map-dialog"
-      @close="cancelMap"
-      @closed="destroyMap"
+    </WsFilterBar>
+
+    <WsErrorBanner
+      v-if="pageError"
+      :message="pageError"
+      :loading="loading"
+      test-id="venues-error"
+      retry-test-id="retry-venues"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="venue-table"
+      aria-label="考场与线路列表"
+      min-width="880px"
+      :loading="loading && table.records.length === 0"
+      :empty="!loading && table.records.length === 0"
+      empty-title="暂无考场数据"
+      empty-description="可尝试调整或清空搜索关键字，管理员可点击右上角「新增考场」维护考场信息。"
     >
-      <div ref="mapContainerRef" class="amap-box" />
-      <div v-if="mapHint" class="map-hint">
-        <span>{{ mapHint }}</span>
-        <el-button v-if="mapError" data-testid="retry-venue-map" size="small" @click="retryMap">重试</el-button>
-      </div>
-    </el-dialog>
-    <el-dialog
-      v-model="routeMapDlg"
-      :title="routeMapRoute ? `路线 · ${routeMapRoute.routeName}` : '路线地图'"
-      width="min(920px, 96vw)"
-      destroy-on-close
-      @close="cancelRouteMap"
-      @closed="destroyRouteMap"
-    >
-      <div ref="routeMapContainerRef" class="amap-box" />
-      <div v-if="routeMapHint" class="map-hint">
-        <span>{{ routeMapHint }}</span>
-        <el-button v-if="routeMapError" data-testid="retry-route-map" size="small" @click="retryRouteMap">重试</el-button>
-      </div>
-    </el-dialog>
-  </el-card>
+      <template #header>
+        <TableRow>
+          <TableHead class="w-24">线路</TableHead>
+          <TableHead class="w-16">ID</TableHead>
+          <TableHead class="min-w-36">考场名称</TableHead>
+          <TableHead class="min-w-48">地址</TableHead>
+          <TableHead class="w-32">电话</TableHead>
+          <TableHead class="w-24">区县</TableHead>
+          <TableHead class="w-36">坐标</TableHead>
+          <TableHead class="w-40 text-right">操作</TableHead>
+        </TableRow>
+      </template>
+
+      <template v-for="row in table.records" :key="row.id">
+        <TableRow>
+          <TableCell>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 gap-1 px-2 text-xs"
+              :data-testid="`toggle-routes-${row.id}`"
+              :aria-expanded="isVenueExpanded(row.id)"
+              @click="toggleVenueRoutes(row)"
+            >
+              <ChevronDown v-if="isVenueExpanded(row.id)" class="size-3.5" aria-hidden="true" />
+              <ChevronRight v-else class="size-3.5" aria-hidden="true" />
+              <span>线路</span>
+            </Button>
+          </TableCell>
+          <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+            {{ row.id ?? '—' }}
+          </TableCell>
+          <TableCell class="font-medium text-foreground">
+            {{ row.name || '—' }}
+          </TableCell>
+          <TableCell class="max-w-64 truncate text-muted-foreground" :title="row.address || ''">
+            {{ row.address || '—' }}
+          </TableCell>
+          <TableCell class="text-xs text-muted-foreground tabular-nums">
+            {{ row.phone || '—' }}
+          </TableCell>
+          <TableCell class="text-muted-foreground">
+            {{ row.region || '—' }}
+          </TableCell>
+          <TableCell>
+            <span
+              v-if="row.longitude != null && row.latitude != null"
+              class="font-mono text-xs text-foreground tabular-nums"
+            >
+              {{ fmtCoord(row.longitude) }}, {{ fmtCoord(row.latitude) }}
+            </span>
+            <span v-else class="text-xs text-muted-foreground">未标注</span>
+          </TableCell>
+          <TableCell class="text-right">
+            <div class="inline-flex items-center justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                :data-testid="`open-venue-map-${row.id}`"
+                @click="openMap(row)"
+              >
+                <MapPin class="size-3.5" aria-hidden="true" />
+                <span>查看地图</span>
+              </Button>
+              <Button
+                v-if="store.isAdmin"
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                :data-testid="`edit-venue-${row.id}`"
+                @click="openVenue(row)"
+              >
+                编辑
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>
+
+        <TableRow
+          v-if="isVenueExpanded(row.id)"
+          :data-testid="`venue-routes-panel-${row.id}`"
+          class="bg-muted/25 hover:bg-muted/25"
+        >
+          <TableCell colspan="8" class="p-4">
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <Route class="size-4 text-primary" aria-hidden="true" />
+                  <span class="text-sm font-medium text-foreground">{{ row.name }} · 考试线路</span>
+                  <Badge variant="secondary" class="font-normal tabular-nums">
+                    {{ (routesMap[row.id] || []).length }} 条
+                  </Badge>
+                </div>
+
+                <Button
+                  v-if="store.isAdmin"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs"
+                  :data-testid="`add-route-${row.id}`"
+                  @click="openRoute(row)"
+                >
+                  <Plus class="size-3.5" aria-hidden="true" />
+                  <span>添加线路</span>
+                </Button>
+              </div>
+
+              <WsErrorBanner
+                v-if="routesError[row.id]"
+                :message="routesError[row.id]"
+                :loading="Boolean(routesLoading[row.id])"
+                :test-id="`routes-error-${row.id}`"
+                :retry-test-id="`retry-routes-${row.id}`"
+                @retry="loadRoutes(row.id)"
+              />
+
+              <div
+                v-if="routesLoading[row.id]"
+                :data-testid="`routes-loading-${row.id}`"
+                class="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground"
+              >
+                <Loader2 class="size-3.5 animate-spin text-primary" aria-hidden="true" />
+                <span>线路加载中…</span>
+              </div>
+
+              <div
+                v-if="(routesMap[row.id] || []).length > 0"
+                class="grid grid-cols-1 gap-3 lg:grid-cols-2"
+              >
+                <article
+                  v-for="r in routesMap[row.id]"
+                  :key="r.id"
+                  :data-testid="`route-card-${r.id}`"
+                  class="flex items-start gap-3 rounded-lg border border-border bg-card p-3 shadow-2xs"
+                >
+                  <div class="shrink-0">
+                    <el-image
+                      v-if="r.mapImageUrl"
+                      :src="r.mapImageUrl"
+                      :preview-src-list="[r.mapImageUrl]"
+                      fit="cover"
+                      preview-teleported
+                      class="h-14 w-22 overflow-hidden rounded-md border border-border"
+                    />
+                    <div
+                      v-else
+                      class="flex h-14 w-22 items-center justify-center rounded-md border border-dashed border-border bg-muted/40 text-[11px] text-muted-foreground"
+                    >
+                      无示意图
+                    </div>
+                  </div>
+
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="truncate text-sm font-medium text-foreground">
+                        {{ r.routeName || '未命名线路' }}
+                      </span>
+                      <Badge
+                        :variant="hasRoutePath(r) ? 'secondary' : 'outline'"
+                        class="text-[11px] font-normal"
+                      >
+                        {{ hasRoutePath(r) ? '可规划高德路线' : '未配置锚点' }}
+                      </Badge>
+                    </div>
+
+                    <p
+                      class="line-clamp-2 text-xs text-muted-foreground"
+                      :title="r.routeDesc || ''"
+                    >
+                      {{ r.routeDesc || '暂无线路说明' }}
+                    </p>
+
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="h-7 px-2.5 text-xs"
+                        :data-testid="`open-route-map-${r.id}`"
+                        :disabled="!hasRoutePath(r)"
+                        @click="openRouteMap(r)"
+                      >
+                        <Navigation class="size-3" aria-hidden="true" />
+                        <span>高德路线</span>
+                      </Button>
+
+                      <Button
+                        v-if="store.isAdmin"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-xs"
+                        :data-testid="`edit-route-${r.id}`"
+                        @click="openRoute(row, r)"
+                      >
+                        编辑
+                      </Button>
+
+                      <Button
+                        v-if="store.isAdmin"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        :data-testid="`delete-route-${r.id}`"
+                        :data-loading="String(Boolean(routeDeleting[row.id]?.[r.id]))"
+                        :disabled="Boolean(routeDeleting[row.id]?.[r.id])"
+                        @click="requestDeleteRoute(r, row.id)"
+                      >
+                        <Loader2
+                          v-if="routeDeleting[row.id]?.[r.id]"
+                          class="size-3 animate-spin"
+                          aria-hidden="true"
+                        />
+                        <span>删除</span>
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              <div
+                v-else-if="!routesLoading[row.id] && !routesError[row.id]"
+                class="rounded-lg border border-dashed border-border bg-card/60 px-4 py-5 text-center text-xs text-muted-foreground"
+              >
+                该考场暂无线路记录{{ store.isAdmin ? '，可点击右上角「添加线路」补充。' : '。' }}
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      </template>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog :open="vDlg" @update:open="handleVenueDlgOpenChange">
+      <DialogContent class="max-w-[92vw] sm:max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{{ venueEditId ? '编辑考场' : '新增考场' }}</DialogTitle>
+          <DialogDescription>
+            维护考场基础档案、地址与高德地图经纬度坐标，支持按地址一键地理编码。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="saveVenue">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="venue-name">名称 <span class="text-destructive">*</span></Label>
+              <Input
+                id="venue-name"
+                v-model="vForm.name"
+                data-testid="venue-field-name"
+                placeholder="请输入考场名称"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="venue-address">地址</Label>
+              <Textarea
+                id="venue-address"
+                v-model="vForm.address"
+                rows="2"
+                data-testid="venue-field-address"
+                placeholder="请输入考场详细地址，填写后可按地址解析坐标"
+                @update:model-value="onVenueAddressInput"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <Label>坐标（经度 / 纬度）</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs"
+                  data-testid="venue-geocode-btn"
+                  :disabled="geoLoading"
+                  @click="fillCoordsFromAddress"
+                >
+                  <Loader2 v-if="geoLoading" class="size-3 animate-spin" aria-hidden="true" />
+                  <Compass v-else class="size-3" aria-hidden="true" />
+                  <span>{{ geoLoading ? '解析中...' : '按地址解析' }}</span>
+                </Button>
+              </div>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Input
+                  type="number"
+                  step="0.000001"
+                  :model-value="vForm.longitude ?? ''"
+                  data-testid="venue-field-longitude"
+                  aria-label="经度"
+                  class="font-mono text-xs tabular-nums sm:text-sm"
+                  placeholder="经度，例如 114.305393"
+                  @update:model-value="vForm.longitude = parseOptionalNumber($event)"
+                />
+                <Input
+                  type="number"
+                  step="0.000001"
+                  :model-value="vForm.latitude ?? ''"
+                  data-testid="venue-field-latitude"
+                  aria-label="纬度"
+                  class="font-mono text-xs tabular-nums sm:text-sm"
+                  placeholder="纬度，例如 30.593099"
+                  @update:model-value="vForm.latitude = parseOptionalNumber($event)"
+                />
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="venue-phone">电话</Label>
+              <Input
+                id="venue-phone"
+                v-model="vForm.phone"
+                data-testid="venue-field-phone"
+                class="tabular-nums"
+                placeholder="考场联系电话"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="venue-region">区县</Label>
+              <Input
+                id="venue-region"
+                v-model="vForm.region"
+                data-testid="venue-field-region"
+                placeholder="例如：洪山区"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="venue-remark">备注</Label>
+              <Textarea
+                id="venue-remark"
+                v-model="vForm.remark"
+                rows="2"
+                data-testid="venue-field-remark"
+                placeholder="可选，填写考场开放时段或交通提示"
+              />
+            </div>
+          </div>
+
+          <Alert v-if="geoError" variant="destructive" data-testid="venue-geocode-error">
+            <AlertCircle class="size-4" aria-hidden="true" />
+            <AlertTitle>地址解析失败</AlertTitle>
+            <AlertDescription>{{ geoError }}</AlertDescription>
+          </Alert>
+
+          <Alert v-if="venueFormError" variant="destructive" data-testid="venue-form-error">
+            <AlertCircle class="size-4" aria-hidden="true" />
+            <AlertTitle>保存失败</AlertTitle>
+            <AlertDescription>{{ venueFormError }}</AlertDescription>
+          </Alert>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="close-venue-dialog"
+              @click="handleVenueDlgOpenChange(false)"
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              data-testid="save-venue"
+              :data-loading="String(venueSaving)"
+              :disabled="venueSaving"
+            >
+              <Loader2 v-if="venueSaving" class="size-4 animate-spin" aria-hidden="true" />
+              <span>保存</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="rDlg" @update:open="handleRouteDlgOpenChange">
+      <DialogContent class="max-w-[92vw] sm:max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{{ rForm.id ? '编辑线路' : '添加线路' }}</DialogTitle>
+          <DialogDescription>
+            配置考试线路名称、示意图地址及高德路径规划锚点坐标数组。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="saveRoute">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="route-name">线路名 <span class="text-destructive">*</span></Label>
+              <Input
+                id="route-name"
+                v-model="rForm.routeName"
+                data-testid="route-field-name"
+                placeholder="例如：科目三 1 号线"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="route-sort">排序</Label>
+              <Input
+                id="route-sort"
+                type="number"
+                :model-value="rForm.sortOrder"
+                data-testid="route-field-sortOrder"
+                class="tabular-nums"
+                @update:model-value="rForm.sortOrder = parseSortOrder($event)"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="route-map-image">示意图 URL</Label>
+              <Input
+                id="route-map-image"
+                v-model="rForm.mapImageUrl"
+                data-testid="route-field-mapImageUrl"
+                placeholder="可选，静态示意图地址"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="route-path-json">路线坐标 JSON</Label>
+              <Textarea
+                id="route-path-json"
+                v-model="rForm.routePathJson"
+                rows="4"
+                data-testid="route-field-routePathJson"
+                class="font-mono text-xs"
+                placeholder="路径规划锚点 [[lng,lat],...]，至少 2 个点；途经点将作为驾车途经点参与规划"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="route-desc">说明</Label>
+              <Textarea
+                id="route-desc"
+                v-model="rForm.routeDesc"
+                rows="2"
+                data-testid="route-field-routeDesc"
+                placeholder="可选，记录关键考点、掉头或加减档路段提示"
+              />
+            </div>
+          </div>
+
+          <Alert v-if="routeFormError" variant="destructive" data-testid="route-form-error">
+            <AlertCircle class="size-4" aria-hidden="true" />
+            <AlertTitle>校验或保存失败</AlertTitle>
+            <AlertDescription>{{ routeFormError }}</AlertDescription>
+          </Alert>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="close-route-dialog"
+              @click="handleRouteDlgOpenChange(false)"
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              data-testid="save-route"
+              :data-loading="String(routeSaving)"
+              :disabled="routeSaving"
+            >
+              <Loader2 v-if="routeSaving" class="size-4 animate-spin" aria-hidden="true" />
+              <span>保存</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="mapDlg" @update:open="handleMapDlgOpenChange">
+      <DialogContent class="max-w-[92vw] sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{{ mapTarget ? `地图 · ${mapTarget.name}` : '地图' }}</DialogTitle>
+          <DialogDescription>
+            {{ mapTarget?.address || '查看考场在地图上的位置标注与周边路网。' }}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3">
+          <div
+            ref="mapContainerRef"
+            class="h-[360px] w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-[440px]"
+          />
+
+          <WsErrorBanner
+            v-if="mapError && mapHint"
+            :message="mapHint"
+            test-id="venue-map-error"
+            retry-test-id="retry-venue-map"
+            @retry="retryMap"
+          />
+
+          <div
+            v-else-if="mapHint"
+            class="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+          >
+            <Loader2 class="size-3.5 animate-spin text-primary" aria-hidden="true" />
+            <span>{{ mapHint }}</span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="close-venue-map-dialog"
+            @click="handleMapDlgOpenChange(false)"
+          >
+            关闭
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="routeMapDlg" @update:open="handleRouteMapDlgOpenChange">
+      <DialogContent class="max-w-[92vw] sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{{ routeMapRoute ? `路线 · ${routeMapRoute.routeName}` : '路线地图' }}</DialogTitle>
+          <DialogDescription>
+            {{ routeMapRoute?.routeDesc || '基于高德路径规划渲染考试起终点与行驶轨迹。' }}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3">
+          <div
+            ref="routeMapContainerRef"
+            class="h-[360px] w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-[440px]"
+          />
+
+          <WsErrorBanner
+            v-if="routeMapError && routeMapHint"
+            :message="routeMapHint"
+            test-id="route-map-error"
+            retry-test-id="retry-route-map"
+            @retry="retryRouteMap"
+          />
+
+          <div
+            v-else-if="routeMapHint"
+            class="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+          >
+            <Route class="size-3.5 text-primary" aria-hidden="true" />
+            <span>{{ routeMapHint }}</span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="close-route-map-dialog"
+            @click="handleRouteMapDlgOpenChange(false)"
+          >
+            关闭
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <WsConfirmDialog
+      v-model:open="deleteConfirmOpen"
+      title="确认删除线路"
+      :description="deleteConfirmDescription"
+      confirm-text="确认删除"
+      variant="destructive"
+      @confirm="confirmDeleteRoute"
+    />
+  </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Loader2,
+  MapPin,
+  Navigation,
+  Plus,
+  Route,
+  Search,
+  X,
+} from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
-  venuesPage,
-  venueRoutes,
-  venueCreate,
-  venueUpdate,
   routeCreate,
-  routeUpdate,
   routeDelete,
   routePlannedPath,
+  routeUpdate,
+  venueCreate,
   venueGeocode,
+  venueRoutes,
+  venuesPage,
+  venueUpdate,
 } from '@/api/biz'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  WsConfirmDialog,
+  WsDataTable,
+  WsErrorBanner,
+  WsFilterBar,
+  WsPageHeader,
+  WsPagination,
+} from '@/components/workspace'
 import { useUserStore } from '@/stores/user'
 import { loadAmapScript } from '@/utils/amapLoader'
 
+defineOptions({ name: 'WsVenueList' })
+
 const store = useUserStore()
 const loading = ref(false)
+const refreshing = ref(false)
 const geoLoading = ref(false)
 const geoError = ref('')
 const pageError = ref('')
 const query = reactive({ current: 1, size: 10, keyword: '' })
 const table = reactive({ records: [], total: 0 })
+const expandedVenueIds = ref(new Set())
 const routesMap = reactive({})
 const routesError = reactive({})
 const routesLoading = reactive({})
 const routeDeleting = reactive({})
+
 const vDlg = ref(false)
 const venueEditId = ref(null)
 const venueFormError = ref('')
@@ -223,6 +760,7 @@ const vForm = reactive({
   longitude: undefined,
   latitude: undefined,
 })
+
 const rDlg = ref(false)
 const routeFormError = ref('')
 const routeSaving = ref(false)
@@ -234,6 +772,15 @@ const rForm = reactive({
   routePathJson: '',
   routeDesc: '',
   sortOrder: 0,
+})
+
+const deleteConfirmOpen = ref(false)
+const pendingDeleteTarget = ref(null)
+const deleteConfirmDescription = computed(() => {
+  const name = pendingDeleteTarget.value?.routeName
+  return name
+    ? `确认删除线路「${name}」吗？删除后线路及其路径规划锚点将无法恢复。`
+    : '删除后该考试线路及其路径规划锚点将无法恢复，是否继续？'
 })
 
 const routeMapDlg = ref(false)
@@ -254,6 +801,7 @@ let mapInstance = null
 let mapMarker = null
 
 let disposed = false
+let hasLoadedOnce = false
 let mapFlowId = 0
 let routeMapFlowId = 0
 let venueRequestId = 0
@@ -290,21 +838,73 @@ function fmtCoord(v) {
   return Number(v).toFixed(4)
 }
 
-async function load() {
+function parseOptionalNumber(raw) {
+  if (raw === '' || raw === null || raw === undefined) return undefined
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : undefined
+}
+
+function parseSortOrder(raw) {
+  if (raw === '' || raw === null || raw === undefined) return 0
+  const num = Number(raw)
+  return Number.isFinite(num) ? Math.trunc(num) : 0
+}
+
+function isVenueExpanded(venueId) {
+  return expandedVenueIds.value.has(venueId)
+}
+
+function setVenueExpanded(venueId, expanded) {
+  const next = new Set(expandedVenueIds.value)
+  if (expanded) {
+    next.add(venueId)
+  } else {
+    next.delete(venueId)
+  }
+  expandedVenueIds.value = next
+}
+
+async function load({ background = false } = {}) {
   const requestId = ++venueRequestId
-  loading.value = true
-  pageError.value = ''
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    pageError.value = ''
+  }
   try {
-    const res = await venuesPage(query)
+    const res = await venuesPage({
+      current: query.current,
+      size: query.size,
+      keyword: query.keyword,
+    })
     if (!isRequestActive(requestId, venueRequestId)) return
-    table.records = res.records
-    table.total = res.total
+    table.records = Array.isArray(res?.records) ? res.records : []
+    table.total = Number(res?.total || 0)
+    hasLoadedOnce = true
+    pageError.value = ''
   } catch (error) {
     if (!isRequestActive(requestId, venueRequestId)) return
-    pageError.value = messageFromError(error, '考场数据加载失败，请稍后重试')
+    if (!background) {
+      pageError.value = messageFromError(error, '考场数据加载失败，请稍后重试')
+    }
   } finally {
-    if (isRequestActive(requestId, venueRequestId)) loading.value = false
+    if (isRequestActive(requestId, venueRequestId)) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
+}
+
+function handleSearch() {
+  query.current = 1
+  return load()
+}
+
+function handleClearSearch() {
+  query.keyword = ''
+  query.current = 1
+  return load()
 }
 
 async function loadRoutes(venueId) {
@@ -316,7 +916,7 @@ async function loadRoutes(venueId) {
   try {
     const routes = await venueRoutes(venueId)
     if (!isRequestActive(requestId, routeRequestIds[venueId])) return
-    routesMap[venueId] = routes
+    routesMap[venueId] = Array.isArray(routes) ? routes : []
   } catch (error) {
     if (!isRequestActive(requestId, routeRequestIds[venueId])) return
     routesError[venueId] = messageFromError(error, '线路数据加载失败，请稍后重试')
@@ -325,8 +925,21 @@ async function loadRoutes(venueId) {
   }
 }
 
+async function toggleVenueRoutes(row) {
+  if (!row || row.id == null) return
+  if (isVenueExpanded(row.id)) {
+    setVenueExpanded(row.id, false)
+    return
+  }
+  setVenueExpanded(row.id, true)
+  await loadRoutes(row.id)
+}
+
 async function onExpand(row, expandedRows) {
-  if (expandedRows.some((r) => r.id === row.id)) {
+  if (!row || row.id == null) return
+  const expanded = Array.isArray(expandedRows) && expandedRows.some((r) => r.id === row.id)
+  setVenueExpanded(row.id, expanded)
+  if (expanded) {
     await loadRoutes(row.id)
   }
 }
@@ -338,6 +951,13 @@ function onVenueDlgClosed() {
   venueEditId.value = null
   venueFormError.value = ''
   geoError.value = ''
+}
+
+function handleVenueDlgOpenChange(nextOpen) {
+  vDlg.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    onVenueDlgClosed()
+  }
 }
 
 function openVenue(row) {
@@ -401,7 +1021,9 @@ async function fillCoordsFromAddress() {
     if (!isRequestActive(requestId, geocodeRequestId) || contextId !== venueFormContextId || vForm.address.trim() !== address) return
     geoError.value = messageFromError(error, '地址解析失败，请稍后重试')
   } finally {
-    if (isRequestActive(requestId, geocodeRequestId) && contextId === venueFormContextId && vForm.address.trim() === address) geoLoading.value = false
+    if (isRequestActive(requestId, geocodeRequestId) && contextId === venueFormContextId && vForm.address.trim() === address) {
+      geoLoading.value = false
+    }
   }
 }
 
@@ -426,8 +1048,10 @@ async function saveVenue() {
     if (!isRequestActive(requestId, venueSaveRequestId) || contextId !== venueFormContextId) return
     venueFormError.value = messageFromError(error, '考场保存失败，请检查后重试')
   } finally {
-    if (isRequestActive(requestId, venueSaveRequestId) && contextId === venueFormContextId) venueSaving.value = false
-}
+    if (isRequestActive(requestId, venueSaveRequestId) && contextId === venueFormContextId) {
+      venueSaving.value = false
+    }
+  }
 }
 
 function openRoute(venue, existing = null) {
@@ -463,19 +1087,31 @@ function onRouteDlgClosed() {
   routeSaving.value = false
 }
 
+function handleRouteDlgOpenChange(nextOpen) {
+  rDlg.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    onRouteDlgClosed()
+  }
+}
+
 function parseRoutePathJson(routePathJson) {
   if (typeof routePathJson !== 'string' || !routePathJson.trim()) return null
   try {
     const points = JSON.parse(routePathJson)
     if (!Array.isArray(points) || points.length < 2) return null
-    if (!points.every((point) => (
-      Array.isArray(point)
-      && point.length >= 2
-      && typeof point[0] === 'number'
-      && typeof point[1] === 'number'
-      && Number.isFinite(point[0])
-      && Number.isFinite(point[1])
-    ))) return null
+    if (
+      !points.every(
+        (point) =>
+          Array.isArray(point)
+          && point.length >= 2
+          && typeof point[0] === 'number'
+          && typeof point[1] === 'number'
+          && Number.isFinite(point[0])
+          && Number.isFinite(point[1]),
+      )
+    ) {
+      return null
+    }
     return points
   } catch {
     return null
@@ -512,112 +1148,24 @@ async function saveRoute() {
     if (!isRequestActive(requestId, routeSaveRequestId) || contextId !== routeFormContextId) return
     routeFormError.value = messageFromError(error, '线路保存失败，请检查后重试')
   } finally {
-    if (isRequestActive(requestId, routeSaveRequestId) && contextId === routeFormContextId) routeSaving.value = false
-  }
-}
-
-function clearRouteMapObjects() {
-  disposeMapObjects(routeMapInstance, routePolyline, routeMarkers)
-  routeMarkers.length = 0
-  routePolyline = null
-  routeMapInstance = null
-}
-
-function cancelRouteMap() {
-  routeMapFlowId += 1
-}
-
-function destroyRouteMap() {
-  cancelRouteMap()
-  clearRouteMapObjects()
-  routeMapHint.value = ''
-  routeMapError.value = false
-}
-
-function isRouteMapActive(flowId) {
-  return !disposed && routeMapDlg.value && flowId === routeMapFlowId
-}
-
-async function openRouteMap(route) {
-  const flowId = ++routeMapFlowId
-  routeMapRoute.value = route
-  routeMapDlg.value = true
-  routeMapError.value = false
-  routeMapHint.value = '正在请求高德路径规划…'
-  clearRouteMapObjects()
-  try {
-    await nextTick()
-    if (!isRouteMapActive(flowId)) return
-    const plan = await routePlannedPath(route.id)
-    if (!isRouteMapActive(flowId)) return
-    const normalized = (plan.path || [])
-      .map((p) => [Number(p[0]), Number(p[1])])
-      .filter((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))
-    if (normalized.length < 2) {
-      throw new Error('未获得有效路线，请检查锚点或稍后再试')
-    }
-    const amapKey = import.meta.env.VITE_AMAP_KEY
-    const amapSec = import.meta.env.VITE_AMAP_SECURITY_JS_CODE
-    const loadedAmap = await loadAmapScript(amapKey, amapSec)
-    if (!isRouteMapActive(flowId)) return
-    const AMap = loadedAmap || window.AMap
-    if (!AMap) throw new Error('高德地图 API 未就绪，请重试')
-
-    const center = normalized[Math.floor(normalized.length / 2)]
-    let createdMap = null
-    let createdPolyline = null
-    const createdMarkers = []
-    try {
-      createdMap = new AMap.Map(routeMapContainerRef.value, { zoom: 16, center, viewMode: '2D' })
-      if (!createdMap) throw new Error('高德地图实例初始化失败，请重试')
-      createdPolyline = new AMap.Polyline({
-        path: normalized,
-        strokeColor: '#1450aa',
-        strokeWeight: 6,
-        strokeOpacity: 0.92,
-        lineJoin: 'round',
-        lineCap: 'round',
-        map: createdMap,
-      })
-      const startMarker = new AMap.Marker({ position: normalized[0], title: '起点', map: createdMap })
-      createdMarkers.push(startMarker)
-      const endMarker = new AMap.Marker({ position: normalized[normalized.length - 1], title: '终点', map: createdMap })
-      createdMarkers.push(endMarker)
-      createdMap.setFitView([createdPolyline], false, [56, 56, 56, 56])
-    } catch (error) {
-      disposeMapObjects(createdMap, createdPolyline, createdMarkers)
-      throw error
-    }
-    if (!isRouteMapActive(flowId)) {
-      disposeMapObjects(createdMap, createdPolyline, createdMarkers)
-      return
-    }
-    routeMapInstance = createdMap
-    routePolyline = createdPolyline
-    routeMarkers.push(...createdMarkers)
-    const modeLabel = {
-      DRIVING: '驾车规划',
-      WALKING_SEGMENT: '步行分段',
-      ANCHOR_STRAIGHT: '锚点直连',
-    }
-    const bits = [modeLabel[plan.planMode] || plan.planMode]
-    if (plan.distanceMeters != null && plan.distanceMeters > 0) {
-      bits.push(plan.distanceMeters >= 1000 ? `约 ${(plan.distanceMeters / 1000).toFixed(1)} km` : `约 ${plan.distanceMeters} m`)
-    }
-    if (plan.durationSeconds != null && plan.durationSeconds > 0) {
-      bits.push(`约 ${Math.round(plan.durationSeconds / 60)} 分钟`)
-    }
-    routeMapHint.value = bits.filter(Boolean).join(' · ')
-  } catch (error) {
-    if (isRouteMapActive(flowId)) {
-      routeMapError.value = true
-      routeMapHint.value = messageFromError(error, '路线地图加载失败，请重试')
+    if (isRequestActive(requestId, routeSaveRequestId) && contextId === routeFormContextId) {
+      routeSaving.value = false
     }
   }
 }
 
-function retryRouteMap() {
-  if (routeMapRoute.value) void openRouteMap(routeMapRoute.value)
+function requestDeleteRoute(route, venueId) {
+  pendingDeleteTarget.value = { id: route.id, venueId, routeName: route.routeName }
+  deleteConfirmOpen.value = true
+}
+
+function confirmDeleteRoute() {
+  const target = pendingDeleteTarget.value
+  deleteConfirmOpen.value = false
+  pendingDeleteTarget.value = null
+  if (target) {
+    void delRoute(target.id, target.venueId)
+  }
 }
 
 async function delRoute(id, venueId) {
@@ -648,6 +1196,125 @@ async function delRoute(id, venueId) {
   }
 }
 
+function clearRouteMapObjects() {
+  disposeMapObjects(routeMapInstance, routePolyline, routeMarkers)
+  routeMarkers.length = 0
+  routePolyline = null
+  routeMapInstance = null
+}
+
+function cancelRouteMap() {
+  routeMapFlowId += 1
+}
+
+function destroyRouteMap() {
+  cancelRouteMap()
+  clearRouteMapObjects()
+  routeMapHint.value = ''
+  routeMapError.value = false
+}
+
+function handleRouteMapDlgOpenChange(nextOpen) {
+  routeMapDlg.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    destroyRouteMap()
+  }
+}
+
+function isRouteMapActive(flowId) {
+  return !disposed && routeMapDlg.value && flowId === routeMapFlowId
+}
+
+async function openRouteMap(route) {
+  const flowId = ++routeMapFlowId
+  routeMapRoute.value = route
+  routeMapDlg.value = true
+  routeMapError.value = false
+  routeMapHint.value = '正在请求高德路径规划…'
+  clearRouteMapObjects()
+  try {
+    await nextTick()
+    if (!isRouteMapActive(flowId)) return
+    const plan = await routePlannedPath(route.id)
+    if (!isRouteMapActive(flowId)) return
+    const normalized = (plan.path || [])
+      .map((p) => [Number(p[0]), Number(p[1])])
+      .filter((x) => Number.isFinite(x[0]) && Number.isFinite(x[1]))
+    if (normalized.length < 2) {
+      throw new Error('未获得有效路线，请检查锚点或稍后再试')
+    }
+    const amapKey = import.meta.env.VITE_AMAP_KEY
+    const amapSec = import.meta.env.VITE_AMAP_SECURITY_JS_CODE
+    const loadedAmap = await loadAmapScript(amapKey, amapSec)
+    if (!isRouteMapActive(flowId)) return
+    const AMap = loadedAmap || window.AMap
+    if (!AMap) throw new Error('高德地图 API 未就绪，请重试')
+    if (!routeMapContainerRef.value) {
+      await nextTick()
+      if (!isRouteMapActive(flowId)) return
+    }
+
+    const center = normalized[Math.floor(normalized.length / 2)]
+    let createdMap = null
+    let createdPolyline = null
+    const createdMarkers = []
+    try {
+      createdMap = new AMap.Map(routeMapContainerRef.value, { zoom: 16, center, viewMode: '2D' })
+      if (!createdMap) throw new Error('高德地图实例初始化失败，请重试')
+      createdPolyline = new AMap.Polyline({
+        path: normalized,
+        strokeColor: '#2563eb',
+        strokeWeight: 6,
+        strokeOpacity: 0.92,
+        lineJoin: 'round',
+        lineCap: 'round',
+        map: createdMap,
+      })
+      const startMarker = new AMap.Marker({ position: normalized[0], title: '起点', map: createdMap })
+      createdMarkers.push(startMarker)
+      const endMarker = new AMap.Marker({ position: normalized[normalized.length - 1], title: '终点', map: createdMap })
+      createdMarkers.push(endMarker)
+      createdMap.setFitView([createdPolyline], false, [56, 56, 56, 56])
+    } catch (error) {
+      disposeMapObjects(createdMap, createdPolyline, createdMarkers)
+      throw error
+    }
+    if (!isRouteMapActive(flowId)) {
+      disposeMapObjects(createdMap, createdPolyline, createdMarkers)
+      return
+    }
+    routeMapInstance = createdMap
+    routePolyline = createdPolyline
+    routeMarkers.push(...createdMarkers)
+    const modeLabel = {
+      DRIVING: '驾车规划',
+      WALKING_SEGMENT: '步行分段',
+      ANCHOR_STRAIGHT: '锚点直连',
+    }
+    const bits = [modeLabel[plan.planMode] || plan.planMode]
+    if (plan.distanceMeters != null && plan.distanceMeters > 0) {
+      bits.push(
+        plan.distanceMeters >= 1000
+          ? `约 ${(plan.distanceMeters / 1000).toFixed(1)} km`
+          : `约 ${plan.distanceMeters} m`,
+      )
+    }
+    if (plan.durationSeconds != null && plan.durationSeconds > 0) {
+      bits.push(`约 ${Math.round(plan.durationSeconds / 60)} 分钟`)
+    }
+    routeMapHint.value = bits.filter(Boolean).join(' · ')
+  } catch (error) {
+    if (isRouteMapActive(flowId)) {
+      routeMapError.value = true
+      routeMapHint.value = messageFromError(error, '路线地图加载失败，请重试')
+    }
+  }
+}
+
+function retryRouteMap() {
+  if (routeMapRoute.value) void openRouteMap(routeMapRoute.value)
+}
+
 function clearMapObjects() {
   disposeMapObjects(mapInstance, null, mapMarker ? [mapMarker] : [])
   mapInstance = null
@@ -663,6 +1330,13 @@ function destroyMap() {
   clearMapObjects()
   mapHint.value = ''
   mapError.value = false
+}
+
+function handleMapDlgOpenChange(nextOpen) {
+  mapDlg.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    destroyMap()
+  }
 }
 
 function isMapActive(flowId) {
@@ -704,6 +1378,10 @@ async function openMap(row) {
     if (!isMapActive(flowId)) return
     const AMap = loadedAmap || window.AMap
     if (!AMap) throw new Error('高德地图 API 未就绪，请重试')
+    if (!mapContainerRef.value) {
+      await nextTick()
+      if (!isMapActive(flowId)) return
+    }
     let createdMap = null
     let createdMarker = null
     try {
@@ -733,7 +1411,17 @@ function retryMap() {
   if (mapTarget.value) void openMap(mapTarget.value)
 }
 
-onMounted(() => { void load() })
+onMounted(() => {
+  disposed = false
+  void load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !pageError.value) {
+    void load({ background: true })
+  }
+})
+
 onBeforeUnmount(() => {
   disposed = true
   mapFlowId += 1
@@ -742,78 +1430,60 @@ onBeforeUnmount(() => {
   clearMapObjects()
   clearRouteMapObjects()
 })
-</script>
 
-<style scoped>
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-.page-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ydt-text);
-}
-.page-desc {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--ydt-text-secondary);
-  line-height: 1.5;
-  max-width: 520px;
-}
-.toolbar-row {
-  margin-bottom: 16px;
-}
-.search-input {
-  max-width: 360px;
-}
-.routes {
-  padding: 12px 24px;
-  background: var(--ydt-surface-muted);
-  border-radius: 8px;
-}
-.mt {
-  margin-top: 8px;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-.coord {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.text-muted {
-  color: var(--ydt-text-muted);
-  font-size: 13px;
-}
-.local-error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-  color: var(--ydt-danger, #c45656);
-  font-size: 13px;
-}
-.coord-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.amap-box {
-  width: 100%;
-  height: 420px;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--ydt-border);
-}
-.map-hint {
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--ydt-text-secondary);
-}
-</style>
+defineExpose({
+  load,
+  handleSearch,
+  handleClearSearch,
+  loadRoutes,
+  toggleVenueRoutes,
+  setVenueExpanded,
+  isVenueExpanded,
+  onExpand,
+  openVenue,
+  onVenueDlgClosed,
+  fillCoordsFromAddress,
+  saveVenue,
+  openRoute,
+  onRouteDlgClosed,
+  hasRoutePath,
+  saveRoute,
+  delRoute,
+  openMap,
+  retryMap,
+  cancelMap,
+  destroyMap,
+  openRouteMap,
+  retryRouteMap,
+  cancelRouteMap,
+  destroyRouteMap,
+  table,
+  query,
+  loading,
+  pageError,
+  expandedVenueIds,
+  routesMap,
+  routesLoading,
+  routesError,
+  routeDeleting,
+  vDlg,
+  vForm,
+  venueEditId,
+  venueSaving,
+  venueFormError,
+  geoLoading,
+  geoError,
+  rDlg,
+  rForm,
+  routeSaving,
+  routeFormError,
+  mapDlg,
+  mapTarget,
+  mapHint,
+  mapError,
+  routeMapDlg,
+  routeMapRoute,
+  routeMapHint,
+  routeMapError,
+})
+</script>
