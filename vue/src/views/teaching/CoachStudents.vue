@@ -1,111 +1,453 @@
 <template>
-  <el-card>
-    <template #header>
-      <div class="toolbar">
-        <span>我的学员</span>
-        <div class="toolbar-actions">
-          <RoleAgentShortcut
-            v-if="store.isCoach"
-            :suggestion="{ analysisType: 'STUDENT_RISK_REVIEW', periodDays: 365, label: '智能分析' }"
-          />
-          <el-button type="primary" link :loading="loading" @click="load">刷新</el-button>
-        </div>
-      </div>
-    </template>
-    <el-alert v-if="error" type="error" :title="error" show-icon class="load-error">
-      <template #default>
-        <el-button data-testid="coach-students-retry" type="primary" size="small" :loading="loading" @click="load">重试</el-button>
-      </template>
-    </el-alert>
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column type="index" label="#" width="50" />
-      <el-table-column prop="nickname" label="学员姓名" min-width="100" />
-      <el-table-column prop="phone" label="手机" width="120" />
-      <el-table-column prop="email" label="邮箱" min-width="140" show-overflow-tooltip />
-      <el-table-column label="学车阶段" width="100">
-        <template #default="{ row }">{{ stageLabel(row.learningStage) }}</template>
-      </el-table-column>
-      <el-table-column label="预约(待练/签到/完成)" width="160">
-        <template #default="{ row }">
-          {{ row.appointmentBooked }} / {{ row.appointmentCheckedIn }} / {{ row.appointmentCompleted }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="trainingCount" label="培训次数" width="90" />
-      <el-table-column label="操作" width="100" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-empty v-if="!loading && list.length === 0" description="暂无绑定学员" />
+  <div class="space-y-6">
+    <WsPageHeader
+      title="我的学员"
+      description="查看名下绑定学员的学车阶段、近期练车预约与培训学时进展。"
+      badge="教练带教"
+    >
+      <template #actions>
+        <RoleAgentShortcut
+          v-if="store.isCoach"
+          :suggestion="{ analysisType: 'STUDENT_RISK_REVIEW', periodDays: 365, label: '智能分析' }"
+        />
 
-    <el-dialog v-model="detailDlg" :title="detailTitle" width="640px" destroy-on-close>
-      <template v-if="current">
-        <el-descriptions :column="2" border size="small" class="mb">
-          <el-descriptions-item label="手机">{{ current.phone || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="邮箱">{{ current.email || '—' }}</el-descriptions-item>
-        </el-descriptions>
-        <h4>近期预约</h4>
-        <el-table :data="current.recentAppointments || []" size="small" border empty-text="暂无预约">
-          <el-table-column label="科目" width="90">
-            <template #default="{ row }">{{ formatSubject(row.subjectType) }}</template>
-          </el-table-column>
-          <el-table-column prop="appointmentTime" label="时间" min-width="150" />
-          <el-table-column label="状态" width="90">
-            <template #default="{ row }">{{ formatStatus(row.status) }}</template>
-          </el-table-column>
-        </el-table>
-        <h4 class="mt">近期培训</h4>
-        <el-table :data="current.recentTrainings || []" size="small" border empty-text="暂无培训">
-          <el-table-column label="科目" width="90">
-            <template #default="{ row }">{{ formatSubject(row.subjectType) }}</template>
-          </el-table-column>
-          <el-table-column prop="trainingDate" label="日期" width="110" />
-          <el-table-column prop="durationHours" label="学时" width="70" />
-          <el-table-column prop="score" label="评分" width="70" />
-        </el-table>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="coach-students-refresh"
+          :data-loading="String(loading)"
+          @click="load()"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="{ 'animate-spin': loading || refreshing }"
+            aria-hidden="true"
+          />
+          <span>刷新</span>
+        </Button>
       </template>
-    </el-dialog>
-  </el-card>
+    </WsPageHeader>
+
+    <section
+      aria-label="名下学员分布概览"
+      class="grid grid-cols-1 gap-4 sm:grid-cols-3"
+    >
+      <WsStatCard
+        label="名下学员总数"
+        :value="list.length"
+        :hint="hasActiveFilter ? `当前筛选命中 ${filteredList.length} 人` : '名下在册绑定学员'"
+        tone="primary"
+        :loading="loading && list.length === 0"
+      >
+        <template #icon>
+          <Users class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+
+      <WsStatCard
+        label="科一·科四理论备考"
+        :value="theoryStageCount"
+        hint="处于科目一或科目四阶段"
+        tone="warning"
+        :loading="loading && list.length === 0"
+      >
+        <template #icon>
+          <BookOpenCheck class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+
+      <WsStatCard
+        label="科二·科三实操训练"
+        :value="practiceStageCount"
+        :hint="`已结业 ${graduatedStageCount} 人`"
+        tone="success"
+        :loading="loading && list.length === 0"
+      >
+        <template #icon>
+          <CarFront class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+    </section>
+
+    <WsFilterBar>
+      <div role="group" aria-label="按学车阶段筛选" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="item in STAGE_FILTERS"
+          :key="item.testId"
+          type="button"
+          size="sm"
+          :variant="selectedStage === item.value ? 'default' : 'outline'"
+          :aria-pressed="selectedStage === item.value"
+          :data-testid="item.testId"
+          @click="selectStage(item.value)"
+        >
+          {{ item.label }}
+        </Button>
+      </div>
+
+      <template #actions>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              v-model="keyword"
+              data-testid="coach-students-search"
+              aria-label="按姓名、账号或手机搜索"
+              placeholder="搜索姓名 / 账号 / 手机..."
+              class="h-8 w-44 pl-8 sm:w-56"
+            />
+          </div>
+          <Button
+            v-if="hasActiveFilter"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="coach-students-reset"
+            @click="resetFilters"
+          >
+            重置
+          </Button>
+        </div>
+      </template>
+    </WsFilterBar>
+
+    <WsErrorBanner
+      v-if="error"
+      :message="error"
+      :loading="loading"
+      test-id="coach-students-error"
+      retry-test-id="coach-students-retry"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="coach-students-table"
+      aria-label="我的学员列表"
+      min-width="860px"
+      :loading="loading"
+      :empty="!loading && filteredList.length === 0"
+      :empty-title="hasActiveFilter && list.length > 0 ? '暂无匹配学员' : '暂无绑定学员'"
+      :empty-description="hasActiveFilter && list.length > 0 ? '可清空搜索关键字或切换学车阶段筛选条件。' : '当前名下暂无绑定学员，请联系驾校分配后再刷新查看。'"
+    >
+      <template #header>
+        <TableRow>
+          <TableHead class="w-14">#</TableHead>
+          <TableHead class="min-w-32">学员姓名</TableHead>
+          <TableHead class="min-w-44">联系方式</TableHead>
+          <TableHead class="w-28">学车阶段</TableHead>
+          <TableHead class="min-w-56">预约与培训次数</TableHead>
+          <TableHead class="w-24 text-right">操作</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="(row, index) in filteredList" :key="row.studentId ?? row.nickname ?? index">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ index + 1 }}
+        </TableCell>
+        <TableCell>
+          <div class="flex flex-col">
+            <span class="font-medium text-foreground">{{ row.nickname || '—' }}</span>
+            <span v-if="row.username && row.username !== row.nickname" class="font-mono text-xs text-muted-foreground">
+              {{ row.username }}
+            </span>
+          </div>
+        </TableCell>
+        <TableCell>
+          <div class="flex flex-col text-xs leading-5">
+            <span class="text-foreground tabular-nums">{{ row.phone || '—' }}</span>
+            <span v-if="row.email" class="max-w-48 truncate text-muted-foreground" :title="row.email">
+              {{ row.email }}
+            </span>
+          </div>
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.learningStage || 1" kind="stage" />
+        </TableCell>
+        <TableCell>
+          <div class="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <Badge variant="outline" class="text-xs font-normal">
+              待练 {{ row.appointmentBooked ?? 0 }}
+            </Badge>
+            <Badge variant="outline" class="text-xs font-normal">
+              签到 {{ row.appointmentCheckedIn ?? 0 }}
+            </Badge>
+            <Badge variant="outline" class="text-xs font-normal">
+              完成 {{ row.appointmentCompleted ?? 0 }}
+            </Badge>
+            <Badge variant="secondary" class="text-xs font-medium">
+              培训 {{ row.trainingCount ?? 0 }} 次
+            </Badge>
+          </div>
+        </TableCell>
+        <TableCell class="text-right">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+            :data-testid="`student-detail-${row.studentId ?? index}`"
+            @click="openDetail(row)"
+          >
+            详情
+          </Button>
+        </TableCell>
+      </TableRow>
+    </WsDataTable>
+
+    <Sheet v-model:open="detailDlg">
+      <SheetContent side="right" class="w-full overflow-y-auto px-6 py-6 sm:max-w-xl">
+        <SheetHeader class="px-0 pt-0">
+          <div class="flex flex-wrap items-center gap-2 pr-6">
+            <SheetTitle>{{ detailTitle }}</SheetTitle>
+            <WsStatusBadge v-if="current" :value="current.learningStage || 1" kind="stage" />
+          </div>
+          <SheetDescription>
+            学员基础资料、练车预约状态及近期培训签到详情。
+          </SheetDescription>
+        </SheetHeader>
+
+        <div v-if="current" class="space-y-5 pt-2">
+          <section class="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-4 sm:grid-cols-2">
+            <div class="space-y-0.5">
+              <p class="text-xs text-muted-foreground">手机号</p>
+              <p class="text-sm font-medium text-foreground tabular-nums">{{ current.phone || '—' }}</p>
+            </div>
+            <div class="space-y-0.5">
+              <p class="text-xs text-muted-foreground">邮箱</p>
+              <p class="text-sm font-medium text-foreground break-all">{{ current.email || '—' }}</p>
+            </div>
+          </section>
+
+          <section class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div class="rounded-lg border border-border bg-card px-3 py-2.5 text-center">
+              <p class="text-xs text-muted-foreground">待练预约</p>
+              <p class="mt-0.5 text-lg font-semibold text-foreground tabular-nums">{{ current.appointmentBooked ?? 0 }}</p>
+            </div>
+            <div class="rounded-lg border border-border bg-card px-3 py-2.5 text-center">
+              <p class="text-xs text-muted-foreground">已签到</p>
+              <p class="mt-0.5 text-lg font-semibold text-foreground tabular-nums">{{ current.appointmentCheckedIn ?? 0 }}</p>
+            </div>
+            <div class="rounded-lg border border-border bg-card px-3 py-2.5 text-center">
+              <p class="text-xs text-muted-foreground">已完成</p>
+              <p class="mt-0.5 text-lg font-semibold text-foreground tabular-nums">{{ current.appointmentCompleted ?? 0 }}</p>
+            </div>
+            <div class="rounded-lg border border-border bg-card px-3 py-2.5 text-center">
+              <p class="text-xs text-muted-foreground">累计培训</p>
+              <p class="mt-0.5 text-lg font-semibold text-foreground tabular-nums">{{ current.trainingCount ?? 0 }}</p>
+            </div>
+          </section>
+
+          <section class="space-y-2.5">
+            <h3 class="text-sm font-semibold text-foreground">近期预约</h3>
+            <div v-if="(current.recentAppointments || []).length === 0" class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+              暂无预约
+            </div>
+            <div v-else class="overflow-hidden rounded-lg border border-border">
+              <Table>
+                <TableHeader class="bg-muted/60">
+                  <TableRow>
+                    <TableHead class="w-24">科目</TableHead>
+                    <TableHead>时间</TableHead>
+                    <TableHead class="w-24">状态</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="(appt, idx) in current.recentAppointments" :key="appt.id ?? idx">
+                    <TableCell>
+                      <WsStatusBadge :value="appt.subjectType" kind="subject" />
+                    </TableCell>
+                    <TableCell class="text-xs text-muted-foreground tabular-nums">
+                      {{ appt.appointmentTime || '—' }}
+                    </TableCell>
+                    <TableCell>
+                      <WsStatusBadge :value="appt.status" kind="status" />
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+
+          <section class="space-y-2.5">
+            <h3 class="text-sm font-semibold text-foreground">近期培训</h3>
+            <div v-if="(current.recentTrainings || []).length === 0" class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+              暂无培训
+            </div>
+            <div v-else class="overflow-hidden rounded-lg border border-border">
+              <Table>
+                <TableHeader class="bg-muted/60">
+                  <TableRow>
+                    <TableHead class="w-24">科目</TableHead>
+                    <TableHead>日期</TableHead>
+                    <TableHead class="w-24">学时</TableHead>
+                    <TableHead class="w-20 text-right">评分</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="(train, idx) in current.recentTrainings" :key="train.id ?? idx">
+                    <TableCell>
+                      <WsStatusBadge :value="train.subjectType" kind="subject" />
+                    </TableCell>
+                    <TableCell class="text-xs text-muted-foreground tabular-nums">
+                      {{ train.trainingDate || '—' }}
+                    </TableCell>
+                    <TableCell class="text-xs tabular-nums">
+                      {{ train.durationHours != null ? `${train.durationHours} 学时` : '—' }}
+                    </TableCell>
+                    <TableCell class="text-right text-xs font-medium tabular-nums">
+                      {{ train.score ?? '—' }}
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+        </div>
+      </SheetContent>
+    </Sheet>
+  </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
+import { BookOpenCheck, CarFront, RefreshCw, Search, Users } from 'lucide-vue-next'
 import { coachMyStudents } from '@/api/biz'
-import { formatStatus, formatSubject } from '@/utils/labelMaps'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsFilterBar,
+  WsPageHeader,
+  WsStatCard,
+  WsStatusBadge,
+} from '@/components/workspace'
 import { useUserStore } from '@/stores/user'
+
+defineOptions({ name: 'WsCoachStudents' })
+
+const STAGE_FILTERS = [
+  { value: null, label: '全部', testId: 'stage-filter-ALL' },
+  { value: 1, label: '科目一', testId: 'stage-filter-1' },
+  { value: 2, label: '科目二', testId: 'stage-filter-2' },
+  { value: 3, label: '科目三', testId: 'stage-filter-3' },
+  { value: 4, label: '科目四', testId: 'stage-filter-4' },
+  { value: 5, label: '已结业', testId: 'stage-filter-5' },
+]
+
+const STAGE_LABELS = {
+  1: '科目一',
+  2: '科目二',
+  3: '科目三',
+  4: '科目四',
+  5: '已结业',
+}
 
 const store = useUserStore()
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 const list = ref([])
+const keyword = ref('')
+const selectedStage = ref(null)
 const detailDlg = ref(false)
 const current = ref(null)
+
 let latestLoadId = 0
+let hasLoadedOnce = false
 let disposed = false
 
 const detailTitle = computed(() =>
   current.value?.nickname ? `${current.value.nickname} · 学车详情` : '学员详情',
 )
 
+const hasActiveFilter = computed(() => Boolean(keyword.value.trim() || selectedStage.value !== null))
+
+const theoryStageCount = computed(() =>
+  list.value.filter((s) => {
+    const stage = Number(s?.learningStage || 1)
+    return stage === 1 || stage === 4
+  }).length,
+)
+
+const practiceStageCount = computed(() =>
+  list.value.filter((s) => {
+    const stage = Number(s?.learningStage || 1)
+    return stage === 2 || stage === 3
+  }).length,
+)
+
+const graduatedStageCount = computed(() =>
+  list.value.filter((s) => Number(s?.learningStage) === 5).length,
+)
+
+const filteredList = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  const stageFilter = selectedStage.value
+  return list.value.filter((row) => {
+    if (stageFilter !== null && Number(row?.learningStage || 1) !== stageFilter) {
+      return false
+    }
+    if (!kw) return true
+    return [row?.nickname, row?.username, row?.phone, row?.email].some((field) =>
+      String(field || '').toLowerCase().includes(kw),
+    )
+  })
+})
+
 function stageLabel(stage) {
-  const m = { 1: '科目一', 2: '科目二', 3: '科目三', 4: '科目四', 5: '已结业' }
-  return m[stage] || '科目一'
+  return STAGE_LABELS[stage] || '科目一'
 }
 
-async function load() {
+async function load({ background = false } = {}) {
   const loadId = ++latestLoadId
-  loading.value = true
-  error.value = ''
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    error.value = ''
+  }
+
   try {
     const nextList = await coachMyStudents()
-    if (!disposed && loadId === latestLoadId) list.value = nextList
+    if (!disposed && loadId === latestLoadId) {
+      list.value = Array.isArray(nextList) ? nextList : []
+      hasLoadedOnce = true
+      error.value = ''
+    }
   } catch (e) {
-    if (!disposed && loadId === latestLoadId) error.value = e?.message || '学员数据加载失败'
+    if (!disposed && loadId === latestLoadId && !background) {
+      error.value = e?.message || '学员数据加载失败'
+    }
   } finally {
-    if (!disposed && loadId === latestLoadId) loading.value = false
+    if (!disposed && loadId === latestLoadId) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
+}
+
+function selectStage(stage) {
+  selectedStage.value = stage
+}
+
+function resetFilters() {
+  keyword.value = ''
+  selectedStage.value = null
 }
 
 function openDetail(row) {
@@ -113,31 +455,36 @@ function openDetail(row) {
   detailDlg.value = true
 }
 
-onMounted(load)
+onMounted(() => {
+  disposed = false
+  void load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !error.value) {
+    void load({ background: true })
+  }
+})
+
 onBeforeUnmount(() => {
   disposed = true
+  latestLoadId += 1
+})
+
+defineExpose({
+  list,
+  filteredList,
+  loading,
+  refreshing,
+  error,
+  keyword,
+  selectedStage,
+  detailDlg,
+  current,
+  load,
+  openDetail,
+  selectStage,
+  resetFilters,
+  stageLabel,
 })
 </script>
-
-<style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.load-error {
-  margin-bottom: 12px;
-}
-.mb {
-  margin-bottom: 12px;
-}
-.mt {
-  margin: 16px 0 8px;
-  font-size: 14px;
-}
-</style>

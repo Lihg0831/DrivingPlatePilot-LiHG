@@ -1,175 +1,396 @@
 <template>
-  <el-card>
-    <template #header>
-      <div class="toolbar">
-        <span>培训 / 签到记录</span>
-        <div class="toolbar-actions">
-          <RoleAgentShortcut
-            v-if="store.isCoach"
-            :suggestion="{ analysisType: 'TEACHING_PLAN', periodDays: 365, label: '智能分析' }"
-          />
-          <RoleAgentShortcut
-            v-if="store.isSchool"
-            :suggestion="{ analysisType: 'COACH_LOAD_REVIEW', periodDays: 365, label: '智能分析' }"
-          />
-          <RoleAgentShortcut
-            v-if="store.isAdmin"
-            :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
-          />
-          <el-button v-if="canAdd" type="primary" @click="openDlg">登记培训</el-button>
-          <el-button v-if="store.isAdmin || store.isSchool" type="default" @click="exportTrainings">导出培训</el-button>
-        </div>
-      </div>
-    </template>
-    <el-table :data="table.records" v-loading="loading" border>
-      <el-table-column type="index" label="#" width="50" />
-      <el-table-column label="学员" min-width="120">
-        <template #default="{ row }">{{ row.studentNickname || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="教练" min-width="120">
-        <template #default="{ row }">{{ row.coachNickname || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="科目">
-        <template #default="{ row }">{{ formatSubject(row.subjectType) }}</template>
-      </el-table-column>
-      <el-table-column prop="trainingDate" label="日期" />
-      <el-table-column prop="checkInTime" label="签到时间" width="170" />
-      <el-table-column prop="durationHours" label="学时" width="80" />
-      <el-table-column prop="score" label="评分" width="80" />
-      <el-table-column prop="content" label="内容" show-overflow-tooltip />
-    </el-table>
-    <div v-if="loadError" class="inline-error" role="alert">
-      {{ loadError }}
-      <el-button data-testid="trainings-retry" link type="primary" @click="load">重试</el-button>
-    </div>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
-    />
-    <el-dialog v-model="dlg" title="登记培训" width="520px" @close="resetForm">
-      <div v-if="optionsError" class="inline-error" role="alert">
-        {{ optionsError }}
-        <el-button data-testid="training-options-retry" link type="primary" @click="loadOptions">重试</el-button>
-      </div>
-      <el-form :model="form" label-width="100px">
-        <el-form-item label="学员" required>
-          <el-select
-            v-if="store.isCoach || store.isAdmin || store.isSchool"
-            v-model="form.studentId"
-            filterable
-            placeholder="选择学员"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="s in studentOpts"
-              :key="s.id"
-              :label="s.nickname"
-              :value="s.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="store.isAdmin || store.isSchool" label="教练">
-          <el-select v-model="form.coachId" filterable placeholder="选择教练" style="width: 100%">
-            <el-option
-              v-for="c in coachOpts"
-              :key="c.coachId"
-              :label="c.nickname || c.username"
-              :value="c.coachId"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="科目">
-          <el-select v-model="form.subjectType" style="width: 100%">
-            <el-option label="科目二" value="SUBJECT2" />
-            <el-option label="科目三" value="SUBJECT3" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="培训日期">
-          <el-date-picker v-model="form.trainingDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="学时">
-          <el-input-number v-model="form.durationHours" :min="0" :step="0.5" />
-        </el-form-item>
-        <el-form-item label="评分"><el-input-number v-model="form.score" :min="0" :max="100" /></el-form-item>
-        <el-form-item label="内容"><el-input v-model="form.content" type="textarea" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="save">保存</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="培训签到"
+      description="记录与查看科目二、科目三实车培训签到、学时分布与训练评分。"
+      :badge="roleScopeBadge"
+    >
+      <template #actions>
+        <RoleAgentShortcut
+          v-if="store.isCoach"
+          :suggestion="{ analysisType: 'TEACHING_PLAN', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isSchool"
+          :suggestion="{ analysisType: 'COACH_LOAD_REVIEW', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isAdmin"
+          :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
+        />
+
+        <Button
+          v-if="store.isAdmin || store.isSchool"
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="training-export-btn"
+          :disabled="exporting"
+          @click="exportTrainings"
+        >
+          <Loader2 v-if="exporting" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Download v-else class="size-3.5" aria-hidden="true" />
+          <span>{{ exporting ? '导出中...' : '导出培训' }}</span>
+        </Button>
+
+        <Button
+          v-if="canAdd"
+          type="button"
+          size="sm"
+          data-testid="training-add-btn"
+          @click="openDlg"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>登记培训</span>
+        </Button>
       </template>
-    </el-dialog>
-  </el-card>
+    </WsPageHeader>
+
+    <div
+      data-testid="training-summary-strip"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    >
+      <div class="flex flex-wrap items-center gap-3 text-muted-foreground">
+        <span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <Clock class="size-4 text-primary" aria-hidden="true" />
+          <span>本页培训概览</span>
+        </span>
+        <span class="tabular-nums">
+          本页记录 <strong class="font-semibold text-foreground">{{ table.records.length }}</strong> 条
+          <span class="text-xs">（总计 {{ table.total }} 条）</span>
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 tabular-nums">
+        <Badge variant="secondary" class="font-medium">
+          本页累计 {{ formattedPageHours }} 学时
+        </Badge>
+        <Badge variant="outline" class="font-mono text-xs font-semibold">
+          {{ pageTotalMinutes }} 分钟
+        </Badge>
+      </div>
+    </div>
+
+    <WsErrorBanner
+      v-if="loadError"
+      :message="loadError"
+      :loading="loading"
+      test-id="trainings-error"
+      retry-test-id="trainings-retry"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="training-table"
+      aria-label="培训签到记录列表"
+      min-width="920px"
+      :loading="loading"
+      :empty="!loading && table.records.length === 0"
+      empty-title="暂无培训签到记录"
+      empty-description="点击右上角「登记培训」录入实车训练记录，或通过已完成预约自动归档。"
+    >
+      <template #header>
+        <TableRow>
+          <TableHead class="w-14">#</TableHead>
+          <TableHead class="w-28">学员</TableHead>
+          <TableHead class="w-28">教练</TableHead>
+          <TableHead class="w-24">科目</TableHead>
+          <TableHead class="w-28">培训日期</TableHead>
+          <TableHead class="w-44">签到时间</TableHead>
+          <TableHead class="w-28">培训时长</TableHead>
+          <TableHead class="w-20">评分</TableHead>
+          <TableHead class="min-w-44">内容</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ (query.current - 1) * query.size + index + 1 }}
+        </TableCell>
+        <TableCell class="font-medium text-foreground">
+          {{ row.studentNickname || '—' }}
+        </TableCell>
+        <TableCell class="text-muted-foreground">
+          {{ row.coachNickname || '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.subjectType" kind="subject" />
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground tabular-nums">
+          {{ row.trainingDate || '—' }}
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground tabular-nums">
+          {{ row.checkInTime || '—' }}
+        </TableCell>
+        <TableCell>
+          <Badge
+            variant="secondary"
+            class="font-mono text-xs font-medium tabular-nums"
+            :title="formatHoursHint(row.durationHours)"
+          >
+            {{ formatDurationPill(row.durationHours) }}
+          </Badge>
+        </TableCell>
+        <TableCell class="font-medium tabular-nums">
+          {{ row.score ?? '—' }}
+        </TableCell>
+        <TableCell class="max-w-64 truncate text-muted-foreground" :title="row.content || ''">
+          {{ row.content || '—' }}
+        </TableCell>
+      </TableRow>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog v-model:open="dlg" @update:open="handleDialogOpenChange">
+      <DialogContent
+        class="max-w-[92vw] sm:max-w-xl max-h-[90vh] overflow-y-auto"
+        @interact-outside="preventElPopperDismiss"
+        @pointer-down-outside="preventElPopperDismiss"
+      >
+        <DialogHeader>
+          <DialogTitle>登记培训</DialogTitle>
+          <DialogDescription>
+            选择学员与训练科目，登记本次实车培训日期、学时及课堂表现评分。
+          </DialogDescription>
+        </DialogHeader>
+
+        <Alert v-if="optionsError" variant="destructive" data-testid="training-options-error">
+          <AlertCircle class="size-4" aria-hidden="true" />
+          <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-0.5">
+              <AlertTitle>候选项加载失败</AlertTitle>
+              <AlertDescription>{{ optionsError }}</AlertDescription>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="training-options-retry"
+              :disabled="optionsLoading"
+              @click="loadOptions"
+            >
+              重试
+            </Button>
+          </div>
+        </Alert>
+
+        <form class="space-y-4" @submit.prevent="save">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5 sm:col-span-2">
+              <div class="flex items-center justify-between gap-2">
+                <Label>学员 <span class="text-destructive">*</span></Label>
+                <span class="text-xs text-muted-foreground tabular-nums">
+                  可选 {{ filteredStudents.length }} / {{ studentOpts.length }} 人
+                </span>
+              </div>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="relative">
+                  <Search
+                    class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    v-model="studentKeyword"
+                    data-testid="training-student-search"
+                    aria-label="筛选学员"
+                    placeholder="输入姓名关键字筛选学员..."
+                    class="pl-8"
+                  />
+                </div>
+                <Select v-model="form.studentId" :disabled="optionsLoading">
+                  <SelectTrigger class="w-full" data-testid="training-field-studentId">
+                    <SelectValue :placeholder="optionsLoading ? '加载学员中...' : '请选择学员'" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      v-for="s in filteredStudents"
+                      :key="s.id"
+                      :value="s.id"
+                    >
+                      {{ s.nickname || `学员#${s.id}` }}{{ s.coachNickname ? `（${s.coachNickname}）` : '' }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div v-if="store.isAdmin || store.isSchool" class="space-y-1.5">
+              <Label>教练</Label>
+              <Select v-model="form.coachId" :disabled="optionsLoading">
+                <SelectTrigger class="w-full" data-testid="training-field-coachId">
+                  <SelectValue placeholder="请选择带教教练" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="c in coachOpts"
+                    :key="c.coachId"
+                    :value="c.coachId"
+                  >
+                    {{ c.nickname || c.username || `教练#${c.coachId}` }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-1.5" :class="{ 'sm:col-span-2': !(store.isAdmin || store.isSchool) }">
+              <Label>科目 <span class="text-destructive">*</span></Label>
+              <div role="radiogroup" aria-label="培训科目" class="grid grid-cols-2 gap-2">
+                <Button
+                  v-for="item in SUBJECT_OPTIONS"
+                  :key="item.value"
+                  type="button"
+                  size="sm"
+                  :variant="form.subjectType === item.value ? 'default' : 'outline'"
+                  :aria-pressed="form.subjectType === item.value"
+                  :data-testid="`training-subject-${item.value}`"
+                  @click="form.subjectType = item.value"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>培训日期 <span class="text-destructive">*</span></Label>
+              <el-date-picker
+                v-model="form.trainingDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="选择培训日期"
+                class="w-full!"
+                data-testid="training-field-date"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <Label for="training-duration">学时（小时）</Label>
+                <span class="text-xs text-muted-foreground tabular-nums">
+                  约 {{ formDurationMinutes }} 分钟
+                </span>
+              </div>
+              <Input
+                id="training-duration"
+                type="number"
+                min="0.5"
+                max="12"
+                step="0.5"
+                :model-value="form.durationHours ?? ''"
+                data-testid="training-field-durationHours"
+                class="tabular-nums"
+                @update:model-value="form.durationHours = parseOptionalNumber($event, 0)"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="training-score">评分（0–100）</Label>
+              <Input
+                id="training-score"
+                type="number"
+                min="0"
+                max="100"
+                :model-value="form.score ?? ''"
+                data-testid="training-field-score"
+                class="tabular-nums"
+                @update:model-value="form.score = parseOptionalNumber($event, null)"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="training-content">培训内容</Label>
+              <Textarea
+                id="training-content"
+                v-model="form.content"
+                rows="2"
+                data-testid="training-field-content"
+                placeholder="例如：倒车入库、侧方位停车与坡道起步综合练习"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
+              取消
+            </Button>
+            <Button
+              type="submit"
+              :data-loading="String(submitting)"
+              :disabled="submitting"
+              data-testid="training-save-btn"
+            >
+              <Loader2 v-if="submitting" class="size-4 animate-spin" aria-hidden="true" />
+              <span>保存</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted, computed } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { AlertCircle, Clock, Download, Loader2, Plus, Search } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { trainingsPage, trainingCreate, reportExportTrainings, studentsOptions, coachOptions } from '@/api/biz'
-import { useUserStore } from '@/stores/user'
-import { formatSubject } from '@/utils/labelMaps'
-import { downloadBlob } from '@/utils/download'
+import {
+  coachOptions,
+  reportExportTrainings,
+  studentsOptions,
+  trainingCreate,
+  trainingsPage,
+} from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsPageHeader,
+  WsPagination,
+  WsStatusBadge,
+} from '@/components/workspace'
+import { useUserStore } from '@/stores/user'
+import { downloadBlob } from '@/utils/download'
 
-const store = useUserStore()
-const canAdd = computed(() => store.isAdmin || store.isSchool || store.isCoach)
-const loading = ref(false)
-const loadError = ref('')
-const query = reactive({ current: 1, size: 10 })
-const table = reactive({ records: [], total: 0 })
-const dlg = ref(false)
-const studentOpts = ref([])
-const coachOpts = ref([])
-const optionsError = ref('')
-const submitting = ref(false)
-const form = reactive({
-  studentId: null,
-  coachId: null,
-  subjectType: 'SUBJECT2',
-  trainingDate: '',
-  durationHours: 2,
-  score: 100,
-  content: '',
-})
+defineOptions({ name: 'WsTrainingList' })
 
-async function loadStudents() {
-  try {
-    studentOpts.value = await studentsOptions({ limit: 100 })
-  } catch (err) {
-    optionsError.value = err?.message || '学员加载失败，请重试'
-  }
-}
+const SUBJECT_OPTIONS = [
+  { value: 'SUBJECT2', label: '科目二' },
+  { value: 'SUBJECT3', label: '科目三' },
+]
 
-async function loadCoaches() {
-  if (store.isAdmin || store.isSchool) {
-    try {
-      coachOpts.value = await coachOptions()
-    } catch (err) {
-      optionsError.value = err?.message || '教练加载失败，请重试'
-    }
-  }
-}
-
-async function openDlg() {
-  dlg.value = true
-  optionsError.value = ''
-  await Promise.all([loadStudents(), loadCoaches()])
-  if (store.isCoach && studentOpts.value.length === 1) {
-    form.studentId = studentOpts.value[0].id
-  }
-}
-
-async function loadOptions() {
-  optionsError.value = ''
-  await Promise.all([loadStudents(), loadCoaches()])
-}
-
-function resetForm() {
-  Object.assign(form, {
+function createEmptyForm() {
+  return {
     studentId: null,
     coachId: null,
     subjectType: 'SUBJECT2',
@@ -177,20 +398,176 @@ function resetForm() {
     durationHours: 2,
     score: 100,
     content: '',
-  })
+  }
 }
 
-async function load() {
-  loading.value = true
-  loadError.value = ''
+function parseOptionalNumber(val, fallback) {
+  if (val === '' || val === null || val === undefined) return fallback
+  const num = Number(val)
+  return Number.isFinite(num) ? num : fallback
+}
+
+function toDurationMinutes(durationHours) {
+  if (durationHours === null || durationHours === undefined || durationHours === '') return null
+  const num = Number(durationHours)
+  if (!Number.isFinite(num) || num < 0) return null
+  return Math.round(num * 60)
+}
+
+function formatDurationPill(durationHours) {
+  const minutes = toDurationMinutes(durationHours)
+  return minutes === null ? '—' : `${minutes} 分钟`
+}
+
+function formatHoursHint(durationHours) {
+  if (durationHours === null || durationHours === undefined || durationHours === '') return ''
+  return `${durationHours} 学时`
+}
+
+function preventElPopperDismiss(event) {
+  const target = event?.target || event?.detail?.originalEvent?.target
+  if (target?.closest?.('.el-popper, .el-picker-panel, .el-select-dropdown')) {
+    event.preventDefault()
+  }
+}
+
+const store = useUserStore()
+const canAdd = computed(() => store.isAdmin || store.isSchool || store.isCoach)
+const loading = ref(false)
+const refreshing = ref(false)
+const loadError = ref('')
+const exporting = ref(false)
+const query = reactive({ current: 1, size: 10 })
+const table = reactive({ records: [], total: 0 })
+const dlg = ref(false)
+const studentOpts = ref([])
+const coachOpts = ref([])
+const studentKeyword = ref('')
+const optionsLoading = ref(false)
+const optionsError = ref('')
+const submitting = ref(false)
+const form = reactive(createEmptyForm())
+
+let latestLoadId = 0
+let latestOptionsLoadId = 0
+let hasLoadedOnce = false
+let disposed = false
+
+const roleScopeBadge = computed(() => {
+  if (store.isStudent) return '我的培训'
+  if (store.isCoach) return '带教培训'
+  if (store.isSchool) return '本校范围'
+  return '全平台范围'
+})
+
+const pageTotalMinutes = computed(() =>
+  table.records.reduce((sum, row) => sum + (toDurationMinutes(row?.durationHours) ?? 0), 0),
+)
+
+const formattedPageHours = computed(() => {
+  const hours = table.records.reduce((sum, row) => {
+    const val = Number(row?.durationHours)
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0)
+  }, 0)
+  return Number.isInteger(hours) ? String(hours) : hours.toFixed(1)
+})
+
+const formDurationMinutes = computed(() => toDurationMinutes(form.durationHours) ?? 0)
+
+const filteredStudents = computed(() => {
+  const kw = studentKeyword.value.trim().toLowerCase()
+  if (!kw) return studentOpts.value
+  return studentOpts.value.filter((s) =>
+    [s?.nickname, s?.username, s?.phone, s?.coachNickname].some((v) =>
+      String(v || '').toLowerCase().includes(kw),
+    ),
+  )
+})
+
+async function loadStudents(optionsLoadId) {
   try {
-    const res = await trainingsPage(query)
-    table.records = res.records
-    table.total = res.total
+    const res = await studentsOptions({ limit: 100 })
+    if (!disposed && optionsLoadId === latestOptionsLoadId) {
+      studentOpts.value = Array.isArray(res) ? res : []
+    }
   } catch (err) {
-    loadError.value = err?.message || '培训记录加载失败，请重试'
+    if (!disposed && optionsLoadId === latestOptionsLoadId) {
+      optionsError.value = err?.message || '学员加载失败，请重试'
+    }
+  }
+}
+
+async function loadCoaches(optionsLoadId) {
+  if (!(store.isAdmin || store.isSchool)) return
+  try {
+    const res = await coachOptions()
+    if (!disposed && optionsLoadId === latestOptionsLoadId) {
+      coachOpts.value = Array.isArray(res) ? res : []
+    }
+  } catch (err) {
+    if (!disposed && optionsLoadId === latestOptionsLoadId) {
+      optionsError.value = err?.message || '教练加载失败，请重试'
+    }
+  }
+}
+
+async function loadOptions() {
+  const optionsLoadId = ++latestOptionsLoadId
+  optionsLoading.value = true
+  optionsError.value = ''
+  try {
+    await Promise.all([loadStudents(optionsLoadId), loadCoaches(optionsLoadId)])
   } finally {
-    loading.value = false
+    if (!disposed && optionsLoadId === latestOptionsLoadId) {
+      optionsLoading.value = false
+    }
+  }
+}
+
+function resetForm() {
+  Object.assign(form, createEmptyForm())
+  studentKeyword.value = ''
+}
+
+function handleDialogOpenChange(open) {
+  if (!open) resetForm()
+}
+
+async function openDlg() {
+  resetForm()
+  dlg.value = true
+  await loadOptions()
+  if (!disposed && store.isCoach && studentOpts.value.length === 1) {
+    form.studentId = studentOpts.value[0].id
+  }
+}
+
+async function load({ background = false } = {}) {
+  const loadId = ++latestLoadId
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    loadError.value = ''
+  }
+
+  try {
+    const res = await trainingsPage({ current: query.current, size: query.size })
+    if (!disposed && loadId === latestLoadId) {
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      loadError.value = ''
+    }
+  } catch (err) {
+    if (!disposed && loadId === latestLoadId && !background) {
+      loadError.value = err?.message || '培训记录加载失败，请重试'
+    }
+  } finally {
+    if (!disposed && loadId === latestLoadId) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
@@ -211,43 +588,72 @@ async function save() {
   submitting.value = true
   try {
     await trainingCreate(payload)
+    if (disposed) return
     ElMessage.success('已保存')
     dlg.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err?.message || '培训保存失败，请重试')
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '培训保存失败，请重试')
+    }
   } finally {
     submitting.value = false
   }
 }
 
-onMounted(load)
-
 async function exportTrainings() {
+  if (exporting.value) return
+  exporting.value = true
   try {
     const blob = await reportExportTrainings()
+    if (disposed) return
     downloadBlob(blob, 'trainings.csv')
     ElMessage.success('导出已开始')
   } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '导出失败')
+    }
+  } finally {
+    exporting.value = false
   }
 }
-</script>
 
-<style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-</style>
+onMounted(() => {
+  disposed = false
+  void load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !loadError.value) {
+    void load({ background: true })
+  }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  latestLoadId += 1
+  latestOptionsLoadId += 1
+})
+
+defineExpose({
+  openDlg,
+  loadOptions,
+  resetForm,
+  load,
+  save,
+  exportTrainings,
+  dlg,
+  form,
+  studentOpts,
+  coachOpts,
+  studentKeyword,
+  filteredStudents,
+  optionsLoading,
+  optionsError,
+  submitting,
+  table,
+  loading,
+  loadError,
+  query,
+})
+</script>
