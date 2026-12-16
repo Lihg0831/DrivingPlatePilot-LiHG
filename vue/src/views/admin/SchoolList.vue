@@ -1,106 +1,368 @@
 <template>
-  <el-card>
-    <template #header>
-      <div class="toolbar">
-        <span>驾校管理</span>
-        <el-button type="primary" @click="openAdd">新增驾校</el-button>
-      </div>
-    </template>
-    <el-table :data="table.records" v-loading="loading" border>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="名称" />
-      <el-table-column prop="licenseNo" label="许可证号" />
-      <el-table-column prop="address" label="地址" show-overflow-tooltip />
-      <el-table-column prop="contactPhone" label="电话" />
-      <el-table-column prop="status" label="状态" width="80" />
-    </el-table>
-    <div v-if="loadError" class="list-error" data-testid="schools-error">
-      {{ loadError }}
-      <el-button data-testid="schools-retry" size="small" :loading="loading" @click="load">重试</el-button>
-    </div>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
-    />
-    <el-dialog v-model="dlg" title="新增驾校" width="520px">
-      <el-form :model="form" label-width="100px">
-        <el-form-item label="驾校名称"><el-input v-model="form.name" /></el-form-item>
-        <el-form-item label="城市"><el-input v-model="form.city" placeholder="可选" /></el-form-item>
-        <el-form-item label="简称"><el-input v-model="form.shortName" placeholder="可选" /></el-form-item>
-        <el-form-item label="许可证号"><el-input v-model="form.licenseNo" /></el-form-item>
-        <el-form-item label="地址"><el-input v-model="form.address" /></el-form-item>
-        <el-form-item label="联系人"><el-input v-model="form.contactName" /></el-form-item>
-        <el-form-item label="联系电话"><el-input v-model="form.contactPhone" /></el-form-item>
-        <el-form-item label="邮箱"><el-input v-model="form.contactEmail" placeholder="可选" /></el-form-item>
-        <el-form-item label="工作时间"><el-input v-model="form.workHours" placeholder="可选" /></el-form-item>
-        <el-form-item label="C1价格"><el-input-number v-model="form.priceC1" :min="0" :step="100" controls-position="right" /></el-form-item>
-        <el-form-item label="C2价格"><el-input-number v-model="form.priceC2" :min="0" :step="100" controls-position="right" /></el-form-item>
-        <el-form-item label="登录名"><el-input v-model="form.username" /></el-form-item>
-        <el-form-item label="登录密码"><el-input v-model="form.password" type="password" show-password /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="save">保存</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="驾校管理"
+      description="统一管理平台入驻驾校档案、收费标准及初始管理员账号。"
+      badge="平台管理"
+    >
+      <template #actions>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="schools-refresh"
+          :disabled="loading || refreshing"
+          @click="handleRefresh"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="{ 'animate-spin': loading || refreshing }"
+            aria-hidden="true"
+          />
+          <span>{{ refreshing ? '刷新中...' : '刷新' }}</span>
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          data-testid="school-add-btn"
+          @click="openAdd"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>新增驾校</span>
+        </Button>
       </template>
-    </el-dialog>
-  </el-card>
+    </WsPageHeader>
+
+    <section
+      aria-label="驾校规模概览"
+      class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+    >
+      <WsStatCard
+        label="总驾校数"
+        :value="table.total"
+        hint="平台已登记驾校总数量"
+        tone="primary"
+        :loading="loading && table.records.length === 0"
+      >
+        <template #icon>
+          <Building2 class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+
+      <WsStatCard
+        label="本页正常营业"
+        :value="activeSchoolCount"
+        :hint="`本页共 ${table.records.length} 家驾校`"
+        tone="success"
+        :loading="loading && table.records.length === 0"
+      >
+        <template #icon>
+          <CheckCircle2 class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+    </section>
+
+    <WsErrorBanner
+      v-if="loadError"
+      :message="loadError"
+      :loading="loading"
+      test-id="schools-error"
+      retry-test-id="schools-retry"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="school-table"
+      aria-label="驾校列表"
+      min-width="880px"
+      :loading="loading"
+      :empty="!loading && table.records.length === 0"
+      empty-title="暂无驾校数据"
+      empty-description="点击右上角「新增驾校」即可登记合作驾校。"
+    >
+      <template #header>
+        <TableRow>
+          <TableHead class="w-16">ID</TableHead>
+          <TableHead class="min-w-44">驾校名称</TableHead>
+          <TableHead class="w-24">城市</TableHead>
+          <TableHead class="w-36">许可证号</TableHead>
+          <TableHead class="min-w-44">地址</TableHead>
+          <TableHead class="w-36">联系电话</TableHead>
+          <TableHead class="w-32">C1 / C2 收费</TableHead>
+          <TableHead class="w-24">状态</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="row in table.records" :key="row.id">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ row.id ?? '—' }}
+        </TableCell>
+        <TableCell>
+          <div class="flex flex-col">
+            <span class="font-medium text-foreground">{{ row.name || '—' }}</span>
+            <span v-if="row.shortName || row.contactName" class="text-xs text-muted-foreground">
+              {{ [row.shortName, row.contactName].filter(Boolean).join(' · ') }}
+            </span>
+          </div>
+        </TableCell>
+        <TableCell class="text-muted-foreground">
+          {{ row.city || '—' }}
+        </TableCell>
+        <TableCell class="font-mono text-xs text-muted-foreground">
+          {{ row.licenseNo || '—' }}
+        </TableCell>
+        <TableCell class="max-w-56 truncate text-muted-foreground" :title="row.address || ''">
+          {{ row.address || '—' }}
+        </TableCell>
+        <TableCell class="text-muted-foreground tabular-nums">
+          {{ row.contactPhone || '—' }}
+        </TableCell>
+        <TableCell class="tabular-nums">
+          <div class="flex flex-col text-xs leading-5">
+            <span>C1 {{ formatPrice(row.priceC1) }}</span>
+            <span class="text-muted-foreground">C2 {{ formatPrice(row.priceC2) }}</span>
+          </div>
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.status" kind="enabled" />
+        </TableCell>
+      </TableRow>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog v-model:open="dlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>新增驾校</DialogTitle>
+          <DialogDescription>
+            填写驾校基础档案、收费标准，并同步创建该驾校的初始管理员登录账号。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="save">
+          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">基本信息</h3>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="school-name">驾校名称 <span class="text-destructive">*</span></Label>
+                <Input
+                  id="school-name"
+                  v-model="form.name"
+                  data-testid="school-field-name"
+                  placeholder="请输入与营业执照一致的名称"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-short-name">简称</Label>
+                <Input
+                  id="school-short-name"
+                  v-model="form.shortName"
+                  data-testid="school-field-shortName"
+                  placeholder="可选"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-city">城市</Label>
+                <Input
+                  id="school-city"
+                  v-model="form.city"
+                  data-testid="school-field-city"
+                  placeholder="例如：武汉市"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-license">许可证号</Label>
+                <Input
+                  id="school-license"
+                  v-model="form.licenseNo"
+                  data-testid="school-field-licenseNo"
+                  placeholder="驾培经营许可证编号"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">联系与营业</h3>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="school-contact-name">联系人</Label>
+                <Input
+                  id="school-contact-name"
+                  v-model="form.contactName"
+                  data-testid="school-field-contactName"
+                  placeholder="负责人姓名"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-contact-phone">联系电话</Label>
+                <Input
+                  id="school-contact-phone"
+                  v-model="form.contactPhone"
+                  data-testid="school-field-contactPhone"
+                  placeholder="手机或座机号"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-contact-email">联系邮箱</Label>
+                <Input
+                  id="school-contact-email"
+                  v-model="form.contactEmail"
+                  type="email"
+                  data-testid="school-field-contactEmail"
+                  placeholder="可选"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-work-hours">工作时间</Label>
+                <Input
+                  id="school-work-hours"
+                  v-model="form.workHours"
+                  data-testid="school-field-workHours"
+                  placeholder="例如：08:00-18:00"
+                />
+              </div>
+              <div class="space-y-1.5 sm:col-span-2">
+                <Label for="school-address">详细地址</Label>
+                <Input
+                  id="school-address"
+                  v-model="form.address"
+                  data-testid="school-field-address"
+                  placeholder="训练场或总部地址"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">收费标准</h3>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="school-price-c1">C1 价格（元）</Label>
+                <Input
+                  id="school-price-c1"
+                  type="number"
+                  min="0"
+                  step="100"
+                  :model-value="form.priceC1 ?? ''"
+                  data-testid="school-field-priceC1"
+                  class="tabular-nums"
+                  placeholder="例如：3800"
+                  @update:model-value="form.priceC1 = parseOptionalNumber($event)"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-price-c2">C2 价格（元）</Label>
+                <Input
+                  id="school-price-c2"
+                  type="number"
+                  min="0"
+                  step="100"
+                  :model-value="form.priceC2 ?? ''"
+                  data-testid="school-field-priceC2"
+                  class="tabular-nums"
+                  placeholder="例如：4200"
+                  @update:model-value="form.priceC2 = parseOptionalNumber($event)"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">初始驾校管理员账号</h3>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="school-username">登录名 <span class="text-destructive">*</span></Label>
+                <Input
+                  id="school-username"
+                  v-model="form.username"
+                  autocomplete="off"
+                  data-testid="school-field-username"
+                  placeholder="用于登录工作台"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="school-password">登录密码 <span class="text-destructive">*</span></Label>
+                <div class="relative">
+                  <Input
+                    id="school-password"
+                    v-model="form.password"
+                    :type="showPassword ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    data-testid="school-field-password"
+                    class="pr-9"
+                    placeholder="请设置初始密码"
+                  />
+                  <button
+                    type="button"
+                    class="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                    @click="showPassword = !showPassword"
+                  >
+                    <EyeOff v-if="showPassword" class="size-4" aria-hidden="true" />
+                    <Eye v-else class="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
+              取消
+            </Button>
+            <Button type="submit" :disabled="submitting" data-testid="school-save-btn">
+              <Loader2 v-if="submitting" class="size-4 animate-spin" aria-hidden="true" />
+              <span>{{ submitting ? '保存中...' : '保存驾校' }}</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Plus, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { schoolsPage, schoolCreate } from '@/api/biz'
+import { schoolCreate, schoolsPage } from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsPageHeader,
+  WsPagination,
+  WsStatCard,
+  WsStatusBadge,
+} from '@/components/workspace'
 
-const loading = ref(false)
-const loadError = ref('')
-const submitting = ref(false)
-const query = reactive({ current: 1, size: 10 })
-const table = reactive({ records: [], total: 0 })
-const dlg = ref(false)
-const form = reactive({
-  name: '',
-  city: '',
-  shortName: '',
-  licenseNo: '',
-  address: '',
-  contactName: '',
-  contactPhone: '',
-  contactEmail: '',
-  workHours: '',
-  priceC1: undefined,
-  priceC2: undefined,
-  username: '',
-  password: '',
-})
-let latestLoadId = 0
-let pendingLoads = 0
+defineOptions({ name: 'WsSchoolList' })
 
-async function load() {
-  const loadId = ++latestLoadId
-  pendingLoads += 1
-  loading.value = true
-  loadError.value = ''
-  try {
-    const res = await schoolsPage(query)
-    if (loadId === latestLoadId) {
-      table.records = res.records
-      table.total = res.total
-    }
-  } catch (e) {
-    if (loadId === latestLoadId) loadError.value = e?.message || '驾校列表加载失败，请重试'
-  } finally {
-    pendingLoads -= 1
-    if (pendingLoads === 0) loading.value = false
-  }
-}
-
-function openAdd() {
-  Object.assign(form, {
+function createEmptyForm() {
+  return {
     name: '',
     city: '',
     shortName: '',
@@ -114,7 +376,95 @@ function openAdd() {
     priceC2: undefined,
     username: '',
     password: '',
-  })
+  }
+}
+
+function parseOptionalNumber(val) {
+  if (val === '' || val === null || val === undefined) return undefined
+  const num = Number(val)
+  return Number.isFinite(num) ? num : undefined
+}
+
+function isEnabledFlag(val) {
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase()
+    return Boolean(normalized) && normalized !== '0' && normalized !== 'false' && normalized !== 'no' && normalized !== 'disabled' && normalized !== 'inactive'
+  }
+  return Boolean(val)
+}
+
+function formatPrice(value) {
+  if (value === null || value === undefined || value === '') return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return `¥${value}`
+  return `¥${Number.isInteger(num) ? num : num.toFixed(2)}`
+}
+
+const loading = ref(false)
+const refreshing = ref(false)
+const loadError = ref('')
+const submitting = ref(false)
+const showPassword = ref(false)
+const query = reactive({ current: 1, size: 10 })
+const table = reactive({ records: [], total: 0 })
+const dlg = ref(false)
+const form = reactive(createEmptyForm())
+
+let latestLoadId = 0
+let pendingForegroundLoads = 0
+let pendingBackgroundLoads = 0
+let hasLoadedOnce = false
+let disposed = false
+
+const activeSchoolCount = computed(() =>
+  table.records.filter((row) => isEnabledFlag(row?.status)).length,
+)
+
+async function load({ background = false } = {}) {
+  const loadId = ++latestLoadId
+  if (background) {
+    pendingBackgroundLoads += 1
+    refreshing.value = true
+  } else {
+    pendingForegroundLoads += 1
+    loading.value = true
+    loadError.value = ''
+  }
+
+  try {
+    const res = await schoolsPage({ current: query.current, size: query.size })
+    if (!disposed && loadId === latestLoadId) {
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      loadError.value = ''
+    }
+  } catch (e) {
+    if (!disposed && loadId === latestLoadId && !background) {
+      loadError.value = e?.message || '驾校列表加载失败，请重试'
+    }
+  } finally {
+    if (background) {
+      pendingBackgroundLoads = Math.max(0, pendingBackgroundLoads - 1)
+      if (!disposed && pendingBackgroundLoads === 0) refreshing.value = false
+    } else {
+      pendingForegroundLoads = Math.max(0, pendingForegroundLoads - 1)
+      if (!disposed && pendingForegroundLoads === 0) loading.value = false
+    }
+  }
+}
+
+function handleRefresh() {
+  if (hasLoadedOnce && !loadError.value) {
+    void load({ background: true })
+    return
+  }
+  void load()
+}
+
+function openAdd() {
+  Object.assign(form, createEmptyForm())
+  showPassword.value = false
   dlg.value = true
 }
 
@@ -122,32 +472,50 @@ async function save() {
   if (submitting.value) return
   submitting.value = true
   try {
-    await schoolCreate(form)
+    await schoolCreate({
+      ...form,
+      priceC1: parseOptionalNumber(form.priceC1),
+      priceC2: parseOptionalNumber(form.priceC2),
+    })
+    if (disposed) return
     ElMessage.success('已创建')
     dlg.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || '创建失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '创建失败')
+    }
   } finally {
     submitting.value = false
   }
 }
 
-onMounted(() => { void load() })
-</script>
+onMounted(() => {
+  disposed = false
+  void load()
+})
 
-<style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-.list-error {
-  margin-top: 12px;
-  color: var(--el-color-danger);
-}
-</style>
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !loadError.value) {
+    void load({ background: true })
+  }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  latestLoadId += 1
+})
+
+defineExpose({
+  openAdd,
+  save,
+  dlg,
+  form,
+  submitting,
+  table,
+  loading,
+  loadError,
+  query,
+  load,
+})
+</script>

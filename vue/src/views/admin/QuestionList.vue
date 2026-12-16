@@ -1,146 +1,375 @@
 <template>
-  <el-card>
-    <template #header>
-      <div class="toolbar">
-        <span>题库管理</span>
-        <div>
-          <el-upload :http-request="doImport" accept=".xls,.xlsx" :show-file-list="false">
-            <el-button type="primary" size="small" :loading="importing" :disabled="importing">导入题库（Excel）</el-button>
-          </el-upload>
-          <el-button type="primary" @click="openAdd">新增题目</el-button>
-          <el-button type="default" @click="exportQuestions" size="small">导出题库</el-button>
-        </div>
-      </div>
-    </template>
-    <el-form inline>
-      <el-form-item label="科目">
-        <el-select v-model="query.subject" clearable placeholder="全部" style="width: 120px" @change="load">
-          <el-option :value="1" label="科目一" />
-          <el-option :value="4" label="科目四" />
-        </el-select>
-      </el-form-item>
-    </el-form>
-    <span v-if="chapterError" class="chapter-error" data-testid="chapters-error">{{ chapterError }}</span>
-    <div v-if="loadError" class="list-error" data-testid="questions-error">
-      {{ loadError }}
-      <el-button data-testid="questions-retry" size="small" :loading="loading" @click="load">重试</el-button>
-    </div>
-    <el-table :data="table.records" v-loading="loading" border>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="subject" label="科目" width="80" />
-      <el-table-column prop="chapter" label="类型" width="160" />
-      <el-table-column prop="title" label="题干" min-width="200" show-overflow-tooltip />
-      <el-table-column prop="answer" label="答案" width="80" />
-      <el-table-column label="操作" width="160">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="edit(row)">编辑</el-button>
-          <el-button link type="danger" :loading="deletingId === row.id" :disabled="deletingId === row.id" @click="del(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
-    />
-    <el-dialog v-model="dlg" :title="form.id ? '编辑' : '新增'" width="640px">
-      <el-form :model="form" label-width="80px">
-        <el-form-item label="科目"><el-input-number v-model="form.subject" :min="1" /></el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="form.chapter" clearable placeholder="请选择章节">
-            <el-option v-for="c in chapters" :key="c" :label="c" :value="c" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="题干"><el-input v-model="form.title" type="textarea" :rows="3" /></el-form-item>
-        <el-form-item label="A"><el-input v-model="form.optionA" /></el-form-item>
-        <el-form-item label="B"><el-input v-model="form.optionB" /></el-form-item>
-        <el-form-item label="C"><el-input v-model="form.optionC" /></el-form-item>
-        <el-form-item label="D"><el-input v-model="form.optionD" /></el-form-item>
-        <el-form-item label="答案"><el-input v-model="form.answer" placeholder="如 A 或 ABC" /></el-form-item>
-        <el-form-item label="解析"><el-input v-model="form.analysis" type="textarea" /></el-form-item>
-        <el-form-item label="章节"><el-input v-model="form.chapter" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="save">保存</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="题库管理"
+      description="维护科目一与科目四理论试题库，支持 Excel 批量导入、导出与按科目检索。"
+      badge="平台题库"
+    >
+      <template #actions>
+        <el-upload
+          class="inline-flex items-center"
+          :http-request="doImport"
+          accept=".xls,.xlsx"
+          :show-file-list="false"
+          :disabled="importing"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="question-import-btn"
+            :disabled="importing"
+          >
+            <Loader2 v-if="importing" class="size-3.5 animate-spin" aria-hidden="true" />
+            <Upload v-else class="size-3.5" aria-hidden="true" />
+            <span>{{ importing ? '导入中...' : '导入题库（Excel）' }}</span>
+          </Button>
+        </el-upload>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="question-export-btn"
+          :disabled="exporting"
+          @click="exportQuestions"
+        >
+          <Loader2 v-if="exporting" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Download v-else class="size-3.5" aria-hidden="true" />
+          <span>{{ exporting ? '导出中...' : '导出题库' }}</span>
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          data-testid="question-add-btn"
+          @click="openAdd"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>新增题目</span>
+        </Button>
       </template>
-    </el-dialog>
-  </el-card>
+    </WsPageHeader>
+
+    <WsFilterBar>
+      <div role="group" aria-label="按科目筛选" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="item in SUBJECT_FILTERS"
+          :key="item.testId"
+          type="button"
+          size="sm"
+          :variant="query.subject === item.value ? 'default' : 'outline'"
+          :aria-pressed="query.subject === item.value"
+          :data-testid="item.testId"
+          @click="selectSubject(item.value)"
+        >
+          {{ item.label }}
+        </Button>
+      </div>
+
+      <template #actions>
+        <div class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <Badge variant="secondary" class="font-normal">
+            {{ chapters.length }} 个章节
+          </Badge>
+          <span>共 {{ table.total }} 题</span>
+        </div>
+      </template>
+    </WsFilterBar>
+
+    <Alert
+      v-if="chapterError"
+      data-testid="chapters-error"
+      class="border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+    >
+      <AlertTriangle class="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+      <AlertTitle>章节提示</AlertTitle>
+      <AlertDescription>{{ chapterError }}</AlertDescription>
+    </Alert>
+
+    <WsErrorBanner
+      v-if="loadError"
+      :message="loadError"
+      :loading="loading"
+      test-id="questions-error"
+      retry-test-id="questions-retry"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="question-table"
+      aria-label="题库列表"
+      min-width="820px"
+      :loading="loading"
+      :empty="!loading && table.records.length === 0"
+      empty-title="暂无题目数据"
+      empty-description="可切换科目筛选，或通过 Excel 导入与「新增题目」补充试题。"
+    >
+      <template #header>
+        <TableRow>
+          <TableHead class="w-16">ID</TableHead>
+          <TableHead class="w-24">科目</TableHead>
+          <TableHead class="w-20">题型</TableHead>
+          <TableHead class="w-40">章节</TableHead>
+          <TableHead class="min-w-60">题干</TableHead>
+          <TableHead class="w-24">答案</TableHead>
+          <TableHead class="w-32 text-right">操作</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="row in table.records" :key="row.id">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ row.id ?? '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.subject" kind="subject" />
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground">
+          {{ formatQType(row.qType ?? row.qtype) }}
+        </TableCell>
+        <TableCell>
+          <Badge variant="outline" class="max-w-36 truncate font-normal">
+            {{ row.chapter || '未分章' }}
+          </Badge>
+        </TableCell>
+        <TableCell class="max-w-md truncate text-foreground" :title="row.title || ''">
+          {{ row.title || '—' }}
+        </TableCell>
+        <TableCell>
+          <Badge variant="secondary" class="font-mono font-semibold">
+            {{ row.answer || '—' }}
+          </Badge>
+        </TableCell>
+        <TableCell class="text-right">
+          <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              @click="edit(row)"
+            >
+              编辑
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              :disabled="deletingId === row.id"
+              @click="del(row)"
+            >
+              {{ deletingId === row.id ? '删除中' : '删除' }}
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog v-model:open="dlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{{ form.id ? '编辑题目' : '新增题目' }}</DialogTitle>
+          <DialogDescription>
+            选择所属科目、题型与章节，并完善题干、选项及标准答案。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="save">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label>所属科目 <span class="text-destructive">*</span></Label>
+              <div role="radiogroup" aria-label="所属科目" class="flex items-center gap-2">
+                <Button
+                  v-for="item in FORM_SUBJECTS"
+                  :key="item.value"
+                  type="button"
+                  size="sm"
+                  class="flex-1"
+                  :variant="form.subject === item.value ? 'default' : 'outline'"
+                  :aria-pressed="form.subject === item.value"
+                  :data-testid="`question-subject-option-${item.value}`"
+                  @click="form.subject = item.value"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>题型 <span class="text-destructive">*</span></Label>
+              <div role="radiogroup" aria-label="题型" class="flex items-center gap-1.5">
+                <Button
+                  v-for="item in FORM_QTYPES"
+                  :key="item.value"
+                  type="button"
+                  size="sm"
+                  class="flex-1 px-2"
+                  :variant="form.qType === item.value ? 'default' : 'outline'"
+                  :aria-pressed="form.qType === item.value"
+                  :data-testid="`question-qtype-option-${item.value}`"
+                  @click="form.qType = item.value"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="question-chapter">章节</Label>
+              <Input
+                id="question-chapter"
+                v-model="form.chapter"
+                list="question-chapter-options"
+                data-testid="question-chapter-input"
+                placeholder="选择已有章节或直接输入新章节"
+              />
+              <datalist id="question-chapter-options">
+                <option v-for="c in dialogChapterOptions" :key="c" :value="c" />
+              </datalist>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="question-answer">标准答案 <span class="text-destructive">*</span></Label>
+              <Input
+                id="question-answer"
+                v-model="form.answer"
+                data-testid="question-answer-input"
+                placeholder="单选如 A，判断如 A/B，多选如 ABC"
+              />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="question-title">题干 <span class="text-destructive">*</span></Label>
+              <Textarea
+                id="question-title"
+                v-model="form.title"
+                data-testid="question-title-input"
+                rows="3"
+                placeholder="请输入完整题目描述"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="question-opt-a">选项 A</Label>
+              <Input id="question-opt-a" v-model="form.optionA" data-testid="question-option-a" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="question-opt-b">选项 B</Label>
+              <Input id="question-opt-b" v-model="form.optionB" data-testid="question-option-b" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="question-opt-c">选项 C</Label>
+              <Input id="question-opt-c" v-model="form.optionC" data-testid="question-option-c" placeholder="判断题可留空" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="question-opt-d">选项 D</Label>
+              <Input id="question-opt-d" v-model="form.optionD" data-testid="question-option-d" placeholder="判断题可留空" />
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="question-analysis">题目解析</Label>
+              <Textarea
+                id="question-analysis"
+                v-model="form.analysis"
+                data-testid="question-analysis-input"
+                rows="2"
+                placeholder="可选，作答解析与法规依据"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
+              取消
+            </Button>
+            <Button type="submit" :disabled="submitting" data-testid="question-save-btn">
+              <Loader2 v-if="submitting" class="size-4 animate-spin" aria-hidden="true" />
+              <span>{{ submitting ? '保存中...' : '保存题目' }}</span>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { AlertTriangle, Download, Loader2, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { questionsPage, questionCreate, questionUpdate, questionDelete, questionImport, questionChapters, reportExportQuestions } from '@/api/biz'
+import {
+  questionChapters,
+  questionCreate,
+  questionDelete,
+  questionImport,
+  questionsPage,
+  questionUpdate,
+  reportExportQuestions,
+} from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsFilterBar,
+  WsPageHeader,
+  WsPagination,
+  WsStatusBadge,
+} from '@/components/workspace'
 import { downloadBlob } from '@/utils/download'
 
-const loading = ref(false)
-const loadError = ref('')
-const chapterError = ref('')
-const submitting = ref(false)
-const importing = ref(false)
-const deletingId = ref(null)
-const query = reactive({ current: 1, size: 10, subject: null })
-const table = reactive({ records: [], total: 0 })
-const dlg = ref(false)
-const form = reactive({
-  id: null,
-  subject: 1,
-  qType: 1,
-  title: '',
-  optionA: '',
-  optionB: '',
-  optionC: '',
-  optionD: '',
-  answer: '',
-  analysis: '',
-  chapter: '',
-})
+defineOptions({ name: 'WsQuestionList' })
 
-const chapters = ref([])
-let latestLoadId = 0
-let pendingLoads = 0
+const SUBJECT_FILTERS = [
+  { value: null, label: '全部', testId: 'subject-filter-ALL' },
+  { value: 1, label: '科目一', testId: 'subject-filter-1' },
+  { value: 4, label: '科目四', testId: 'subject-filter-4' },
+]
 
-async function load() {
-  const loadId = ++latestLoadId
-  pendingLoads += 1
-  loading.value = true
-  loadError.value = ''
-  try {
-    // load available chapters for the current subject filter
-    try {
-      const ch = await questionChapters({ subject: query.subject })
-      if (loadId === latestLoadId) {
-        chapters.value = ch || []
-        chapterError.value = ''
-      }
-    } catch (e) {
-      if (loadId === latestLoadId) {
-        chapterError.value = '章节加载失败，题目列表仍可用'
-        ElMessage.warning(chapterError.value)
-      }
-    }
-    const params = { current: query.current, size: query.size }
-    if (query.subject != null) params.subject = query.subject
-    const res = await questionsPage(params)
-    if (loadId === latestLoadId) {
-      table.records = res.records
-      table.total = res.total
-    }
-  } catch (e) {
-    if (loadId === latestLoadId) loadError.value = e?.message || '题目列表加载失败，请重试'
-  } finally {
-    pendingLoads -= 1
-    if (pendingLoads === 0) loading.value = false
-  }
+const FORM_SUBJECTS = [
+  { value: 1, label: '科目一' },
+  { value: 4, label: '科目四' },
+]
+
+const FORM_QTYPES = [
+  { value: 1, label: '单选题' },
+  { value: 2, label: '判断题' },
+  { value: 3, label: '多选题' },
+]
+
+const QTYPE_LABELS = {
+  1: '单选',
+  2: '判断',
+  3: '多选',
 }
 
-function openAdd() {
-  Object.assign(form, {
+function createEmptyForm() {
+  return {
     id: null,
     subject: 1,
     qType: 1,
@@ -152,12 +381,140 @@ function openAdd() {
     answer: '',
     analysis: '',
     chapter: '',
-  })
+  }
+}
+
+function getSubjectCacheKey(subject) {
+  return subject == null ? 'ALL' : String(subject)
+}
+
+function formatQType(qType) {
+  return QTYPE_LABELS[Number(qType)] || '—'
+}
+
+const loading = ref(false)
+const refreshing = ref(false)
+const loadError = ref('')
+const chapterError = ref('')
+const submitting = ref(false)
+const importing = ref(false)
+const exporting = ref(false)
+const deletingId = ref(null)
+const query = reactive({ current: 1, size: 10, subject: null })
+const table = reactive({ records: [], total: 0 })
+const dlg = ref(false)
+const form = reactive(createEmptyForm())
+const chapters = ref([])
+
+const chapterCache = new Map()
+let latestLoadId = 0
+let pendingForegroundLoads = 0
+let pendingBackgroundLoads = 0
+let hasLoadedOnce = false
+let disposed = false
+
+const dialogChapterOptions = computed(() => {
+  const key = getSubjectCacheKey(form.subject)
+  return chapterCache.get(key) ?? chapters.value
+})
+
+async function loadChaptersForLoad(subject, subjectKey, loadId, { silent = false } = {}) {
+  if (chapterCache.has(subjectKey)) {
+    if (!disposed && loadId === latestLoadId) {
+      chapters.value = chapterCache.get(subjectKey)
+      chapterError.value = ''
+    }
+    return
+  }
+
+  try {
+    const ch = await questionChapters({ subject })
+    const normalized = Array.isArray(ch) ? ch : []
+    chapterCache.set(subjectKey, normalized)
+    if (!disposed && loadId === latestLoadId) {
+      chapters.value = normalized
+      chapterError.value = ''
+    }
+  } catch {
+    if (!disposed && loadId === latestLoadId) {
+      chapterError.value = '章节加载失败，题目列表仍可用'
+      if (!silent) {
+        ElMessage.warning(chapterError.value)
+      }
+    }
+  }
+}
+
+async function load({ background = false } = {}) {
+  const loadId = ++latestLoadId
+  const subject = query.subject
+  const subjectKey = getSubjectCacheKey(subject)
+  const params = { current: query.current, size: query.size }
+  if (subject != null) params.subject = subject
+
+  if (background) {
+    pendingBackgroundLoads += 1
+    refreshing.value = true
+  } else {
+    pendingForegroundLoads += 1
+    loading.value = true
+    loadError.value = ''
+  }
+
+  try {
+    const chaptersPromise = loadChaptersForLoad(subject, subjectKey, loadId, { silent: background })
+    const pagePromise = questionsPage(params)
+    const [, res] = await Promise.all([chaptersPromise, pagePromise])
+
+    if (!disposed && loadId === latestLoadId) {
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      loadError.value = ''
+    }
+  } catch (e) {
+    if (!disposed && loadId === latestLoadId && !background) {
+      loadError.value = e?.message || '题目列表加载失败，请重试'
+    }
+  } finally {
+    if (background) {
+      pendingBackgroundLoads = Math.max(0, pendingBackgroundLoads - 1)
+      if (!disposed && pendingBackgroundLoads === 0) refreshing.value = false
+    } else {
+      pendingForegroundLoads = Math.max(0, pendingForegroundLoads - 1)
+      if (!disposed && pendingForegroundLoads === 0) loading.value = false
+    }
+  }
+}
+
+function selectSubject(subject) {
+  query.subject = subject
+  query.current = 1
+  void load()
+}
+
+function openAdd() {
+  Object.assign(form, createEmptyForm())
+  if (query.subject === 1 || query.subject === 4) {
+    form.subject = query.subject
+  }
   dlg.value = true
 }
 
 function edit(row) {
-  Object.assign(form, row)
+  Object.assign(form, createEmptyForm(), {
+    id: row?.id ?? null,
+    subject: row?.subject ?? 1,
+    qType: row?.qType ?? row?.qtype ?? 1,
+    title: row?.title ?? '',
+    optionA: row?.optionA ?? '',
+    optionB: row?.optionB ?? '',
+    optionC: row?.optionC ?? '',
+    optionD: row?.optionD ?? '',
+    answer: row?.answer ?? '',
+    analysis: row?.analysis ?? '',
+    chapter: row?.chapter ?? '',
+  })
   dlg.value = true
 }
 
@@ -170,11 +527,15 @@ async function save() {
     } else {
       await questionCreate(form)
     }
+    if (disposed) return
+    chapterCache.clear()
     ElMessage.success('已保存')
     dlg.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || '保存失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '保存失败')
+    }
   } finally {
     submitting.value = false
   }
@@ -182,18 +543,26 @@ async function save() {
 
 async function del(row) {
   try {
-    await ElMessageBox.confirm('确认删除？')
-  } catch (e) {
+    await ElMessageBox.confirm(
+      `确认删除题目「${row?.title ? String(row.title).slice(0, 30) : `#${row?.id}`}」吗？删除后无法恢复。`,
+      '删除确认',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' },
+    )
+  } catch {
     return
   }
-  if (deletingId.value != null) return
+  if (disposed || deletingId.value != null) return
   deletingId.value = row.id
   try {
     await questionDelete(row.id)
+    if (disposed) return
+    chapterCache.clear()
     ElMessage.success('已删除')
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || '删除失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '删除失败')
+    }
   } finally {
     deletingId.value = null
   }
@@ -207,45 +576,73 @@ async function doImport({ file, onSuccess, onError }) {
     fd.append('file', file.raw || file)
     // 让浏览器自动生成 multipart boundary，避免后端解析失败
     await questionImport(fd)
+    if (disposed) return
+    chapterCache.clear()
     ElMessage.success('导入成功')
     await load()
     onSuccess && onSuccess()
   } catch (err) {
-    ElMessage.error(err?.message || '导入失败')
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '导入失败')
+    }
     onError && onError(err)
   } finally {
     importing.value = false
   }
 }
 
-onMounted(() => { void load() })
-
 async function exportQuestions() {
+  if (exporting.value) return
+  exporting.value = true
   try {
     const blob = await reportExportQuestions()
+    if (disposed) return
     downloadBlob(blob, 'questions.csv')
     ElMessage.success('导出已开始')
   } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '导出失败')
+    }
+  } finally {
+    exporting.value = false
   }
 }
-</script>
 
-<style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-.list-error {
-  margin-top: 12px;
-  color: var(--el-color-danger);
-}
-.chapter-error {
-  color: var(--el-color-warning);
-}
-</style>
+onMounted(() => {
+  disposed = false
+  void load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !loadError.value) {
+    void load({ background: true })
+  }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  latestLoadId += 1
+})
+
+defineExpose({
+  openAdd,
+  edit,
+  save,
+  del,
+  doImport,
+  exportQuestions,
+  selectSubject,
+  dlg,
+  form,
+  chapters,
+  submitting,
+  importing,
+  deletingId,
+  table,
+  loading,
+  loadError,
+  chapterError,
+  query,
+  load,
+})
+</script>

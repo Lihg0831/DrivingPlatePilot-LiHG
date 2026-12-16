@@ -1,5 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import QuestionList from './QuestionList.vue'
 
 const api = vi.hoisted(() => ({
@@ -19,34 +20,36 @@ vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message, ElMessageBox: messageBox }))
 
 const stubs = {
-  ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-  ElButton: {
-    props: ['loading', 'disabled'],
-    template: '<button :data-loading="loading" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
-  },
-  ElUpload: { template: '<div><slot /></div>' },
-  ElTable: {
-    props: ['data'],
-    template: '<div data-testid="question-table"><span v-for="row in data" :key="row.id">{{ row.title }}</span><slot /></div>',
-  },
-  ElTableColumn: true,
-  ElPagination: true,
-  ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue" role="dialog"><slot /><slot name="footer" /></div>' },
-  ElForm: { template: '<form><slot /></form>' },
-  ElFormItem: { template: '<div><slot /></div>' },
-  ElSelect: true,
-  ElOption: true,
-  ElInput: true,
-  ElInputNumber: true,
+  ElUpload: { template: '<div data-testid="question-upload"><slot /></div>' },
 }
 
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
+
 function mountPage() {
-  return mount(QuestionList, { global: { stubs } })
+  return mount(QuestionList, { attachTo: document.body, global: { stubs } })
 }
 
 describe('QuestionList resilience', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    for (const spy of Object.values(api)) spy.mockReset()
+    message.success.mockReset()
+    message.error.mockReset()
+    message.warning.mockReset()
+    messageBox.confirm.mockReset()
     api.questionsPage.mockResolvedValue({ records: [{ id: 1, title: '测试题目' }], total: 1 })
     api.questionChapters.mockResolvedValue(['安全驾驶'])
     api.questionCreate.mockResolvedValue({})
@@ -175,5 +178,199 @@ describe('QuestionList resilience', () => {
 
     expect(wrapper.vm.table.records[0].title).toBe('测试题目')
     expect(wrapper.get('[data-testid="questions-error"]').exists()).toBe(true)
+  })
+})
+
+describe('QuestionList Precision Zinc Studio workspace (WsQuestionList)', () => {
+  beforeEach(() => {
+    for (const spy of Object.values(api)) spy.mockReset()
+    message.success.mockReset()
+    message.error.mockReset()
+    message.warning.mockReset()
+    messageBox.confirm.mockReset()
+    api.questionsPage.mockResolvedValue({
+      records: [{ id: 1, subject: 1, qType: 1, chapter: '安全驾驶', title: '测试题目', answer: 'A' }],
+      total: 1,
+    })
+    api.questionChapters.mockResolvedValue(['安全驾驶', '交通信号'])
+    api.questionCreate.mockResolvedValue({})
+    api.questionUpdate.mockResolvedValue({})
+    api.questionDelete.mockResolvedValue({})
+    api.questionImport.mockResolvedValue({})
+    api.reportExportQuestions.mockResolvedValue(new Blob(['csv']))
+    messageBox.confirm.mockResolvedValue()
+  })
+
+  it('registers WsQuestionList name, renders aligned header actions, subject WsStatusBadge, and chapters-error banner', async () => {
+    expect(QuestionList.name).toBe('WsQuestionList')
+    api.questionChapters.mockRejectedValueOnce(new Error('章节不可用'))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const actions = wrapper.get('[data-slot="ws-page-header-actions"]')
+    expect(actions.find('[data-testid="question-import-btn"]').exists()).toBe(true)
+    expect(actions.find('[data-testid="question-export-btn"]').exists()).toBe(true)
+    expect(actions.find('[data-testid="question-add-btn"]').exists()).toBe(true)
+
+    expect(wrapper.find('[data-testid="subject-filter-ALL"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subject-filter-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="subject-filter-4"]').exists()).toBe(true)
+
+    expect(wrapper.get('[data-slot="ws-status-badge"]').text()).toBe('科目一')
+    expect(wrapper.get('[data-testid="chapters-error"]').text()).toContain('章节加载失败，题目列表仍可用')
+    expect(wrapper.text()).toContain('测试题目')
+  })
+
+  it('fetches chapters and questions in parallel, caches chapters across pagination, and resets current=1 on subject change', async () => {
+    const ch1 = deferred()
+    const page1 = deferred()
+    api.questionChapters.mockReturnValueOnce(ch1.promise)
+    api.questionsPage.mockReturnValueOnce(page1.promise)
+
+    const wrapper = mountPage()
+    // Both requests must be dispatched concurrently before either resolves
+    expect(api.questionChapters).toHaveBeenCalledTimes(1)
+    expect(api.questionsPage).toHaveBeenCalledTimes(1)
+
+    ch1.resolve(['安全驾驶', '法规基础'])
+    page1.resolve({
+      records: [{ id: 1, subject: 1, chapter: '安全驾驶', title: '第1页题目', answer: 'A' }],
+      total: 25,
+    })
+    await flushPromises()
+
+    // Pagination click reuses cached chapters for ALL without calling questionChapters again
+    api.questionsPage.mockResolvedValueOnce({
+      records: [{ id: 11, subject: 1, chapter: '安全驾驶', title: '第2页题目', answer: 'B' }],
+      total: 25,
+    })
+    await wrapper.get('[data-testid="ws-pagination-next"]').trigger('click')
+    await flushPromises()
+
+    expect(api.questionsPage).toHaveBeenCalledTimes(2)
+    expect(api.questionsPage).toHaveBeenLastCalledWith({ current: 2, size: 10 })
+    expect(api.questionChapters).toHaveBeenCalledTimes(1)
+
+    // Subject filter change resets current=1 and fetches chapters for subject 1
+    api.questionChapters.mockResolvedValueOnce(['科一专章'])
+    api.questionsPage.mockResolvedValueOnce({
+      records: [{ id: 21, subject: 1, chapter: '科一专章', title: '科目一题目', answer: 'A' }],
+      total: 5,
+    })
+    await wrapper.get('[data-testid="subject-filter-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.vm.query.current).toBe(1)
+    expect(api.questionChapters).toHaveBeenCalledTimes(2)
+    expect(api.questionChapters).toHaveBeenLastCalledWith({ subject: 1 })
+    expect(api.questionsPage).toHaveBeenLastCalledWith({ current: 1, size: 10, subject: 1 })
+
+    // Switching back to ALL restores cached chapters without re-fetching questionChapters
+    api.questionsPage.mockResolvedValueOnce({
+      records: [{ id: 1, subject: 1, chapter: '安全驾驶', title: '全部题目', answer: 'A' }],
+      total: 25,
+    })
+    await wrapper.get('[data-testid="subject-filter-ALL"]').trigger('click')
+    await flushPromises()
+
+    expect(api.questionChapters).toHaveBeenCalledTimes(2)
+    expect(wrapper.vm.chapters).toEqual(['安全驾驶', '法规基础'])
+  })
+
+  it('fixes duplicate form.chapter binding in create/edit Dialog with single chapter field and subject/qType selectors', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="question-add-btn"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    const chapterInputs = document.body.querySelectorAll('[data-testid="question-chapter-input"]')
+    expect(chapterInputs).toHaveLength(1)
+
+    await new DOMWrapper(chapterInputs[0]).setValue('夜间灯光')
+    expect(wrapper.vm.form.chapter).toBe('夜间灯光')
+
+    const subj4 = document.body.querySelector('[data-testid="question-subject-option-4"]')
+    expect(subj4).toBeTruthy()
+    await new DOMWrapper(subj4).trigger('click')
+    expect(wrapper.vm.form.subject).toBe(4)
+
+    const qtype2 = document.body.querySelector('[data-testid="question-qtype-option-2"]')
+    expect(qtype2).toBeTruthy()
+    await new DOMWrapper(qtype2).trigger('click')
+    expect(wrapper.vm.form.qType).toBe(2)
+  })
+
+  it('suppresses duplicate ElMessage.error on handled errors, supports KeepAlive refresh, and guards unmount', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const handled = Object.assign(new Error('拦截器已提示'), { __handledByInterceptor: true })
+    api.questionCreate.mockRejectedValueOnce(handled)
+    wrapper.vm.openAdd()
+    await wrapper.vm.save()
+
+    api.questionDelete.mockRejectedValueOnce(handled)
+    await wrapper.vm.del({ id: 1, title: '题目' })
+
+    api.questionImport.mockRejectedValueOnce(handled)
+    await wrapper.vm.doImport({ file: { raw: new Blob(['x']) }, onError: vi.fn() })
+
+    api.reportExportQuestions.mockRejectedValueOnce(handled)
+    await wrapper.vm.exportQuestions()
+
+    expect(message.error).not.toHaveBeenCalled()
+
+    // Disposed guard prevents post-unmount state writes or warnings
+    const pendingCh = deferred()
+    const pendingPg = deferred()
+    api.questionChapters.mockReturnValueOnce(pendingCh.promise)
+    api.questionsPage.mockReturnValueOnce(pendingPg.promise)
+    const detached = mountPage()
+    detached.unmount()
+
+    pendingCh.reject(new Error('晚到章节失败'))
+    pendingPg.resolve({ records: [{ id: 8, title: '晚到题目' }], total: 1 })
+    await flushPromises()
+
+    expect(detached.vm.table.records).toEqual([])
+    expect(detached.vm.chapterError).toBe('')
+    expect(message.warning).not.toHaveBeenCalled()
+
+    // KeepAlive reactivation background refresh
+    api.questionChapters.mockResolvedValueOnce(['安全驾驶'])
+    api.questionsPage
+      .mockResolvedValueOnce({ records: [{ id: 1, subject: 1, title: '初始题', answer: 'A' }], total: 1 })
+      .mockResolvedValueOnce({ records: [{ id: 2, subject: 4, title: '后台刷新题', answer: 'AB' }], total: 1 })
+
+    const activeView = ref('questions')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'questions'
+                ? h(QuestionList, { key: 'questions' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body, global: { stubs } })
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('初始题')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'questions'
+    await nextTick()
+
+    expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('后台刷新题')
   })
 })
