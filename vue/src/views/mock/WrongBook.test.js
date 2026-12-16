@@ -31,8 +31,8 @@ function bodyWrapper() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.wrongBookPage.mockResolvedValue({ records: [], total: 0 })
-  api.wrongBookDelete.mockResolvedValue({})
+  api.wrongBookPage.mockReset().mockResolvedValue({ records: [], total: 0 })
+  api.wrongBookDelete.mockReset().mockResolvedValue({})
 })
 
 describe('WrongBook resilience', () => {
@@ -128,14 +128,26 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     await wrapper.get('[data-testid="wrong-book-go-exam"]').trigger('click')
     expect(routerMock.push).toHaveBeenCalledWith('/app/mock-exam')
 
-    // Initially collapsed
+    // Initially collapsed; row itself is not a clickable <tr>
+    const rowEl = wrapper.get('[data-testid="wrong-book-row-21"]')
+    expect(rowEl.classes()).not.toContain('cursor-pointer')
     expect(wrapper.find('[data-testid="wrong-book-detail-21"]').exists()).toBe(false)
 
-    // Click 查看解析 to expand
-    await wrapper.get('[data-testid="wrong-book-toggle-21"]').trigger('click')
+    // Chevron toggle button is accessible with aria-expanded + aria-controls
+    const chevronBtn = wrapper.get('[data-testid="wrong-book-chevron-21"]')
+    expect(chevronBtn.attributes('aria-expanded')).toBe('false')
+    expect(chevronBtn.attributes('aria-controls')).toBe('wrong-book-detail-21')
+    expect(chevronBtn.attributes('aria-label')).toBe('展开错题解析')
+    expect(wrapper.get('[data-testid="wrong-book-toggle-21"]').attributes('aria-controls')).toBe('wrong-book-detail-21')
+
+    // Click chevron button to expand
+    await chevronBtn.trigger('click')
     await nextTick()
 
+    expect(chevronBtn.attributes('aria-expanded')).toBe('true')
+    expect(chevronBtn.attributes('aria-label')).toBe('收起错题解析')
     const detail = wrapper.get('[data-testid="wrong-book-detail-21"]')
+    expect(detail.attributes('id')).toBe('wrong-book-detail-21')
     expect(detail.text()).toContain('开启雾灯和危险报警闪光灯并尽快驶离')
     expect(detail.text()).toContain('继续保持最高限速行驶')
     expect(detail.text()).toContain('浓雾天气能见度低')
@@ -143,6 +155,11 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     expect(correctOption.attributes('data-correct-option')).toBe('true')
     expect(correctOption.classes().join(' ')).toContain('emerald')
     expect(detail.get('[data-option-key="B"]').attributes('data-correct-option')).toBe('false')
+
+    // Click 查看解析 / 收起解析 button to collapse
+    await wrapper.get('[data-testid="wrong-book-toggle-21"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="wrong-book-detail-21"]').exists()).toBe(false)
   })
 
   it('requires WsConfirmDialog confirmation before deleting a wrong question from the UI', async () => {
@@ -162,6 +179,7 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     await bodyWrapper().get('[data-testid="ws-confirm-cancel"]').trigger('click')
     await nextTick()
     expect(api.wrongBookDelete).not.toHaveBeenCalled()
+    expect(wrapper.vm.pendingDeleteRow).toBeNull()
 
     await wrapper.get('[data-testid="wrong-book-delete-btn-21"]').trigger('click')
     await nextTick()
@@ -236,15 +254,20 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     expect(message.error).not.toHaveBeenCalled()
 
     api.wrongBookPage.mockRejectedValueOnce(new Error('错题本接口超时'))
+    wrapper.vm.table.records = []
     await wrapper.vm.load()
     await flushPromises()
     expect(wrapper.find('.local-error').exists()).toBe(false)
     expect(wrapper.get('[data-testid="wrong-book-error"]').attributes('data-slot')).toBe('ws-error-banner')
+    expect(wrapper.find('[data-slot="ws-empty-state"]').exists()).toBe(false)
 
     wrapper.unmount()
 
-    // KeepAlive deactivation closes open confirm dialog
-    api.wrongBookPage.mockResolvedValue({ records: [SAMPLE_ITEM], total: 1 })
+    // KeepAlive deactivation closes open confirm dialog and onActivated triggers silent background refresh
+    const bgRefresh = deferred()
+    api.wrongBookPage
+      .mockResolvedValueOnce({ records: [SAMPLE_ITEM], total: 1 })
+      .mockReturnValueOnce(bgRefresh.promise)
     const activeView = ref('wrong-book')
     const wrongBookRef = ref(null)
     const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
@@ -270,6 +293,18 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     await nextTick()
     await flushPromises()
     expect(bodyWrapper().find('[data-slot="ws-confirm-dialog"]').exists()).toBe(false)
+
+    activeView.value = 'wrong-book'
+    await nextTick()
+    expect(hostWrapper.text()).toContain('高速公路安全驾驶')
+    expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
+
+    bgRefresh.resolve({
+      records: [{ wrong: { id: 33, questionId: 900, wrongTimes: 1 }, question: { title: '新增错题' } }],
+      total: 1,
+    })
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('新增错题')
   })
 })
 

@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 
 import panelSource from '@/components/DrivingAgentPanel.vue?raw'
 import StudentDriving from './StudentDriving.vue'
@@ -921,11 +921,52 @@ describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', ()
     expect(routerMock.push).toHaveBeenCalledWith('/app/mock-exam')
   })
 
-  it('reskins DrivingAgentPanel to Precision Zinc Studio tokens and removes AgentRunHistory top offset misalignment on >= 1200px', () => {
+  it('reskins DrivingAgentPanel to Precision Zinc Studio tokens, preserves AgentRunHistory left status border, and removes top offset misalignment on >= 1200px', () => {
     expect(panelSource).not.toContain('background: #eff6ff')
     expect(panelSource).not.toContain('background: #eef2ff')
     expect(panelSource).not.toContain('background: #f8fafc')
     expect(panelSource).toMatch(/\.agent-layout-side\s+:deep\(\.run-history\)\s*\{[^}]*margin-top:\s*0/)
+    expect(panelSource).not.toMatch(/\.agent-layout-side\s+:deep\(\.run-item\)\s*\{[^}]*\bborder-color\s*:/)
+    expect(panelSource).toMatch(/\.agent-layout-side\s+:deep\(\.run-item\)\s*\{[^}]*border-top-color:/)
+  })
+
+  it('aligns clamped currentStage label between header badge and card subtitle, and refreshes enrollment silently on KeepAlive onActivated', async () => {
+    store.user = { learningStage: 9, canSubmitReview: false }
+    let resolveBg
+    api.studentEnrollment
+      .mockResolvedValueOnce({ enrolled: true, schoolName: '初始驾校', coachName: '李教练' })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveBg = resolve }))
+
+    const activeView = ref('student')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'student'
+                ? h(StudentDriving, { key: 'student' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const wrapper = mount(Host, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前阶段：已结业')
+    expect(wrapper.text()).toContain('初始驾校')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'student'
+    await nextTick()
+
+    expect(api.studentEnrollment).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('初始驾校')
+
+    resolveBg({ enrolled: true, schoolName: '更新后驾校', coachName: '王教练' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('更新后驾校')
   })
 
   it('suppresses duplicate ElMessage.error on handled API review errors', async () => {

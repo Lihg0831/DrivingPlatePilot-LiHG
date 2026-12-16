@@ -14,7 +14,7 @@
               我的学车进度
             </CardTitle>
             <CardDescription class="text-xs text-muted-foreground">
-              当前阶段：{{ stageLabel(store.user?.learningStage) }}
+              当前阶段：{{ stageLabel(currentStage) }}
             </CardDescription>
           </div>
 
@@ -70,7 +70,7 @@
             <ol
               data-testid="learning-stage-stepper"
               aria-label="学车阶段进度"
-              class="grid grid-cols-5 gap-2 sm:gap-3"
+              class="grid grid-cols-5 gap-0"
             >
               <li
                 v-for="(step, idx) in LEARNING_STAGES"
@@ -78,12 +78,12 @@
                 :data-testid="`learning-stage-step-${step.stage}`"
                 :data-step-state="stepState(step.stage)"
                 :aria-current="stepState(step.stage) === 'active' ? 'step' : undefined"
-                class="relative flex flex-col items-center gap-2 text-center"
+                class="relative flex flex-col items-center gap-2 px-1 text-center"
               >
                 <span
                   v-if="idx < LEARNING_STAGES.length - 1"
                   aria-hidden="true"
-                  class="pointer-events-none absolute top-3.5 left-[calc(50%+16px)] right-[calc(-50%+16px)] h-0.5 rounded-full"
+                  class="pointer-events-none absolute top-3.5 left-[calc(50%+18px)] right-[calc(-50%+18px)] h-0.5 rounded-full"
                   :class="step.stage < currentStage ? 'bg-emerald-500' : 'bg-border'"
                 />
                 <span
@@ -218,7 +218,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CalendarClock, Check, CheckCircle2, GraduationCap, Loader2 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
@@ -248,12 +248,14 @@ const route = useRoute()
 const router = useRouter()
 
 const loading = ref(true)
+const refreshing = ref(false)
 const reviewLoading = ref(false)
 const info = ref(null)
 const loadError = ref('')
 const review = reactive({ schoolStars: 5, coachStars: 5, content: '' })
 
 let latestLoadId = 0
+let hasLoadedOnce = false
 let disposed = false
 
 const currentStage = computed(() => {
@@ -322,11 +324,15 @@ async function submitReview() {
   }
 }
 
-async function loadData() {
+async function loadData({ background = false } = {}) {
   if (disposed) return
   const loadId = ++latestLoadId
-  loading.value = true
-  loadError.value = ''
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    loadError.value = ''
+  }
   try {
     if (!store.user) {
       await store.loadProfile()
@@ -334,24 +340,33 @@ async function loadData() {
     const enrollmentData = await studentEnrollment()
     if (!disposed && loadId === latestLoadId) {
       info.value = enrollmentData
+      hasLoadedOnce = true
+      loadError.value = ''
       if (route.query?.scroll === 'enroll') {
         /* no-op */
       }
     }
   } catch (error) {
-    if (!disposed && loadId === latestLoadId) {
+    if (!disposed && loadId === latestLoadId && !background) {
       info.value = null
       loadError.value = error?.message || '我的学车资料加载失败，请重试'
     }
   } finally {
     if (!disposed && loadId === latestLoadId) {
       loading.value = false
+      refreshing.value = false
     }
   }
 }
 
 onMounted(() => {
   loadData()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !loadError.value) {
+    void loadData({ background: true })
+  }
 })
 
 onUnmounted(() => {

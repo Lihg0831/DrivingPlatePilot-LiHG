@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -146,5 +147,27 @@ describe('MockExam Precision Zinc Studio workspace (WsMockExam)', () => {
     await nextTick()
     expect(mountCountBySubject[1]).toBe(1)
     expect(wrapper.get('[data-testid="panel-bump-1"]').text()).toBe('subject-1-clicks-1')
+  })
+
+  it('uses overflow-x-clip (not overflow-hidden), renders TabsContent tabpanels with data-active, and scopes :has(.phase-SETUP) to active pane', async () => {
+    const source = readFileSync('src/views/mock/MockExam.vue', 'utf8')
+    expect(source).toContain('overflow-x-clip')
+    expect(source).not.toContain('overflow-hidden')
+    expect(source).toContain('.exam-shell:has([data-active="true"] .phase-SETUP)')
+
+    const wrapper = mountPage()
+    await nextTick()
+
+    const pane1 = wrapper.get('[data-testid="mock-exam-pane-1"]')
+    expect(pane1.attributes('role')).toBe('tabpanel')
+    expect(pane1.attributes('data-active')).toBe('true')
+
+    await wrapper.get('[data-testid="mock-exam-tab-4"]').trigger('click')
+    await nextTick()
+
+    const pane4 = wrapper.get('[data-testid="mock-exam-pane-4"]')
+    expect(pane4.attributes('role')).toBe('tabpanel')
+    expect(pane4.attributes('data-active')).toBe('true')
+    expect(wrapper.get('[data-testid="mock-exam-pane-1"]').attributes('data-active')).toBeUndefined()
   })
 })

@@ -70,7 +70,7 @@
       aria-label="个人错题本列表"
       min-width="820px"
       :loading="loading && table.records.length === 0"
-      :empty="!loading && table.records.length === 0"
+      :empty="!loading && !error && table.records.length === 0"
       empty-title="错题本为空"
       empty-description="太棒了！当前暂无待巩固错题，可以前往模拟考试检验理论掌握情况。"
     >
@@ -104,21 +104,31 @@
 
       <template v-for="(row, index) in table.records" :key="row.wrong?.id ?? index">
         <TableRow
-          :data-testid="`wrong-book-row-${row.wrong.id}`"
-          class="cursor-pointer transition-colors"
-          @click="toggleExpand(row.wrong.id)"
+          :data-testid="`wrong-book-row-${row.wrong?.id}`"
+          class="transition-colors"
         >
           <TableCell class="pr-0">
-            <ChevronDown
-              v-if="isExpanded(row.wrong.id)"
-              class="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <ChevronRight
-              v-else
-              class="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              :data-testid="`wrong-book-chevron-${row.wrong?.id}`"
+              :aria-expanded="isExpanded(row.wrong?.id)"
+              :aria-controls="`wrong-book-detail-${row.wrong?.id}`"
+              :aria-label="isExpanded(row.wrong?.id) ? '收起错题解析' : '展开错题解析'"
+              @click="toggleExpand(row.wrong?.id)"
+            >
+              <ChevronDown
+                v-if="isExpanded(row.wrong?.id)"
+                class="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <ChevronRight
+                v-else
+                class="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Button>
           </TableCell>
           <TableCell>
             <WsStatusBadge :value="row.question?.subject" kind="subject" />
@@ -148,26 +158,27 @@
           <TableCell class="text-xs text-muted-foreground tabular-nums">
             {{ row.wrong?.lastWrongAt || '—' }}
           </TableCell>
-          <TableCell class="text-right" @click.stop>
+          <TableCell class="text-right">
             <div class="inline-flex items-center justify-end gap-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-xs"
-                :data-testid="`wrong-book-toggle-${row.wrong.id}`"
-                :aria-expanded="isExpanded(row.wrong.id)"
-                @click="toggleExpand(row.wrong.id)"
+                :data-testid="`wrong-book-toggle-${row.wrong?.id}`"
+                :aria-expanded="isExpanded(row.wrong?.id)"
+                :aria-controls="`wrong-book-detail-${row.wrong?.id}`"
+                @click="toggleExpand(row.wrong?.id)"
               >
-                {{ isExpanded(row.wrong.id) ? '收起解析' : '查看解析' }}
+                {{ isExpanded(row.wrong?.id) ? '收起解析' : '查看解析' }}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                :data-testid="`wrong-book-delete-btn-${row.wrong.id}`"
-                :disabled="removingIds.has(row.wrong.id)"
+                :data-testid="`wrong-book-delete-btn-${row.wrong?.id}`"
+                :disabled="removingIds.has(row.wrong?.id)"
                 @click="requestRemove(row)"
               >
                 <Trash2 class="size-3.5" aria-hidden="true" />
@@ -178,8 +189,9 @@
         </TableRow>
 
         <TableRow
-          v-if="isExpanded(row.wrong.id)"
-          :data-testid="`wrong-book-detail-${row.wrong.id}`"
+          v-if="isExpanded(row.wrong?.id)"
+          :id="`wrong-book-detail-${row.wrong?.id}`"
+          :data-testid="`wrong-book-detail-${row.wrong?.id}`"
           class="bg-muted/25 hover:bg-muted/25"
         >
           <TableCell colspan="6" class="px-6 py-4">
@@ -245,20 +257,21 @@
     </WsDataTable>
 
     <WsConfirmDialog
-      v-model:open="confirmOpen"
+      :open="confirmOpen"
       title="移出错题本"
       :description="confirmDescription"
       confirm-text="确认移出"
       cancel-text="取消"
       variant="destructive"
       :loading="isConfirmDeleting"
+      @update:open="handleConfirmOpenChange"
       @confirm="confirmRemove"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertTriangle,
@@ -291,6 +304,7 @@ defineOptions({ name: 'WsWrongBook' })
 const router = useRouter()
 
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 const removingIds = reactive(new Set())
 const expandedIds = reactive(new Set())
@@ -301,6 +315,7 @@ const confirmOpen = ref(false)
 const pendingDeleteRow = ref(null)
 
 let latestLoadId = 0
+let hasLoadedOnce = false
 let disposed = false
 
 const frequentWrongCount = computed(
@@ -357,6 +372,13 @@ function questionOptions(question) {
   }))
 }
 
+function handleConfirmOpenChange(nextOpen) {
+  confirmOpen.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    pendingDeleteRow.value = null
+  }
+}
+
 function requestRemove(row) {
   if (!row?.wrong?.id || removingIds.has(row.wrong.id)) return
   pendingDeleteRow.value = row
@@ -368,29 +390,35 @@ async function confirmRemove() {
   if (id == null) return
   const ok = await executeRemove(id)
   if (!disposed && ok) {
-    confirmOpen.value = false
-    pendingDeleteRow.value = null
+    handleConfirmOpenChange(false)
   }
 }
 
-async function load() {
+async function load({ background = false } = {}) {
   if (disposed) return
   const loadId = ++latestLoadId
-  loading.value = true
-  error.value = ''
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    error.value = ''
+  }
   try {
     const res = await wrongBookPage({ current: query.current, size: query.size })
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
       table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      error.value = ''
     }
   } catch (e) {
-    if (!disposed && loadId === latestLoadId) {
+    if (!disposed && loadId === latestLoadId && !background) {
       error.value = e?.message || '错题本加载失败，请重试'
     }
   } finally {
     if (!disposed && loadId === latestLoadId) {
       loading.value = false
+      refreshing.value = false
     }
   }
 }
@@ -425,11 +453,18 @@ async function remove(id) {
   await executeRemove(id)
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !error.value) {
+    void load({ background: true })
+  }
+})
 
 onDeactivated(() => {
-  confirmOpen.value = false
-  pendingDeleteRow.value = null
+  handleConfirmOpenChange(false)
 })
 
 onUnmounted(() => {

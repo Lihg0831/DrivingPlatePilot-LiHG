@@ -425,7 +425,9 @@ onMounted(() => {
 }
 
 .agent-layout-side :deep(.run-item) {
-  border-color: var(--ws-border, var(--border));
+  border-top-color: var(--ws-border, var(--border));
+  border-right-color: var(--ws-border, var(--border));
+  border-bottom-color: var(--ws-border, var(--border));
   background: var(--ws-surface, var(--card));
 }
 

@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import ExamWorkspace from './ExamWorkspace.vue'
@@ -264,5 +264,41 @@ describe('ExamWorkspace', () => {
     expect(stickyMatches).toHaveLength(1)
     expect(source).toMatch(/\.submit-confirmation-backdrop\s*\{[^}]*position:\s*fixed/)
     expect(source).toMatch(/\.submit-confirmation\s*\{[^}]*position:\s*fixed/)
+    expect(source).toContain(':deep(.el-button + .el-button)')
+  })
+
+  it('closes the mobile answer sheet drawer and cancels submit confirmation on KeepAlive deactivation', async () => {
+    const activeView = ref('workspace')
+    const currentState = { ...state(), currentIndex: 2, phase: 'ACTIVE' }
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'workspace'
+                ? h(ExamWorkspace, { key: 'workspace', state: currentState })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const wrapper = mount(Host, { attachTo: document.body, global: { stubs } })
+    await nextTick()
+
+    await wrapper.get('.mobile-sheet-button').trigger('click')
+    expect(wrapper.find('[data-testid="answer-sheet-drawer"]').exists()).toBe(true)
+
+    await wrapper.findAll('button').find((item) => item.text() === '交卷').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(true)
+
+    activeView.value = 'other'
+    await nextTick()
+
+    activeView.value = 'workspace'
+    await nextTick()
+    expect(wrapper.find('[data-testid="answer-sheet-drawer"]').exists()).toBe(false)
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
   })
 })

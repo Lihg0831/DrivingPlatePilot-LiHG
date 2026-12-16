@@ -48,16 +48,20 @@
           </p>
         </div>
 
-        <Card class="exam-card gap-0 py-0 overflow-hidden shadow-xs">
+        <Card class="exam-card gap-0 py-0 overflow-x-clip shadow-xs">
           <CardContent class="p-5 sm:p-6">
             <template v-for="tab in SUBJECT_TABS" :key="tab.value">
-              <div
+              <TabsContent
                 v-if="visitedSubjects.has(tab.value)"
                 v-show="activeSubject === tab.value"
+                :value="tab.value"
+                :force-mount="true"
+                :data-active="activeSubject === tab.value ? 'true' : undefined"
                 :data-testid="`mock-exam-pane-${tab.value}`"
+                class="mt-0"
               >
                 <MockExamPanel :guest="false" :identity-key="identityKey" :subject="tab.subject" />
-              </div>
+              </TabsContent>
             </template>
           </CardContent>
         </Card>
@@ -73,7 +77,7 @@ import { BookX, History } from 'lucide-vue-next'
 import MockExamPanel from '@/components/MockExamPanel.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { WsPageHeader } from '@/components/workspace'
 import { useUserStore } from '@/stores/user'
 
@@ -116,7 +120,7 @@ function selectSubject(value) {
   max-width: 1080px;
 }
 
-.exam-shell:has(.phase-SETUP) {
+.exam-shell:has([data-active="true"] .phase-SETUP) {
   max-width: 880px;
 }
 </style>

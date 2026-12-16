@@ -94,10 +94,10 @@
           type="button"
           variant="outline"
           size="sm"
-          :disabled="loading"
+          :disabled="loading || refreshing"
           @click="load()"
         >
-          <RefreshCw class="size-3.5" :class="{ 'animate-spin': loading }" aria-hidden="true" />
+          <RefreshCw class="size-3.5" :class="{ 'animate-spin': loading || refreshing }" aria-hidden="true" />
           <span>刷新</span>
         </Button>
       </template>
@@ -117,7 +117,7 @@
       aria-label="模拟考试记录表"
       min-width="760px"
       :loading="loading && table.records.length === 0"
-      :empty="!loading && table.records.length === 0"
+      :empty="!loading && !error && table.records.length === 0"
       empty-title="暂无模拟考试记录"
       :empty-description="store.isCoach ? '名下学员完成理论模拟考试后将自动展示成绩明细。' : '完成一次科目一或科目四模拟考试后，成绩与用时将自动归档在此。'"
     >
@@ -197,7 +197,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BarChart3, CheckCircle2, ClipboardCheck, GraduationCap, RefreshCw, Trophy } from 'lucide-vue-next'
 import { mockRecords } from '@/api/biz'
@@ -227,11 +227,13 @@ const store = useUserStore()
 const router = useRouter()
 
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 const query = reactive({ current: 1, size: 10, subject: undefined })
 const table = reactive({ records: [], total: 0 })
 
 let latestLoadId = 0
+let hasLoadedOnce = false
 let disposed = false
 
 const pageDescription = computed(() =>
@@ -256,7 +258,8 @@ const passRateText = computed(() => {
 
 const validScores = computed(() =>
   table.records
-    .map((item) => Number(item?.score))
+    .filter((item) => item?.score !== null && item?.score !== undefined && item?.score !== '')
+    .map((item) => Number(item.score))
     .filter((score) => Number.isFinite(score)),
 )
 
@@ -289,29 +292,45 @@ function selectSubject(subject) {
   load()
 }
 
-async function load() {
+async function load({ background = false } = {}) {
   if (disposed) return
   const loadId = ++latestLoadId
-  loading.value = true
-  error.value = ''
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    error.value = ''
+  }
   try {
     const res = await mockRecords({ ...query })
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
       table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      error.value = ''
     }
   } catch (e) {
-    if (!disposed && loadId === latestLoadId) {
+    if (!disposed && loadId === latestLoadId && !background) {
       error.value = e?.message || '模拟考试记录加载失败，请重试'
     }
   } finally {
     if (!disposed && loadId === latestLoadId) {
       loading.value = false
+      refreshing.value = false
     }
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !error.value) {
+    void load({ background: true })
+  }
+})
+
 onUnmounted(() => {
   disposed = true
 })

@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import MockRecords from './MockRecords.vue'
 
 const { api, routerMock } = vi.hoisted(() => ({
@@ -144,6 +144,71 @@ describe('MockRecords Precision Zinc Studio workspace (WsMockRecords)', () => {
     const tableEl = wrapper.get('[data-testid="mock-records-table"]')
     expect(errorBanner.attributes('data-slot')).toBe('ws-error-banner')
     expect(errorBanner.element.compareDocumentPosition(tableEl.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    // Minor #4: Do not stack WsEmptyState directly below WsErrorBanner when error is present
+    expect(wrapper.find('[data-slot="ws-empty-state"]').exists()).toBe(false)
+  })
+
+  it('ignores null/undefined/empty scores when computing max and average KPI stats', async () => {
+    api.mockRecords.mockResolvedValueOnce({
+      records: [
+        { id: 1, subject: 1, score: 94, correctCount: 94, totalCount: 100, durationSec: 60 },
+        { id: 2, subject: 1, score: null, correctCount: null, totalCount: 100, durationSec: null },
+        { id: 3, subject: 4, score: '', correctCount: undefined, totalCount: 50, durationSec: '' },
+      ],
+      total: 3,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const cards = wrapper.findAll('[data-slot="ws-stat-card"]')
+    expect(cards[2].text()).toContain('94 分')
+    expect(cards[3].text()).toContain('94 分')
+  })
+
+  it('silently refreshes records on KeepAlive onActivated without flashing loading skeleton', async () => {
+    const refreshDeferred = deferred()
+    api.mockRecords
+      .mockResolvedValueOnce({ records: [{ id: 1, subject: 1, score: 88, correctCount: 88, totalCount: 100, durationSec: 80 }], total: 1 })
+      .mockReturnValueOnce(refreshDeferred.promise)
+
+    const activeView = ref('records')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'records'
+                ? h(MockRecords, { key: 'records' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.text()).toContain('88')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'records'
+    await nextTick()
+
+    expect(api.mockRecords).toHaveBeenCalledTimes(2)
+    // Existing row stays visible (no skeleton flash) while background refresh is in flight
+    expect(wrapper.text()).toContain('88')
+    expect(wrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
+
+    refreshDeferred.resolve({
+      records: [
+        { id: 2, subject: 4, score: 98, correctCount: 49, totalCount: 50, durationSec: 95 },
+        { id: 1, subject: 1, score: 88, correctCount: 88, totalCount: 100, durationSec: 80 },
+      ],
+      total: 2,
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('98')
   })
 })
 

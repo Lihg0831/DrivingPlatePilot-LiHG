@@ -66,7 +66,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onDeactivated, ref } from 'vue'
 import ExamAnswerSheet from './ExamAnswerSheet.vue'
 import ExamQuestion from './ExamQuestion.vue'
 
@@ -197,6 +197,11 @@ function jumpAndClose(index) {
   sheetOpen.value = false
   emit('jump', index)
 }
+
+onDeactivated(() => {
+  sheetOpen.value = false
+  if (submitConfirming.value) cancelSubmit()
+})
 </script>
 
 <style scoped>
@@ -309,6 +314,11 @@ function jumpAndClose(index) {
   margin-top: 16px;
 }
 
+.submit-confirmation-actions :deep(.el-button + .el-button),
+.workspace-nav :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .workspace-body {
   display: flex;
   min-height: 450px;
@@ -388,6 +398,7 @@ function jumpAndClose(index) {
     background: var(--exam-surface, var(--hp-surface, #fffdf9));
   }
 
+  .workspace-nav :deep(.el-button + .mobile-sheet-button),
   .mobile-sheet-button {
     display: inline-flex;
     margin-left: auto;
