@@ -166,7 +166,7 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     expect(api.ragStatus).toHaveBeenCalledTimes(callsAfterFinish)
   })
 
-  it('pauses polling and closes WsConfirmDialog on KeepAlive deactivation, and cleans up on unmount', async () => {
+  it('pauses polling on KeepAlive deactivation, resumes on reactivation, and cleans up on unmount', async () => {
     vi.useFakeTimers()
     api.ragStatus.mockResolvedValue(makeStatus({ running: true, status: 'RUNNING' }))
 
@@ -181,7 +181,7 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     await flushPromises()
     expect(api.ragStatus).toHaveBeenCalledTimes(1)
 
-    // Open confirm dialog while enabled & idle first? Test dialog close separately below:
+    // Deactivate under KeepAlive -> pauses polling
     active.value = false
     await nextTick()
     await flushPromises()
@@ -305,5 +305,63 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     afterUnmountReq.resolve(makeStatus({ running: true, status: 'RUNNING' }))
     await lateLoad
     await flushPromises()
+  })
+
+  it('renders accurate chunk stat card tone and hint for IDLE, FAILED, PARTIAL, and SUCCEEDED states', async () => {
+    // IDLE (never indexed: indexedCount 0, failedCount 0) -> default tone & neutral hint
+    api.ragStatus.mockResolvedValueOnce(makeStatus({
+      status: 'IDLE',
+      sourceCount: 0,
+      indexedCount: 0,
+      failedCount: 0,
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const getChunkCard = () => wrapper.findAll('[data-slot="ws-stat-card"]').find((card) => card.text().includes('分片总数'))
+    expect(getChunkCard().attributes('data-tone')).toBe('default')
+    expect(getChunkCard().text()).toContain('尚未写入向量分片')
+    expect(getChunkCard().text()).not.toContain('已全部完成向量写入')
+
+    // FAILED even when failedCount === 0 -> danger tone & failure hint
+    api.ragStatus.mockResolvedValueOnce(makeStatus({
+      status: 'FAILED',
+      sourceCount: 120,
+      indexedCount: 0,
+      failedCount: 0,
+      firstFailure: 'Embedding 服务连接超时',
+    }))
+    await wrapper.vm.refreshStatus({ background: false })
+    await flushPromises()
+
+    expect(getChunkCard().attributes('data-tone')).toBe('danger')
+    expect(getChunkCard().text()).toContain('最近一次任务失败')
+    expect(getChunkCard().text()).not.toContain('已全部完成向量写入')
+
+    // SUCCEEDED with indexedCount > 0 and failedCount === 0 -> success tone & positive hint
+    api.ragStatus.mockResolvedValueOnce(makeStatus({
+      status: 'SUCCEEDED',
+      sourceCount: 1280,
+      indexedCount: 1280,
+      failedCount: 0,
+    }))
+    await wrapper.vm.refreshStatus({ background: false })
+    await flushPromises()
+
+    expect(getChunkCard().attributes('data-tone')).toBe('success')
+    expect(getChunkCard().text()).toContain('已全部完成向量写入')
+
+    // PARTIAL with failedCount > 0 -> warning tone & failure count hint
+    api.ragStatus.mockResolvedValueOnce(makeStatus({
+      status: 'PARTIAL',
+      sourceCount: 1280,
+      indexedCount: 1276,
+      failedCount: 4,
+    }))
+    await wrapper.vm.refreshStatus({ background: false })
+    await flushPromises()
+
+    expect(getChunkCard().attributes('data-tone')).toBe('warning')
+    expect(getChunkCard().text()).toContain('写入失败 4 条')
   })
 })

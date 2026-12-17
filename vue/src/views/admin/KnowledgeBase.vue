@@ -174,8 +174,8 @@
       <WsStatCard
         label="分片总数"
         :value="status.indexedCount"
-        :hint="status.failedCount > 0 ? `写入失败 ${status.failedCount} 条` : '已全部完成向量写入'"
-        :tone="status.failedCount > 0 ? 'warning' : 'success'"
+        :hint="chunkCardHint"
+        :tone="chunkCardTone"
         :loading="statusLoading && !hasLoadedOnceRef"
       >
         <template #icon>
@@ -352,6 +352,20 @@ const statusCardTone = computed(() => ({
   PARTIAL: 'warning',
   FAILED: 'danger',
 }[status.status] || 'default'))
+
+const chunkCardTone = computed(() => {
+  if (status.status === 'FAILED') return 'danger'
+  if (status.failedCount > 0) return 'warning'
+  if (status.indexedCount > 0) return 'success'
+  return 'default'
+})
+
+const chunkCardHint = computed(() => {
+  if (status.status === 'FAILED') return '最近一次任务失败'
+  if (status.failedCount > 0) return `写入失败 ${status.failedCount} 条`
+  if (status.indexedCount > 0) return '已全部完成向量写入'
+  return '尚未写入向量分片'
+})
 
 const shortLastUpdated = computed(() => {
   const value = status.lastCompletedAt || status.lastStartedAt

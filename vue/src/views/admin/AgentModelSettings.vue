@@ -214,19 +214,21 @@
     </template>
 
     <AgentModelTestDialog
-      v-model="testDialogVisible"
+      :model-value="testDialogVisible"
       :scope="testDialogScope"
       :loading="Boolean(testingScope)"
       :result="testResult"
       :error-message="testError"
+      @update:model-value="handleTestDialogOpenChange"
       @retest="handleTest(testDialogScope)"
     />
 
     <el-drawer
-      v-model="historyVisible"
+      :model-value="historyVisible"
       :title="`${SCOPE_META[historyScope]?.title || historyScope} — 变更历史`"
       size="min(680px, 94vw)"
       data-testid="revision-history-drawer"
+      @update:model-value="handleHistoryOpenChange"
     >
       <el-alert
         v-if="pendingRollback"
@@ -428,6 +430,7 @@ function syncForms(data, targetScopes = ALL_SCOPES) {
 }
 
 async function loadOverview({ preserveDrafts = false, onlySyncScope = null, background = false } = {}) {
+  if (disposed) return
   const seq = ++latestOverviewSeq
   if (background && overview.value) {
     refreshing.value = true
@@ -566,6 +569,27 @@ async function handleTest(scope) {
   }
 }
 
+function handleTestDialogOpenChange(nextOpen) {
+  if (!nextOpen) {
+    testDialogVisible.value = false
+    testingScope.value = ''
+    latestTestSeq += 1
+    return
+  }
+  testDialogVisible.value = true
+}
+
+function handleHistoryOpenChange(nextOpen) {
+  if (!nextOpen) {
+    historyVisible.value = false
+    historyLoading.value = false
+    pendingRollback.value = null
+    latestRevisionsSeq += 1
+    return
+  }
+  historyVisible.value = true
+}
+
 async function openHistory(scope) {
   historyScope.value = scope
   historyVisible.value = true
@@ -574,6 +598,7 @@ async function openHistory(scope) {
 }
 
 async function loadRevisions(page = 1) {
+  if (disposed) return
   const seq = ++latestRevisionsSeq
   const scope = historyScope.value
   historyPage.value = page
@@ -620,8 +645,7 @@ async function confirmRollback() {
       apiKey: '',
       changeNote: patch.changeNote,
     })
-    pendingRollback.value = null
-    historyVisible.value = false
+    handleHistoryOpenChange(false)
     ElMessage.warning('目标修订地址 Origin 与当前密钥不一致，已回填到表单，请重新输入 API Key 后保存')
     return
   }
@@ -645,6 +669,7 @@ async function confirmRollback() {
     pendingRollback.value = null
     ElMessage.success(overview.value?.enabled ? '已回滚为新修订，将对新任务生效' : '已保存回滚修订，总开关开启后对新任务生效')
     await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
+    if (disposed || !historyVisible.value) return
     await loadRevisions(1)
   } catch (err) {
     if (disposed) return
@@ -677,13 +702,8 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
-  historyVisible.value = false
-  historyLoading.value = false
-  pendingRollback.value = null
-  testDialogVisible.value = false
-  testingScope.value = ''
-  latestRevisionsSeq += 1
-  latestTestSeq += 1
+  handleHistoryOpenChange(false)
+  handleTestDialogOpenChange(false)
 })
 
 onBeforeUnmount(() => {
