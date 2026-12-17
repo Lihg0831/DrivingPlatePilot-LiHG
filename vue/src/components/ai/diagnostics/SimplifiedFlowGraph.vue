@@ -290,9 +290,10 @@ function toggleNode(nodeId) {
 <style scoped>
 .diag-card {
   padding: 14px 16px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .diag-card-head {
@@ -305,20 +306,22 @@ function toggleNode(nodeId) {
 
 .diag-card-head h4 {
   margin: 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 14px;
+  font-weight: 600;
 }
 
 .diag-card-head p {
   margin: 3px 0 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
 .diag-card-meta {
-  color: var(--ydt-text-secondary, #526071);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-svg-scroll {
@@ -338,41 +341,41 @@ function toggleNode(nodeId) {
 }
 
 .node-capsule {
-  fill: #f8fafc;
-  stroke: #cbd5e1;
+  fill: var(--ws-surface-muted, #f4f4f5);
+  stroke: var(--ws-border, #d4d4d8);
   stroke-width: 1.5;
   transition: stroke 0.15s ease, fill 0.15s ease;
 }
 
 .flow-node:hover .node-capsule,
 .flow-node:focus-visible .node-capsule {
-  stroke: #2563eb;
-  fill: #eff6ff;
+  stroke: var(--ws-primary, #2563eb);
+  fill: var(--ws-primary-soft, #eff6ff);
 }
 
 .flow-node.is-selected .node-capsule {
-  stroke: #2563eb;
+  stroke: var(--ws-primary, #2563eb);
   stroke-width: 2;
-  fill: #eff6ff;
+  fill: var(--ws-primary-soft, #eff6ff);
 }
 
 .node-title {
-  fill: #172033;
+  fill: var(--ws-ink, #09090b);
   font-size: 12px;
   font-weight: 600;
 }
 
 .node-sub {
-  fill: #526071;
+  fill: var(--ws-ink-secondary, #52525b);
   font-size: 11px;
 }
 
 .flow-node-detail {
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  background: #f8fbff;
+  border: 1px solid color-mix(in srgb, var(--ws-primary, #2563eb) 32%, var(--ws-border, #e4e4e7));
+  border-radius: 8px;
+  background: var(--ws-primary-soft, #eff6ff);
 }
 
 .detail-head {
@@ -384,18 +387,22 @@ function toggleNode(nodeId) {
 }
 
 .detail-head strong {
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 13px;
 }
 
 .detail-close {
   padding: 2px 8px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 4px;
-  background: #fff;
-  color: var(--ydt-text-secondary, #526071);
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 6px;
+  background: var(--ws-surface, #ffffff);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   cursor: pointer;
   font-size: 12px;
+}
+
+.detail-close:hover {
+  color: var(--ws-ink, #09090b);
 }
 
 .detail-grid {
@@ -406,13 +413,13 @@ function toggleNode(nodeId) {
 }
 
 .detail-grid dt {
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 11px;
 }
 
 .detail-grid dd {
   margin: 3px 0 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -423,7 +430,7 @@ function toggleNode(nodeId) {
 
 .diag-empty {
   margin: 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 13px;
 }
 </style>

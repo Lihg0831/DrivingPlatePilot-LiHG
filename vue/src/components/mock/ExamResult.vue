@@ -1,24 +1,53 @@
 <template>
   <section class="exam-result" aria-live="polite">
     <header class="result-header">
-      <div>
+      <div class="result-score-block">
         <p class="eyebrow">考试完成</p>
-        <h3 ref="resultHeadingRef" class="result-title" data-result-heading tabindex="-1">逐题结果</h3>
-        <p class="result-context">考试结果</p>
-        <h2>{{ display(result?.score) }} 分</h2>
-        <strong :class="result?.passed ? 'passed' : 'failed'">{{ result?.passed ? '及格' : '不及格' }}</strong>
+        <div class="score-line">
+          <h2>{{ display(result?.score) }} 分</h2>
+          <strong class="pass-badge" :class="result?.passed ? 'passed' : 'failed'">
+            {{ result?.passed ? '及格' : '不及格' }}
+          </strong>
+        </div>
       </div>
       <dl class="result-summary">
-        <div><dt>正确数</dt><dd>{{ display(result?.correctCount) }} / {{ display(result?.totalCount) }}</dd></div>
-        <div><dt>用时</dt><dd class="duration-value">用时 {{ formatDuration(result?.durationSec) }}</dd></div>
+        <div>
+          <dt>正确数</dt>
+          <dd>{{ display(result?.correctCount) }} / {{ display(result?.totalCount) }}</dd>
+        </div>
+        <div>
+          <dt>用时</dt>
+          <dd class="duration-value">用时 {{ formatDuration(result?.durationSec) }}</dd>
+        </div>
       </dl>
     </header>
-    <nav class="result-filters" aria-label="结果筛选">
-      <button v-for="item in filters" :key="item.id" type="button" :data-filter="item.id" :class="{ active: filter === item.id }" @click="filter = item.id">{{ item.label }}</button>
-    </nav>
+
+    <div class="result-toolbar">
+      <h3 ref="resultHeadingRef" class="result-title" data-result-heading tabindex="-1">逐题结果</h3>
+      <nav class="result-filters" aria-label="结果筛选">
+        <button
+          v-for="item in filters"
+          :key="item.id"
+          type="button"
+          :data-filter="item.id"
+          :aria-pressed="filter === item.id"
+          :class="{ active: filter === item.id }"
+          @click="filter = item.id"
+        >
+          {{ item.label }}
+        </button>
+      </nav>
+    </div>
+
     <div class="result-details">
-      <article v-for="(detail, index) in filteredDetails" :key="detailKey(detail, index)" data-result-detail class="result-detail">
-        <h3>{{ text(detailTitle(detail)) }}</h3>
+      <article
+        v-for="(detail, index) in filteredDetails"
+        :key="detailKey(detail, index)"
+        data-result-detail
+        class="result-detail"
+        :class="detail.correct === false ? 'is-wrong' : 'is-correct'"
+      >
+        <h4>{{ text(detailTitle(detail)) }}</h4>
         <p>用户答案：{{ text(detail.userAnswer) }}</p>
         <p>正确答案：{{ text(detail.correctAnswer) }}</p>
         <p>解析：{{ text(detailAnalysis(detail), '暂无解析') }}</p>
@@ -26,9 +55,10 @@
       </article>
       <p v-if="!filteredDetails.length" class="empty-result">暂无符合条件的题目</p>
     </div>
+
     <footer class="result-actions">
-      <button type="button" @click="$emit('restart')">重新开始</button>
-      <button type="button" @click="$emit('close')">返回</button>
+      <button type="button" class="action-primary" @click="$emit('restart')">重新开始</button>
+      <button type="button" class="action-secondary" @click="$emit('close')">返回</button>
     </footer>
   </section>
 </template>
@@ -73,15 +103,215 @@ onMounted(() => nextTick(() => resultHeadingRef.value?.focus?.()))
 </script>
 
 <style scoped>
-.exam-result { padding: 8px 0; }
-.result-header { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--el-border-color-light); }
-.eyebrow { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }
-h2 { margin: 6px 0; font-size: 32px; } h3 { margin: 0 0 8px; font-size: 16px; }
-.passed { color: var(--el-color-success); } .failed { color: var(--el-color-danger); }
-.result-summary { display: flex; gap: 24px; margin: 0; } .result-summary dt { color: var(--el-text-color-secondary); font-size: 12px; } .result-summary dd { margin: 4px 0; font-weight: 600; }
-.result-filters { display: flex; gap: 8px; padding: 16px 0; } .result-filters button, .result-actions button { border: 1px solid var(--el-border-color); border-radius: 4px; padding: 7px 14px; background: var(--el-bg-color); cursor: pointer; } .result-filters button.active { border-color: var(--el-color-primary); color: var(--el-color-primary); }
-.result-detail { padding: 14px 0; border-bottom: 1px solid var(--el-border-color-lighter); } .result-detail p { margin: 5px 0; color: var(--el-text-color-regular); }
-.result-actions { display: flex; gap: 12px; margin-top: 20px; } .result-actions button:first-child { border-color: var(--el-color-primary); color: var(--el-color-primary); }
-.empty-result { color: var(--el-text-color-secondary); }
-@media (max-width: 600px) { .result-header { display: block; } .result-summary { margin-top: 16px; } }
+.exam-result {
+  padding: 4px 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 12px;
+  background: var(--exam-surface-muted, #faf7f0);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.score-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+h2 {
+  margin: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 32px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.pass-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.passed {
+  border: 1px solid var(--exam-success-border, var(--hp-green-line, #b5dfcc));
+  background: var(--exam-success-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-success, var(--hp-green, #0e6b4b));
+}
+
+.failed {
+  border: 1px solid var(--exam-danger-border, var(--hp-coral-line, #f8c6b4));
+  background: var(--exam-danger-soft, var(--hp-coral-tint, #fff1eb));
+  color: var(--exam-danger, var(--hp-danger, #c94a4a));
+}
+
+.result-summary {
+  display: flex;
+  gap: 28px;
+  margin: 0;
+}
+
+.result-summary dt {
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 12px;
+}
+
+.result-summary dd {
+  margin: 4px 0 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 0 12px;
+}
+
+.result-title {
+  margin: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+}
+
+.result-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.result-filters button,
+.result-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 8px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.result-filters button:hover,
+.result-actions button:hover {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+}
+
+.result-filters button:focus-visible,
+.result-actions button:focus-visible {
+  outline: 2px solid var(--exam-primary, var(--hp-green, #0e6b4b));
+  outline-offset: 2px;
+}
+
+.result-filters button.active {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font-weight: 600;
+}
+
+.result-details {
+  display: grid;
+  gap: 10px;
+}
+
+.result-detail {
+  padding: 14px 16px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+}
+
+.result-detail.is-correct {
+  border-left-color: var(--exam-success, var(--hp-green, #0e6b4b));
+}
+
+.result-detail.is-wrong {
+  border-left-color: var(--exam-danger, var(--hp-danger, #c94a4a));
+}
+
+.result-detail h4 {
+  margin: 0 0 8px;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.result-detail p {
+  margin: 4px 0;
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.result-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.result-actions .action-primary {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary, var(--hp-green, #0e6b4b));
+  color: var(--exam-primary-fg, #ffffff);
+  font-weight: 600;
+}
+
+.result-actions .action-primary:hover {
+  border-color: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  background: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  color: var(--exam-primary-fg, #ffffff);
+}
+
+.empty-result {
+  padding: 20px 0;
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .result-header {
+    display: block;
+  }
+
+  .result-summary {
+    margin-top: 14px;
+  }
+}
 </style>

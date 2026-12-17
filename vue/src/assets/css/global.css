@@ -34,9 +34,11 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-:focus-visible {
-    outline: 3px solid var(--ydt-blue);
-    outline-offset: 2px;
+@layer base {
+    :where(:focus-visible) {
+        outline: 3px solid var(--ydt-blue);
+        outline-offset: 2px;
+    }
 }
 
 a {

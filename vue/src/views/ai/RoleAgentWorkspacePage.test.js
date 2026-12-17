@@ -60,6 +60,10 @@ function deferred() {
 }
 
 describe('RoleAgentWorkspacePage', () => {
+  it('declares WsRoleAgentWorkspace KeepAlive component name', () => {
+    expect(RoleAgentWorkspacePage.name).toBe('WsRoleAgentWorkspace')
+  })
+
   beforeEach(() => {
     mocks.route = reactive({
       query: { role: 'ADMIN', analysisType: 'PLATFORM_PULSE', periodDays: '90' },

@@ -708,4 +708,17 @@ describe('EnrollmentSection', () => {
     expect(schoolLoading.findAll('.state-skeleton > span').length).toBeGreaterThan(0)
     expect(schoolLoading.text()).toContain('正在加载驾校列表')
   })
+
+  it('emits partner conversion events from the school and coach conversion wing', async () => {
+    const wrapper = mount(EnrollmentSection, {
+      props: { persona: { kind: 'GUEST' }, schools },
+      global: { stubs: inputStubs },
+    })
+
+    await wrapper.get('[data-testid="partner-school-cta"]').trigger('click')
+    await wrapper.get('[data-testid="partner-coach-cta"]').trigger('click')
+
+    expect(wrapper.emitted('register-school')).toHaveLength(1)
+    expect(wrapper.emitted('register-coach')).toHaveLength(1)
+  })
 })

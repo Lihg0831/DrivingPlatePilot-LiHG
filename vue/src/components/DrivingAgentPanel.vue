@@ -1,88 +1,101 @@
 <template>
-  <section class="agent-panel" aria-labelledby="driving-agent-title">
+  <section
+    class="agent-panel rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6"
+    aria-labelledby="driving-agent-title"
+  >
     <div class="panel-head">
-      <div>
-        <h2 id="driving-agent-title">驾考练习建议</h2>
-        <p>结合模拟考试、错题本和交规题库生成科目一/四练习计划</p>
+      <div class="min-w-0 space-y-1">
+        <h2 id="driving-agent-title" class="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+          驾考练习建议
+        </h2>
+        <p class="text-xs text-muted-foreground sm:text-sm">
+          结合模拟考试、错题本和交规题库生成科目一/四练习计划
+        </p>
       </div>
-      <el-tag type="info" effect="plain">数据仅限本人</el-tag>
+      <Badge variant="secondary" class="shrink-0 font-medium">数据仅限本人</Badge>
     </div>
 
-    <el-form class="agent-form" label-position="top">
-      <el-row :gutter="14" align="bottom">
-        <el-col :xs="24" :sm="8" :md="6">
-          <el-form-item label="练习科目">
-            <el-radio-group v-model="form.subject" class="subject-group" :disabled="entrancesLocked">
-              <el-radio-button :value="1">科目一</el-radio-button>
-              <el-radio-button :value="4">科目四</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="8" :md="5">
-          <el-form-item label="统计范围">
-            <el-select v-model="form.windowDays" style="width: 100%" :disabled="entrancesLocked">
-              <el-option :value="7" label="近 7 天" />
-              <el-option :value="30" label="近 30 天" />
-              <el-option :value="90" label="近 90 天" />
-              <el-option :value="180" label="近 180 天" />
-              <el-option :value="365" label="近 1 年" />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="8" :md="9">
-          <el-form-item label="本次目标">
-            <el-input
-              v-model="form.goal"
-              maxlength="200"
-              show-word-limit
-              :disabled="entrancesLocked"
-              placeholder="例如：重点练习高速公路和安全驾驶"
-              @keyup.enter="generateAsync"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :md="4">
-          <el-form-item>
-            <el-button
-              data-testid="driving-agent-async"
-              class="generate-button"
-              type="primary"
-              :icon="MagicStick"
-              :loading="isActive"
-              :disabled="entrancesLocked"
-              @click="generateAsync"
-            >
-              生成建议
-            </el-button>
-          </el-form-item>
-        </el-col>
-      </el-row>
-    </el-form>
-
-    <el-alert
-      v-if="errorMessage && mainState !== 'failed'"
-      class="agent-alert"
-      type="error"
-      show-icon
-      :closable="false"
-      title="建议生成失败"
-    >
-      <template #default>
-        <div class="error-state">
-          <span>{{ errorMessage }}</span>
-          <el-button
-            data-testid="driving-agent-retry"
-            text
-            type="danger"
-            :icon="Refresh"
+    <form class="agent-form mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-12 sm:items-end" @submit.prevent="generateAsync">
+      <div class="space-y-1.5 sm:col-span-4 lg:col-span-3">
+        <Label class="text-xs font-medium text-muted-foreground">练习科目</Label>
+        <div role="group" aria-label="练习科目" class="grid grid-cols-2 gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            :variant="form.subject === 1 ? 'default' : 'outline'"
+            :aria-pressed="form.subject === 1"
             :disabled="entrancesLocked"
-            @click="retryRun"
+            @click="form.subject = 1"
           >
-            重试
-          </el-button>
+            科目一
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            :variant="form.subject === 4 ? 'default' : 'outline'"
+            :aria-pressed="form.subject === 4"
+            :disabled="entrancesLocked"
+            @click="form.subject = 4"
+          >
+            科目四
+          </Button>
         </div>
-      </template>
-    </el-alert>
+      </div>
+
+      <div class="space-y-1.5 sm:col-span-4 lg:col-span-2">
+        <Label for="driving-agent-window" class="text-xs font-medium text-muted-foreground">统计范围</Label>
+        <Select v-model="windowDaysModel" :disabled="entrancesLocked">
+          <SelectTrigger id="driving-agent-window" class="h-9 w-full">
+            <SelectValue placeholder="选择范围" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="7">近 7 天</SelectItem>
+            <SelectItem value="30">近 30 天</SelectItem>
+            <SelectItem value="90">近 90 天</SelectItem>
+            <SelectItem value="180">近 180 天</SelectItem>
+            <SelectItem value="365">近 1 年</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div class="space-y-1.5 sm:col-span-4 lg:col-span-5">
+        <div class="flex items-center justify-between gap-2">
+          <Label for="driving-agent-goal" class="text-xs font-medium text-muted-foreground">本次目标</Label>
+          <span class="text-[11px] text-muted-foreground tabular-nums">{{ form.goal.length }} / 200</span>
+        </div>
+        <Input
+          id="driving-agent-goal"
+          v-model="form.goal"
+          maxlength="200"
+          :disabled="entrancesLocked"
+          placeholder="例如：重点练习高速公路和安全驾驶"
+          class="h-9"
+        />
+      </div>
+
+      <div class="sm:col-span-12 lg:col-span-2">
+        <Button
+          type="button"
+          data-testid="driving-agent-async"
+          class="generate-button h-9 w-full"
+          :disabled="entrancesLocked"
+          @click="generateAsync"
+        >
+          <Loader2 v-if="isActive" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Sparkles v-else class="size-3.5" aria-hidden="true" />
+          <span>生成建议</span>
+        </Button>
+      </div>
+    </form>
+
+    <WsErrorBanner
+      v-if="errorMessage && mainState !== 'failed'"
+      class="mt-4"
+      :message="errorMessage"
+      :loading="isActive"
+      retry-test-id="driving-agent-retry"
+      @retry="retryRun"
+    />
 
     <!--
       两栏版式：1200px 以上分两栏（侧栏 320px、吸附），以下自动回落单栏，
@@ -170,19 +183,25 @@
             下一步建议：请稍后重试，或调整统计范围与练习目标后重新生成；您也可以在右侧历史任务中查看过往练习建议。
           </p>
           <div class="failed-actions">
-            <el-button
+            <Button
+              type="button"
+              size="sm"
               data-testid="driving-agent-retry"
-              type="primary"
-              :icon="Refresh"
               :disabled="entrancesLocked"
               @click="retryRun"
             >
-              重新生成
-            </el-button>
+              <RefreshCw class="size-3.5" aria-hidden="true" />
+              <span>重新生成</span>
+            </Button>
           </div>
         </section>
 
-        <el-empty v-else description="提交练习目标后生成个性化建议" :image-size="76" />
+        <WsEmptyState
+          v-else
+          title="提交练习目标后生成个性化建议"
+          description="选择练习科目与统计范围，点击「生成建议」获取基于你个人错题与模考记录的备考计划。"
+          class="rounded-xl border border-dashed border-border bg-muted/20"
+        />
       </div>
 
       <aside data-testid="driving-agent-side" class="agent-layout-side">
@@ -200,11 +219,23 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { MagicStick, Refresh } from '@element-plus/icons-vue'
+import { Loader2, RefreshCw, Sparkles } from 'lucide-vue-next'
 
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
 import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { WsEmptyState, WsErrorBanner } from '@/components/workspace'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
 
 const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
@@ -214,6 +245,16 @@ const form = reactive({
   // 页面表单默认 365 天（= 全部历史）；后端缺省同样是 365 天，两者一致。
   windowDays: 365,
   goal: '提升理论考试通过率',
+})
+
+const windowDaysModel = computed({
+  get: () => String(form.windowDays),
+  set: (value) => {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed) && parsed > 0) {
+      form.windowDays = parsed
+    }
+  },
 })
 
 const historyRefreshKey = ref(0)
@@ -350,49 +391,11 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.agent-panel {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--ydt-border);
-}
-
 .panel-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-}
-
-.panel-head h2 {
-  margin: 0;
-  color: var(--ydt-text);
-  font-size: 18px;
-}
-
-.panel-head p {
-  margin: 4px 0 0;
-  color: var(--ydt-text-secondary);
-  font-size: 13px;
-}
-
-.agent-form {
-  margin-top: 18px;
-}
-
-.subject-group,
-.generate-button {
-  width: 100%;
-}
-
-.agent-alert {
-  margin-top: 14px;
-}
-
-.error-state {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 /* 两栏版式：默认单栏；只有 ≥1200px 才让历史进侧栏，窄屏上它仍然只是主列下方的一段。 */
@@ -403,6 +406,39 @@ onMounted(() => {
   margin-top: 20px;
 }
 
+.agent-layout-side :deep(.run-history) {
+  margin-top: 0;
+  border-color: var(--ws-border, var(--border));
+  border-radius: 12px;
+  background: var(--ws-surface-muted, var(--muted));
+}
+
+.agent-layout-side :deep(.history-head h3),
+.agent-layout-side :deep(.run-title) {
+  color: var(--ws-ink, var(--foreground));
+}
+
+.agent-layout-side :deep(.history-head span),
+.agent-layout-side :deep(.run-summary),
+.agent-layout-side :deep(.run-meta time) {
+  color: var(--ws-ink-secondary, var(--muted-foreground));
+}
+
+.agent-layout-side :deep(.run-item) {
+  border-top-color: var(--ws-border, var(--border));
+  border-right-color: var(--ws-border, var(--border));
+  border-bottom-color: var(--ws-border, var(--border));
+  background: var(--ws-surface, var(--card));
+}
+
+.agent-layout-side :deep(.run-item.selected) {
+  border-top-color: var(--ws-primary, var(--primary));
+  border-right-color: var(--ws-primary, var(--primary));
+  border-bottom-color: var(--ws-primary, var(--primary));
+  background: var(--ws-primary-soft, var(--accent));
+  box-shadow: inset -3px 0 0 var(--ws-primary, var(--primary));
+}
+
 @media (min-width: 1200px) {
   .agent-layout {
     grid-template-columns: minmax(0, 1fr) 320px;
@@ -411,7 +447,7 @@ onMounted(() => {
 
   .agent-layout-side {
     position: sticky;
-    top: 16px;
+    top: 72px;
   }
 
   .agent-layout-side :deep(.run-list) {
@@ -424,33 +460,29 @@ onMounted(() => {
   min-width: 0;
 }
 
-.dashboard-stack {
-  display: grid;
-  gap: 14px;
-}
-
 .agent-state-card {
   padding: 20px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 10px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--border));
+  border-radius: 12px;
+  background: var(--ws-surface-muted, var(--muted));
 }
 
 .agent-state-card h3 {
   margin: 0;
-  color: var(--ydt-text);
-  font-size: 16px;
+  color: var(--ws-ink, var(--foreground));
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .agent-state-card p {
   margin: 8px 0 0;
-  color: var(--ydt-text-secondary);
-  font-size: 14px;
+  color: var(--ws-ink-secondary, var(--muted-foreground));
+  font-size: 13.5px;
   line-height: 1.7;
 }
 
 .progress-label {
-  color: var(--el-color-primary, #2563eb) !important;
+  color: var(--ws-primary, var(--primary)) !important;
   font-weight: 500;
 }
 
@@ -465,10 +497,10 @@ onMounted(() => {
 
 .progress-step-pill {
   padding: 3px 10px;
-  border: 1px solid #dbeafe;
+  border: 1px solid color-mix(in srgb, var(--ws-primary, var(--primary)) 28%, transparent);
   border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--ws-primary-soft, var(--accent));
+  color: var(--ws-primary, var(--primary));
   font-size: 12px;
   line-height: 1.5;
 }
@@ -483,12 +515,12 @@ onMounted(() => {
 }
 
 .agent-state-card--failed {
-  border-color: #f3c6c6;
-  background: #fff7f7;
+  border-color: color-mix(in srgb, var(--destructive) 36%, transparent);
+  background: color-mix(in srgb, var(--destructive) 7%, var(--ws-surface, var(--card)));
 }
 
 .failed-reason {
-  color: #a43737 !important;
+  color: var(--destructive) !important;
   font-weight: 500;
 }
 
@@ -497,14 +529,14 @@ onMounted(() => {
 }
 
 .references-details {
-  border: 1px solid var(--el-border-color, #dcdfe6);
+  border: 1px solid var(--ws-border, var(--border));
   border-radius: 10px;
-  background: var(--el-bg-color, #ffffff);
+  background: var(--ws-surface, var(--card));
 }
 
 .references-summary {
   padding: 12px 16px;
-  color: var(--el-text-color-regular, #475569);
+  color: var(--ws-ink-secondary, var(--muted-foreground));
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -517,7 +549,7 @@ onMounted(() => {
   margin: 0;
   padding: 0 16px 14px;
   list-style: none;
-  border-top: 1px solid var(--el-border-color-lighter, #eef2f6);
+  border-top: 1px solid var(--ws-border, var(--border));
 }
 
 .references-item {
@@ -530,16 +562,16 @@ onMounted(() => {
 
 .ref-subject {
   flex-shrink: 0;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #eef2ff;
-  color: #3730a3;
+  background: var(--ws-primary-soft, var(--accent));
+  color: var(--ws-primary, var(--primary));
   font-size: 11px;
   font-weight: 600;
 }
 
 .ref-chapter {
-  color: var(--el-text-color-primary, #1e293b);
+  color: var(--ws-ink, var(--foreground));
 }
 
 @media (max-width: 560px) {

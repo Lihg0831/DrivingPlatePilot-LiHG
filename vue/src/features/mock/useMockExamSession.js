@@ -10,6 +10,7 @@ import {
   mockStart,
   mockSubmit,
 } from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import { createGuestActions } from './questionActions'
 
 const SIMULATION_LIMIT_SEC = 45 * 60
@@ -40,7 +41,7 @@ export function useMockExamSession(options = {}) {
     questionCount: null, startQuestionNo: 1,
     questions: [], currentIndex: 0, answers: {}, confirmed: {}, feedbackByQuestion: {},
     favoriteByQuestion: {}, markedByQuestion: {}, remainingSec: 0, result: null,
-    submitting: false, checking: false, submissionFailed: false, error: null,
+    submitting: false, checking: false, submissionFailed: false, error: null, errorHandled: false,
     resultDetailIndex: null, selectedResultIndex: null,
   })
 
@@ -157,6 +158,7 @@ export function useMockExamSession(options = {}) {
     abortActiveRequests()
     clearTimer()
     state.error = null
+    state.errorHandled = false
     state.result = null
     state.phase = 'SETUP'
     state.sessionId = ''
@@ -217,6 +219,7 @@ export function useMockExamSession(options = {}) {
     } catch (error) {
       if (generation !== sessionGeneration) return false
       state.error = error?.message || '考试开始失败'
+      state.errorHandled = isHandledApiError(error)
       state.phase = 'SETUP'
       return false
     } finally {
@@ -295,6 +298,7 @@ export function useMockExamSession(options = {}) {
     state.checking = false
     state.submissionFailed = true
     state.error = message
+    state.errorHandled = false
   }
 
   function handleIdentityChange(guest, identityKey) {
@@ -335,6 +339,7 @@ export function useMockExamSession(options = {}) {
       return false
     }
     state.error = null
+    state.errorHandled = false
     if (state.startedMode === 'SIMULATION') {
       state.confirmed[id] = true
       return true
@@ -364,7 +369,10 @@ export function useMockExamSession(options = {}) {
       if (!isCurrentRequest()) return false
       const message = errorMessage(error, '判题失败，请重试')
       if (isSessionError(error)) resetInvalidSession(message)
-      else state.error = message
+      else {
+        state.error = message
+        state.errorHandled = isHandledApiError(error)
+      }
       if (isSessionError(error)) throw error
       return false
     } finally {
@@ -381,6 +389,7 @@ export function useMockExamSession(options = {}) {
     state.confirmed[String(id)] = false
     delete state.feedbackByQuestion[String(id)]
     state.error = null
+    state.errorHandled = false
   }
 
   function previous() {
@@ -465,6 +474,7 @@ export function useMockExamSession(options = {}) {
         invalidateChecking()
         state.currentIndex += 1
         state.error = null
+        state.errorHandled = false
         return currentQuestion()
       }
       const id = String(currentQuestion()?.id)
@@ -576,6 +586,7 @@ export function useMockExamSession(options = {}) {
     invalidateChecking()
     state.submitting = true
     state.error = null
+    state.errorHandled = false
     state.submissionFailed = false
     if (!submission.byTimeout) {
       try {
@@ -612,6 +623,7 @@ export function useMockExamSession(options = {}) {
         resetInvalidSession(message)
       } else {
         state.error = message
+        state.errorHandled = isHandledApiError(error)
       }
       throw error
     } finally {
@@ -661,6 +673,7 @@ export function useMockExamSession(options = {}) {
     state.checking = false
     state.submissionFailed = false
     state.error = null
+    state.errorHandled = false
   }
 
   function openResultDetail(index) {

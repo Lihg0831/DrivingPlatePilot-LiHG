@@ -1,6 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UserList from './UserList.vue'
 
 const api = vi.hoisted(() => ({
@@ -17,34 +17,34 @@ vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 
-const stubs = {
-  ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-  ElButton: {
-    props: ['loading', 'disabled'],
-    template: '<button :data-loading="loading" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
-  },
-  ElTable: {
-    props: ['data'],
-    template: '<div data-testid="user-table"><span v-for="row in data" :key="row.id">{{ row.nickname }}</span><slot /></div>',
-  },
-  ElTableColumn: true,
-  ElPagination: true,
-  ElDialog: { props: ['modelValue'], template: '<div v-if="modelValue" role="dialog"><slot /><slot name="footer" /></div>' },
-  ElForm: { template: '<form><slot /></form>' },
-  ElFormItem: { template: '<div><slot /></div>' },
-  ElSelect: true,
-  ElOption: true,
-  ElInput: true,
-  ElInputNumber: true,
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
+
 function mountPage() {
-  return mount(UserList, { global: { stubs } })
+  return mount(UserList, { attachTo: document.body })
 }
 
 describe('UserList resilience', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    api.usersPage.mockReset()
+    api.userCreateCoach.mockReset()
+    api.userCreateStudent.mockReset()
+    api.reportExportUsers.mockReset()
+    message.success.mockReset()
+    message.error.mockReset()
     api.usersPage.mockResolvedValue({ records: [{ id: 1, nickname: '张三' }], total: 1 })
     api.userCreateCoach.mockResolvedValue({})
     api.userCreateStudent.mockResolvedValue({})
@@ -128,5 +128,178 @@ describe('UserList resilience', () => {
 
     expect(wrapper.vm.table.records[0].nickname).toBe('张三')
     expect(wrapper.get('[data-testid="users-error"]').exists()).toBe(true)
+  })
+})
+
+describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
+  beforeEach(() => {
+    api.usersPage.mockReset()
+    api.userCreateCoach.mockReset()
+    api.userCreateStudent.mockReset()
+    api.reportExportUsers.mockReset()
+    message.success.mockReset()
+    message.error.mockReset()
+    store.isAdmin = true
+    store.isSchool = false
+    store.user = { schoolId: 9, roleCode: 'ADMIN' }
+    api.usersPage.mockResolvedValue({
+      records: [
+        { id: 1, nickname: '张教练', username: 'coach_1', phone: '13800001111', roleCode: 'COACH', schoolId: 9, status: 1 },
+        { id: 2, nickname: '管理员', username: 'admin_1', phone: '13800002222', roleCode: 'ADMIN', schoolId: null, status: 0 },
+      ],
+      total: 25,
+    })
+    api.userCreateCoach.mockResolvedValue({})
+    api.userCreateStudent.mockResolvedValue({})
+    api.reportExportUsers.mockResolvedValue(new Blob(['csv']))
+  })
+
+  it('registers WsUserList name, renders role/enabled WsStatusBadge, and filters by all 4 roles & username resetting current=1', async () => {
+    expect(UserList.name).toBe('WsUserList')
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(api.usersPage).toHaveBeenCalledWith({ current: 1, size: 10 })
+    expect(wrapper.text()).toContain('账号管理')
+
+    const badges = wrapper.findAll('[data-slot="ws-status-badge"]')
+    expect(badges.map((b) => b.text())).toEqual(['教练', '启用', '管理员', '停用'])
+
+    for (const role of ['ALL', 'ADMIN', 'SCHOOL', 'COACH', 'STUDENT']) {
+      expect(wrapper.find(`[data-testid="role-filter-${role}"]`).exists()).toBe(true)
+    }
+
+    await wrapper.get('[data-testid="ws-pagination-next"]').trigger('click')
+    await flushPromises()
+    expect(api.usersPage).toHaveBeenLastCalledWith({ current: 2, size: 10 })
+
+    await wrapper.get('[data-testid="role-filter-ADMIN"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(1)
+    expect(api.usersPage).toHaveBeenLastCalledWith({ current: 1, size: 10, roleCode: 'ADMIN' })
+
+    await wrapper.get('[data-testid="ws-pagination-next"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(2)
+
+    await wrapper.get('[data-testid="user-search-input"]').setValue('alice')
+    await wrapper.get('[data-testid="user-search-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(1)
+    expect(api.usersPage).toHaveBeenLastCalledWith({ current: 1, size: 10, roleCode: 'ADMIN', username: 'alice' })
+  })
+
+  it('resets coachForm and stuForm completely on every openCoach() and openStudent()', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    wrapper.vm.openCoach()
+    Object.assign(wrapper.vm.coachForm, {
+      schoolId: 3,
+      username: 'old_coach',
+      password: 'secret',
+      phone: '13800138000',
+      nickname: '旧教练',
+      licenseNo: 'L-01',
+      specialty: '科目二',
+      intro: '旧简介',
+    })
+    wrapper.vm.coachDlg = false
+    wrapper.vm.openCoach()
+
+    expect(wrapper.vm.coachForm).toEqual({
+      schoolId: 9,
+      username: '',
+      password: '',
+      phone: '',
+      nickname: '',
+      licenseNo: '',
+      specialty: '',
+      intro: '',
+    })
+
+    wrapper.vm.openStudent()
+    Object.assign(wrapper.vm.stuForm, {
+      schoolId: 3,
+      coachId: 12,
+      username: 'old_stu',
+      password: 'secret',
+      phone: '13900139000',
+      nickname: '旧学员',
+      idCardNo: '420100199001011234',
+    })
+    wrapper.vm.stuDlg = false
+    wrapper.vm.openStudent()
+
+    expect(wrapper.vm.stuForm).toEqual({
+      schoolId: 9,
+      coachId: null,
+      username: '',
+      password: '',
+      phone: '',
+      nickname: '',
+      idCardNo: '',
+    })
+  })
+
+  it('suppresses duplicate ElMessage.error when interceptor already handled errors', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const handled = Object.assign(new Error('已处理异常'), { __handledByInterceptor: true })
+    api.userCreateCoach.mockRejectedValueOnce(handled)
+    wrapper.vm.openCoach()
+    await wrapper.vm.saveCoach()
+
+    api.userCreateStudent.mockRejectedValueOnce(handled)
+    wrapper.vm.openStudent()
+    await wrapper.vm.saveStudent()
+
+    api.reportExportUsers.mockRejectedValueOnce(handled)
+    await wrapper.vm.exportUsers()
+
+    expect(message.error).not.toHaveBeenCalled()
+  })
+
+  it('supports KeepAlive onActivated background refresh and guards against post-unmount updates', async () => {
+    api.usersPage
+      .mockResolvedValueOnce({ records: [{ id: 1, nickname: '初始账号', roleCode: 'COACH', status: 1 }], total: 1 })
+      .mockResolvedValueOnce({ records: [{ id: 2, nickname: '后台更新账号', roleCode: 'STUDENT', status: 1 }], total: 1 })
+
+    const activeView = ref('users')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'users'
+                ? h(UserList, { key: 'users' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('初始账号')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'users'
+    await nextTick()
+
+    expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('后台更新账号')
+
+    const pending = deferred()
+    api.usersPage.mockReturnValueOnce(pending.promise)
+    const detached = mountPage()
+    detached.unmount()
+    pending.resolve({ records: [{ id: 9, nickname: '卸载后数据' }], total: 1 })
+    await flushPromises()
+    expect(detached.vm.table.records).toEqual([])
   })
 })

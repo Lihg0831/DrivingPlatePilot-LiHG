@@ -1,195 +1,597 @@
 <template>
-  <div class="exam-reg-page">
-    <el-card v-if="!store.isCoach" class="ydt-card official-card" shadow="hover" v-loading="infoLoading">
-      <template #header>
-        <div class="official-head">
-          <div>
-            <div class="page-title">{{ official.title || '官方考试能力 / 时间查询' }}</div>
-            <div class="page-desc">{{ official.description }}</div>
-          </div>
-          <div class="official-actions">
-            <el-tag v-if="official.remoteReachable === true" type="success" effect="plain">官方站点可访问</el-tag>
-            <el-button v-if="official.officialPageUrl" type="primary" @click="openOfficial">在交管平台打开</el-button>
+  <div class="space-y-6">
+    <section
+      v-if="!store.isCoach"
+      data-testid="official-info-banner"
+      aria-label="12123 官方考试公告提示"
+      class="rounded-xl border border-border bg-card px-4 py-3 shadow-xs"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span
+            class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+            aria-hidden="true"
+          >
+            <Globe class="size-4" />
+          </span>
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <span class="truncate text-sm font-medium text-foreground">
+              {{ official.title || '12123 官方考试能力 / 时间查询' }}
+            </span>
+            <WsStatusBadge
+              v-if="official.remoteReachable === true"
+              kind="custom"
+              tone="success"
+              label="官方站点可访问"
+            />
+            <span
+              v-if="infoLoading"
+              class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+            >
+              <Loader2 class="size-3 animate-spin" aria-hidden="true" />
+              <span>查询官方状态中...</span>
+            </span>
           </div>
         </div>
-      </template>
-      <el-alert
-        type="info"
-        show-icon
-        :closable="false"
-        title="考试计划与预约能力以湖北省交通安全综合服务管理平台实时公布为准；本系统仅管理驾校内部报考流程。"
-        class="official-alert"
-      />
-    </el-card>
 
-    <el-card class="ydt-card inner-card" shadow="hover">
+        <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            data-testid="refresh-official-info"
+            :disabled="infoLoading"
+            @click="loadOfficial({ force: true })"
+          >
+            <RefreshCw class="size-3" :class="{ 'animate-spin': infoLoading }" aria-hidden="true" />
+            <span>刷新官方状态</span>
+          </Button>
+
+          <Button
+            v-if="official.officialPageUrl"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            data-testid="open-official-page"
+            @click="openOfficial"
+          >
+            <ExternalLink class="size-3" aria-hidden="true" />
+            <span>在交管平台打开</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs text-muted-foreground"
+            data-testid="toggle-official-info"
+            :aria-expanded="officialExpanded"
+            @click="officialExpanded = !officialExpanded"
+          >
+            <ChevronUp v-if="officialExpanded" class="size-3.5" aria-hidden="true" />
+            <ChevronDown v-else class="size-3.5" aria-hidden="true" />
+            <span>{{ officialExpanded ? '收起' : '说明' }}</span>
+          </Button>
+        </div>
+      </div>
+
+      <div
+        v-if="officialExpanded"
+        data-testid="official-info-details"
+        class="mt-2.5 space-y-1 border-t border-border/70 pt-2.5 text-xs leading-5 text-muted-foreground"
+      >
+        <p v-if="official.description">{{ official.description }}</p>
+        <p>考试计划与预约能力以湖北省交通安全综合服务管理平台实时公布为准；本系统仅管理驾校内部报考流程。</p>
+      </div>
+    </section>
+
+    <WsPageHeader
+      :title="store.isCoach ? '学员考场报考' : '考场报考'"
+      :description="pageDescription"
+      :badge="roleScopeBadge"
+    >
+      <template #actions>
+        <RoleAgentShortcut
+          v-if="store.isCoach"
+          :suggestion="{ analysisType: 'EXAM_READINESS', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isSchool"
+          :suggestion="{ analysisType: 'STUDENT_PROGRESS_RISK', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isAdmin"
+          :suggestion="{ analysisType: 'DATA_QUALITY_REVIEW', periodDays: 365, label: '智能分析' }"
+        />
+
+        <Button
+          v-if="store.isCoach"
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="exam-reg-refresh"
+          :disabled="loading || refreshing"
+          @click="load()"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="{ 'animate-spin': loading || refreshing }"
+            aria-hidden="true"
+          />
+          <span>刷新</span>
+        </Button>
+
+        <Button
+          v-if="store.isAdmin || store.isSchool"
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="exam-reg-export-btn"
+          :disabled="exporting"
+          @click="exportExamRegs"
+        >
+          <Loader2 v-if="exporting" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Download v-else class="size-3.5" aria-hidden="true" />
+          <span>{{ exporting ? '导出中...' : '导出报考' }}</span>
+        </Button>
+
+        <Button
+          v-if="store.isStudent"
+          type="button"
+          size="sm"
+          data-testid="exam-reg-add-btn"
+          @click="openDlg"
+        >
+          <FilePlus2 class="size-3.5" aria-hidden="true" />
+          <span>提交报考</span>
+        </Button>
+      </template>
+    </WsPageHeader>
+
+    <WsFilterBar v-if="store.isCoach">
+      <div class="flex flex-wrap items-center gap-2">
+        <span
+          data-testid="coach-local-filter-label"
+          class="text-xs font-medium text-muted-foreground"
+        >
+          筛选当前页（按学员/状态）
+        </span>
+
+        <div role="group" aria-label="按当前页报考状态筛选" class="flex flex-wrap items-center gap-1.5">
+          <Button
+            v-for="item in COACH_STATUS_FILTERS"
+            :key="item.testId"
+            type="button"
+            size="sm"
+            :variant="coachFilter.status === item.value ? 'default' : 'outline'"
+            :aria-pressed="coachFilter.status === item.value"
+            :data-testid="item.testId"
+            @click="selectCoachStatus(item.value)"
+          >
+            {{ item.label }}
+          </Button>
+        </div>
+
+        <div class="relative w-44 sm:w-52">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            v-model="coachFilter.studentName"
+            data-testid="coach-student-search"
+            aria-label="按学员姓名筛选当前页"
+            placeholder="按学员姓名筛选当前页..."
+            class="h-8 pl-8"
+            @update:model-value="applyCoachFilter"
+          />
+        </div>
+      </div>
+
+      <template #actions>
+        <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <span>
+            当前页 {{ filteredRecords.length }} / {{ table.records.length }} 条 · 全部共 {{ table.total }} 条 · 上次刷新 {{ lastRefreshText }}
+          </span>
+          <Button
+            v-if="hasActiveCoachFilter"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="coach-filter-reset"
+            @click="resetCoachFilter"
+          >
+            重置
+          </Button>
+        </div>
+      </template>
+    </WsFilterBar>
+
+    <WsErrorBanner
+      v-if="listError"
+      :message="listError"
+      :loading="loading"
+      test-id="exam-reg-error"
+      retry-test-id="retry-exam-regs"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="exam-reg-table"
+      aria-label="考场报考列表"
+      min-width="840px"
+      :loading="loading && table.records.length === 0"
+      :empty="!loading && displayRecords.length === 0"
+      :empty-title="emptyStateCopy.title"
+      :empty-description="emptyStateCopy.description"
+    >
       <template #header>
-        <div class="page-head">
-          <div>
-            <div class="page-title">{{ store.isCoach ? '学员考场报考' : '考场报考' }}</div>
-            <div class="page-desc">
-              <template v-if="store.isCoach">
-                实时查看本人名下学员的报考记录与审核状态（约每 30 秒自动刷新）。
-              </template>
-              <template v-else>
-                提交或审核驾校内部报考记录；考试日期请结合上方官方公布能力合理填报。
-              </template>
+        <TableRow>
+          <TableHead class="w-14">#</TableHead>
+          <TableHead class="min-w-28">学员</TableHead>
+          <TableHead class="min-w-36">考场</TableHead>
+          <TableHead class="w-24">科目</TableHead>
+          <TableHead class="w-32">考试日</TableHead>
+          <TableHead class="w-28">报考状态</TableHead>
+          <TableHead v-if="store.isCoach" class="w-44">状态更新时间</TableHead>
+          <TableHead v-if="store.isCoach" class="min-w-32">备注</TableHead>
+          <TableHead v-if="store.isAdmin || store.isSchool" class="w-36 text-right">审核</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="(row, index) in displayRecords" :key="row.id ?? index">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ (query.current - 1) * query.size + index + 1 }}
+        </TableCell>
+        <TableCell class="font-medium text-foreground">
+          {{ row.studentNickname || '—' }}
+        </TableCell>
+        <TableCell class="text-muted-foreground">
+          {{ row.venueName || '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.examSubject" kind="subject" />
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground tabular-nums">
+          {{ row.examDate || '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.status" kind="status" />
+        </TableCell>
+        <TableCell v-if="store.isCoach" class="text-xs text-muted-foreground tabular-nums">
+          {{ row.updateTime || '—' }}
+        </TableCell>
+        <TableCell
+          v-if="store.isCoach"
+          class="max-w-48 truncate text-xs text-muted-foreground"
+          :title="row.remark || ''"
+        >
+          {{ row.remark || '—' }}
+        </TableCell>
+        <TableCell v-if="store.isAdmin || store.isSchool" class="text-right">
+          <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+              :data-testid="`approve-exam-status-${row.id}`"
+              :data-loading="String(Boolean(statusUpdating[row.id]))"
+              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              @click="setS(row, 'APPROVED')"
+            >
+              通过
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              :data-testid="`reject-exam-status-${row.id}`"
+              :data-loading="String(Boolean(statusUpdating[row.id]))"
+              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              @click="setS(row, 'REJECTED')"
+            >
+              拒绝
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog :open="dlg" @update:open="handleDlgOpenChange">
+      <DialogContent
+        class="max-w-[92vw] sm:max-w-lg overflow-visible"
+        @interact-outside="preventElPopperDismiss"
+        @pointer-down-outside="preventElPopperDismiss"
+      >
+        <DialogHeader>
+          <DialogTitle>提交报考</DialogTitle>
+          <DialogDescription>
+            选择目标考场、考试科目与计划考试日期，提交后等待驾校或平台审核确认。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="save">
+          <div class="max-h-[calc(90vh-11rem)] space-y-3 overflow-y-auto pr-1">
+            <WsErrorBanner
+              v-if="venueError"
+              :message="venueError"
+              :loading="venuesLoading"
+              test-id="exam-venues-error"
+              retry-test-id="retry-venues"
+              @retry="retryVenues"
+            />
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <Label>考场 <span class="text-destructive">*</span></Label>
+                <span
+                  v-if="venuesLoading"
+                  data-testid="exam-venues-loading"
+                  class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                >
+                  <Loader2 class="size-3 animate-spin" aria-hidden="true" />
+                  <span>加载考场列表中...</span>
+                </span>
+                <span v-else class="text-xs text-muted-foreground tabular-nums">
+                  可选 {{ filteredVenues.length }} / {{ venueOpts.length }} 个考场
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="relative">
+                  <Search
+                    class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    v-model="venueKeyword"
+                    data-testid="exam-venue-search"
+                    aria-label="筛选考场"
+                    placeholder="输入关键字筛选考场..."
+                    class="pl-8"
+                  />
+                </div>
+
+                <Select v-model="form.venueName" :disabled="venuesLoading">
+                  <SelectTrigger class="w-full" data-testid="exam-reg-field-venueName">
+                    <SelectValue :placeholder="venuesLoading ? '正在加载考场...' : '选择考场'">
+                      <span v-if="form.venueName" class="text-foreground">{{ form.venueName }}</span>
+                      <span v-else>{{ venuesLoading ? '正在加载考场...' : '选择考场' }}</span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      v-for="v in filteredVenues"
+                      :key="v.id"
+                      :value="v.name"
+                    >
+                      {{ v.name }}
+                    </SelectItem>
+                    <div
+                      v-if="filteredVenues.length === 0"
+                      data-testid="exam-venue-empty"
+                      class="px-2 py-3 text-center text-xs text-muted-foreground"
+                    >
+                      暂无匹配考场
+                    </div>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>科目 <span class="text-destructive">*</span></Label>
+              <div role="group" aria-label="考试科目" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Button
+                  v-for="item in SUBJECT_OPTIONS"
+                  :key="item.value"
+                  type="button"
+                  size="sm"
+                  :variant="form.examSubject === item.value ? 'default' : 'outline'"
+                  :aria-pressed="form.examSubject === item.value"
+                  :data-testid="`exam-subject-${item.value}`"
+                  @click="form.examSubject = item.value"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>考试日</Label>
+              <el-date-picker
+                v-model="form.examDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="请选择计划考试日期"
+                :append-to="datePopperHostRef || undefined"
+                class="w-full!"
+                data-testid="exam-reg-field-date"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="exam-reg-remark">备注</Label>
+              <Textarea
+                id="exam-reg-remark"
+                v-model="form.remark"
+                rows="2"
+                data-testid="exam-reg-field-remark"
+                placeholder="可选，填写备考说明或场次偏好"
+              />
             </div>
           </div>
-          <div class="head-actions">
-            <RoleAgentShortcut
-              v-if="store.isCoach"
-              :suggestion="{ analysisType: 'EXAM_READINESS', periodDays: 365, label: '智能分析' }"
-            />
-            <RoleAgentShortcut
-              v-if="store.isSchool"
-              :suggestion="{ analysisType: 'STUDENT_PROGRESS_RISK', periodDays: 365, label: '智能分析' }"
-            />
-            <RoleAgentShortcut
-              v-if="store.isAdmin"
-              :suggestion="{ analysisType: 'DATA_QUALITY_REVIEW', periodDays: 365, label: '智能分析' }"
-            />
-            <el-button v-if="store.isCoach" :loading="loading" @click="load">刷新</el-button>
-            <el-button v-if="store.isStudent" type="primary" @click="openDlg">提交报考</el-button>
-            <el-button v-if="store.isAdmin || store.isSchool" type="default" @click="exportExamRegs">导出报考</el-button>
-          </div>
-        </div>
-      </template>
-      <div v-if="store.isCoach" class="coach-toolbar">
-        <el-select v-model="coachFilter.status" clearable placeholder="报考状态" style="width: 140px" @change="applyCoachFilter">
-          <el-option label="已提交" value="SUBMITTED" />
-          <el-option label="已通过" value="APPROVED" />
-          <el-option label="已拒绝" value="REJECTED" />
-          <el-option label="考试通过" value="PASSED" />
-        </el-select>
-        <el-input
-          v-model="coachFilter.studentName"
-          clearable
-          placeholder="按学员姓名筛选"
-          style="width: 180px"
-          @input="applyCoachFilter"
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="close-exam-dialog"
+              :disabled="saveLoading"
+              @click="handleDlgOpenChange(false)"
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              data-testid="exam-reg-submit-btn"
+              :data-loading="String(saveLoading)"
+              :disabled="saveLoading"
+            >
+              <Loader2 v-if="saveLoading" class="size-4 animate-spin" aria-hidden="true" />
+              <span>提交</span>
+            </Button>
+          </DialogFooter>
+        </form>
+
+        <div
+          ref="datePopperHostRef"
+          data-testid="exam-reg-date-popper-host"
+          class="absolute top-0 left-0 h-0 w-0 overflow-visible"
         />
-        <span class="coach-hint">共 {{ table.total }} 条 · 上次刷新 {{ lastRefreshText }}</span>
-      </div>
-      <el-table :data="displayRecords" v-loading="loading" border stripe>
-        <el-table-column type="index" label="#" width="50" />
-        <el-table-column label="学员" min-width="120">
-          <template #default="{ row }">{{ row.studentNickname || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="考场" min-width="140">
-          <template #default="{ row }">{{ row.venueName || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="科目" width="90">
-          <template #default="{ row }">{{ formatSubject(row.examSubject) }}</template>
-        </el-table-column>
-        <el-table-column prop="examDate" label="考试日" width="110" />
-        <el-table-column label="报考状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusTagType(row.status)" effect="plain" size="small">
-              {{ formatStatus(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column v-if="store.isCoach" prop="updateTime" label="状态更新时间" width="170" />
-        <el-table-column v-if="store.isCoach" prop="remark" label="备注" min-width="120" show-overflow-tooltip />
-        <el-table-column v-if="store.isAdmin || store.isSchool" label="审核" width="200">
-          <template #default="{ row }">
-            <el-button
-              :data-testid="`approve-exam-status-${row.id}`"
-              link
-              type="primary"
-              :loading="statusUpdating[row.id]"
-              :disabled="statusUpdating[row.id]"
-              @click="setS(row, 'APPROVED')"
-            >通过</el-button>
-            <el-button
-              :data-testid="`reject-exam-status-${row.id}`"
-              link
-              type="danger"
-              :loading="statusUpdating[row.id]"
-              :disabled="statusUpdating[row.id]"
-              @click="setS(row, 'REJECTED')"
-            >拒绝</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="listError" class="local-error" data-testid="exam-reg-error">
-        <span>{{ listError }}</span>
-        <el-button data-testid="retry-exam-regs" link type="primary" :loading="loading" @click="load">重试</el-button>
-      </div>
-      <el-empty v-if="store.isCoach && !loading && displayRecords.length === 0" description="暂无学员报考记录" />
-      <el-pagination
-        class="pager"
-        background
-        layout="prev, pager, next, total"
-        :total="table.total"
-        v-model:current-page="query.current"
-        :page-size="query.size"
-        @current-change="load"
-      />
-      <el-dialog v-model="dlg" title="提交报考" width="480px" @close="onDlgClose">
-        <div v-if="venueError" class="venue-error">
-          <el-alert type="error" :closable="false">
-            <span>{{ venueError }}</span>
-          </el-alert>
-          <el-button data-testid="retry-venues" :loading="venuesLoading" @click="retryVenues">重试</el-button>
-        </div>
-        <el-form :model="form" label-width="100px">
-          <el-form-item label="考场" required>
-            <el-select v-model="form.venueName" filterable placeholder="选择考场" style="width: 100%">
-              <el-option v-for="v in venueOpts" :key="v.id" :label="v.name" :value="v.name" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="科目">
-            <el-select v-model="form.examSubject" style="width: 100%">
-              <el-option label="科目一" value="SUBJECT1" />
-              <el-option label="科目二" value="SUBJECT2" />
-              <el-option label="科目三" value="SUBJECT3" />
-              <el-option label="科目四" value="SUBJECT4" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="考试日">
-            <el-date-picker v-model="form.examDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="备注"><el-input v-model="form.remark" /></el-form-item>
-        </el-form>
-        <template #footer>
-          <el-button @click="dlg = false">取消</el-button>
-          <el-button type="primary" :loading="saveLoading" :disabled="saveLoading" @click="save">提交</el-button>
-        </template>
-      </el-dialog>
-    </el-card>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
+<script>
+let cachedOfficialInfo = null
+
+export function resetOfficialInfoCache() {
+  cachedOfficialInfo = null
+}
+</script>
+
 <script setup>
-import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  FilePlus2,
+  Globe,
+  Loader2,
+  RefreshCw,
+  Search,
+} from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { examRegPage, examRegCreate, examRegStatus, officialExamScheduleInfo, reportExportExamRegs, venuesPage } from '@/api/biz'
-import { useUserStore } from '@/stores/user'
-import { formatStatus, formatSubject } from '@/utils/labelMaps'
-import { downloadBlob } from '@/utils/download'
+import {
+  examRegCreate,
+  examRegPage,
+  examRegStatus,
+  officialExamScheduleInfo,
+  reportExportExamRegs,
+  venuesPage,
+} from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsFilterBar,
+  WsPageHeader,
+  WsPagination,
+  WsStatusBadge,
+} from '@/components/workspace'
+import { useUserStore } from '@/stores/user'
+import { downloadBlob } from '@/utils/download'
+
+defineOptions({ name: 'WsExamRegistration' })
+
+const COACH_STATUS_FILTERS = [
+  { value: '', label: '全部', testId: 'coach-status-ALL' },
+  { value: 'SUBMITTED', label: '已提交', testId: 'coach-status-SUBMITTED' },
+  { value: 'APPROVED', label: '已通过', testId: 'coach-status-APPROVED' },
+  { value: 'REJECTED', label: '已拒绝', testId: 'coach-status-REJECTED' },
+  { value: 'PASSED', label: '考试通过', testId: 'coach-status-PASSED' },
+]
+
+const SUBJECT_OPTIONS = [
+  { value: 'SUBJECT1', label: '科目一' },
+  { value: 'SUBJECT2', label: '科目二' },
+  { value: 'SUBJECT3', label: '科目三' },
+  { value: 'SUBJECT4', label: '科目四' },
+]
+
+const TERMINAL_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
+
+function createEmptyForm() {
+  return {
+    venueName: '',
+    examSubject: 'SUBJECT2',
+    examDate: '',
+    remark: '',
+  }
+}
+
+function preventElPopperDismiss(event) {
+  const target = event?.target || event?.detail?.originalEvent?.target
+  if (target?.closest?.('.el-popper, .el-picker-panel, .el-select-dropdown')) {
+    event.preventDefault()
+  }
+}
 
 const store = useUserStore()
 const loading = ref(false)
+const refreshing = ref(false)
+const exporting = ref(false)
 const listError = ref('')
 const infoLoading = ref(false)
+const officialExpanded = ref(false)
 const query = reactive({ current: 1, size: 10 })
 const table = reactive({ records: [], total: 0 })
 const filteredRecords = ref([])
 const dlg = ref(false)
+const datePopperHostRef = ref(null)
 const venueOpts = ref([])
+const venueKeyword = ref('')
 const venueError = ref('')
 const venuesLoading = ref(false)
+const venuesLoaded = ref(false)
 const saveLoading = ref(false)
 const lastRefreshAt = ref(null)
 const coachFilter = reactive({ status: '', studentName: '' })
-const form = reactive({ venueName: '', examSubject: 'SUBJECT2', examDate: '', remark: '' })
+const form = reactive(createEmptyForm())
 const statusUpdating = reactive({})
 
 let refreshTimer = null
 let disposed = false
+let hasLoadedOnce = false
 let latestLoadId = 0
 let officialRequestId = 0
 let venuesRequestId = 0
@@ -205,14 +607,67 @@ const official = reactive({
 
 const displayRecords = computed(() => (store.isCoach ? filteredRecords.value : table.records))
 
-const lastRefreshText = computed(() => {
-  if (!lastRefreshAt.value) return '—'
-  return lastRefreshAt.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const hasActiveCoachFilter = computed(() => Boolean(coachFilter.status || coachFilter.studentName?.trim()))
+
+const filteredVenues = computed(() => {
+  const kw = venueKeyword.value.trim().toLowerCase()
+  if (!kw) return venueOpts.value
+  return venueOpts.value.filter((v) => String(v?.name || '').toLowerCase().includes(kw))
 })
 
-function statusTagType(status) {
-  const m = { SUBMITTED: 'info', APPROVED: 'success', REJECTED: 'danger', PASSED: 'success' }
-  return m[status] || 'info'
+const roleScopeBadge = computed(() => {
+  if (store.isStudent) return '我的报考'
+  if (store.isCoach) return '带教报考'
+  if (store.isSchool) return '本校范围'
+  return '全平台范围'
+})
+
+const pageDescription = computed(() => {
+  if (store.isCoach) {
+    return '实时查看本人名下学员的报考记录与审核状态（页面可见时约每 30 秒自动刷新）。'
+  }
+  if (store.isStudent) {
+    return '提交个人考场报考记录并追踪审核进度；考试日期请结合上方 12123 官方公布能力合理填报。'
+  }
+  return '集中审核驾校内部考场报考申请并支持一键导出报考明细。'
+})
+
+const emptyStateCopy = computed(() => {
+  if (store.isCoach && hasActiveCoachFilter.value) {
+    return {
+      title: '当前页暂无匹配报考记录',
+      description: '当前筛选仅作用于本页数据，可清空筛选条件或切换分页查看更多学员记录。',
+    }
+  }
+  if (store.isCoach) {
+    return {
+      title: '暂无学员报考记录',
+      description: '名下学员提交考场报考后将自动汇总展示（每 30 秒自动刷新）。',
+    }
+  }
+  if (store.isStudent) {
+    return {
+      title: '暂无报考记录',
+      description: '点击右上角「提交报考」填报考试科目与计划日期。',
+    }
+  }
+  return {
+    title: '暂无考场报考记录',
+    description: '待学员提交报考申请后，可在此集中完成审核或导出台账。',
+  }
+})
+
+const lastRefreshText = computed(() => {
+  if (!lastRefreshAt.value) return '—'
+  return lastRefreshAt.value.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+})
+
+function isTerminalStatus(row) {
+  return TERMINAL_STATUSES.has(String(row?.status || '').toUpperCase())
 }
 
 function applyCoachFilter() {
@@ -227,38 +682,72 @@ function applyCoachFilter() {
   filteredRecords.value = rows
 }
 
+function selectCoachStatus(status) {
+  coachFilter.status = status
+  applyCoachFilter()
+}
+
+function resetCoachFilter() {
+  coachFilter.status = ''
+  coachFilter.studentName = ''
+  applyCoachFilter()
+}
+
 function openOfficial() {
   if (!official.officialPageUrl) return
   window.open(official.officialPageUrl, '_blank', 'noopener,noreferrer')
 }
 
-async function loadOfficial() {
+async function loadOfficial({ force = false } = {}) {
   if (store.isCoach || disposed) return
+  if (!force && cachedOfficialInfo) {
+    Object.assign(official, cachedOfficialInfo)
+    infoLoading.value = false
+    return
+  }
   const requestId = ++officialRequestId
   infoLoading.value = true
   try {
     const data = await officialExamScheduleInfo()
-    if (!disposed && requestId === officialRequestId) Object.assign(official, data)
+    if (!disposed && requestId === officialRequestId) {
+      const normalized = {
+        title: data?.title || '12123 官方考试能力 / 时间查询',
+        description: data?.description || '',
+        officialPageUrl: data?.officialPageUrl || '',
+        remoteReachable: data?.remoteReachable ?? null,
+      }
+      cachedOfficialInfo = normalized
+      Object.assign(official, normalized)
+    }
   } catch {
     if (!disposed && requestId === officialRequestId) {
-      official.title = '官方考试能力 / 时间查询'
-      official.description = '暂时无法获取官方链接配置，请联系管理员检查后端 ydt.integration.official-exam-schedule-url。'
+      official.title = '12123 官方考试能力 / 时间查询'
+      official.description =
+        '暂时无法获取官方链接配置，请联系管理员检查后端 ydt.integration.official-exam-schedule-url。'
       official.officialPageUrl = ''
+      official.remoteReachable = false
     }
   } finally {
-    if (!disposed && requestId === officialRequestId) infoLoading.value = false
+    if (!disposed && requestId === officialRequestId) {
+      infoLoading.value = false
+    }
   }
 }
 
-async function load() {
+async function load({ background = false } = {}) {
   if (disposed) return
   const loadId = ++latestLoadId
-  loading.value = true
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+  }
   try {
-    const res = await examRegPage(query)
+    const res = await examRegPage({ current: query.current, size: query.size })
     if (!disposed && loadId === latestLoadId) {
-      table.records = res.records || []
-      table.total = res.total || 0
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
       listError.value = ''
       lastRefreshAt.value = new Date()
       if (store.isCoach) {
@@ -266,17 +755,26 @@ async function load() {
       }
     }
   } catch (e) {
-    if (!disposed && loadId === latestLoadId) listError.value = e?.message || '报考记录加载失败'
+    if (!disposed && loadId === latestLoadId && !background) {
+      listError.value = e?.message || '报考记录加载失败'
+    }
   } finally {
-    if (!disposed && loadId === latestLoadId) loading.value = false
+    if (!disposed && loadId === latestLoadId) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
 async function openDlg() {
   registrationContextId += 1
   saveLoading.value = false
+  venueKeyword.value = ''
+  Object.assign(form, createEmptyForm())
   dlg.value = true
-  await loadVenues()
+  if (!venuesLoaded.value) {
+    await loadVenues()
+  }
 }
 
 function onDlgClose() {
@@ -285,8 +783,16 @@ function onDlgClose() {
   saveLoading.value = false
 }
 
-async function loadVenues() {
+function handleDlgOpenChange(nextOpen) {
+  dlg.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    onDlgClose()
+  }
+}
+
+async function loadVenues({ force = false } = {}) {
   if (disposed) return
+  if (!force && venuesLoaded.value && !venueError.value) return
   const requestId = ++venuesRequestId
   const contextId = registrationContextId
   venuesLoading.value = true
@@ -294,7 +800,8 @@ async function loadVenues() {
   try {
     const res = await venuesPage({ current: 1, size: 200 })
     if (!disposed && contextId === registrationContextId && requestId === venuesRequestId) {
-      venueOpts.value = res.records || []
+      venueOpts.value = Array.isArray(res?.records) ? res.records : []
+      venuesLoaded.value = true
     }
   } catch (e) {
     if (!disposed && contextId === registrationContextId && requestId === venuesRequestId) {
@@ -308,7 +815,7 @@ async function loadVenues() {
 }
 
 async function retryVenues() {
-  await loadVenues()
+  await loadVenues({ force: true })
 }
 
 async function save() {
@@ -323,19 +830,22 @@ async function save() {
     await examRegCreate(form)
     if (disposed || contextId !== registrationContextId) return
     ElMessage.success('已提交')
-    dlg.value = false
-    saveLoading.value = false
+    handleDlgOpenChange(false)
     void load()
   } catch (e) {
-    if (!disposed && contextId === registrationContextId) ElMessage.error(e?.message || '提交失败')
+    if (!disposed && contextId === registrationContextId && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '提交失败')
+    }
   } finally {
-    if (!disposed && contextId === registrationContextId) saveLoading.value = false
+    if (!disposed && contextId === registrationContextId) {
+      saveLoading.value = false
+    }
   }
 }
 
 async function setS(row, status) {
   const recordId = row?.id
-  if (recordId == null || statusUpdating[recordId]) return
+  if (recordId == null || isTerminalStatus(row) || statusUpdating[recordId]) return
   const requestId = (statusRequestIds[recordId] || 0) + 1
   statusRequestIds[recordId] = requestId
   statusUpdating[recordId] = true
@@ -344,7 +854,9 @@ async function setS(row, status) {
   } catch (e) {
     if (!disposed && requestId === statusRequestIds[recordId]) {
       delete statusUpdating[recordId]
-      ElMessage.error(e?.message || '状态更新失败')
+      if (!isHandledApiError(e)) {
+        ElMessage.error(e?.message || '状态更新失败')
+      }
     }
     return
   }
@@ -359,7 +871,7 @@ function startAutoRefresh() {
   stopAutoRefresh()
   refreshTimer = setInterval(() => {
     if (document.visibilityState === 'visible') {
-      load()
+      void load({ background: true })
     }
   }, 30000)
 }
@@ -371,13 +883,49 @@ function stopAutoRefresh() {
   }
 }
 
+async function exportExamRegs() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const blob = await reportExportExamRegs()
+    if (disposed) return
+    downloadBlob(blob, 'exam_registrations.csv')
+    ElMessage.success('导出已开始')
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '导出失败')
+    }
+  } finally {
+    if (!disposed) {
+      exporting.value = false
+    }
+  }
+}
+
 onMounted(() => {
+  disposed = false
   if (store.isCoach) {
     query.size = 50
   }
-  loadOfficial()
-  load()
+  void loadOfficial()
+  void load()
   startAutoRefresh()
+})
+
+onActivated(() => {
+  if (!disposed) {
+    startAutoRefresh()
+    if (hasLoadedOnce && !listError.value) {
+      void load({ background: true })
+    }
+  }
+})
+
+onDeactivated(() => {
+  stopAutoRefresh()
+  if (dlg.value) {
+    handleDlgOpenChange(false)
+  }
 })
 
 onUnmounted(() => {
@@ -388,81 +936,38 @@ onUnmounted(() => {
   stopAutoRefresh()
 })
 
-async function exportExamRegs() {
-  try {
-    const blob = await reportExportExamRegs()
-    if (disposed) return
-    downloadBlob(blob, 'exam_registrations.csv')
-    ElMessage.success('导出已开始')
-  } catch (e) {
-    if (!disposed) ElMessage.error(e?.message || '导出失败')
-  }
-}
+defineExpose({
+  load,
+  loadOfficial,
+  openOfficial,
+  openDlg,
+  onDlgClose,
+  loadVenues,
+  retryVenues,
+  save,
+  setS,
+  applyCoachFilter,
+  exportExamRegs,
+  isTerminalStatus,
+  table,
+  displayRecords,
+  filteredRecords,
+  query,
+  loading,
+  listError,
+  infoLoading,
+  official,
+  officialExpanded,
+  dlg,
+  form,
+  venueOpts,
+  venueError,
+  venuesLoading,
+  venuesLoaded,
+  saveLoading,
+  statusUpdating,
+  coachFilter,
+  lastRefreshAt,
+  lastRefreshText,
+})
 </script>
-
-<style scoped>
-.exam-reg-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.official-card :deep(.el-card__body) {
-  padding-top: 8px;
-}
-.official-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.official-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.coach-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.coach-hint {
-  font-size: 13px;
-  color: var(--ydt-text-secondary);
-}
-.page-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ydt-text);
-}
-.page-desc {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--ydt-text-secondary);
-  line-height: 1.5;
-  max-width: 560px;
-}
-.official-alert {
-  margin-bottom: 12px;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-</style>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { nextTick, reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -370,5 +371,66 @@ describe('MockExamPanel', () => {
     expect(activeSession.state.error).toContain('登录状态')
     await expect(activeSession.toggleFavorite()).resolves.toBe(false)
     expect(mocks.mockQuestionAction).not.toHaveBeenCalled()
+  })
+
+  it('bridges dual-theme --exam-* tokens: warm parchment/emerald defaults outside .ws-root and Precision Zinc Studio light/dark overrides inside .ws-root', () => {
+    const tailwindCss = readFileSync('src/assets/css/tailwind.css', 'utf8')
+    const panelSource = readFileSync('src/components/MockExamPanel.vue', 'utf8')
+    const subcomponents = [
+      'src/components/mock/MockExamSetup.vue',
+      'src/components/mock/ExamWorkspace.vue',
+      'src/components/mock/ExamQuestion.vue',
+      'src/components/mock/ExamAnswerSheet.vue',
+      'src/components/mock/ExamFeedback.vue',
+      'src/components/mock/ExamResult.vue',
+    ]
+
+    expect(tailwindCss).toContain('--exam-surface: var(--ws-surface)')
+    expect(tailwindCss).toContain('--exam-primary: var(--ws-primary)')
+    expect(panelSource).toContain('--exam-primary')
+    expect(panelSource).toContain('--hp-green')
+    expect(panelSource).toContain('#0e6b4b')
+    expect(panelSource).toContain('#fffdf9')
+    expect(panelSource).toContain('--el-color-error-light-9')
+    expect(panelSource).toContain('--el-color-danger-light-9')
+
+    for (const file of subcomponents) {
+      const source = readFileSync(file, 'utf8')
+      expect(source, `${file} should consume semantic --exam-* tokens`).toContain('var(--exam-')
+    }
+  })
+
+  it('suppresses duplicate ElMessage.error when errors are already handled by the API interceptor', async () => {
+    const handled = Object.assign(new Error('服务已由拦截器提示'), { __handledByInterceptor: true })
+    const session = createActiveSession()
+    session.start.mockRejectedValueOnce(handled)
+    session.confirmAnswer.mockRejectedValueOnce(handled)
+    session.next.mockRejectedValueOnce(handled)
+    session.toggleFavorite.mockRejectedValueOnce(handled)
+    session.toggleMarked.mockRejectedValueOnce(handled)
+    mocks.useMockExamSession.mockReturnValue(session)
+
+    const wrapper = mount(MockExamPanel, { props: { subject: 1 }, global: { stubs } })
+
+    await wrapper.get('[data-confirm]').trigger('click')
+    await wrapper.get('[data-next]').trigger('click')
+    await wrapper.get('[data-favorite]').trigger('click')
+    await wrapper.get('[data-marked]').trigger('click')
+    await nextTick()
+
+    session.state.phase = 'SETUP'
+    await nextTick()
+    await wrapper.get('[data-setup]').trigger('click')
+    await nextTick()
+
+    // Also cover session.start() catching an interceptor-handled error and setting state.errorHandled
+    mocks.mockStart.mockRejectedValueOnce(handled)
+    const { useMockExamSession: realUseMockExamSession } = await vi.importActual('@/features/mock/useMockExamSession')
+    mocks.useMockExamSession.mockImplementation((options) => realUseMockExamSession(options))
+    const realWrapper = mount(MockExamPanel, { props: { subject: 1 }, global: { stubs } })
+    await realWrapper.get('[data-setup]').trigger('click')
+    await nextTick()
+
+    expect(mocks.messageError).not.toHaveBeenCalled()
   })
 })

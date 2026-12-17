@@ -38,6 +38,7 @@
 <script setup>
 import { computed, ref, toRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { isHandledApiError } from '@/api/request'
 import ExamResult from './mock/ExamResult.vue'
 import ExamWorkspace from './mock/ExamWorkspace.vue'
 import MockExamSetup from './mock/MockExamSetup.vue'
@@ -94,8 +95,9 @@ async function handleStart(payload) {
     if (setupConfig.value.wrongCount != null) context.wrongCount = setupConfig.value.wrongCount
     const startPayload = { ...payload, ...context }
     const response = await session.start(startPayload)
-    if (state.error) ElMessage.error(state.error)
-    else if (response !== false && state.phase === 'ACTIVE') {
+    if (state.error) {
+      if (!state.errorHandled) ElMessage.error(state.error)
+    } else if (response !== false && state.phase === 'ACTIVE') {
       emit('start', { ...startPayload, subject: state.subject, mode: state.startedMode,
         ...(state.boundaryMode ? { boundaryMode: state.boundaryMode } : {}),
         ...(state.wrongBook ? { wrongBook: true } : {}),
@@ -103,7 +105,7 @@ async function handleStart(payload) {
       })
     }
   } catch (error) {
-    ElMessage.error(error?.message || '考试开始失败')
+    if (!isHandledApiError(error)) ElMessage.error(error?.message || '考试开始失败')
   } finally {
     starting.value = false
   }
@@ -113,7 +115,7 @@ async function handleConfirm() {
   try {
     await session.confirmAnswer()
   } catch (error) {
-    ElMessage.error(error?.message || '判题失败，请重试')
+    if (!isHandledApiError(error)) ElMessage.error(error?.message || '判题失败，请重试')
   }
 }
 
@@ -121,7 +123,7 @@ async function handleNext() {
   try {
     await session.next()
   } catch (error) {
-    ElMessage.error(error?.message || state.error || '操作失败，请重试')
+    if (!isHandledApiError(error)) ElMessage.error(error?.message || state.error || '操作失败，请重试')
   }
 }
 
@@ -129,7 +131,7 @@ async function handleFavorite() {
   try {
     await session.toggleFavorite()
   } catch (error) {
-    ElMessage.error(error?.message || '收藏保存失败')
+    if (!isHandledApiError(error)) ElMessage.error(error?.message || '收藏保存失败')
   }
 }
 
@@ -137,7 +139,7 @@ async function handleMarked() {
   try {
     await session.toggleMarked()
   } catch (error) {
-    ElMessage.error(error?.message || '标记保存失败')
+    if (!isHandledApiError(error)) ElMessage.error(error?.message || '标记保存失败')
   }
 }
 
@@ -172,5 +174,34 @@ defineExpose({
 </script>
 
 <style scoped>
-.mock-exam-panel { min-width: 0; }
+.mock-exam-panel {
+  min-width: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  --el-color-primary: var(--exam-primary, var(--hp-green, #0e6b4b));
+  --el-color-primary-light-3: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  --el-color-primary-light-5: var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  --el-color-primary-light-7: var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  --el-color-primary-light-8: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  --el-color-primary-light-9: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  --el-color-primary-dark-2: var(--exam-primary-hover, var(--hp-green-vivid, #158f64));
+  --el-bg-color: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-bg-color-overlay: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-fill-color: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-fill-color-blank: var(--exam-surface, var(--hp-surface, #fffdf9));
+  --el-fill-color-light: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-fill-color-lighter: var(--exam-surface-muted, #faf7f0);
+  --el-border-color: var(--exam-border, var(--hp-border, #e2d9c8));
+  --el-border-color-light: var(--exam-border, var(--hp-border, #e2d9c8));
+  --el-border-color-lighter: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  --el-text-color-primary: var(--exam-ink, var(--hp-ink, #17231e));
+  --el-text-color-regular: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  --el-text-color-secondary: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  --el-color-success: var(--exam-success, var(--hp-green, #0e6b4b));
+  --el-color-warning: var(--exam-warning, var(--hp-amber-text, #8a5600));
+  --el-color-warning-light-9: var(--exam-warning-soft, var(--hp-amber-tint, #fff6df));
+  --el-color-error: var(--exam-danger, var(--hp-danger, #c94a4a));
+  --el-color-error-light-9: var(--exam-danger-soft, var(--hp-coral-tint, #fff1eb));
+  --el-color-danger: var(--exam-danger, var(--hp-danger, #c94a4a));
+  --el-color-danger-light-9: var(--exam-danger-soft, var(--hp-coral-tint, #fff1eb));
+}
 </style>

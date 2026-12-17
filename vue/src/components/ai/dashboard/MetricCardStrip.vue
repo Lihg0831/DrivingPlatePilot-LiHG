@@ -107,30 +107,31 @@ const desktopColumns = computed(() => {
   gap: 6px;
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
+  border: 1px solid var(--ws-border, #e4e4e7);
   border-top-width: 3px;
-  border-radius: 10px;
-  background: var(--el-bg-color, #ffffff);
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .metric-card--good {
-  border-top-color: var(--el-color-success, #16a34a);
+  border-top-color: #059669;
 }
 
 .metric-card--info {
-  border-top-color: var(--el-color-primary, #2563eb);
+  border-top-color: var(--ws-primary, #2563eb);
 }
 
 .metric-card--warning {
-  border-top-color: var(--el-color-warning, #d97706);
+  border-top-color: #d97706;
 }
 
 .metric-card--danger {
-  border-top-color: var(--el-color-danger, #dc2626);
+  border-top-color: #dc2626;
 }
 
 .metric-card--neutral {
-  border-top-color: var(--el-color-info, #94a3b8);
+  border-top-color: var(--ws-ink-muted, #71717a);
 }
 
 .metric-card-head {
@@ -141,8 +142,8 @@ const desktopColumns = computed(() => {
 }
 
 .metric-label {
-  color: var(--el-text-color-regular, #475569);
-  font-size: 13px;
+  color: var(--ws-ink-secondary, #52525b);
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -156,18 +157,18 @@ const desktopColumns = computed(() => {
 }
 
 .metric-tone-pill--good {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--ws-good-bg, #ecfdf5);
+  color: var(--ws-good-ink, #065f46);
 }
 
 .metric-tone-pill--warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .metric-tone-pill--danger {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .metric-value-row {
@@ -177,21 +178,22 @@ const desktopColumns = computed(() => {
 }
 
 .metric-value {
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .metric-unit {
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-secondary, #52525b);
   font-size: 13px;
   font-weight: 500;
 }
 
 .metric-hint {
   margin: 0;
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-muted, #71717a);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;

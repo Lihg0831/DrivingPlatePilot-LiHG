@@ -1,22 +1,26 @@
 export const appChildRoutes = [
-  { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/Dashboard.vue'), meta: { title: '数据看板', roles: ['ADMIN', 'SCHOOL'] } },
-  { path: 'schools', name: 'Schools', component: () => import('@/views/admin/SchoolList.vue'), meta: { title: '驾校管理', roles: ['ADMIN'] } },
-  { path: 'users', name: 'Users', component: () => import('@/views/admin/UserList.vue'), meta: { title: '账号管理', roles: ['ADMIN', 'SCHOOL'] } },
-  { path: 'questions', name: 'Questions', component: () => import('@/views/admin/QuestionList.vue'), meta: { title: '题库管理', roles: ['ADMIN'] } },
-  { path: 'knowledge-base', name: 'KnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: 'AI知识库', roles: ['ADMIN'] } },
-  { path: 'agent-model-settings', name: 'AgentModelSettings', component: () => import('@/views/admin/AgentModelSettings.vue'), meta: { title: 'Agent 模型配置', roles: ['ADMIN'] } },
-  { path: 'intelligent-assistant', name: 'RoleAgentWorkspace', component: () => import('@/views/ai/RoleAgentWorkspacePage.vue'), meta: { title: '智能助手', roles: ['ADMIN', 'SCHOOL', 'COACH'] } },
-  { path: 'enrollments', name: 'Enrollments', component: () => import('@/views/enrollment/EnrollmentList.vue'), meta: { title: '招生管理', roles: ['ADMIN', 'SCHOOL'] } },
-  { path: 'my-driving', name: 'MyDriving', component: () => import('@/views/student/StudentDriving.vue'), meta: { title: '我的学车', roles: ['STUDENT'] } },
-  { path: 'my-students', name: 'CoachStudents', component: () => import('@/views/teaching/CoachStudents.vue'), meta: { title: '我的学员', roles: ['COACH'] } },
-  { path: 'appointments', name: 'Appointments', component: () => import('@/views/teaching/AppointmentList.vue'), meta: { title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] } },
-  { path: 'trainings', name: 'Trainings', component: () => import('@/views/teaching/TrainingList.vue'), meta: { title: '培训签到', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] } },
-  { path: 'venues', name: 'Venues', component: () => import('@/views/exam/VenueList.vue'), meta: { title: '考场与线路', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] } },
-  { path: 'exam-reg', name: 'ExamReg', component: () => import('@/views/exam/ExamRegistration.vue'), meta: { title: '考场报考', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'] } },
-  { path: 'mock-exam', name: 'MockExam', component: () => import('@/views/mock/MockExam.vue'), meta: { title: '模拟考试', roles: ['STUDENT'] } },
-  { path: 'mock-records', name: 'MockRecords', component: () => import('@/views/mock/MockRecords.vue'), meta: { title: '考试记录', roles: ['STUDENT', 'COACH'] } },
-  { path: 'wrong-book', name: 'WrongBook', component: () => import('@/views/mock/WrongBook.vue'), meta: { title: '错题本', roles: ['STUDENT'] } },
-  { path: 'reports', name: 'Reports', component: () => import('@/views/report/ReportExport.vue'), meta: { title: '报表导出', roles: ['ADMIN', 'SCHOOL'] } },
+  // 1. 概览与智能
+  { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/Dashboard.vue'), meta: { title: '数据看板', roles: ['ADMIN', 'SCHOOL'], group: '概览与智能', icon: 'LayoutDashboard' } },
+  { path: 'my-driving', name: 'MyDriving', component: () => import('@/views/student/StudentDriving.vue'), meta: { title: '我的学车', roles: ['STUDENT'], group: '概览与智能', icon: 'CarFront' } },
+  { path: 'my-students', name: 'CoachStudents', component: () => import('@/views/teaching/CoachStudents.vue'), meta: { title: '我的学员', roles: ['COACH'], group: '概览与智能', icon: 'Users' } },
+  { path: 'intelligent-assistant', name: 'RoleAgentWorkspace', component: () => import('@/views/ai/RoleAgentWorkspacePage.vue'), meta: { title: '智能助手', roles: ['ADMIN', 'SCHOOL', 'COACH'], group: '概览与智能', icon: 'Sparkles' } },
+  // 2. 教学与招生
+  { path: 'enrollments', name: 'Enrollments', component: () => import('@/views/enrollment/EnrollmentList.vue'), meta: { title: '招生管理', roles: ['ADMIN', 'SCHOOL'], group: '教学与招生', icon: 'UserPlus' } },
+  { path: 'appointments', name: 'Appointments', component: () => import('@/views/teaching/AppointmentList.vue'), meta: { title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'CalendarClock' } },
+  { path: 'trainings', name: 'Trainings', component: () => import('@/views/teaching/TrainingList.vue'), meta: { title: '培训签到', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'ClipboardCheck' } },
+  // 3. 考试与题库
+  { path: 'venues', name: 'Venues', component: () => import('@/views/exam/VenueList.vue'), meta: { title: '考场与线路', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'MapPinned' } },
+  { path: 'exam-reg', name: 'ExamReg', component: () => import('@/views/exam/ExamRegistration.vue'), meta: { title: '考场报考', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'FileCheck2' } },
+  { path: 'mock-exam', name: 'MockExam', component: () => import('@/views/mock/MockExam.vue'), meta: { title: '模拟考试', roles: ['STUDENT'], group: '考试与题库', icon: 'GraduationCap' } },
+  { path: 'mock-records', name: 'MockRecords', component: () => import('@/views/mock/MockRecords.vue'), meta: { title: '考试记录', roles: ['STUDENT', 'COACH'], group: '考试与题库', icon: 'History' } },
+  { path: 'wrong-book', name: 'WrongBook', component: () => import('@/views/mock/WrongBook.vue'), meta: { title: '错题本', roles: ['STUDENT'], group: '考试与题库', icon: 'BookX' } },
+  // 4. 平台与治理
+  { path: 'schools', name: 'Schools', component: () => import('@/views/admin/SchoolList.vue'), meta: { title: '驾校管理', roles: ['ADMIN'], group: '平台与治理', icon: 'Building2' } },
+  { path: 'users', name: 'Users', component: () => import('@/views/admin/UserList.vue'), meta: { title: '账号管理', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'UserCog' } },
+  { path: 'questions', name: 'Questions', component: () => import('@/views/admin/QuestionList.vue'), meta: { title: '题库管理', roles: ['ADMIN'], group: '平台与治理', icon: 'Database' } },
+  { path: 'knowledge-base', name: 'KnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: 'AI知识库', roles: ['ADMIN'], group: '平台与治理', icon: 'BookOpenCheck' } },
+  { path: 'agent-model-settings', name: 'AgentModelSettings', component: () => import('@/views/admin/AgentModelSettings.vue'), meta: { title: 'Agent 模型配置', roles: ['ADMIN'], group: '平台与治理', icon: 'SlidersHorizontal' } },
+  { path: 'reports', name: 'Reports', component: () => import('@/views/report/ReportExport.vue'), meta: { title: '报表导出', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'FileSpreadsheet' } },
 ]
 
 export const routes = [

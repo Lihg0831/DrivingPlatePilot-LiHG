@@ -1,69 +1,192 @@
 <template>
   <section id="schools" class="home-section" aria-labelledby="schools-title">
-    <div class="section-heading"><p class="eyebrow">PUBLIC DISCOVERY</p><h2 id="schools-title">驾校榜单与学员评价</h2><p>用公开信息比较驾校、教练和真实学习体验。</p></div>
-    <div class="discovery-grid">
-      <article class="rank-panel"><header><h3>驾校评分榜</h3><button v-if="schoolRank.length > 3" type="button" class="text-button" @click="toggleSchoolExpanded">{{ schoolExpanded ? '收起榜单' : '查看完整榜单' }}</button></header><StateBlock :loading="schoolLoading" :error="schoolError" :items="schoolRank" @retry="retrySchools"><ol v-if="schoolRank.length"><li v-for="(school, index) in visibleSchools" :key="school.id || index"><span class="rank-number">{{ schoolOffset + index + 1 }}</span><div><strong>{{ school.name || '未命名驾校' }}</strong><small>{{ school.city || '城市待补充' }} · <span class="rating-stars" :style="starStyle(school.ratingAvg ?? school.rating ?? school.score)" :aria-label="`${formatRating(school.ratingAvg ?? school.rating ?? school.score)} 分`">★★★★★</span> {{ formatRating(school.ratingAvg ?? school.rating ?? school.score) }} 分 · {{ school.ratingCount ?? school.reviewCount ?? 0 }} 条评价</small></div><button type="button" class="text-button" @click="openDetail(school.id)">查看详情</button></li></ol><nav v-if="schoolExpanded && schoolPageCount > 1" data-testid="school-pagination" class="ranking-pagination" aria-label="驾校榜单分页"><button v-for="page in paginationPages(schoolPageCount, schoolPage)" :key="page" type="button" :data-testid="`school-page-${page}`" :aria-current="schoolPage === page ? 'page' : undefined" @click="schoolPage = page">{{ page }}</button></nav></StateBlock></article>
-      <article class="rank-panel"><header><h3>教练评分榜</h3><button v-if="coachRank.length > 3" type="button" class="text-button" @click="toggleCoachExpanded">{{ coachExpanded ? '收起榜单' : '查看完整榜单' }}</button></header><StateBlock :loading="coachLoading" :error="coachError" :items="coachRank" @retry="retryCoaches"><ol v-if="coachRank.length"><li v-for="(coach, index) in visibleCoaches" :key="coach.coachId || coach.id || index"><span class="rank-number">{{ coachOffset + index + 1 }}</span><div><strong>{{ coach.coachName || coach.name || '未命名教练' }}</strong><small>{{ coach.schoolName || '驾校待补充' }} · <span class="rating-stars" :style="starStyle(coach.ratingAvg ?? coach.rating ?? coach.score)" :aria-label="`${formatRating(coach.ratingAvg ?? coach.rating ?? coach.score)} 分`">★★★★★</span> {{ formatRating(coach.ratingAvg ?? coach.rating ?? coach.score) }} 分 · {{ coach.ratingCount ?? coach.reviewCount ?? 0 }} 条评价</small></div></li></ol><nav v-if="coachExpanded && coachPageCount > 1" class="ranking-pagination" aria-label="教练榜单分页"><button v-for="page in paginationPages(coachPageCount, coachPage)" :key="page" type="button" :aria-current="coachPage === page ? 'page' : undefined" @click="coachPage = page">{{ page }}</button></nav></StateBlock></article>
+    <div class="section-heading">
+      <p class="eyebrow">
+        <svg class="eyebrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="8.5" r="5" />
+          <path d="M8.5 13 7 21l5-2.5L17 21l-1.5-8" />
+        </svg>
+        <span>公开口碑与透明对比</span>
+      </p>
+      <h2 id="schools-title">驾校榜单与学员评价</h2>
+      <p>用公开信息比较驾校、教练和真实学习体验。</p>
     </div>
-    <article class="reviews-panel">
-      <header><h3>近期评价</h3><button type="button" class="text-button" @click="retryReviews">刷新评价</button></header>
-      <StateBlock :loading="reviewLoading" :error="reviewError" :items="reviews" @retry="retryReviews">
-        <div
-          v-if="reviews.length"
-          class="review-list review-carousel"
-          data-testid="reviews-carousel"
-          tabindex="0"
-          role="region"
-          aria-label="近期评价"
-          :aria-roledescription="reviewPageCount > 1 ? '轮播' : undefined"
-          :data-active-index="activeReviewIndex"
-          :data-page-count="reviewPageCount"
-          @mouseenter="pauseReview('hover')"
-          @mouseleave="resumeReview('hover')"
-          @focusin="pauseReview('focus')"
-          @focusout="handleFocusOut"
-          @pointerdown="handlePointerDown"
-          @pointerup="handlePointerRelease"
-          @pointercancel="handlePointerRelease"
-          @touchstart.passive="pauseReview('touch')"
-          @touchend="resumeReview('touch')"
-          @touchcancel="resumeReview('touch')"
-          @keydown="handleCarouselKeydown"
-        >
-          <div class="review-pages">
-            <div
-              v-for="(page, pageIndex) in reviewPages"
-              :key="page.key"
-              class="review-page"
-              :data-testid="`review-page-${pageIndex}`"
-              role="group"
-              :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
-              :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-              :aria-label="`第 ${pageIndex + 1} 页评价，共 ${reviewPageCount} 页`"
-              v-show="activeReviewIndex === pageIndex"
-            >
-              <article
-                v-for="reviewItem in page.items"
-                :key="reviewItem.key"
-                :data-testid="`review-slide-${reviewItem.index}`"
-                class="review-item review-slide"
+
+    <div class="discovery-layout">
+      <div class="discovery-grid">
+        <article class="rank-panel">
+          <header>
+            <div class="panel-title">
+              <span class="panel-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 20h16M6 20V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15" /><path d="M9 8h2m2 0h2M9 12h2m2 0h2M10 20v-4h4v4" /></svg>
+              </span>
+              <h3>驾校评分榜</h3>
+            </div>
+            <button v-if="schoolRank.length > 3" type="button" class="text-button" @click="toggleSchoolExpanded">{{ schoolExpanded ? '收起榜单' : '查看完整榜单' }}</button>
+          </header>
+          <StateBlock :loading="schoolLoading" :error="schoolError" :items="schoolRank" @retry="retrySchools">
+            <ol v-if="schoolRank.length">
+              <li v-for="(school, index) in visibleSchools" :key="school.id || index">
+                <span :class="['rank-number', rankMedalClass(schoolOffset + index + 1)]">{{ schoolOffset + index + 1 }}</span>
+                <div class="rank-meta">
+                  <strong>{{ school.name || '未命名驾校' }}</strong>
+                  <small>{{ school.city || '城市待补充' }} · <span class="rating-stars" :style="starStyle(school.ratingAvg ?? school.rating ?? school.score)" :aria-label="`${formatRating(school.ratingAvg ?? school.rating ?? school.score)} 分`">★★★★★</span> {{ formatRating(school.ratingAvg ?? school.rating ?? school.score) }} 分 · {{ school.ratingCount ?? school.reviewCount ?? 0 }} 条评价</small>
+                </div>
+                <button type="button" class="text-button detail-link" @click="openDetail(school.id)">查看详情</button>
+              </li>
+            </ol>
+            <nav v-if="schoolExpanded && schoolPageCount > 1" data-testid="school-pagination" class="ranking-pagination" aria-label="驾校榜单分页">
+              <button v-for="page in paginationPages(schoolPageCount, schoolPage)" :key="page" type="button" :data-testid="`school-page-${page}`" :aria-current="schoolPage === page ? 'page' : undefined" @click="schoolPage = page">{{ page }}</button>
+            </nav>
+          </StateBlock>
+        </article>
+
+        <article class="rank-panel">
+          <header>
+            <div class="panel-title">
+              <span class="panel-icon panel-icon--amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
+              </span>
+              <h3>教练评分榜</h3>
+            </div>
+            <button v-if="coachRank.length > 3" type="button" class="text-button" @click="toggleCoachExpanded">{{ coachExpanded ? '收起榜单' : '查看完整榜单' }}</button>
+          </header>
+          <StateBlock :loading="coachLoading" :error="coachError" :items="coachRank" @retry="retryCoaches">
+            <ol v-if="coachRank.length">
+              <li v-for="(coach, index) in visibleCoaches" :key="coach.coachId || coach.id || index">
+                <span :class="['rank-number', rankMedalClass(coachOffset + index + 1)]">{{ coachOffset + index + 1 }}</span>
+                <div class="rank-meta">
+                  <strong>{{ coach.coachName || coach.name || '未命名教练' }}</strong>
+                  <small>{{ coach.schoolName || '驾校待补充' }} · <span class="rating-stars" :style="starStyle(coach.ratingAvg ?? coach.rating ?? coach.score)" :aria-label="`${formatRating(coach.ratingAvg ?? coach.rating ?? coach.score)} 分`">★★★★★</span> {{ formatRating(coach.ratingAvg ?? coach.rating ?? coach.score) }} 分 · {{ coach.ratingCount ?? coach.reviewCount ?? 0 }} 条评价</small>
+                </div>
+              </li>
+            </ol>
+            <nav v-if="coachExpanded && coachPageCount > 1" class="ranking-pagination" aria-label="教练榜单分页">
+              <button v-for="page in paginationPages(coachPageCount, coachPage)" :key="page" type="button" :aria-current="coachPage === page ? 'page' : undefined" @click="coachPage = page">{{ page }}</button>
+            </nav>
+          </StateBlock>
+        </article>
+      </div>
+
+      <article class="reviews-panel">
+        <header>
+          <div class="panel-title">
+            <span class="panel-icon panel-icon--coral" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M9 11H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4m16-4h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4" /></svg>
+            </span>
+            <h3>近期评价</h3>
+          </div>
+          <button type="button" class="text-button" @click="retryReviews">刷新评价</button>
+        </header>
+        <StateBlock :loading="reviewLoading" :error="reviewError" :items="reviews" @retry="retryReviews">
+          <div
+            v-if="reviews.length"
+            class="review-list review-carousel"
+            data-testid="reviews-carousel"
+            tabindex="0"
+            role="region"
+            aria-label="近期评价"
+            :aria-roledescription="reviewPageCount > 1 ? '轮播' : undefined"
+            :data-active-index="activeReviewIndex"
+            :data-page-count="reviewPageCount"
+            @mouseenter="pauseReview('hover')"
+            @mouseleave="resumeReview('hover')"
+            @focusin="pauseReview('focus')"
+            @focusout="handleFocusOut"
+            @pointerdown="handlePointerDown"
+            @pointerup="handlePointerRelease"
+            @pointercancel="handlePointerRelease"
+            @touchstart.passive="pauseReview('touch')"
+            @touchend="resumeReview('touch')"
+            @touchcancel="resumeReview('touch')"
+            @keydown="handleCarouselKeydown"
+          >
+            <div class="review-pages">
+              <div
+                v-for="(page, pageIndex) in reviewPages"
+                :key="page.key"
+                class="review-page"
+                :data-testid="`review-page-${pageIndex}`"
+                role="group"
                 :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
                 :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-                :aria-label="`第 ${reviewItem.index + 1} 条评价，共 ${reviewCount} 条`"
+                :aria-label="`第 ${pageIndex + 1} 页评价，共 ${reviewPageCount} 页`"
+                v-show="activeReviewIndex === pageIndex"
               >
-                <div class="review-top"><strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong><span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span><span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span><span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span><time>{{ reviewItem.review.createTime || '时间待补充' }}</time></div>
-                <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
-              </article>
+                <article
+                  v-for="reviewItem in page.items"
+                  :key="reviewItem.key"
+                  :data-testid="`review-slide-${reviewItem.index}`"
+                  class="review-item review-slide"
+                  :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
+                  :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
+                  :aria-label="`第 ${reviewItem.index + 1} 条评价，共 ${reviewCount} 条`"
+                >
+                  <div class="review-top">
+                    <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
+                    <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
+                    <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                    <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                    <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
+                  </div>
+                  <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                </article>
+              </div>
+            </div>
+            <div v-if="reviewPageCount > 1" class="review-controls">
+              <span class="review-page-indicator" aria-hidden="true">{{ activeReviewIndex + 1 }} / {{ reviewPageCount }}</span>
+              <button type="button" data-testid="review-prev" aria-label="上一页评价" @click="showPrevious">上一页</button>
+              <button type="button" data-testid="review-next" aria-label="下一页评价" @click="showNext">下一页</button>
             </div>
           </div>
-          <div v-if="reviewPageCount > 1" class="review-controls">
-            <button type="button" data-testid="review-prev" aria-label="上一页评价" @click="showPrevious">上一页</button>
-            <button type="button" data-testid="review-next" aria-label="下一页评价" @click="showNext">下一页</button>
+        </StateBlock>
+        <p class="reviews-trust-note" aria-hidden="true">公开展示结业学员真实评分，鼠标悬停或键盘聚焦评价区时自动暂停轮播。</p>
+      </article>
+    </div>
+
+    <el-dialog :model-value="detailVisible" title="驾校详情" width="680px" @close="emit('close-detail')">
+      <div v-if="detailLoading">正在加载详情...</div>
+      <div v-else-if="detailError" class="state-error">
+        {{ detailError }}
+        <button type="button" class="text-button" data-testid="retry-school-detail" @click="retrySchoolDetail">重试</button>
+      </div>
+      <div v-else-if="schoolDetail" class="detail-content">
+        <div class="detail-hero">
+          <div>
+            <p class="detail-kicker">入驻驾校公示</p>
+            <h3>{{ schoolDetail.name }}</h3>
+            <p>{{ schoolDetail.shortName || '驾校信息' }} · {{ schoolDetail.city || '城市待补充' }}</p>
+          </div>
+          <div class="detail-score">
+            <span class="rating-stars" :style="starStyle(schoolDetail.ratingAvg)">★★★★★</span>
+            <strong>{{ formatRating(schoolDetail.ratingAvg) }}</strong>
+            <small>{{ schoolDetail.ratingCount ?? 0 }} 条评价</small>
           </div>
         </div>
-      </StateBlock>
-    </article>
-    <el-dialog :model-value="detailVisible" title="驾校详情" width="680px" @close="emit('close-detail')"><div v-if="detailLoading">正在加载详情...</div><div v-else-if="detailError" class="state-error">{{ detailError }}<button type="button" class="text-button" data-testid="retry-school-detail" @click="retrySchoolDetail">重试</button></div><div v-else-if="schoolDetail" class="detail-content"><div class="detail-hero"><div><p class="detail-kicker">DRIVING SCHOOL</p><h3>{{ schoolDetail.name }}</h3><p>{{ schoolDetail.shortName || '驾校信息' }} · {{ schoolDetail.city || '城市待补充' }}</p></div><div class="detail-score"><span class="rating-stars" :style="starStyle(schoolDetail.ratingAvg)">★★★★★</span><strong>{{ formatRating(schoolDetail.ratingAvg) }}</strong><small>{{ schoolDetail.ratingCount ?? 0 }} 条评价</small></div></div><div class="detail-grid"><div><span>备案号</span><strong>{{ schoolDetail.licenseNo || '—' }}</strong></div><div><span>工作时间</span><strong>{{ schoolDetail.workHours || '—' }}</strong></div><div class="detail-wide"><span>地址</span><strong>{{ schoolDetail.address || '—' }}</strong></div><div><span>电话</span><strong>{{ schoolDetail.contactPhone || schoolDetail.phone || '—' }}</strong></div><div><span>邮箱</span><strong>{{ schoolDetail.contactEmail || schoolDetail.email || '—' }}</strong></div></div><div class="detail-prices"><div><span>C1 价格</span><strong>{{ price(schoolDetail.priceC1) }}</strong></div><div><span>C2 价格</span><strong>{{ price(schoolDetail.priceC2) }}</strong></div></div><div class="coach-section"><h4>教练团队</h4><div v-if="schoolDetail.coaches?.length" class="coach-grid"><div v-for="coach in schoolDetail.coaches" :key="coach.coachId || coach.id" class="coach-card"><strong>{{ coach.coachName || coach.nickname || coach.name || coach.username || '未命名教练' }}</strong><span>{{ coach.specialty || '综合教学' }}</span><small><span class="rating-stars" :style="starStyle(coach.ratingAvg)">★★★★★</span> {{ formatRating(coach.ratingAvg) }} 分 · {{ coach.ratingCount ?? 0 }} 条评价</small></div></div><p v-else class="detail-muted">暂无教练信息</p></div></div></el-dialog>
+        <div class="detail-grid">
+          <div><span>备案号</span><strong>{{ schoolDetail.licenseNo || '—' }}</strong></div>
+          <div><span>工作时间</span><strong>{{ schoolDetail.workHours || '—' }}</strong></div>
+          <div class="detail-wide"><span>地址</span><strong>{{ schoolDetail.address || '—' }}</strong></div>
+          <div><span>电话</span><strong>{{ schoolDetail.contactPhone || schoolDetail.phone || '—' }}</strong></div>
+          <div><span>邮箱</span><strong>{{ schoolDetail.contactEmail || schoolDetail.email || '—' }}</strong></div>
+        </div>
+        <div class="detail-prices">
+          <div><span>C1 价格</span><strong>{{ price(schoolDetail.priceC1) }}</strong></div>
+          <div><span>C2 价格</span><strong>{{ price(schoolDetail.priceC2) }}</strong></div>
+        </div>
+        <div class="coach-section">
+          <h4>教练团队</h4>
+          <div v-if="schoolDetail.coaches?.length" class="coach-grid">
+            <div v-for="coach in schoolDetail.coaches" :key="coach.coachId || coach.id" class="coach-card">
+              <strong>{{ coach.coachName || coach.nickname || coach.name || coach.username || '未命名教练' }}</strong>
+              <span>{{ coach.specialty || '综合教学' }}</span>
+              <small><span class="rating-stars" :style="starStyle(coach.ratingAvg)">★★★★★</span> {{ formatRating(coach.ratingAvg) }} 分 · {{ coach.ratingCount ?? 0 }} 条评价</small>
+            </div>
+          </div>
+          <p v-else class="detail-muted">暂无教练信息</p>
+        </div>
+      </div>
+    </el-dialog>
   </section>
 </template>
 
@@ -128,8 +251,8 @@ let reviewMotionQuery = null
 let reviewMotionListener = null
 let reviewMotionListenerMode = null
 const schoolPageCount = computed(() => Math.max(1, Math.ceil(props.schoolRank.length / pageSize.value)))
-  const coachPageCount = computed(() => Math.max(1, Math.ceil(props.coachRank.length / pageSize.value)))
-  function paginationPages(total, current) {
+const coachPageCount = computed(() => Math.max(1, Math.ceil(props.coachRank.length / pageSize.value)))
+function paginationPages(total, current) {
   const count = Math.min(5, total)
   const start = Math.min(Math.max(1, current - 2), Math.max(1, total - count + 1))
   return Array.from({ length: count }, (_, index) => start + index)
@@ -281,32 +404,619 @@ function retrySchoolDetail() { props.retrySchoolDetail?.() }
 function openDetail(id) {
   emit('open-school', id)
 }
+function rankMedalClass(rank) {
+  if (rank === 1) return 'rank-gold'
+  if (rank === 2) return 'rank-silver'
+  if (rank === 3) return 'rank-bronze'
+  return ''
+}
 function formatRating(value) { const number = Number(value); return Number.isFinite(number) ? number.toFixed(1) : '暂无' }
-  function starStyle(value) {
-    const n = Number(value)
-    const percent = Number.isFinite(n) ? Math.max(0, Math.min(5, n)) / 5 * 100 : 0
-    return {
-      background: `linear-gradient(90deg, #f59e0b ${percent}%, #d8dee8 ${percent}%)`,
-      WebkitBackgroundClip: 'text',
-      color: 'transparent',
-    }
+function starStyle(value) {
+  const n = Number(value)
+  const percent = Number.isFinite(n) ? Math.max(0, Math.min(5, n)) / 5 * 100 : 0
+  return {
+    background: `linear-gradient(90deg, #e59a0e ${percent}%, #dfd8ca ${percent}%)`,
+    WebkitBackgroundClip: 'text',
+    color: 'transparent',
   }
+}
 function price(value) { return value == null || value === '' ? '—' : `¥${value}` }
 </script>
 
 <style scoped>
-.home-section { padding: 76px 0; }.section-heading { max-width: 620px; }.eyebrow { margin: 0 0 8px; color: var(--ydt-blue); font-size: 12px; font-weight: 800; letter-spacing: .08em; } h2 { margin: 0; color: var(--ydt-navy); font-size: 32px; }.section-heading p:last-child { margin: 10px 0 0; color: var(--ydt-muted); }.discovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }.rank-panel, .reviews-panel { min-width: 0; padding: 20px; border: 1px solid var(--ydt-border); border-radius: 8px; background: var(--ydt-surface); }.reviews-panel { margin-top: 16px; }.rank-panel header, .reviews-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.rank-panel h3, .reviews-panel h3 { margin: 0; color: var(--ydt-ink); }.text-button { min-height: 30px; padding: 0; border: 0; background: transparent; color: var(--ydt-blue); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }.text-button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 3px; }.rank-panel ol { display: grid; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }.rank-panel li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid #eef2f5; }.rank-number { color: var(--ydt-blue); font-weight: 800; }.rank-panel strong, .rank-panel small { display: block; overflow-wrap: anywhere; }.rating-stars { display: inline-block; color: #f59e0b; letter-spacing: 1px; font-size: 13px; }.rank-panel small { margin-top: 3px; color: var(--ydt-muted); }.review-list { display: grid; gap: 12px; margin-top: 16px; }.review-carousel { display: grid; height: 420px; min-height: 420px; grid-template-rows: minmax(0, 1fr) auto; }.review-pages { min-height: 0; overflow-y: auto; }.review-page { display: grid; gap: 8px; }.review-slide { min-width: 0; }.review-controls { display: flex; grid-column: 1; grid-row: 2; justify-content: flex-end; gap: 8px; }.review-controls button { min-height: 28px; padding: 0 8px; border: 1px solid var(--ydt-border); border-radius: 4px; background: var(--ydt-surface); color: var(--ydt-blue); cursor: pointer; font: inherit; font-size: 12px; }.review-controls button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 2px; }.review-item { padding-top: 12px; border-top: 1px solid #eef2f5; }.review-top { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--ydt-muted); font-size: 12px; }.review-top > * { min-width: 0; overflow-wrap: anywhere; }.review-top strong { color: var(--ydt-ink); }.review-item p { margin: 8px 0 0; color: var(--ydt-text-secondary); line-height: 1.7; overflow-wrap: anywhere; }.state-error { padding: 16px 0; color: var(--ydt-danger); }.state-empty { padding: 24px 0; color: var(--ydt-muted); }.state-error .text-button { margin-left: 12px; }.detail-content p { margin: 8px 0; }.detail-content h3 { margin-top: 0; }.detail-content h4 { margin-bottom: 6px; }.detail-content ul { margin: 0; padding-left: 20px; }
-.state-skeleton { display: grid; gap: 10px; padding: 16px 0; }.state-skeleton span { display: block; width: 100%; height: 14px; border-radius: 4px; background: var(--ydt-surface-muted); animation: ydt-skeleton-pulse 1.4s ease-in-out infinite; }.state-skeleton span:nth-child(2) { width: 82%; }.state-skeleton span:nth-child(3) { width: 58%; }.state-skeleton p { margin: 2px 0 0; color: var(--ydt-muted); }.state-skeleton p + * { margin-top: 0; } @keyframes ydt-skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-@media (max-width: 760px) { .discovery-grid { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .state-skeleton span { animation: none; } }
-  .ranking-pagination { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eef2f5; }
-  .ranking-pagination button { min-width: 32px; height: 32px; padding: 0 9px; border: 1px solid var(--ydt-border); border-radius: 6px; background: var(--ydt-surface); color: var(--ydt-text-secondary); cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }
-  .ranking-pagination button:hover { border-color: var(--ydt-blue); color: var(--ydt-blue); background: #f3f7ff; }
-  .ranking-pagination button[aria-current="page"] { border-color: var(--ydt-navy); background: var(--ydt-navy); color: #fff; }
-  .ranking-pagination button:focus-visible { outline: 3px solid var(--ydt-blue); outline-offset: 2px; }
-  .detail-content { color: var(--ydt-text-secondary); }.detail-hero { display:flex; justify-content:space-between; gap:20px; padding:20px; border-radius:8px; background:#f4f7fb; }.detail-kicker { margin:0 0 6px; color:var(--ydt-blue); font-size:11px; font-weight:800; letter-spacing:.12em; }.detail-hero h3 { margin:0; color:var(--ydt-navy); font-size:24px; }.detail-hero p:last-child { margin:8px 0 0; }.detail-score { min-width:130px; text-align:right; }.detail-score .rating-stars { display:block; font-size:20px; }.detail-score strong { display:block; color:var(--ydt-navy); font-size:22px; }.detail-score small { color:var(--ydt-muted); }.detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:16px; }.detail-grid > div,.detail-prices > div { display:grid; gap:4px; padding:12px 14px; border:1px solid var(--ydt-border); border-radius:6px; }.detail-grid span,.detail-prices span,.coach-card span { color:var(--ydt-muted); font-size:12px; }.detail-grid strong,.detail-prices strong { color:var(--ydt-ink); overflow-wrap:anywhere; }.detail-wide { grid-column:1/-1; }.detail-prices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:12px; }.detail-prices > div { background:#fffaf0; border-color:#f5dfad; }.detail-prices strong { color:#a16207; font-size:18px; }.coach-section { margin-top:20px; }.coach-section h4 { margin:0 0 10px; color:var(--ydt-ink); }.coach-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }.coach-card { display:grid; gap:5px; padding:14px; border:1px solid var(--ydt-border); border-radius:6px; background:#fff; }.coach-card strong { color:var(--ydt-ink); }.coach-card small { color:var(--ydt-text-secondary); }.detail-muted { color:var(--ydt-muted); }
-  @media (max-width: 640px) { .detail-hero,.detail-grid,.detail-prices,.coach-grid { grid-template-columns:1fr; }.detail-hero { display:grid; }.detail-score { text-align:left; }.detail-wide { grid-column:auto; } }
+.home-section {
+  scroll-margin-top: 96px;
+}
+
+.section-heading {
+  max-inline-size: 620px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--hp-green, #0e6b4b);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.eyebrow-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+h2 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.section-heading p:last-child {
+  margin: 10px 0 0;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.discovery-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 24px;
+  align-items: stretch;
+  margin-block-start: 28px;
+}
+
+.discovery-grid {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-inline-size: 0;
+}
+
+.rank-panel,
+.reviews-panel {
+  min-inline-size: 0;
+  padding: 24px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 24px;
+  background: var(--hp-surface, #fffdf9);
+  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
+  transition: border-color 220ms var(--hp-ease, ease), box-shadow 220ms var(--hp-ease, ease);
+}
+
+.rank-panel:hover,
+.reviews-panel:hover {
+  border-color: var(--hp-border-strong, #cfc3ad);
+}
+
+.reviews-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.rank-panel header,
+.reviews-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 10px;
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+}
+
+.panel-icon--amber {
+  background: var(--hp-amber-tint, #fff6df);
+  color: var(--hp-amber-text, #8a5600);
+}
+
+.panel-icon--coral {
+  background: var(--hp-coral-tint, #fff1eb);
+  color: #a93b18;
+}
+
+.panel-icon svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rank-panel h3,
+.reviews-panel h3 {
+  margin: 0;
+  color: var(--hp-ink, #17231e);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.text-button {
+  min-block-size: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hp-green, #0e6b4b);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  transition: color 180ms var(--hp-ease, ease), background-color 180ms var(--hp-ease, ease);
+}
+
+.text-button:hover {
+  color: var(--hp-green-vivid, #158f64);
+}
+
+.text-button:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 2px;
+}
+
+.detail-link {
+  padding: 4px 10px;
+  border: 1px solid var(--hp-green-line, #b5dfcc);
+  border-radius: 999px;
+  background: var(--hp-green-tint, #eaf7f1);
+}
+
+.detail-link:hover {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  color: #fff;
+}
+
+.rank-panel ol {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank-panel li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid #efe8db;
+  border-radius: 14px;
+  background: var(--hp-surface-soft, #f5efe2);
+  transition: border-color 180ms var(--hp-ease, ease), background-color 180ms var(--hp-ease, ease), transform 180ms var(--hp-ease, ease);
+}
+
+.rank-panel li:hover {
+  border-color: var(--hp-green-line, #b5dfcc);
+  background: #fbf8f1;
+  transform: translateX(2px);
+}
+
+.rank-number {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 9px;
+  background: var(--hp-surface, #fffdf9);
+  border: 1px solid var(--hp-border, #e2d9c8);
+  color: var(--hp-ink-secondary, #485850);
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-gold {
+  border-color: #e6a119;
+  background: var(--hp-amber, #f5b027);
+  color: var(--hp-ink, #17231e);
+}
+
+.rank-silver {
+  border-color: #c5beb0;
+  background: #e7e1d4;
+  color: var(--hp-ink, #17231e);
+}
+
+.rank-bronze {
+  border-color: #d7a67d;
+  background: #f5dfcb;
+  color: #7c3f12;
+}
+
+.rank-meta {
+  min-inline-size: 0;
+}
+
+.rank-panel strong,
+.rank-panel small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.rank-panel strong {
+  color: var(--hp-ink, #17231e);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.rating-stars {
+  display: inline-block;
+  color: #e59a0e;
+  letter-spacing: 1px;
+  font-size: 13px;
+}
+
+.rank-panel small {
+  margin-block-start: 3px;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 12px;
+}
+
+/* Keep exact carousel contract assertions intact for SchoolDiscoverySection.test.js */
+.review-list { display: grid; gap: 12px; margin-top: 18px; }
+.review-carousel { display: grid; height: 420px; min-height: 420px; grid-template-rows: minmax(0, 1fr) auto; }
+.review-pages { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline-end: 4px; }
+.review-page { display: grid; gap: 10px; }
+.review-slide { min-width: 0; }
+
+.review-controls {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-top: 1px solid #efe8db;
+}
+
+.review-page-indicator {
+  margin-inline-end: auto;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-controls button {
+  min-block-size: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 8px;
+  background: var(--hp-surface, #fffdf9);
+  color: var(--hp-green, #0e6b4b);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  transition: border-color 180ms var(--hp-ease, ease), background-color 180ms var(--hp-ease, ease);
+}
+
+.review-controls button:hover {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green-tint, #eaf7f1);
+}
+
+.review-controls button:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 2px;
+}
+
+.review-item {
+  padding: 14px 16px;
+  border: 1px solid #ece5d8;
+  border-radius: 16px;
+  background: var(--hp-surface-soft, #f5efe2);
+}
+
+.review-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 12px;
+}
+
+.review-top > * { min-width: 0; overflow-wrap: anywhere; }
+
+.review-top strong {
+  color: var(--hp-ink, #17231e);
+  font-weight: 800;
+}
+
+.review-item p { margin: 8px 0 0; color: var(--hp-ink-secondary, #485850); line-height: 1.7; overflow-wrap: anywhere; }
+
+.reviews-trust-note {
+  margin: auto 0 0;
+  padding-block-start: 16px;
+  border-top: 1px dashed #ebe3d3;
+  color: var(--hp-ink-muted, #62716a);
+  font-size: 12px;
+}
+
+.state-error {
+  padding: 16px 0;
+  color: var(--hp-danger, #c94a4a);
+}
+
+.state-empty {
+  padding: 24px 0;
+  color: var(--hp-ink-muted, #62716a);
+}
+
+.state-error .text-button {
+  margin-inline-start: 12px;
+}
+
+.ranking-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-block-start: 16px;
+  padding-block-start: 14px;
+  border-top: 1px solid #efe8db;
+}
+
+.ranking-pagination button {
+  min-inline-size: 32px;
+  block-size: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--hp-border, #e2d9c8);
+  border-radius: 8px;
+  background: var(--hp-surface, #fffdf9);
+  color: var(--hp-ink-secondary, #485850);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease;
+}
+
+.ranking-pagination button:hover {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green-tint, #eaf7f1);
+  color: var(--hp-green, #0e6b4b);
+}
+
+.ranking-pagination button[aria-current="page"] {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  color: #fff;
+}
+
+.ranking-pagination button:focus-visible {
+  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline-offset: 2px;
+}
+
+/* School detail modal */
+.detail-content {
+  color: #485850;
+}
+
+.detail-content p {
+  margin: 8px 0;
+}
+
+.detail-content h3 {
+  margin-top: 0;
+}
+
+.detail-content h4 {
+  margin-bottom: 6px;
+}
+
+.detail-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 20px;
+  border: 1px solid #e2d9c8;
+  border-radius: 16px;
+  background: #faf7f0;
+}
+
+.detail-kicker {
+  margin: 0 0 6px;
+  color: #0e6b4b;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.detail-hero h3 {
+  margin: 0;
+  color: #17231e;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.detail-hero p:last-child {
+  margin: 8px 0 0;
+}
+
+.detail-score {
+  min-inline-size: 130px;
+  text-align: end;
+}
+
+.detail-score .rating-stars {
+  display: block;
+  font-size: 20px;
+}
+
+.detail-score strong {
+  display: block;
+  color: #17231e;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.detail-score small {
+  color: #62716a;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block-start: 16px;
+}
+
+.detail-grid > div,
+.detail-prices > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid #e2d9c8;
+  border-radius: 12px;
+  background: #fffdf9;
+}
+
+.detail-grid span,
+.detail-prices span,
+.coach-card span {
+  color: #62716a;
+  font-size: 12px;
+}
+
+.detail-grid strong,
+.detail-prices strong {
+  color: #17231e;
+  overflow-wrap: anywhere;
+}
+
+.detail-wide {
+  grid-column: 1 / -1;
+}
+
+.detail-prices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block-start: 12px;
+}
+
+.detail-prices > div {
+  background: #fff6df;
+  border-color: #f0d188;
+}
+
+.detail-prices strong {
+  color: #8a5600;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.coach-section {
+  margin-block-start: 20px;
+}
+
+.coach-section h4 {
+  margin: 0 0 10px;
+  color: #17231e;
+  font-weight: 800;
+}
+
+.coach-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.coach-card {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid #e2d9c8;
+  border-radius: 12px;
+  background: #faf7f0;
+}
+
+.coach-card strong {
+  color: #17231e;
+}
+
+.coach-card small {
+  color: #485850;
+}
+
+.detail-muted {
+  color: #62716a;
+}
+
+@media (max-width: 980px) {
+  .discovery-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .rank-panel,
+  .reviews-panel {
+    padding: 18px;
+    border-radius: 20px;
+  }
+
+  .detail-hero,
+  .detail-grid,
+  .detail-prices,
+  .coach-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-hero {
+    display: grid;
+  }
+
+  .detail-score {
+    text-align: start;
+  }
+
+  .detail-wide {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rank-panel,
+  .reviews-panel,
+  .rank-panel li,
+  .text-button,
+  .review-controls button {
+    transition: none;
+  }
+
+  .rank-panel li:hover {
+    transform: none;
+  }
+}
 </style>
-
-
-

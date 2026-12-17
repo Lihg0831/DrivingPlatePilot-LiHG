@@ -34,4 +34,27 @@ describe('HomeAiSection', () => {
     expect(wrapper.get('.ai-description').text()).toBe(props.description)
     expect(panel.findAll('button').map((button) => button.text())).toEqual(props.prompts)
   })
+
+  it('renders three role AI highlight cards and routes conversion actions by auth state', async () => {
+    const guestWrapper = mount(HomeAiSection, {
+      props: { roleLabel: '游客', description: '公开咨询', prompts: [], authenticated: false },
+      global: { stubs: { AiChatPanel: aiChatPanelStub } },
+    })
+
+    await guestWrapper.get('[data-testid="ai-role-student-cta"]').trigger('click')
+    await guestWrapper.get('[data-testid="ai-role-coach-cta"]').trigger('click')
+    await guestWrapper.get('[data-testid="ai-role-school-cta"]').trigger('click')
+
+    expect(guestWrapper.emitted('register-student')).toHaveLength(1)
+    expect(guestWrapper.emitted('register-coach')).toHaveLength(1)
+    expect(guestWrapper.emitted('register-school')).toHaveLength(1)
+
+    const authWrapper = mount(HomeAiSection, {
+      props: { roleLabel: '教练', description: '教练咨询', prompts: [], authenticated: true },
+      global: { stubs: { AiChatPanel: aiChatPanelStub } },
+    })
+
+    await authWrapper.get('[data-testid="ai-role-school-cta"]').trigger('click')
+    expect(authWrapper.emitted('open-workspace')).toHaveLength(1)
+  })
 })

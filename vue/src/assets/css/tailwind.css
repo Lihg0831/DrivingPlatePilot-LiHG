@@ -1,0 +1,372 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.ws-root[data-ws-theme="dark"] *, :root[data-ws-theme="dark"] *, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Precision Zinc Studio — Light Tokens (scoped strictly to workbench & portals; never touches HomePage/ExamHub) */
+.ws-root,
+[data-ws-portal] {
+  --ws-canvas: #f4f4f5;
+  --ws-sidebar: #fafafa;
+  --ws-surface: #ffffff;
+  --ws-surface-muted: #f4f4f5;
+  --ws-border: #e4e4e7;
+  --ws-ink: #09090b;
+  --ws-ink-secondary: #52525b;
+  --ws-ink-muted: #71717a;
+  --ws-primary: #2563eb;
+  --ws-primary-hover: #1d4ed8;
+  --ws-primary-soft: #eff6ff;
+
+  /* Semantic status & chart tokens — Light */
+  --ws-good-solid: #059669;
+  --ws-good-accent: #059669;
+  --ws-good-bg: #ecfdf5;
+  --ws-good-ink: #065f46;
+  --ws-warning-solid: #d97706;
+  --ws-warning-accent: #b45309;
+  --ws-warning-bg: #fffbeb;
+  --ws-warning-ink: #92400e;
+  --ws-warning-border: rgba(217, 119, 6, 0.25);
+  --ws-warning-banner-bg: rgba(217, 119, 6, 0.1);
+  --ws-danger-solid: #dc2626;
+  --ws-danger-accent: #dc2626;
+  --ws-danger-bg: #fef2f2;
+  --ws-danger-ink: #991b1b;
+  --ws-neutral-bg: #e4e4e7;
+  --ws-neutral-soft: #f4f4f5;
+  --ws-neutral-ink: #3f3f46;
+
+  --radius: 0.625rem;
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #09090b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #09090b;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #2563eb;
+  --chart-1: #2563eb;
+  --chart-2: #059669;
+  --chart-3: #d97706;
+  --chart-4: #7c3aed;
+  --chart-5: #dc2626;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #09090b;
+  --sidebar-primary: #2563eb;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #09090b;
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: #2563eb;
+
+  /* Element Plus light variables scoped to workbench & portals */
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: #1d4ed8;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f4f4f5;
+  --el-bg-color-overlay: #ffffff;
+  --el-text-color-primary: #09090b;
+  --el-text-color-regular: #3f3f46;
+  --el-text-color-secondary: #52525b;
+  --el-text-color-placeholder: #71717a;
+  --el-border-color: #e4e4e7;
+  --el-border-color-light: #e4e4e7;
+  --el-border-color-lighter: #f4f4f5;
+  --el-fill-color: #f4f4f5;
+  --el-fill-color-light: #fafafa;
+  --el-fill-color-lighter: #fafafa;
+  --el-fill-color-blank: #ffffff;
+
+  /* Dual-theme MockExam tokens — Precision Zinc Studio Light inside workbench */
+  --exam-surface: var(--ws-surface);
+  --exam-surface-soft: var(--ws-surface-muted);
+  --exam-surface-muted: #fafafa;
+  --exam-border: var(--ws-border);
+  --exam-border-strong: #d4d4d8;
+  --exam-ink: var(--ws-ink);
+  --exam-ink-secondary: var(--ws-ink-secondary);
+  --exam-ink-muted: var(--ws-ink-muted);
+  --exam-primary: var(--ws-primary);
+  --exam-primary-hover: var(--ws-primary-hover);
+  --exam-primary-soft: var(--ws-primary-soft);
+  --exam-primary-border: #bfdbfe;
+  --exam-primary-fg: #ffffff;
+  --exam-success: #059669;
+  --exam-success-soft: #ecfdf5;
+  --exam-success-border: #a7f3d0;
+  --exam-warning: #b45309;
+  --exam-warning-soft: #fffbeb;
+  --exam-warning-border: #fde68a;
+  --exam-danger: #dc2626;
+  --exam-danger-soft: #fef2f2;
+  --exam-danger-border: #fecaca;
+  --exam-overlay: rgba(9, 9, 11, 0.52);
+  --exam-shadow: 0 20px 44px rgba(9, 9, 11, 0.22);
+}
+
+/* Precision Zinc Studio — Dark Tokens (inherited by teleported reka-ui portals & Element Plus pickers while in dark workbench) */
+:root[data-ws-theme="dark"],
+:root[data-ws-theme="dark"] .ws-root,
+:root[data-ws-theme="dark"] [data-ws-portal],
+.ws-root[data-ws-theme="dark"],
+.ws-root[data-ws-theme="dark"] [data-ws-portal] {
+  color-scheme: dark;
+  --ws-canvas: #09090b;
+  --ws-sidebar: #0d0d11;
+  --ws-surface: #121217;
+  --ws-surface-muted: #1b1b22;
+  --ws-border: #27272a;
+  --ws-ink: #fafafa;
+  --ws-ink-secondary: #a1a1aa;
+  --ws-ink-muted: #71717a;
+  --ws-primary: #3b82f6;
+  --ws-primary-hover: #60a5fa;
+  --ws-primary-soft: rgba(59, 130, 246, 0.16);
+
+  /* Semantic status & chart tokens — Dark */
+  --ws-good-solid: #10b981;
+  --ws-good-accent: #34d399;
+  --ws-good-bg: rgba(16, 185, 129, 0.16);
+  --ws-good-ink: #6ee7b7;
+  --ws-warning-solid: #f59e0b;
+  --ws-warning-accent: #fbbf24;
+  --ws-warning-bg: rgba(245, 158, 11, 0.18);
+  --ws-warning-ink: #fcd34d;
+  --ws-warning-border: rgba(245, 158, 11, 0.34);
+  --ws-warning-banner-bg: rgba(245, 158, 11, 0.14);
+  --ws-danger-solid: #ef4444;
+  --ws-danger-accent: #f87171;
+  --ws-danger-bg: rgba(239, 68, 68, 0.18);
+  --ws-danger-ink: #fca5a5;
+  --ws-neutral-bg: rgba(161, 161, 170, 0.18);
+  --ws-neutral-soft: rgba(161, 161, 170, 0.16);
+  --ws-neutral-ink: #d4d4d8;
+
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #121217;
+  --card-foreground: #fafafa;
+  --popover: #121217;
+  --popover-foreground: #fafafa;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1b1b22;
+  --secondary-foreground: #fafafa;
+  --muted: #1b1b22;
+  --muted-foreground: #a1a1aa;
+  --accent: #1b1b22;
+  --accent-foreground: #fafafa;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #3b82f6;
+  --chart-1: #3b82f6;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #a78bfa;
+  --chart-5: #ef4444;
+  --sidebar: #0d0d11;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1b1b22;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #27272a;
+  --sidebar-ring: #3b82f6;
+
+  /* Element Plus dark variables */
+  --el-color-primary: #3b82f6;
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #2563eb;
+  --el-color-primary-light-7: #1d4ed8;
+  --el-color-primary-light-8: rgba(59, 130, 246, 0.24);
+  --el-color-primary-light-9: rgba(59, 130, 246, 0.16);
+  --el-color-primary-dark-2: #60a5fa;
+  --el-bg-color: #121217;
+  --el-bg-color-page: #09090b;
+  --el-bg-color-overlay: #121217;
+  --el-text-color-primary: #fafafa;
+  --el-text-color-regular: #d4d4d8;
+  --el-text-color-secondary: #a1a1aa;
+  --el-text-color-placeholder: #71717a;
+  --el-border-color: #27272a;
+  --el-border-color-light: #27272a;
+  --el-border-color-lighter: #1b1b22;
+  --el-border-color-extra-light: #1b1b22;
+  --el-fill-color: #1b1b22;
+  --el-fill-color-light: #1b1b22;
+  --el-fill-color-lighter: #18181f;
+  --el-fill-color-blank: #121217;
+  --el-mask-color: rgba(9, 9, 11, 0.72);
+  --el-box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --el-box-shadow-light: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* Dual-theme MockExam tokens — Precision Zinc Studio Dark inside workbench */
+  --exam-surface: var(--ws-surface);
+  --exam-surface-soft: var(--ws-surface-muted);
+  --exam-surface-muted: #18181f;
+  --exam-border: var(--ws-border);
+  --exam-border-strong: #3f3f46;
+  --exam-ink: var(--ws-ink);
+  --exam-ink-secondary: var(--ws-ink-secondary);
+  --exam-ink-muted: var(--ws-ink-muted);
+  --exam-primary: var(--ws-primary);
+  --exam-primary-hover: var(--ws-primary-hover);
+  --exam-primary-soft: var(--ws-primary-soft);
+  --exam-primary-border: rgba(59, 130, 246, 0.42);
+  --exam-primary-fg: #ffffff;
+  --exam-success: #10b981;
+  --exam-success-soft: rgba(16, 185, 129, 0.14);
+  --exam-success-border: rgba(16, 185, 129, 0.36);
+  --exam-warning: #fbbf24;
+  --exam-warning-soft: rgba(245, 158, 11, 0.14);
+  --exam-warning-border: rgba(245, 158, 11, 0.36);
+  --exam-danger: #f87171;
+  --exam-danger-soft: rgba(239, 68, 68, 0.14);
+  --exam-danger-border: rgba(239, 68, 68, 0.36);
+  --exam-overlay: rgba(0, 0, 0, 0.68);
+  --exam-shadow: 0 24px 48px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-ws-theme="dark"] [data-ws-portal],
+.ws-root[data-ws-theme="dark"] [data-ws-portal] {
+  --background: #121217;
+}
+
+/* Scoped Preflight resets — strictly contained inside .ws-root & [data-ws-portal] */
+@layer base {
+  .ws-root,
+  .ws-root *,
+  .ws-root *::before,
+  .ws-root *::after,
+  [data-ws-portal],
+  [data-ws-portal] *,
+  [data-ws-portal] *::before,
+  [data-ws-portal] *::after {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  .ws-root *,
+  .ws-root *::before,
+  .ws-root *::after,
+  [data-ws-portal] *,
+  [data-ws-portal] *::before,
+  [data-ws-portal] *::after {
+    border-width: 0;
+    border-style: solid;
+  }
+
+  .ws-root,
+  [data-ws-portal] {
+    color: var(--foreground);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .ws-root {
+    background-color: var(--ws-canvas);
+  }
+
+  .ws-root button,
+  [data-ws-portal] button {
+    background-color: transparent;
+  }
+
+  .ws-root h1,
+  .ws-root h2,
+  .ws-root h3,
+  .ws-root h4,
+  .ws-root p,
+  [data-ws-portal] h1,
+  [data-ws-portal] h2,
+  [data-ws-portal] h3,
+  [data-ws-portal] h4,
+  [data-ws-portal] p {
+    margin: 0;
+  }
+
+  .ws-root ul,
+  .ws-root ol,
+  [data-ws-portal] ul,
+  [data-ws-portal] ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .ws-root table,
+  [data-ws-portal] table {
+    border-collapse: collapse;
+    border-color: inherit;
+  }
+
+  .ws-root img,
+  .ws-root svg,
+  .ws-root video,
+  .ws-root canvas,
+  [data-ws-portal] img,
+  [data-ws-portal] svg,
+  [data-ws-portal] video,
+  [data-ws-portal] canvas {
+    vertical-align: middle;
+  }
+}

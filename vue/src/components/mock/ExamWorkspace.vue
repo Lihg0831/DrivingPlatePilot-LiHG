@@ -52,13 +52,13 @@
           <el-button :disabled="state.currentIndex === 0" @click="$emit('previous')">上一题</el-button>
           <el-button v-if="state.startedMode !== 'SIMULATION'" type="primary" :loading="state.checking" :disabled="state.checking || currentConfirmed" @click="$emit('confirm')">确认答案</el-button>
           <el-button type="primary" :loading="state.submitting" :disabled="state.submitting || nextDisabled" @click="handleNextClick">{{ isLastQuestion ? '交卷' : '下一题' }}</el-button>
+          <el-button class="mobile-sheet-button" :disabled="submitConfirming" @click="sheetOpen = true">打开答题卡</el-button>
         </footer>
       </main>
       <div class="desktop-sheet">
         <ExamAnswerSheet v-bind="sheetProps" @jump="$emit('jump', $event)" />
       </div>
     </div>
-    <el-button class="mobile-sheet-button" :disabled="submitConfirming" @click="sheetOpen = true">打开答题卡</el-button>
     <el-drawer v-model="sheetOpen" title="答题卡" direction="rtl" size="min(88vw, 320px)" :close-on-press-escape="true" @keydown.esc.stop="sheetOpen = false">
       <ExamAnswerSheet v-bind="sheetProps" @jump="jumpAndClose" @close="sheetOpen = false" />
     </el-drawer>
@@ -66,7 +66,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onDeactivated, ref } from 'vue'
 import ExamAnswerSheet from './ExamAnswerSheet.vue'
 import ExamQuestion from './ExamQuestion.vue'
 
@@ -197,18 +197,217 @@ function jumpAndClose(index) {
   sheetOpen.value = false
   emit('jump', index)
 }
+
+onDeactivated(() => {
+  sheetOpen.value = false
+  if (submitConfirming.value) cancelSubmit()
+})
 </script>
 
 <style scoped>
-.exam-workspace { position: relative; min-width: 0; }
-.workspace-header { display: flex; align-items: center; gap: 18px; padding-bottom: 12px; }
-.mode-label { margin-left: 10px; color: var(--el-text-color-secondary); } .workspace-meta { display: flex; gap: 14px; flex: 1; color: var(--el-text-color-regular); } .urgent { color: var(--el-color-danger); font-weight: 600; }
-.workspace-progress { margin-bottom: 18px; } .workspace-error { margin-bottom: 14px; color: var(--el-color-danger); } .submit-confirmation-backdrop { position: absolute; z-index: 2; inset: 0; background: rgb(15 23 42 / 40%); } .submit-confirmation { position: absolute; z-index: 3; top: 50%; left: 50%; width: min(90%, 420px); margin: 0; padding: 18px; border: 1px solid var(--el-color-warning); background: var(--el-color-warning-light-9); box-shadow: 0 12px 32px rgb(15 23 42 / 24%); transform: translate(-50%, -50%); } .submit-confirmation p { margin: 0 0 10px; } .submit-confirmation-actions { display: flex; gap: 10px; }
-.workspace-body { display: flex; min-height: 450px; } .question-column { flex: 1; min-width: 0; padding-right: 28px; } .desktop-sheet { flex: 0 0 248px; }
-.workspace-nav { display: flex; gap: 10px; margin-top: 28px; } .mobile-sheet-button { display: none; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@keyframes countdown-pulse { 50% { opacity: .62; } }
-.urgent { animation: countdown-pulse 1.4s ease-in-out infinite; }
-@media (max-width: 767px) { .workspace-header { flex-wrap: wrap; gap: 10px; } .workspace-meta { order: 3; flex-basis: 100%; } .workspace-body { display: block; } .question-column { padding-right: 0; padding-bottom: calc(84px + env(safe-area-inset-bottom)); } .desktop-sheet { display: none; } .workspace-nav { position: sticky; bottom: 0; z-index: 1; margin-top: 28px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--el-bg-color); } .mobile-sheet-button { position: sticky; bottom: 0; z-index: 1; display: inline-flex; margin-top: 18px; padding-bottom: env(safe-area-inset-bottom); background: var(--el-bg-color); } }
-@media (prefers-reduced-motion: reduce) { .urgent { animation: none; } }
+.exam-workspace {
+  position: relative;
+  min-width: 0;
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+}
+
+.workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 14px;
+}
+
+.workspace-header strong {
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.mode-label {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 10px;
+  padding: 2px 9px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 999px;
+  background: var(--exam-surface-soft, var(--hp-surface-soft, #f5efe2));
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.workspace-meta {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.urgent {
+  color: var(--exam-danger, var(--hp-danger, #c94a4a));
+  font-weight: 600;
+  animation: countdown-pulse 1.4s ease-in-out infinite;
+}
+
+.workspace-progress {
+  margin-bottom: 18px;
+}
+
+.workspace-error {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--exam-danger-border, var(--hp-coral-line, #f8c6b4));
+  border-radius: 8px;
+  background: var(--exam-danger-soft, var(--hp-coral-tint, #fff1eb));
+  color: var(--exam-danger, var(--hp-danger, #c94a4a));
+  font-size: 13px;
+}
+
+.submit-confirmation-backdrop {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  background: var(--exam-overlay, rgba(20, 36, 30, 0.56));
+  backdrop-filter: blur(2px);
+}
+
+.submit-confirmation {
+  position: fixed;
+  z-index: 1101;
+  top: 50%;
+  left: 50%;
+  width: min(92vw, 420px);
+  margin: 0;
+  padding: 22px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 14px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  box-shadow: var(--exam-shadow, 0 18px 42px rgba(20, 36, 30, 0.24));
+  transform: translate(-50%, -50%);
+}
+
+.submit-confirmation p {
+  margin: 0 0 10px;
+}
+
+#submit-confirmation-title {
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#submit-confirmation-description {
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.submit-confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.submit-confirmation-actions :deep(.el-button + .el-button),
+.workspace-nav :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.workspace-body {
+  display: flex;
+  min-height: 450px;
+}
+
+.question-column {
+  flex: 1;
+  min-width: 0;
+  padding-right: 28px;
+}
+
+.desktop-sheet {
+  flex: 0 0 248px;
+}
+
+.workspace-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.mobile-sheet-button {
+  display: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes countdown-pulse {
+  50% {
+    opacity: 0.62;
+  }
+}
+
+@media (max-width: 767px) {
+  .workspace-header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .workspace-meta {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .workspace-body {
+    display: block;
+  }
+
+  .question-column {
+    padding-right: 0;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .desktop-sheet {
+    display: none;
+  }
+
+  .workspace-nav {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: 28px;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+    background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  }
+
+  .workspace-nav :deep(.el-button + .mobile-sheet-button),
+  .mobile-sheet-button {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .urgent {
+    animation: none;
+  }
+}
 </style>

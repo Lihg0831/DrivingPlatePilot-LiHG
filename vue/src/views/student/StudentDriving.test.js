@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 
 import panelSource from '@/components/DrivingAgentPanel.vue?raw'
 import StudentDriving from './StudentDriving.vue'
@@ -45,6 +45,10 @@ const FORBIDDEN_STUDENT_TERMS = [
   '查看执行轨迹',
 ]
 
+const routerMock = vi.hoisted(() => ({
+  push: vi.fn(),
+}))
+
 vi.mock('@/api/biz', () => api)
 vi.mock('@/api/ai', () => agentApi)
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
@@ -52,6 +56,7 @@ vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal())
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal()),
   useRoute: () => ({ query: {} }),
+  useRouter: () => routerMock,
 }))
 
 const stubs = {
@@ -117,6 +122,9 @@ async function advancePoll() {
 
 // 整个文件只注册一次自动卸载（@vue/test-utils 不允许重复调用）；两个 describe 的 wrapper
 // 都必须在测试结束后卸载，才能让面板的 onScopeDispose → session.stop() 生效。
+afterEach(() => {
+  document.body.innerHTML = ''
+})
 enableAutoUnmount(afterEach)
 
 describe('StudentDriving resilience', () => {
@@ -128,7 +136,12 @@ describe('StudentDriving resilience', () => {
   })
 
   it('keeps the page shell and exposes a retry after the initial profile load fails', async () => {
-    store.loadProfile.mockRejectedValueOnce(new Error('资料服务暂时不可用')).mockResolvedValueOnce(undefined)
+    store.user = null
+    store.loadProfile
+      .mockRejectedValueOnce(new Error('资料服务暂时不可用'))
+      .mockImplementationOnce(async () => {
+        store.user = { learningStage: 2, canSubmitReview: false }
+      })
     api.studentEnrollment.mockResolvedValueOnce({ enrolled: false })
 
     const wrapper = mountView()
@@ -176,7 +189,7 @@ describe('StudentDriving resilience', () => {
 
     const submission = wrapper.vm.submitReview()
     await nextTick()
-    expect(wrapper.get('button').attributes('data-loading')).toBe('true')
+    expect(wrapper.get('[data-testid="student-review-submit"]').attributes('data-loading')).toBe('true')
     await wrapper.vm.submitReview()
     expect(api.studentReview).toHaveBeenCalledTimes(1)
 
@@ -185,7 +198,7 @@ describe('StudentDriving resilience', () => {
     expect(message.error).toHaveBeenCalledWith('评价服务暂时不可用')
     expect(wrapper.vm.review.schoolStars).toBe(4)
     expect(wrapper.vm.review.coachStars).toBe(3)
-    expect(wrapper.get('button').attributes('data-loading')).toBe('false')
+    expect(wrapper.get('[data-testid="student-review-submit"]').attributes('data-loading')).toBe('false')
   })
 
   it('refreshes profile and enrollment after a successful review', async () => {
@@ -199,7 +212,7 @@ describe('StudentDriving resilience', () => {
     await wrapper.vm.submitReview()
     await flushPromises()
 
-    expect(store.loadProfile).toHaveBeenCalledTimes(2)
+    expect(store.loadProfile).toHaveBeenCalledTimes(1)
     expect(api.studentEnrollment).toHaveBeenCalledTimes(2)
     expect(message.success).toHaveBeenCalledWith('感谢您的评价')
   })
@@ -835,5 +848,137 @@ describe('StudentDriving graph entrances', () => {
     expect(main.find('[data-testid="driving-agent-failed"]').exists()).toBe(true)
     expect(main.get('[data-testid="driving-agent-failed"]').text()).toContain('AI 模型服务暂时不可用')
     expect(main.find('[data-testid="driving-agent-dashboard"]').exists()).toBe(false)
+  })
+})
+
+describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    store.user = { learningStage: 3, canSubmitReview: false }
+    store.loadProfile.mockResolvedValue(undefined)
+    api.studentEnrollment.mockResolvedValue({
+      enrolled: true,
+      schoolName: '安心驾校',
+      coachName: '李教练',
+      enrollDate: '2026-10-01',
+      phone: '13800138000',
+      email: 'student@example.com',
+      canSubmitReview: false,
+      reviewSubmitted: false,
+    })
+    agentApi.aiAgentRuns.mockResolvedValue({ items: [], total: 0 })
+    agentApi.aiRecentAgentRun.mockResolvedValue({ items: [], total: 0 })
+    agentApi.streamAgentRunEvents.mockResolvedValue(undefined)
+  })
+
+  it('declares WsStudentDriving name, skips redundant loadProfile when store.user is populated, and mounts DrivingAgentPanel in parallel while enrollment loads', async () => {
+    expect(StudentDriving.name).toBe('WsStudentDriving')
+
+    let resolveEnrollment
+    api.studentEnrollment.mockReturnValueOnce(new Promise((resolve) => { resolveEnrollment = resolve }))
+
+    const wrapper = mountView()
+    await nextTick()
+    await flushPromises()
+
+    expect(store.loadProfile).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="driving-agent-layout"]').exists()).toBe(true)
+    expect(agentApi.aiRecentAgentRun).toHaveBeenCalledTimes(1)
+
+    resolveEnrollment({ enrolled: true, schoolName: '安心驾校', coachName: '李教练' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('安心驾校')
+  })
+
+  it('renders a 5-step horizontal learning-stage stepper, enrollment info grid, and quick CTAs for appointments & mock exam', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const stepper = wrapper.get('[data-testid="learning-stage-stepper"]')
+    const steps = stepper.findAll('[data-testid^="learning-stage-step-"]')
+    expect(steps).toHaveLength(5)
+    expect(steps.map((node) => node.text())).toEqual([
+      expect.stringContaining('科目一'),
+      expect.stringContaining('科目二'),
+      expect.stringContaining('科目三'),
+      expect.stringContaining('科目四'),
+      expect.stringContaining('已结业'),
+    ])
+    expect(steps[0].attributes('data-step-state')).toBe('completed')
+    expect(steps[1].attributes('data-step-state')).toBe('completed')
+    expect(steps[2].attributes('data-step-state')).toBe('active')
+    expect(steps[2].attributes('aria-current')).toBe('step')
+    expect(steps[3].attributes('data-step-state')).toBe('upcoming')
+    expect(steps[4].attributes('data-step-state')).toBe('upcoming')
+
+    expect(wrapper.text()).toContain('安心驾校')
+    expect(wrapper.text()).toContain('李教练')
+    expect(wrapper.text()).toContain('2026-10-01')
+
+    await wrapper.get('[data-testid="student-go-appointments"]').trigger('click')
+    await wrapper.get('[data-testid="student-go-mock-exam"]').trigger('click')
+    expect(routerMock.push).toHaveBeenCalledWith('/app/appointments')
+    expect(routerMock.push).toHaveBeenCalledWith('/app/mock-exam')
+  })
+
+  it('reskins DrivingAgentPanel to Precision Zinc Studio tokens, preserves AgentRunHistory left status border, and removes top offset misalignment on >= 1200px', () => {
+    expect(panelSource).not.toContain('background: #eff6ff')
+    expect(panelSource).not.toContain('background: #eef2ff')
+    expect(panelSource).not.toContain('background: #f8fafc')
+    expect(panelSource).toMatch(/\.agent-layout-side\s+:deep\(\.run-history\)\s*\{[^}]*margin-top:\s*0/)
+    expect(panelSource).not.toMatch(/\.agent-layout-side\s+:deep\(\.run-item\)\s*\{[^}]*\bborder-color\s*:/)
+    expect(panelSource).toMatch(/\.agent-layout-side\s+:deep\(\.run-item\)\s*\{[^}]*border-top-color:/)
+  })
+
+  it('aligns clamped currentStage label between header badge and card subtitle, and refreshes enrollment silently on KeepAlive onActivated', async () => {
+    store.user = { learningStage: 9, canSubmitReview: false }
+    let resolveBg
+    api.studentEnrollment
+      .mockResolvedValueOnce({ enrolled: true, schoolName: '初始驾校', coachName: '李教练' })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveBg = resolve }))
+
+    const activeView = ref('student')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'student'
+                ? h(StudentDriving, { key: 'student' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const wrapper = mount(Host, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前阶段：已结业')
+    expect(wrapper.text()).toContain('初始驾校')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'student'
+    await nextTick()
+
+    expect(api.studentEnrollment).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('初始驾校')
+
+    resolveBg({ enrolled: true, schoolName: '更新后驾校', coachName: '王教练' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('更新后驾校')
+  })
+
+  it('suppresses duplicate ElMessage.error on handled API review errors', async () => {
+    store.user = { learningStage: 2, canSubmitReview: true }
+    api.studentEnrollment.mockResolvedValueOnce({ enrolled: true, canSubmitReview: true })
+    const handled = Object.assign(new Error('已由拦截器处理'), { __handledByInterceptor: true })
+    api.studentReview.mockRejectedValueOnce(handled)
+
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.vm.submitReview()
+
+    expect(message.error).not.toHaveBeenCalled()
   })
 })

@@ -1,101 +1,177 @@
 <template>
-  <div class="agent-model-settings">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">四角色 Agent 模型配置</h2>
-        <p class="page-subtitle">
-          集中管理 GLOBAL 与 STUDENT / COACH / SCHOOL / ADMIN 模型网关、协议及加密密钥；不影响首页普通问答与 RAG。
-        </p>
+  <div class="agent-model-settings space-y-5">
+    <WsPageHeader
+      title="四角色 Agent 模型配置"
+      description="集中管理 GLOBAL 与 STUDENT / COACH / SCHOOL / ADMIN 模型网关、协议及加密密钥；不影响首页普通问答与 RAG。"
+      badge="平台治理"
+    >
+      <template #actions>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="loading || refreshing"
+          data-testid="refresh-overview-btn"
+          @click="loadOverview({ preserveDrafts: false })"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="{ 'animate-spin': loading || refreshing }"
+            aria-hidden="true"
+          />
+          <span>{{ refreshing ? '刷新中...' : '刷新配置' }}</span>
+        </Button>
+      </template>
+    </WsPageHeader>
+
+    <WsErrorBanner
+      v-if="loadError"
+      :message="loadError"
+      :loading="loading"
+      test-id="load-error-banner"
+      retry-test-id="load-error-retry"
+      @retry="loadOverview({ preserveDrafts: false })"
+    />
+
+    <div
+      v-if="conflictMessage"
+      role="alert"
+      data-testid="conflict-banner"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-200"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+        <span class="font-medium">{{ conflictMessage }}</span>
       </div>
-      <el-button :loading="loading" data-testid="refresh-overview-btn" @click="loadOverview({ preserveDrafts: false })">
-        刷新配置
-      </el-button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        @click="loadOverview({ preserveDrafts: false })"
+      >
+        刷新最新配置
+      </Button>
     </div>
 
-    <el-alert
-      v-if="loadError"
-      class="top-banner"
-      type="error"
-      :title="loadError"
-      show-icon
-      :closable="false"
-      data-testid="load-error-banner"
+    <section
+      v-if="overview"
+      data-testid="model-status-bar"
+      aria-label="模型配置运行与安全状态"
+      class="rounded-xl border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4 shadow-xs space-y-2.5"
     >
-      <template #default>
-        <el-button text type="danger" :loading="loading" @click="loadOverview({ preserveDrafts: false })">重试</el-button>
-      </template>
-    </el-alert>
+      <div class="flex flex-wrap items-center gap-2">
+        <span
+          v-if="overview.enabled"
+          class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-200"
+        >
+          <CheckCircle2 class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>总开关已开启 · 新任务读取数据库配置</span>
+        </span>
+        <span
+          v-else
+          data-testid="switch-disabled-banner"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-200"
+        >
+          <Info class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>当前总开关未开启（AI_AGENT_MODEL_CONFIG_ENABLED=false），运行时使用环境变量回退；仍可查看并保存数据库修订</span>
+        </span>
 
-    <el-alert
-      v-if="conflictMessage"
-      class="top-banner"
-      type="error"
-      :title="conflictMessage"
-      show-icon
-      :closable="false"
-      data-testid="conflict-banner"
-    >
-      <template #default>
-        <el-button text type="danger" @click="loadOverview({ preserveDrafts: false })">刷新最新配置</el-button>
-      </template>
-    </el-alert>
+        <span
+          v-if="overview.masterKeyConfigured"
+          class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-200"
+        >
+          <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>主密钥已就绪 · AES-GCM 加密存储</span>
+        </span>
 
-    <el-alert
-      v-if="overview && !overview.masterKeyConfigured"
-      class="top-banner"
-      type="error"
-      title="主密钥未配置（AI_AGENT_CONFIG_MASTER_KEY），无法读取、保存或测试密钥"
-      description="当前仅可查看非敏感字段（模型名、Base URL、生效来源、修订号），密钥状态显示为“不可用”；保存与连接测试已禁用。"
-      show-icon
-      :closable="false"
-      data-testid="master-key-missing-banner"
-    />
+        <span
+          v-if="overview.allowedHostsConfigured"
+          class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-200"
+        >
+          <Globe class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>域名白名单已配置</span>
+        </span>
+      </div>
 
-    <el-alert
-      v-if="overview && !overview.enabled"
-      class="top-banner"
-      type="info"
-      title="当前总开关未开启（AI_AGENT_MODEL_CONFIG_ENABLED=false），运行时使用环境变量回退"
-      description="仍可查看并保存数据库修订；保存后的配置将在总开关开启后对新任务生效。"
-      show-icon
-      :closable="false"
-      data-testid="switch-disabled-banner"
-    />
-
-    <el-alert
-      v-if="overview && !overview.allowedHostsConfigured"
-      class="top-banner"
-      type="warning"
-      title="域名白名单未配置（默认值，待负责人确认）：当前仅校验公网 HTTPS 地址；生产建议配置 AI_AGENT_MODEL_ALLOWED_HOSTS"
-      show-icon
-      :closable="false"
-      data-testid="allowed-hosts-warning"
-    />
-
-    <el-card v-if="overview" class="ydt-card env-card" data-testid="env-fallback-card">
-      <template #header>
-        <div class="env-head">
-          <span>环境变量回退（ENV Fallback）</span>
-          <el-tag :type="overview.environmentFallback?.configured ? 'success' : 'warning'" size="small">
-            {{ overview.environmentFallback?.configured ? '已配置' : '未配置' }}
-          </el-tag>
+      <div
+        v-if="!overview.masterKeyConfigured"
+        role="alert"
+        data-testid="master-key-missing-banner"
+        class="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/90 px-3.5 py-2.5 text-xs text-red-800 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-200"
+      >
+        <ShieldAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <div class="space-y-0.5 leading-relaxed">
+          <p class="font-semibold">主密钥未配置（AI_AGENT_CONFIG_MASTER_KEY），无法读取、保存或测试密钥</p>
+          <p class="opacity-90">
+            当前仅可查看非敏感字段（模型名、Base URL、生效来源、修订号），密钥状态显示为“不可用”；保存与连接测试已禁用。
+          </p>
         </div>
-      </template>
-      <el-descriptions :column="4" border>
-        <el-descriptions-item label="协议">
-          {{ overview.environmentFallback?.provider || '—' }}
-        </el-descriptions-item>
-        <el-descriptions-item label="Base URL">
-          {{ overview.environmentFallback?.baseUrl || '—' }}
-        </el-descriptions-item>
-        <el-descriptions-item label="模型名">
-          {{ overview.environmentFallback?.modelName || '—' }}
-        </el-descriptions-item>
-        <el-descriptions-item label="API Key">
-          {{ overview.environmentFallback?.apiKeyConfigured ? '已配置' : '未配置' }}
-        </el-descriptions-item>
-      </el-descriptions>
-    </el-card>
+      </div>
+
+      <div
+        v-if="!overview.allowedHostsConfigured"
+        data-testid="allowed-hosts-warning"
+        class="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/90 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/50 dark:text-amber-200"
+      >
+        <AlertTriangle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span class="leading-relaxed">
+          域名白名单未配置（默认值，待负责人确认）：当前仅校验公网 HTTPS 地址；生产建议配置 AI_AGENT_MODEL_ALLOWED_HOSTS
+        </span>
+      </div>
+    </section>
+
+    <div v-if="loading && !overview" class="space-y-4" aria-busy="true">
+      <Skeleton class="h-28 w-full rounded-xl" />
+      <Skeleton class="h-64 w-full rounded-xl" />
+    </div>
+
+    <section
+      v-if="overview"
+      data-testid="env-fallback-card"
+      class="rounded-xl border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4 sm:p-5 shadow-xs space-y-3"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Server class="size-4 text-[var(--ws-ink-secondary)]" aria-hidden="true" />
+          <h2 class="text-sm font-semibold text-[var(--ws-ink)]">环境变量回退（ENV Fallback）</h2>
+        </div>
+        <WsStatusBadge
+          :value="overview.environmentFallback?.configured ? 'ENABLED' : 'PENDING'"
+          :label="overview.environmentFallback?.configured ? '已配置' : '未配置'"
+          :tone="overview.environmentFallback?.configured ? 'success' : 'warning'"
+        />
+      </div>
+
+      <dl
+        data-testid="env-fallback-grid"
+        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
+          <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">协议</dt>
+          <dd class="mt-1 text-xs font-semibold text-[var(--ws-ink)] break-words">
+            {{ overview.environmentFallback?.provider || '—' }}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
+          <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">Base URL</dt>
+          <dd class="mt-1 font-mono text-xs text-[var(--ws-ink)] break-all">
+            {{ overview.environmentFallback?.baseUrl || '—' }}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
+          <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">模型名</dt>
+          <dd class="mt-1 text-xs font-semibold text-[var(--ws-ink)] break-words">
+            {{ overview.environmentFallback?.modelName || '—' }}
+          </dd>
+        </div>
+        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
+          <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">API Key</dt>
+          <dd class="mt-1 text-xs font-semibold text-[var(--ws-ink)]">
+            {{ overview.environmentFallback?.apiKeyConfigured ? '已配置' : '未配置' }}
+          </dd>
+        </div>
+      </dl>
+    </section>
 
     <template v-if="overview">
       <div class="section-block">
@@ -138,19 +214,21 @@
     </template>
 
     <AgentModelTestDialog
-      v-model="testDialogVisible"
+      :model-value="testDialogVisible"
       :scope="testDialogScope"
       :loading="Boolean(testingScope)"
       :result="testResult"
       :error-message="testError"
+      @update:model-value="handleTestDialogOpenChange"
       @retest="handleTest(testDialogScope)"
     />
 
     <el-drawer
-      v-model="historyVisible"
+      :model-value="historyVisible"
       :title="`${SCOPE_META[historyScope]?.title || historyScope} — 变更历史`"
-      size="680px"
+      size="min(680px, 94vw)"
       data-testid="revision-history-drawer"
+      @update:model-value="handleHistoryOpenChange"
     >
       <el-alert
         v-if="pendingRollback"
@@ -235,16 +313,30 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Globe,
+  Info,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-vue-next'
 import {
   getAgentModelOverview,
   getAgentModelRevisions,
   saveAgentModelConfig,
   testAgentModelConnection,
 } from '@/api/agentModel'
+import { isHandledApiError } from '@/api/request'
 import AgentModelScopeCard from '@/components/admin/AgentModelScopeCard.vue'
 import AgentModelTestDialog from '@/components/admin/AgentModelTestDialog.vue'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { WsErrorBanner, WsPageHeader, WsStatusBadge } from '@/components/workspace'
 import {
   ROLE_SCOPES,
   SCOPE_META,
@@ -257,12 +349,21 @@ import {
   validateScopeForm,
 } from '@/features/agent-model/agentModelForm'
 
+defineOptions({ name: 'WsAgentModelSettings' })
+
 const ALL_SCOPES = ['GLOBAL', ...ROLE_SCOPES]
 
 const loading = ref(false)
+const refreshing = ref(false)
 const loadError = ref('')
 const conflictMessage = ref('')
 const overview = ref(null)
+
+let latestOverviewSeq = 0
+let latestRevisionsSeq = 0
+let latestTestSeq = 0
+let hasLoadedOnce = false
+let disposed = false
 
 const forms = reactive({
   GLOBAL: createScopeFormState('GLOBAL', null),
@@ -328,24 +429,43 @@ function syncForms(data, targetScopes = ALL_SCOPES) {
   }
 }
 
-async function loadOverview({ preserveDrafts = false, onlySyncScope = null } = {}) {
-  loading.value = true
-  loadError.value = ''
+async function loadOverview({ preserveDrafts = false, onlySyncScope = null, background = false } = {}) {
+  if (disposed) return
+  const seq = ++latestOverviewSeq
+  if (background && overview.value) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    loadError.value = ''
+  }
   if (!preserveDrafts) {
     conflictMessage.value = ''
   }
   try {
     const data = await getAgentModelOverview()
+    if (disposed || seq !== latestOverviewSeq) return
     overview.value = data
+    hasLoadedOnce = true
+    loadError.value = ''
     if (onlySyncScope) {
       syncForms(data, [onlySyncScope])
     } else if (!preserveDrafts) {
       syncForms(data, ALL_SCOPES)
     }
   } catch (err) {
-    loadError.value = err?.message || '加载 Agent 模型配置失败'
+    if (disposed || seq !== latestOverviewSeq) return
+    const msg = err?.message || '加载 Agent 模型配置失败'
+    if (!background || !overview.value) {
+      loadError.value = msg
+      if (!isHandledApiError(err)) {
+        ElMessage.error(msg)
+      }
+    }
   } finally {
-    loading.value = false
+    if (!disposed && seq === latestOverviewSeq) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
@@ -394,20 +514,28 @@ async function handleSave(scope) {
   savingScope.value = scope
   try {
     await saveAgentModelConfig(scope, buildSavePayload(scope, forms[scope]))
+    if (disposed) return
     clearSecretFields(forms[scope])
     const notice = overview.value?.enabled
       ? '已保存配置，将对新提交的任务生效'
       : '已保存，总开关开启后对新任务生效'
     ElMessage.success(notice)
-    await loadOverview({ preserveDrafts: true, onlySyncScope: scope })
+    await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
   } catch (err) {
+    if (disposed) return
     if (err?.code === 409) {
       conflictMessage.value = err?.message || '配置已被其他管理员修改，请刷新后重试'
     } else {
-      scopeErrors[scope] = err?.message || '保存配置失败'
+      const msg = err?.message || '保存配置失败'
+      scopeErrors[scope] = msg
+      if (!isHandledApiError(err)) {
+        ElMessage.error(msg)
+      }
     }
   } finally {
-    savingScope.value = ''
+    if (!disposed) {
+      savingScope.value = ''
+    }
   }
 }
 
@@ -416,6 +544,7 @@ async function handleTest(scope) {
   scopeErrors[scope] = ''
   if (!overview.value?.masterKeyConfigured) return
 
+  const seq = ++latestTestSeq
   testDialogScope.value = scope
   testDialogVisible.value = true
   testResult.value = null
@@ -424,12 +553,41 @@ async function handleTest(scope) {
 
   try {
     const res = await testAgentModelConnection(scope, buildTestPayload(scope, forms[scope]))
+    if (disposed || seq !== latestTestSeq) return
     testResult.value = res
   } catch (err) {
-    testError.value = err?.message || '连接测试失败'
+    if (disposed || seq !== latestTestSeq) return
+    const msg = err?.message || '连接测试失败'
+    testError.value = msg
+    if (!isHandledApiError(err)) {
+      ElMessage.error(msg)
+    }
   } finally {
-    testingScope.value = ''
+    if (!disposed && seq === latestTestSeq) {
+      testingScope.value = ''
+    }
   }
+}
+
+function handleTestDialogOpenChange(nextOpen) {
+  if (!nextOpen) {
+    testDialogVisible.value = false
+    testingScope.value = ''
+    latestTestSeq += 1
+    return
+  }
+  testDialogVisible.value = true
+}
+
+function handleHistoryOpenChange(nextOpen) {
+  if (!nextOpen) {
+    historyVisible.value = false
+    historyLoading.value = false
+    pendingRollback.value = null
+    latestRevisionsSeq += 1
+    return
+  }
+  historyVisible.value = true
 }
 
 async function openHistory(scope) {
@@ -440,22 +598,33 @@ async function openHistory(scope) {
 }
 
 async function loadRevisions(page = 1) {
+  if (disposed) return
+  const seq = ++latestRevisionsSeq
+  const scope = historyScope.value
   historyPage.value = page
   historyLoading.value = true
   historyError.value = ''
   try {
-    const res = await getAgentModelRevisions(historyScope.value, {
+    const res = await getAgentModelRevisions(scope, {
       page,
       pageSize: historyPageSize,
     })
+    if (disposed || seq !== latestRevisionsSeq) return
     revisions.value = Array.isArray(res?.items) ? res.items : []
     historyTotal.value = Number(res?.total || 0)
   } catch (err) {
+    if (disposed || seq !== latestRevisionsSeq) return
     revisions.value = []
     historyTotal.value = 0
-    historyError.value = err?.message || '加载修订历史失败'
+    const msg = err?.message || '加载修订历史失败'
+    historyError.value = msg
+    if (!isHandledApiError(err)) {
+      ElMessage.error(msg)
+    }
   } finally {
-    historyLoading.value = false
+    if (!disposed && seq === latestRevisionsSeq) {
+      historyLoading.value = false
+    }
   }
 }
 
@@ -476,8 +645,7 @@ async function confirmRollback() {
       apiKey: '',
       changeNote: patch.changeNote,
     })
-    pendingRollback.value = null
-    historyVisible.value = false
+    handleHistoryOpenChange(false)
     ElMessage.warning('目标修订地址 Origin 与当前密钥不一致，已回填到表单，请重新输入 API Key 后保存')
     return
   }
@@ -497,63 +665,70 @@ async function confirmRollback() {
       useConfig: patch.useConfig,
       changeNote: patch.changeNote,
     })
+    if (disposed) return
     pendingRollback.value = null
     ElMessage.success(overview.value?.enabled ? '已回滚为新修订，将对新任务生效' : '已保存回滚修订，总开关开启后对新任务生效')
-    await loadOverview({ preserveDrafts: true, onlySyncScope: scope })
+    await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
+    if (disposed || !historyVisible.value) return
     await loadRevisions(1)
   } catch (err) {
+    if (disposed) return
     if (err?.code === 409) {
       conflictMessage.value = err?.message || '配置已被其他管理员修改，请刷新后重试'
       pendingRollback.value = null
     } else {
-      historyError.value = err?.message || '回滚保存失败'
+      const msg = err?.message || '回滚保存失败'
+      historyError.value = msg
+      if (!isHandledApiError(err)) {
+        ElMessage.error(msg)
+      }
     }
   } finally {
-    savingScope.value = ''
+    if (!disposed) {
+      savingScope.value = ''
+    }
   }
 }
 
 onMounted(() => {
-  loadOverview({ preserveDrafts: false })
+  disposed = false
+  void loadOverview({ preserveDrafts: false })
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce) {
+    void loadOverview({ preserveDrafts: true, background: true })
+  }
+})
+
+onDeactivated(() => {
+  handleHistoryOpenChange(false)
+  handleTestDialogOpenChange(false)
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  latestOverviewSeq += 1
+  latestRevisionsSeq += 1
+  latestTestSeq += 1
+})
+
+defineExpose({
+  loadOverview,
+  loadRevisions,
+  openHistory,
+  handleTest,
+  overview,
 })
 </script>
 
 <style scoped>
 .agent-model-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--ydt-text);
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--ydt-text-secondary);
+  min-width: 0;
 }
 
 .top-banner {
-  margin: 0;
-}
-
-.env-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
+  margin-bottom: 12px;
 }
 
 .roles-grid {
@@ -573,6 +748,7 @@ onMounted(() => {
 
 .rollback-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -582,9 +758,9 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1024px) {
   .roles-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

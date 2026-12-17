@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -58,5 +59,14 @@ describe('ExamResult', () => {
     const heading = wrapper.get('[data-result-heading]')
     expect(heading.attributes('tabindex')).toBe('-1')
     expect(document.activeElement).toBe(heading.element)
+  })
+
+  it('removes the redundant triple heading context line and styles controls with --exam-* tokens', () => {
+    const wrapper = mount(ExamResult, { props: { result } })
+    expect(wrapper.find('.result-context').exists()).toBe(false)
+    expect(wrapper.find('[data-result-heading]').exists()).toBe(true)
+
+    const source = readFileSync('src/components/mock/ExamResult.vue', 'utf8')
+    expect(source).toContain('var(--exam-')
   })
 })

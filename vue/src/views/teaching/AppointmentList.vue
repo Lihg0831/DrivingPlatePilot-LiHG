@@ -1,169 +1,528 @@
 <template>
-  <el-card>
-    <template #header>
-      <div class="toolbar">
-        <span>练车预约</span>
-        <div class="toolbar-actions">
-          <RoleAgentShortcut
-            v-if="store.isCoach"
-            :suggestion="{ analysisType: 'TEACHING_PLAN', periodDays: 365, label: '智能分析' }"
-          />
-          <RoleAgentShortcut
-            v-if="store.isSchool"
-            :suggestion="{ analysisType: 'OPERATIONS_PULSE', periodDays: 365, label: '智能分析' }"
-          />
-          <RoleAgentShortcut
-            v-if="store.isAdmin"
-            :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
-          />
-          <el-button v-if="store.isStudent" type="primary" @click="openDlg">预约练车</el-button>
-          <el-button v-if="store.isAdmin || store.isSchool" type="default" @click="exportAppointments">导出预约</el-button>
-        </div>
-      </div>
-    </template>
-    <el-table :data="table.records" v-loading="loading" border>
-      <el-table-column type="index" label="#" width="50" />
-      <el-table-column label="学员" min-width="120">
-        <template #default="{ row }">{{ row.studentNickname || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="教练" min-width="120">
-        <template #default="{ row }">{{ row.coachNickname || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="科目" width="100">
-        <template #default="{ row }">{{ formatSubject(row.subjectType) }}</template>
-      </el-table-column>
-      <el-table-column prop="appointmentTime" label="预约时间" width="170" />
-      <el-table-column label="状态" width="120">
-        <template #default="{ row }">{{ formatStatus(row.status) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="280" v-if="!store.isStudent">
-        <template #default="{ row }">
-          <el-button :data-testid="`status-${row.id}-CHECKED_IN`" :loading="isStatusUpdating(row.id, 'CHECKED_IN')" :disabled="!canChangeStatus(row, 'CHECKED_IN') || isRowStatusUpdating(row.id)" link type="primary" @click="chg(row, 'CHECKED_IN')">签到</el-button>
-          <el-button :data-testid="`status-${row.id}-COMPLETED`" :loading="isStatusUpdating(row.id, 'COMPLETED')" :disabled="!canChangeStatus(row, 'COMPLETED') || isRowStatusUpdating(row.id)" link type="success" @click="chg(row, 'COMPLETED')">完成</el-button>
-          <el-button :data-testid="`status-${row.id}-CANCELLED`" :loading="isStatusUpdating(row.id, 'CANCELLED')" :disabled="!canChangeStatus(row, 'CANCELLED') || isRowStatusUpdating(row.id)" link type="danger" @click="chg(row, 'CANCELLED')">取消</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <div v-if="loadError" class="inline-error" role="alert">
-      {{ loadError }}
-      <el-button data-testid="appointments-retry" link type="primary" @click="load">重试</el-button>
-    </div>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
-    />
-    <el-dialog v-model="dlg" title="预约练车" width="480px">
-      <div v-if="coachError" class="inline-error" role="alert">
-        {{ coachError }}
-        <el-button data-testid="coach-options-retry" link type="primary" @click="loadCoaches">重试</el-button>
-      </div>
-      <el-form :model="form" label-width="100px">
-        <el-form-item label="教练">
-          <el-select v-model="form.coachId" placeholder="选择教练" style="width: 100%">
-            <el-option v-for="c in coaches" :key="c.coachId" :label="`${c.nickname}(${c.specialty || '-'})`" :value="c.coachId" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="科目">
-          <el-select v-model="form.subjectType" style="width: 100%">
-            <el-option label="科目二" value="SUBJECT2" />
-            <el-option label="科目三" value="SUBJECT3" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="时间">
-          <el-date-picker v-model="form.appointmentTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="备注"><el-input v-model="form.remark" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="saveAppt">提交</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="练车预约"
+      :description="pageDescription"
+      :badge="roleScopeBadge"
+    >
+      <template #actions>
+        <RoleAgentShortcut
+          v-if="store.isCoach"
+          :suggestion="{ analysisType: 'TEACHING_PLAN', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isSchool"
+          :suggestion="{ analysisType: 'OPERATIONS_PULSE', periodDays: 365, label: '智能分析' }"
+        />
+        <RoleAgentShortcut
+          v-if="store.isAdmin"
+          :suggestion="{ analysisType: 'PLATFORM_PULSE', periodDays: 365, label: '智能分析' }"
+        />
+
+        <Button
+          v-if="store.isAdmin || store.isSchool"
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="appointment-export-btn"
+          :disabled="exporting"
+          @click="exportAppointments"
+        >
+          <Loader2 v-if="exporting" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Download v-else class="size-3.5" aria-hidden="true" />
+          <span>{{ exporting ? '导出中...' : '导出预约' }}</span>
+        </Button>
+
+        <Button
+          v-if="store.isStudent"
+          type="button"
+          size="sm"
+          data-testid="appointment-add-btn"
+          @click="openDlg"
+        >
+          <CalendarPlus class="size-3.5" aria-hidden="true" />
+          <span>预约练车</span>
+        </Button>
       </template>
-    </el-dialog>
-  </el-card>
+    </WsPageHeader>
+
+    <WsFilterBar>
+      <div role="group" aria-label="按预约状态筛选" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="item in STATUS_FILTERS"
+          :key="item.testId"
+          type="button"
+          size="sm"
+          :variant="query.status === item.value ? 'default' : 'outline'"
+          :aria-pressed="query.status === item.value"
+          :data-testid="item.testId"
+          @click="selectStatus(item.value)"
+        >
+          {{ item.label }}
+        </Button>
+      </div>
+
+      <template #actions>
+        <div class="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <span>共 {{ table.total }} 条预约</span>
+          <Button
+            v-if="query.status"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="appointment-filter-reset"
+            :disabled="loading"
+            @click="selectStatus('')"
+          >
+            重置
+          </Button>
+        </div>
+      </template>
+    </WsFilterBar>
+
+    <WsErrorBanner
+      v-if="loadError"
+      :message="loadError"
+      :loading="loading"
+      test-id="appointments-error"
+      retry-test-id="appointments-retry"
+      @retry="load()"
+    />
+
+    <WsDataTable
+      data-testid="appointment-table"
+      aria-label="练车预约列表"
+      min-width="860px"
+      :loading="loading"
+      :empty="!loading && table.records.length === 0"
+      empty-title="暂无练车预约"
+      empty-description="可切换状态筛选条件，学员可点击右上角「预约练车」发起新预约。"
+    >
+      <template #header>
+        <TableRow>
+          <TableHead class="w-14">#</TableHead>
+          <TableHead class="min-w-28">学员</TableHead>
+          <TableHead class="min-w-28">教练</TableHead>
+          <TableHead class="w-24">科目</TableHead>
+          <TableHead class="w-44">预约时间</TableHead>
+          <TableHead class="w-28">状态</TableHead>
+          <TableHead v-if="!store.isStudent" class="w-52 text-right">操作</TableHead>
+        </TableRow>
+      </template>
+
+      <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          {{ (query.current - 1) * query.size + index + 1 }}
+        </TableCell>
+        <TableCell class="font-medium text-foreground">
+          {{ row.studentNickname || '—' }}
+        </TableCell>
+        <TableCell class="text-muted-foreground">
+          {{ row.coachNickname || '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.subjectType" kind="subject" />
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground tabular-nums">
+          {{ row.appointmentTime || '—' }}
+        </TableCell>
+        <TableCell>
+          <WsStatusBadge :value="row.status" kind="status" />
+        </TableCell>
+        <TableCell v-if="!store.isStudent" class="text-right">
+          <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+              :data-testid="`status-${row.id}-CHECKED_IN`"
+              :data-loading="String(isStatusUpdating(row.id, 'CHECKED_IN'))"
+              :disabled="!canChangeStatus(row, 'CHECKED_IN') || isRowStatusUpdating(row.id)"
+              @click="chg(row, 'CHECKED_IN')"
+            >
+              签到
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-300"
+              :data-testid="`status-${row.id}-COMPLETED`"
+              :data-loading="String(isStatusUpdating(row.id, 'COMPLETED'))"
+              :disabled="!canChangeStatus(row, 'COMPLETED') || isRowStatusUpdating(row.id)"
+              @click="chg(row, 'COMPLETED')"
+            >
+              完成
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              :data-testid="`status-${row.id}-CANCELLED`"
+              :data-loading="String(isStatusUpdating(row.id, 'CANCELLED'))"
+              :disabled="!canChangeStatus(row, 'CANCELLED') || isRowStatusUpdating(row.id)"
+              @click="chg(row, 'CANCELLED')"
+            >
+              取消
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <Dialog v-model:open="dlg">
+      <DialogContent
+        class="max-w-[92vw] sm:max-w-lg overflow-visible"
+        @interact-outside="preventElPopperDismiss"
+        @pointer-down-outside="preventElPopperDismiss"
+      >
+        <DialogHeader>
+          <DialogTitle>预约练车</DialogTitle>
+          <DialogDescription>
+            选择带教教练、练习科目与练车时间，提交后可在列表中追踪签到与完成状态。
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="saveAppt">
+          <div class="max-h-[calc(90vh-11rem)] space-y-3 overflow-y-auto pr-1">
+            <Alert v-if="coachError" variant="destructive" data-testid="coach-options-error">
+              <AlertCircle class="size-4" aria-hidden="true" />
+              <div class="col-start-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="space-y-0.5">
+                  <AlertTitle>教练列表加载失败</AlertTitle>
+                  <AlertDescription>{{ coachError }}</AlertDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="coach-options-retry"
+                  :disabled="coachLoading"
+                  @click="loadCoaches"
+                >
+                  重试
+                </Button>
+              </div>
+            </Alert>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <Label>教练 <span class="text-destructive">*</span></Label>
+                <span
+                  v-if="coachLoading"
+                  data-testid="coach-loading-indicator"
+                  class="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                >
+                  <Loader2 class="size-3 animate-spin" aria-hidden="true" />
+                  <span>加载教练列表中...</span>
+                </span>
+              </div>
+              <Select v-model="form.coachId" :disabled="coachLoading">
+                <SelectTrigger class="w-full" data-testid="appointment-field-coachId">
+                  <SelectValue :placeholder="coachLoading ? '正在加载教练...' : '请选择带教教练'" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="c in coaches"
+                    :key="c.coachId"
+                    :value="c.coachId"
+                  >
+                    {{ c.nickname || c.username || `教练#${c.coachId}` }}（{{ c.specialty || '-' }}）
+                  </SelectItem>
+                  <div
+                    v-if="coaches.length === 0"
+                    data-testid="appointment-coach-empty"
+                    class="px-2 py-3 text-center text-xs text-muted-foreground"
+                  >
+                    暂无可选教练
+                  </div>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>科目 <span class="text-destructive">*</span></Label>
+              <div role="group" aria-label="练习科目" class="grid grid-cols-2 gap-2">
+                <Button
+                  v-for="item in SUBJECT_OPTIONS"
+                  :key="item.value"
+                  type="button"
+                  size="sm"
+                  :variant="form.subjectType === item.value ? 'default' : 'outline'"
+                  :aria-pressed="form.subjectType === item.value"
+                  :data-testid="`appointment-subject-${item.value}`"
+                  @click="form.subjectType = item.value"
+                >
+                  {{ item.label }}
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>预约时间 <span class="text-destructive">*</span></Label>
+              <el-date-picker
+                v-model="form.appointmentTime"
+                type="datetime"
+                value-format="YYYY-MM-DD HH:mm:ss"
+                placeholder="请选择预约练车时间"
+                :append-to="datePopperHostRef || undefined"
+                class="w-full!"
+                data-testid="appointment-field-time"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="appointment-remark">备注</Label>
+              <Textarea
+                id="appointment-remark"
+                v-model="form.remark"
+                rows="2"
+                data-testid="appointment-field-remark"
+                placeholder="可选，填写练车项目或时间说明"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
+              取消
+            </Button>
+            <Button
+              type="submit"
+              :data-loading="String(submitting)"
+              :disabled="submitting"
+              data-testid="appointment-submit-btn"
+            >
+              <Loader2 v-if="submitting" class="size-4 animate-spin" aria-hidden="true" />
+              <span>提交</span>
+            </Button>
+          </DialogFooter>
+        </form>
+
+        <div
+          ref="datePopperHostRef"
+          data-testid="appointment-date-popper-host"
+          class="absolute top-0 left-0 h-0 w-0 overflow-visible"
+        />
+      </DialogContent>
+    </Dialog>
+  </div>
 </template>
 
 <script setup>
-
-import { reactive, ref, onMounted } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { AlertCircle, CalendarPlus, Download, Loader2 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { appointmentsPage, appointmentCreate, appointmentStatus, coachOptions, reportExportAppointments } from '@/api/biz'
-import { useUserStore } from '@/stores/user'
-import { formatStatus, formatSubject } from '@/utils/labelMaps'
-import { downloadBlob } from '@/utils/download'
+import {
+  appointmentCreate,
+  appointmentsPage,
+  appointmentStatus,
+  coachOptions,
+  reportExportAppointments,
+} from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  WsDataTable,
+  WsErrorBanner,
+  WsFilterBar,
+  WsPageHeader,
+  WsPagination,
+  WsStatusBadge,
+} from '@/components/workspace'
+import { useUserStore } from '@/stores/user'
+import { downloadBlob } from '@/utils/download'
 
-const store = useUserStore()
-const loading = ref(false)
-const loadError = ref('')
-const query = reactive({ current: 1, size: 10 })
-const table = reactive({ records: [], total: 0 })
-const dlg = ref(false)
-const coaches = ref([])
-const coachError = ref('')
-const submitting = ref(false)
-const statusUpdating = ref(new Set())
-const form = reactive({
-  coachId: null,
-  subjectType: 'SUBJECT2',
-  appointmentTime: '',
-  remark: '',
-})
+defineOptions({ name: 'WsAppointmentList' })
 
-async function load() {
-  loading.value = true
-  loadError.value = ''
-  try {
-    const res = await appointmentsPage(query)
-    table.records = res.records
-    table.total = res.total
-  } catch (err) {
-    loadError.value = err?.message || '预约加载失败，请重试'
-  } finally {
-    loading.value = false
+const STATUS_FILTERS = [
+  { value: '', label: '全部', testId: 'status-filter-ALL' },
+  { value: 'BOOKED', label: '已预约', testId: 'status-filter-BOOKED' },
+  { value: 'CHECKED_IN', label: '已签到', testId: 'status-filter-CHECKED_IN' },
+  { value: 'COMPLETED', label: '已完成', testId: 'status-filter-COMPLETED' },
+  { value: 'CANCELLED', label: '已取消', testId: 'status-filter-CANCELLED' },
+]
+
+const SUBJECT_OPTIONS = [
+  { value: 'SUBJECT2', label: '科目二' },
+  { value: 'SUBJECT3', label: '科目三' },
+]
+
+const ALLOWED_TRANSITIONS = {
+  BOOKED: ['CHECKED_IN', 'COMPLETED', 'CANCELLED'],
+  CHECKED_IN: ['COMPLETED', 'CANCELLED'],
+}
+
+function createEmptyForm() {
+  return {
+    coachId: null,
+    subjectType: 'SUBJECT2',
+    appointmentTime: '',
+    remark: '',
   }
 }
 
+function preventElPopperDismiss(event) {
+  const target = event?.target || event?.detail?.originalEvent?.target
+  if (target?.closest?.('.el-popper, .el-picker-panel, .el-select-dropdown')) {
+    event.preventDefault()
+  }
+}
+
+const store = useUserStore()
+const loading = ref(false)
+const refreshing = ref(false)
+const loadError = ref('')
+const exporting = ref(false)
+const query = reactive({ current: 1, size: 10, status: '' })
+const table = reactive({ records: [], total: 0 })
+const dlg = ref(false)
+const datePopperHostRef = ref(null)
+const coaches = ref([])
+const coachLoading = ref(false)
+const coachError = ref('')
+const submitting = ref(false)
+const statusUpdating = ref(new Set())
+const form = reactive(createEmptyForm())
+
+let latestLoadId = 0
+let latestCoachLoadId = 0
+let hasLoadedOnce = false
+let disposed = false
+
+const roleScopeBadge = computed(() => {
+  if (store.isStudent) return '我的预约'
+  if (store.isCoach) return '带教预约'
+  if (store.isSchool) return '本校范围'
+  return '全平台范围'
+})
+
+const pageDescription = computed(() => {
+  if (store.isStudent) return '查看个人练车预约进展，并按教练排期发起新的科目二/科目三练车预约。'
+  if (store.isCoach) return '管理名下学员练车预约，完成现场签到核验与训练完结登记。'
+  return '管理练车预约时段、现场签到状态与完课流转，支持导出预约明细。'
+})
+
+async function load({ background = false } = {}) {
+  const loadId = ++latestLoadId
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    loadError.value = ''
+  }
+
+  try {
+    const params = { current: query.current, size: query.size }
+    if (query.status) params.status = query.status
+    const res = await appointmentsPage(params)
+    if (!disposed && loadId === latestLoadId) {
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      loadError.value = ''
+    }
+  } catch (err) {
+    if (!disposed && loadId === latestLoadId && !background) {
+      loadError.value = err?.message || '预约加载失败，请重试'
+    }
+  } finally {
+    if (!disposed && loadId === latestLoadId) {
+      loading.value = false
+      refreshing.value = false
+    }
+  }
+}
+
+function selectStatus(status) {
+  query.status = status
+  query.current = 1
+  void load()
+}
+
 async function openDlg() {
+  Object.assign(form, createEmptyForm())
   dlg.value = true
   await loadCoaches()
 }
 
 async function loadCoaches() {
+  const coachLoadId = ++latestCoachLoadId
+  coachLoading.value = true
   coachError.value = ''
   try {
-    coaches.value = await coachOptions()
+    const res = await coachOptions()
+    if (!disposed && coachLoadId === latestCoachLoadId) {
+      coaches.value = Array.isArray(res) ? res : []
+    }
   } catch (err) {
-    coachError.value = err?.message || '教练加载失败，请重试'
+    if (!disposed && coachLoadId === latestCoachLoadId) {
+      coachError.value = err?.message || '教练加载失败，请重试'
+    }
+  } finally {
+    if (!disposed && coachLoadId === latestCoachLoadId) {
+      coachLoading.value = false
+    }
   }
 }
 
 async function saveAppt() {
   if (submitting.value) return
+  if (!form.coachId) {
+    ElMessage.error('请选择教练')
+    return
+  }
+  if (!form.appointmentTime) {
+    ElMessage.error('请选择预约时间')
+    return
+  }
+  const payload = {
+    ...form,
+    appointmentTime: String(form.appointmentTime).replace(' ', 'T'),
+  }
+  submitting.value = true
   try {
-    if (!form.coachId) {
-      ElMessage.error('请选择教练')
-      return
-    }
-    if (!form.appointmentTime) {
-      ElMessage.error('请选择预约时间')
-      return
-    }
-    const payload = {
-      ...form,
-      appointmentTime: String(form.appointmentTime).replace(' ', 'T'),
-    }
-    submitting.value = true
     await appointmentCreate(payload)
+    if (disposed) return
     ElMessage.success('预约成功')
     dlg.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err?.message || '预约失败，请重试')
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '预约失败，请重试')
+    }
   } finally {
     submitting.value = false
   }
@@ -175,10 +534,13 @@ async function chg(row, status) {
   statusUpdating.value = new Set(statusUpdating.value).add(updatingKey)
   try {
     await appointmentStatus(row.id, status)
+    if (disposed) return
     ElMessage.success('已更新')
     await load()
   } catch (err) {
-    ElMessage.error(err?.message || '状态更新失败，请重试')
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '状态更新失败，请重试')
+    }
   } finally {
     const next = new Set(statusUpdating.value)
     next.delete(updatingKey)
@@ -187,11 +549,7 @@ async function chg(row, status) {
 }
 
 function canChangeStatus(row, target) {
-  const transitions = {
-    BOOKED: ['CHECKED_IN', 'COMPLETED', 'CANCELLED'],
-    CHECKED_IN: ['COMPLETED', 'CANCELLED'],
-  }
-  return transitions[String(row?.status || '').toUpperCase()]?.includes(target) || false
+  return ALLOWED_TRANSITIONS[String(row?.status || '').toUpperCase()]?.includes(target) || false
 }
 
 function statusKey(id, status) {
@@ -207,37 +565,65 @@ function isRowStatusUpdating(id) {
   return Array.from(statusUpdating.value).some((key) => key.startsWith(prefix))
 }
 
-onMounted(load)
-
 async function exportAppointments() {
+  if (exporting.value) return
+  exporting.value = true
   try {
     const blob = await reportExportAppointments()
+    if (disposed) return
     downloadBlob(blob, 'appointments.csv')
     ElMessage.success('导出已开始')
   } catch (e) {
-    ElMessage.error(e?.message || '导出失败')
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '导出失败')
+    }
+  } finally {
+    exporting.value = false
   }
 }
-</script>
 
-<style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-.inline-error {
-  color: var(--el-color-danger);
-  margin-top: 8px;
-}
-</style>
+onMounted(() => {
+  disposed = false
+  void load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !loadError.value) {
+    void load({ background: true })
+  }
+})
+
+onDeactivated(() => {
+  dlg.value = false
+  latestCoachLoadId += 1
+  coachLoading.value = false
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  latestLoadId += 1
+  latestCoachLoadId += 1
+})
+
+defineExpose({
+  openDlg,
+  loadCoaches,
+  saveAppt,
+  chg,
+  canChangeStatus,
+  exportAppointments,
+  selectStatus,
+  load,
+  dlg,
+  form,
+  coaches,
+  coachLoading,
+  coachError,
+  submitting,
+  table,
+  loading,
+  loadError,
+  query,
+  statusUpdating,
+})
+</script>

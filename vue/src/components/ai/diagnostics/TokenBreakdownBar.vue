@@ -93,9 +93,10 @@ const segments = computed(() => {
 <style scoped>
 .diag-card {
   padding: 14px 16px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .diag-card-head {
@@ -108,13 +109,14 @@ const segments = computed(() => {
 
 .diag-card-head h4 {
   margin: 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 14px;
+  font-weight: 600;
 }
 
 .diag-card-head p {
   margin: 3px 0 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
@@ -129,10 +131,10 @@ const segments = computed(() => {
   height: 18px;
 }
 
-.token-track-empty { fill: #e5e7eb; }
-.seg-input { fill: #2563eb; }
-.seg-output { fill: #22a06b; }
-.seg-cached { fill: #e8a33d; }
+.token-track-empty { fill: var(--ws-surface-muted, #e4e4e7); }
+.seg-input { fill: var(--ws-primary, #2563eb); }
+.seg-output { fill: var(--ws-good-solid, #059669); }
+.seg-cached { fill: var(--ws-warning-solid, #d97706); }
 
 .token-metrics-grid {
   display: grid;
@@ -143,24 +145,25 @@ const segments = computed(() => {
 
 .token-metric-item {
   padding: 8px 10px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 6px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 8px;
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .token-metric-item dt {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
 .token-metric-item dd {
   margin: 4px 0 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 14px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .swatch {
@@ -170,7 +173,7 @@ const segments = computed(() => {
   border-radius: 2px;
 }
 
-.swatch--input { background: #2563eb; }
-.swatch--output { background: #22a06b; }
-.swatch--cached { background: #e8a33d; }
+.swatch--input { background: var(--ws-primary, #2563eb); }
+.swatch--output { background: var(--ws-good-solid, #059669); }
+.swatch--cached { background: var(--ws-warning-solid, #d97706); }
 </style>

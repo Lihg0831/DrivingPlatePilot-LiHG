@@ -1,6 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { h, inject, provide, reactive, toRef } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VenueList from './VenueList.vue'
 
 const api = vi.hoisted(() => ({
@@ -17,7 +17,6 @@ const api = vi.hoisted(() => ({
 const amap = vi.hoisted(() => ({ loadAmapScript: vi.fn() }))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const store = reactive({ isAdmin: true })
-const tableDataKey = Symbol('tableData')
 
 vi.mock('@/api/biz', () => api)
 vi.mock('element-plus', async (importOriginal) => ({
@@ -26,52 +25,12 @@ vi.mock('element-plus', async (importOriginal) => ({
 }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('@/utils/amapLoader', () => amap)
-const stubs = {
-  ElCard: { template: '<section><slot name="header" /><slot /></section>' },
-  ElButton: {
-    props: ['disabled', 'loading'],
-    template: '<button :disabled="disabled" :data-loading="loading" @click="$emit(\'click\')"><slot /></button>',
-  },
-  ElInput: {
-    props: ['modelValue', 'type'],
-    emits: ['update:modelValue'],
-    template: '<textarea v-if="type === \'textarea\'" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" /><input v-else :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-  },
-  ElInputNumber: {
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
-  },
-  ElTable: {
-    props: ['data'],
-    setup(props) {
-      provide(tableDataKey, toRef(props, 'data'))
-    },
-    template: '<div data-testid="venue-table"><slot /></div>',
-  },
-  ElTableColumn: {
-    setup(_, { slots }) {
-      const data = inject(tableDataKey)
-      return () => h('div', (data?.value || []).flatMap((row) => slots.default?.({ row }) || []))
-    },
-  },
-  ElPagination: true,
-  ElForm: { template: '<form><slot /></form>' },
-  ElFormItem: { template: '<div><slot /></div>' },
-  ElImage: true,
-  ElDialog: {
-    props: ['modelValue', 'title'],
-    emits: ['update:modelValue', 'close', 'closed'],
-    methods: {
-      close() {
-        this.$emit('close')
-        this.$emit('update:modelValue', false)
-        this.$emit('closed')
-      },
-    },
-    template: '<div v-if="modelValue" role="dialog"><button v-if="title && title.includes(\'考场\')" data-testid="close-venue-dialog" @click="close">关闭</button><button v-if="title && title.includes(\'地图 ·\')" data-testid="close-venue-map-dialog" @click="close">关闭</button><slot /><slot name="footer" /></div>',
-  },
-}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
 
 const venue = {
   id: 7,
@@ -82,12 +41,17 @@ const venue = {
 }
 
 function mountPage() {
-  return mount(VenueList, { global: { stubs } })
+  return mount(VenueList, { attachTo: document.body })
+}
+
+function bodyWrapper() {
+  return new DOMWrapper(document.body)
 }
 
 describe('VenueList async isolation', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    store.isAdmin = true
     api.venuesPage.mockResolvedValue({ records: [venue], total: 1 })
     api.venueRoutes.mockResolvedValue([])
     api.venueCreate.mockResolvedValue({})
@@ -134,10 +98,12 @@ describe('VenueList async isolation', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    wrapper.vm.setVenueExpanded(venue.id, true)
     const pending = wrapper.vm.loadRoutes(venue.id)
     await wrapper.vm.$nextTick()
 
     expect(wrapper.vm.routesLoading[venue.id]).toBe(true)
+    expect(wrapper.get('[data-testid="routes-loading-7"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('线路加载中')
 
     routesRequest.resolve([])
@@ -273,9 +239,10 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     wrapper.vm.openVenue({ ...venue, longitude: null, latitude: null, address: '旧地址' })
+    await nextTick()
     const pending = wrapper.vm.fillCoordsFromAddress()
     await flushPromises()
-    await wrapper.find('textarea').setValue('新地址')
+    await bodyWrapper().get('[data-testid="venue-field-address"]').setValue('新地址')
 
     expect(wrapper.vm.geoLoading).toBe(false)
 
@@ -296,9 +263,10 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     wrapper.vm.openVenue({ ...venue, longitude: null, latitude: null, address: '旧地址' })
+    await nextTick()
     const pending = wrapper.vm.fillCoordsFromAddress()
     await flushPromises()
-    await wrapper.find('textarea').setValue('新地址')
+    await bodyWrapper().get('[data-testid="venue-field-address"]').setValue('新地址')
 
     expect(wrapper.vm.geoLoading).toBe(false)
 
@@ -377,7 +345,7 @@ describe('VenueList async isolation', () => {
     expect(wrapper.vm.venueSaving).toBe(true)
     expect(wrapper.vm.geoLoading).toBe(true)
 
-    await wrapper.get('[data-testid="close-venue-dialog"]').trigger('click')
+    await bodyWrapper().get('[data-testid="close-venue-dialog"]').trigger('click')
 
     expect(wrapper.vm.vDlg).toBe(false)
     expect(wrapper.vm.venueSaving).toBe(false)
@@ -456,6 +424,7 @@ describe('VenueList async isolation', () => {
     api.routeDelete.mockReturnValueOnce(new Promise((resolve) => { resolveDelete = resolve }))
     const wrapper = mountPage()
     await flushPromises()
+    wrapper.vm.setVenueExpanded(venue.id, true)
     wrapper.vm.routesMap[venue.id] = [
       { id: 7, routeName: '待删除线路' },
       { id: 10, routeName: '其他线路' },
@@ -468,7 +437,8 @@ describe('VenueList async isolation', () => {
 
     expect(api.routeDelete).toHaveBeenCalledTimes(1)
     expect(wrapper.vm.routeDeleting[venue.id][7]).toBe(true)
-    const deleteButton = wrapper.findAll('button').find((button) => button.text() === '删除')
+    const deleteButton = wrapper.get('[data-testid="delete-route-7"]')
+    expect(deleteButton.text()).toBe('删除')
     expect(deleteButton.attributes('disabled')).toBeDefined()
     expect(deleteButton.attributes('data-loading')).toBe('true')
     expect(wrapper.vm.routeDeleting[venue.id][10]).toBeUndefined()
@@ -546,8 +516,9 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openMap(venue)).resolves.toBeUndefined()
-    expect(wrapper.text()).toContain('地图实例初始化失败')
-    expect(wrapper.get('[data-testid="retry-venue-map"]').exists()).toBe(true)
+    await nextTick()
+    expect(bodyWrapper().text()).toContain('地图实例初始化失败')
+    expect(bodyWrapper().get('[data-testid="retry-venue-map"]').exists()).toBe(true)
   })
 
   it('keeps geocode failures inside the venue map dialog', async () => {
@@ -556,9 +527,10 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openMap({ ...venue, longitude: null, latitude: null })).resolves.toBeUndefined()
+    await nextTick()
 
-    expect(wrapper.text()).toContain('地址解析服务不可用')
-    expect(wrapper.get('[data-testid="retry-venue-map"]').exists()).toBe(true)
+    expect(bodyWrapper().text()).toContain('地址解析服务不可用')
+    expect(bodyWrapper().get('[data-testid="retry-venue-map"]').exists()).toBe(true)
   })
 
   it('renders route drawing failures in the route map dialog', async () => {
@@ -578,9 +550,10 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openRouteMap({ id: 9, routeName: '一号线' })).resolves.toBeUndefined()
+    await nextTick()
 
-    expect(wrapper.text()).toContain('路线图绘制失败')
-    expect(wrapper.get('[data-testid="retry-route-map"]').exists()).toBe(true)
+    expect(bodyWrapper().text()).toContain('路线图绘制失败')
+    expect(bodyWrapper().get('[data-testid="retry-route-map"]').exists()).toBe(true)
     expect(startMarker.setMap).toHaveBeenCalledWith(null)
     expect(endMarker.setMap).toHaveBeenCalledWith(null)
     expect(polyline.setMap).toHaveBeenCalledWith(null)
@@ -601,8 +574,9 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openRouteMap({ id: 9, routeName: '一号线' })).resolves.toBeUndefined()
+    await nextTick()
 
-    expect(wrapper.text()).toContain('终点标记创建失败')
+    expect(bodyWrapper().text()).toContain('终点标记创建失败')
     expect(firstMarker.setMap).toHaveBeenCalledWith(null)
     expect(routeMap.destroy).toHaveBeenCalledTimes(1)
   })
@@ -685,10 +659,11 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await wrapper.vm.openMap(venue)
+    await nextTick()
     expect(wrapper.vm.mapDlg).toBe(true)
     expect(mapConstructor).toHaveBeenCalledTimes(1)
 
-    await wrapper.get('[data-testid="close-venue-map-dialog"]').trigger('click')
+    await bodyWrapper().get('[data-testid="close-venue-map-dialog"]').trigger('click')
 
     expect(wrapper.vm.mapDlg).toBe(false)
     expect(mapMarker.setMap).toHaveBeenCalledWith(null)
@@ -719,10 +694,11 @@ describe('VenueList async isolation', () => {
     wrapper.vm.openVenue(venue)
     wrapper.vm.vForm.name = '修改后的考场'
     await expect(wrapper.vm.saveVenue()).resolves.toBeUndefined()
+    await nextTick()
 
     expect(wrapper.vm.vDlg).toBe(true)
     expect(wrapper.vm.vForm.name).toBe('修改后的考场')
-    expect(wrapper.text()).toContain('保存失败')
+    expect(bodyWrapper().get('[data-testid="venue-form-error"]').text()).toContain('保存失败')
   })
 
   it('allows only one venue save while showing precise loading and disabled state', async () => {
@@ -732,11 +708,12 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     wrapper.vm.openVenue(venue)
+    await nextTick()
     const first = wrapper.vm.saveVenue()
     const second = wrapper.vm.saveVenue()
     await wrapper.vm.$nextTick()
 
-    const saveButton = wrapper.get('[data-testid="save-venue"]')
+    const saveButton = bodyWrapper().get('[data-testid="save-venue"]')
     expect(api.venueUpdate).toHaveBeenCalledTimes(1)
     expect(wrapper.vm.venueSaving).toBe(true)
     expect(saveButton.attributes('disabled')).toBeDefined()
@@ -757,11 +734,12 @@ describe('VenueList async isolation', () => {
     wrapper.vm.openVenue(venue)
     wrapper.vm.vForm.name = '可重试的考场'
     await wrapper.vm.saveVenue()
+    await nextTick()
 
     expect(wrapper.vm.vForm.name).toBe('可重试的考场')
     expect(wrapper.vm.vDlg).toBe(true)
     expect(wrapper.vm.venueSaving).toBe(false)
-    expect(wrapper.get('[data-testid="save-venue"]').attributes('disabled')).toBeUndefined()
+    expect(bodyWrapper().get('[data-testid="save-venue"]').attributes('disabled')).toBeUndefined()
 
     await wrapper.vm.saveVenue()
     expect(api.venueUpdate).toHaveBeenCalledTimes(2)
@@ -774,8 +752,9 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openRouteMap({ id: 9, routeName: '一号线' })).resolves.toBeUndefined()
-    expect(wrapper.text()).toContain('路径规划服务不可用')
-    expect(wrapper.get('[data-testid="retry-route-map"]').exists()).toBe(true)
+    await nextTick()
+    expect(bodyWrapper().text()).toContain('路径规划服务不可用')
+    expect(bodyWrapper().get('[data-testid="retry-route-map"]').exists()).toBe(true)
   })
 
   it('renders script loading failures with a map retry action', async () => {
@@ -784,16 +763,18 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     await expect(wrapper.vm.openMap(venue)).resolves.toBeUndefined()
+    await nextTick()
 
-    expect(wrapper.text()).toContain('高德脚本加载失败')
-    const retry = wrapper.get('[data-testid="retry-venue-map"]')
+    expect(bodyWrapper().text()).toContain('高德脚本加载失败')
+    const retry = bodyWrapper().get('[data-testid="retry-venue-map"]')
     expect(retry.exists()).toBe(true)
 
     await retry.trigger('click')
     await flushPromises()
+    await nextTick()
 
     expect(amap.loadAmapScript).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('[data-testid="retry-venue-map"]').exists()).toBe(false)
+    expect(bodyWrapper().find('[data-testid="retry-venue-map"]').exists()).toBe(false)
   })
 
   it('keeps route form state when saving fails', async () => {
@@ -804,10 +785,11 @@ describe('VenueList async isolation', () => {
     wrapper.vm.openRoute(venue)
     wrapper.vm.rForm.routeName = '修改后的线路'
     await expect(wrapper.vm.saveRoute()).resolves.toBeUndefined()
+    await nextTick()
 
     expect(wrapper.vm.rDlg).toBe(true)
     expect(wrapper.vm.rForm.routeName).toBe('修改后的线路')
-    expect(wrapper.text()).toContain('线路保存失败')
+    expect(bodyWrapper().get('[data-testid="route-form-error"]').text()).toContain('线路保存失败')
   })
 
   it('rejects invalid route path JSON and invalid points before creating a route', async () => {
@@ -819,11 +801,12 @@ describe('VenueList async isolation', () => {
       wrapper.vm.rForm.routePathJson = routePathJson
 
       await wrapper.vm.saveRoute()
+      await nextTick()
 
       expect(wrapper.vm.hasRoutePath({ routePathJson })).toBe(false)
       expect(api.routeCreate).not.toHaveBeenCalled()
       expect(api.routeUpdate).not.toHaveBeenCalled()
-      expect(wrapper.text()).toContain('路径规划锚点须为至少 2 个点的 JSON 数组')
+      expect(bodyWrapper().get('[data-testid="route-form-error"]').text()).toContain('路径规划锚点须为至少 2 个点的 JSON 数组')
     }
   })
 
@@ -837,10 +820,11 @@ describe('VenueList async isolation', () => {
 
     wrapper.vm.openRoute(venue, { id: 9, routeName: '一号线', routePathJson: invalidPath })
     await wrapper.vm.saveRoute()
+    await nextTick()
 
     expect(api.routeUpdate).not.toHaveBeenCalled()
     expect(api.routeCreate).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('路径规划锚点须为至少 2 个点的 JSON 数组')
+    expect(bodyWrapper().get('[data-testid="route-form-error"]').text()).toContain('路径规划锚点须为至少 2 个点的 JSON 数组')
   })
 
   it('allows only one route save while showing precise loading and disabled state', async () => {
@@ -850,11 +834,12 @@ describe('VenueList async isolation', () => {
     await flushPromises()
 
     wrapper.vm.openRoute(venue)
+    await nextTick()
     const first = wrapper.vm.saveRoute()
     const second = wrapper.vm.saveRoute()
     await wrapper.vm.$nextTick()
 
-    const saveButton = wrapper.get('[data-testid="save-route"]')
+    const saveButton = bodyWrapper().get('[data-testid="save-route"]')
     expect(api.routeCreate).toHaveBeenCalledTimes(1)
     expect(wrapper.vm.routeSaving).toBe(true)
     expect(saveButton.attributes('disabled')).toBeDefined()
@@ -875,11 +860,12 @@ describe('VenueList async isolation', () => {
     wrapper.vm.openRoute(venue)
     wrapper.vm.rForm.routeName = '可重试的线路'
     await wrapper.vm.saveRoute()
+    await nextTick()
 
     expect(wrapper.vm.rForm.routeName).toBe('可重试的线路')
     expect(wrapper.vm.rDlg).toBe(true)
     expect(wrapper.vm.routeSaving).toBe(false)
-    expect(wrapper.get('[data-testid="save-route"]').attributes('disabled')).toBeUndefined()
+    expect(bodyWrapper().get('[data-testid="save-route"]').attributes('disabled')).toBeUndefined()
 
     await wrapper.vm.saveRoute()
     expect(api.routeCreate).toHaveBeenCalledTimes(2)
@@ -890,11 +876,264 @@ describe('VenueList async isolation', () => {
     api.routeDelete.mockRejectedValueOnce(new Error('线路删除失败'))
     const wrapper = mountPage()
     await flushPromises()
+    wrapper.vm.setVenueExpanded(venue.id, true)
     wrapper.vm.routesMap[venue.id] = [{ id: 9, routeName: '待删除线路' }]
+    await nextTick()
 
     await expect(wrapper.vm.delRoute(9, venue.id)).resolves.toBeUndefined()
+    await nextTick()
     expect(wrapper.text()).toContain('线路删除失败')
     expect(wrapper.get('[data-testid="retry-routes-7"]').exists()).toBe(true)
+  })
+})
+
+describe('VenueList Precision Zinc Studio workspace (WsVenueList)', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    store.isAdmin = true
+    api.venuesPage.mockResolvedValue({
+      records: [
+        {
+          id: 7,
+          name: '东城考场',
+          address: '东城区考试路 7 号',
+          phone: '027-88887777',
+          region: '东城区',
+          longitude: 116.4,
+          latitude: 39.9,
+        },
+      ],
+      total: 25,
+    })
+    api.venueRoutes.mockResolvedValue([
+      {
+        id: 11,
+        routeName: '一号线',
+        routeDesc: '科目三常规考线',
+        mapImageUrl: 'https://example.com/route1.png',
+        routePathJson: '[[116.4,39.9],[116.41,39.91]]',
+        sortOrder: 1,
+      },
+      {
+        id: 12,
+        routeName: '二号线',
+        routeDesc: '待完善锚点',
+        mapImageUrl: '',
+        routePathJson: '',
+        sortOrder: 2,
+      },
+    ])
+    api.venueCreate.mockResolvedValue({})
+    api.venueUpdate.mockResolvedValue({})
+    api.routeDelete.mockResolvedValue({})
+    api.venueGeocode.mockResolvedValue({ longitude: 116.4, latitude: 39.9 })
+    amap.loadAmapScript.mockResolvedValue({
+      Map: vi.fn(() => ({ destroy: vi.fn(), setFitView: vi.fn() })),
+      Marker: vi.fn(() => ({ setMap: vi.fn() })),
+      Polyline: vi.fn(() => ({ setMap: vi.fn() })),
+    })
+  })
+
+  it('registers WsVenueList name, renders WsErrorBanner above WsDataTable, and resets query.current to 1 on search and clear', async () => {
+    expect(VenueList.name).toBe('WsVenueList')
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(api.venuesPage).toHaveBeenCalledWith({ current: 1, size: 10, keyword: '' })
+
+    await wrapper.get('[data-testid="ws-pagination-next"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(2)
+    expect(api.venuesPage).toHaveBeenLastCalledWith({ current: 2, size: 10, keyword: '' })
+
+    await wrapper.get('[data-testid="venue-search-input"]').setValue('东城')
+    await wrapper.get('[data-testid="venue-search-submit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(1)
+    expect(api.venuesPage).toHaveBeenLastCalledWith({ current: 1, size: 10, keyword: '东城' })
+
+    await wrapper.get('[data-testid="ws-pagination-next"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(2)
+
+    await wrapper.get('[data-testid="venue-search-clear"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.query.current).toBe(1)
+    expect(wrapper.vm.query.keyword).toBe('')
+    expect(api.venuesPage).toHaveBeenLastCalledWith({ current: 1, size: 10, keyword: '' })
+
+    api.venuesPage.mockRejectedValueOnce(new Error('考场加载异常'))
+    await wrapper.vm.load()
+    await flushPromises()
+
+    const errorEl = wrapper.get('[data-testid="venues-error"]').element
+    const tableEl = wrapper.get('[data-testid="venue-table"]').element
+    expect(errorEl.getAttribute('data-slot')).toBe('ws-error-banner')
+    expect(Boolean(errorEl.compareDocumentPosition(tableEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+  })
+
+  it('expands compact route sub-panel without nested el-table and toggles cleanly', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="venue-routes-panel-7"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="toggle-routes-7"]').trigger('click')
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="venue-routes-panel-7"]')
+    expect(panel.find('.el-table').exists()).toBe(false)
+    expect(panel.find('table').exists()).toBe(false)
+    expect(panel.get('[data-testid="route-card-11"]').text()).toContain('一号线')
+    expect(panel.get('[data-testid="route-card-12"]').text()).toContain('二号线')
+    expect(panel.get('[data-testid="open-route-map-11"]').element.disabled).toBe(false)
+    expect(panel.get('[data-testid="open-route-map-12"]').element.disabled).toBe(true)
+
+    await wrapper.get('[data-testid="toggle-routes-7"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="venue-routes-panel-7"]').exists()).toBe(false)
+  })
+
+  it('confirms route deletion through WsConfirmDialog before calling routeDelete', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="toggle-routes-7"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="delete-route-11"]').trigger('click')
+    await nextTick()
+    expect(api.routeDelete).not.toHaveBeenCalled()
+    expect(bodyWrapper().get('[data-slot="ws-confirm-dialog"]').text()).toContain('一号线')
+
+    await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
+    await flushPromises()
+    expect(api.routeDelete).toHaveBeenCalledWith(11)
+  })
+
+  it('invalidates an in-flight venueGeocode request when saveVenue succeeds', async () => {
+    const geocodeReq = deferred()
+    api.venueGeocode.mockReturnValueOnce(geocodeReq.promise)
+    api.venueUpdate.mockResolvedValueOnce({})
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    wrapper.vm.openVenue({ ...venue, longitude: null, latitude: null })
+    await nextTick()
+    const pendingGeocode = wrapper.vm.fillCoordsFromAddress()
+    await flushPromises()
+    expect(wrapper.vm.geoLoading).toBe(true)
+
+    await wrapper.vm.saveVenue()
+    await flushPromises()
+    expect(wrapper.vm.vDlg).toBe(false)
+    expect(wrapper.vm.geoLoading).toBe(false)
+    expect(message.success).toHaveBeenCalledTimes(1)
+    expect(message.success).toHaveBeenCalledWith('已保存')
+
+    geocodeReq.resolve({ longitude: 121.47, latitude: 31.23, formattedAddress: '迟到解析地址' })
+    await pendingGeocode
+    await flushPromises()
+
+    expect(wrapper.vm.vForm.longitude).toBeUndefined()
+    expect(wrapper.vm.vForm.latitude).toBeUndefined()
+    expect(message.success).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes open dialogs and destroys active AMap instances on KeepAlive deactivation', async () => {
+    const mapInstance = { destroy: vi.fn() }
+    const mapMarker = { setMap: vi.fn() }
+    amap.loadAmapScript.mockResolvedValueOnce({
+      Map: vi.fn(() => mapInstance),
+      Marker: vi.fn(() => mapMarker),
+    })
+
+    const activeView = ref('venues')
+    const venueRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'venues'
+                ? h(VenueList, { key: 'venues', ref: venueRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    mount(Host, { attachTo: document.body })
+    await flushPromises()
+
+    const vm = venueRef.value
+    await vm.openMap(venue)
+    await nextTick()
+    expect(vm.mapDlg).toBe(true)
+
+    vm.openVenue(venue)
+    await nextTick()
+    expect(vm.vDlg).toBe(true)
+
+    activeView.value = 'other'
+    await nextTick()
+    await flushPromises()
+
+    expect(vm.mapDlg).toBe(false)
+    expect(vm.vDlg).toBe(false)
+    expect(mapMarker.setMap).toHaveBeenCalledWith(null)
+    expect(mapInstance.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses responsive max-w-[92vw] dialogs and supports KeepAlive background refresh', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    wrapper.vm.openVenue(venue)
+    await nextTick()
+    const venueDialog = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(venueDialog).toBeTruthy()
+    expect(venueDialog.className).toContain('max-w-[92vw]')
+    wrapper.vm.vDlg = false
+    await nextTick()
+
+    await wrapper.vm.openMap(venue)
+    await nextTick()
+    const mapDialog = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(mapDialog).toBeTruthy()
+    expect(mapDialog.className).toContain('max-w-[92vw]')
+
+    api.venuesPage
+      .mockResolvedValueOnce({ records: [{ ...venue, name: '初始考场' }], total: 1 })
+      .mockResolvedValueOnce({ records: [{ ...venue, name: '后台更新考场' }], total: 1 })
+
+    const activeView = ref('venues')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'venues'
+                ? h(VenueList, { key: 'venues' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('初始考场')
+
+    activeView.value = 'other'
+    await nextTick()
+    activeView.value = 'venues'
+    await nextTick()
+    expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
+    await flushPromises()
+    expect(hostWrapper.text()).toContain('后台更新考场')
   })
 })
 

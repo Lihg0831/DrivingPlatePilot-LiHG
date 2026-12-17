@@ -1,7 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { h, inject, provide } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { KeepAlive, defineComponent, h, inject, nextTick, provide, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AgentModelSettings from './AgentModelSettings.vue'
+import AgentModelSettingsSource from './AgentModelSettings.vue?raw'
+import AgentModelScopeCardSource from '@/components/admin/AgentModelScopeCard.vue?raw'
 
 const api = vi.hoisted(() => ({
   getAgentModelOverview: vi.fn(),
@@ -37,7 +39,7 @@ const stubs = {
     emits: ['click'],
     template: '<button :disabled="disabled" :data-loading="loading" @click="$emit(\'click\')"><slot /></button>',
   },
-  ElForm: { template: '<form><slot /></form>' },
+  ElForm: { props: ['labelPosition'], template: '<form :data-label-position="labelPosition"><slot /></form>' },
   ElFormItem: { props: ['label'], template: '<label><span>{{ label }}</span><slot /></label>' },
   ElInput: {
     props: ['modelValue', 'disabled', 'type', 'placeholder'],
@@ -66,14 +68,14 @@ const stubs = {
     template: '<input type="checkbox" :checked="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.checked)" />',
   },
   ElDialog: {
-    props: ['modelValue', 'title'],
+    props: ['modelValue', 'title', 'width'],
     emits: ['update:modelValue'],
-    template: '<div v-if="modelValue" role="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>',
+    template: '<div v-if="modelValue" role="dialog" :data-width="width"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>',
   },
   ElDrawer: {
-    props: ['modelValue', 'title'],
+    props: ['modelValue', 'title', 'size'],
     emits: ['update:modelValue'],
-    template: '<div v-if="modelValue" class="el-drawer" role="region" :aria-label="title"><h3>{{ title }}</h3><slot /></div>',
+    template: '<div v-if="modelValue" class="el-drawer" role="region" :aria-label="title" :data-size="size"><h3>{{ title }}</h3><slot /></div>',
   },
   ElTable: {
     props: ['data'],
@@ -99,6 +101,22 @@ const stubs = {
   ElDescriptions: { template: '<div class="el-descriptions"><slot /></div>' },
   ElDescriptionsItem: { props: ['label'], template: '<div><span>{{ label }}</span><slot /></div>' },
   ElEmpty: { props: ['description'], template: '<div>{{ description }}</div>' },
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+enableAutoUnmount(afterEach)
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
 function makeOverview(overrides = {}) {
@@ -439,5 +457,388 @@ describe('AgentModelSettings.vue', () => {
         changeNote: expect.stringContaining('3'),
       }),
     )
+  })
+
+  it('declares WsAgentModelSettings name, renders compact top status bar, responsive ENV fallback grid, top-aligned labels, and responsive drawer', async () => {
+    expect(AgentModelSettings.name).toBe('WsAgentModelSettings')
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="model-status-bar"]').exists()).toBe(true)
+    const envGrid = wrapper.get('[data-testid="env-fallback-grid"]')
+    expect(envGrid.classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', 'sm:grid-cols-2', 'lg:grid-cols-4']))
+    expect(envGrid.text()).toContain('https://dashscope.aliyuncs.com')
+    expect(AgentModelSettingsSource).not.toContain('<el-descriptions')
+    expect(AgentModelScopeCardSource).toContain('label-position="top"')
+
+    await wrapper.get('[data-testid="history-btn-GLOBAL"]').trigger('click')
+    await flushPromises()
+    const drawer = wrapper.get('[data-testid="revision-history-drawer"]')
+    expect(drawer.attributes('data-size')).toBe('min(680px, 94vw)')
+  })
+
+  it('prevents stale overview and revision responses from overwriting newer state (latestOverviewSeq / latestRevisionsSeq)', async () => {
+    const firstOverview = deferred()
+    const secondOverview = deferred()
+    api.getAgentModelOverview
+      .mockReturnValueOnce(firstOverview.promise)
+      .mockReturnValueOnce(secondOverview.promise)
+
+    const wrapper = mountSettings()
+    await nextTick()
+
+    const secondLoad = wrapper.vm.loadOverview({ preserveDrafts: false })
+    expect(api.getAgentModelOverview).toHaveBeenCalledTimes(2)
+    secondOverview.resolve(makeOverview({
+      environmentFallback: {
+        configured: true,
+        provider: 'OPENAI_COMPATIBLE',
+        baseUrl: 'https://fresh-gateway.example.com/v1',
+        modelName: 'fresh-model',
+        apiKeyConfigured: true,
+      },
+    }))
+    await secondLoad
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="env-fallback-grid"]').text()).toContain('fresh-model')
+
+    firstOverview.resolve(makeOverview({
+      environmentFallback: {
+        configured: true,
+        provider: 'DASHSCOPE_NATIVE',
+        baseUrl: 'https://stale-gateway.example.com/v1',
+        modelName: 'stale-model',
+        apiKeyConfigured: true,
+      },
+    }))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="env-fallback-grid"]').text()).toContain('fresh-model')
+    expect(wrapper.get('[data-testid="env-fallback-grid"]').text()).not.toContain('stale-model')
+
+    // Rapidly switch revision history scopes: stale first scope must not overwrite newer scope
+    const firstRev = deferred()
+    const secondRev = deferred()
+    api.getAgentModelRevisions
+      .mockReturnValueOnce(firstRev.promise)
+      .mockReturnValueOnce(secondRev.promise)
+
+    const rev1 = wrapper.vm.openHistory('GLOBAL')
+    const rev2 = wrapper.vm.openHistory('COACH')
+
+    secondRev.resolve({
+      items: [{ revision: 9, modelName: 'coach-latest', baseUrl: null, changeNote: '最新', updatedBy: '管理员' }],
+      total: 1,
+    })
+    await rev2
+    await flushPromises()
+    expect(wrapper.get('[data-testid="revision-history-drawer"]').text()).toContain('coach-latest')
+
+    firstRev.resolve({
+      items: [{ revision: 1, modelName: 'global-stale', baseUrl: null, changeNote: '旧版', updatedBy: '管理员' }],
+      total: 1,
+    })
+    await rev1
+    await flushPromises()
+    expect(wrapper.get('[data-testid="revision-history-drawer"]').text()).toContain('coach-latest')
+    expect(wrapper.get('[data-testid="revision-history-drawer"]').text()).not.toContain('global-stale')
+  })
+
+  it('closes revision drawer and test dialog on KeepAlive deactivation and refreshes in background on activation without losing drafts', async () => {
+    const active = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () => h(KeepAlive, { include: ['WsAgentModelSettings'] }, () => (active.value ? h(AgentModelSettings) : h('div', 'away')))
+      },
+    })
+
+    const host = mount(Host, { global: { stubs } })
+    await flushPromises()
+    expect(api.getAgentModelOverview).toHaveBeenCalledTimes(1)
+
+    // Edit draft & open both drawer and test dialog
+    const coachModelInput = host.get('[data-testid="model-name-input-COACH"]')
+    await coachModelInput.setValue('draft-kept-alive')
+    await host.get('[data-testid="history-btn-GLOBAL"]').trigger('click')
+    await host.get('[data-testid="test-btn-GLOBAL"]').trigger('click')
+    await flushPromises()
+
+    expect(host.find('[data-testid="revision-history-drawer"]').exists()).toBe(true)
+    expect(host.find('[data-testid="agent-model-test-dialog"]').exists()).toBe(true)
+
+    // Deactivate under KeepAlive -> closes drawer & dialog
+    active.value = false
+    await nextTick()
+    await flushPromises()
+
+    // Reactivate -> drawer & dialog stay closed, background overview refresh fires, draft is preserved
+    active.value = true
+    await nextTick()
+    await flushPromises()
+
+    expect(api.getAgentModelOverview).toHaveBeenCalledTimes(2)
+    expect(host.find('[data-testid="revision-history-drawer"]').exists()).toBe(false)
+    expect(host.find('[data-testid="agent-model-test-dialog"]').exists()).toBe(false)
+    expect(host.get('[data-testid="model-name-input-COACH"]').element.value).toBe('draft-kept-alive')
+  })
+
+  it('deduplicates error toasts when API errors are already handled by interceptor and guards against unmount mutations', async () => {
+    const handledErr = new Error('网络繁忙')
+    handledErr.__handledByInterceptor = true
+    api.saveAgentModelConfig.mockRejectedValueOnce(handledErr)
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="save-btn-GLOBAL"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="scope-error-GLOBAL"]').text()).toContain('网络繁忙')
+    expect(message.error).not.toHaveBeenCalled()
+
+    // Unhandled error (not flagged by interceptor) shows toast once
+    api.saveAgentModelConfig.mockRejectedValueOnce(new Error('下游网关超时'))
+    await wrapper.get('[data-testid="save-btn-GLOBAL"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="scope-error-GLOBAL"]').text()).toContain('下游网关超时')
+    expect(message.error).toHaveBeenCalledWith('下游网关超时')
+
+    // Late overview resolution after unmount does not throw
+    const lateOverview = deferred()
+    api.getAgentModelOverview.mockReturnValueOnce(lateOverview.promise)
+    await wrapper.get('[data-testid="refresh-overview-btn"]').trigger('click')
+    wrapper.unmount()
+    lateOverview.resolve(makeOverview())
+    await flushPromises()
+  })
+
+  it('guards loadOverview, loadRevisions, and confirmRollback against post-unmount and KeepAlive deactivation', async () => {
+    const active = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () => h(KeepAlive, { include: ['WsAgentModelSettings'] }, () => (active.value ? h(AgentModelSettings) : h('div', 'away')))
+      },
+    })
+
+    const host = mount(Host, { global: { stubs } })
+    await flushPromises()
+
+    api.getAgentModelRevisions.mockResolvedValueOnce({
+      items: [
+        {
+          revision: 3,
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-max',
+          apiKeyConfigured: false,
+          useConfig: true,
+          changedFields: ['modelName'],
+          changeNote: '旧版模型',
+          updatedBy: '管理员',
+          updatedAt: '2026-11-24T19:00:00+08:00',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+
+    await host.get('[data-testid="history-btn-COACH"]').trigger('click')
+    await flushPromises()
+    expect(api.getAgentModelRevisions).toHaveBeenCalledTimes(1)
+
+    await host.get('[data-testid="rollback-btn-3"]').trigger('click')
+    await flushPromises()
+
+    const rollbackOverview = deferred()
+    api.getAgentModelOverview.mockReturnValueOnce(rollbackOverview.promise)
+    await host.get('[data-testid="rollback-confirm-submit"]').trigger('click')
+    await flushPromises()
+
+    // Deactivate under KeepAlive while post-rollback loadOverview is still in flight
+    active.value = false
+    await nextTick()
+    await flushPromises()
+
+    rollbackOverview.resolve(makeOverview())
+    await flushPromises()
+
+    expect(api.getAgentModelRevisions).toHaveBeenCalledTimes(1)
+    expect(message.error).not.toHaveBeenCalled()
+    host.unmount()
+
+    // Unmounting while post-rollback loadOverview is in flight must also skip getAgentModelRevisions,
+    // and calling loadOverview / loadRevisions after unmount must be a no-op
+    vi.clearAllMocks()
+    api.getAgentModelOverview.mockResolvedValue(makeOverview())
+    api.saveAgentModelConfig.mockResolvedValue({ revision: 5 })
+    api.getAgentModelRevisions.mockResolvedValue({
+      items: [
+        {
+          revision: 3,
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-max',
+          apiKeyConfigured: false,
+          useConfig: true,
+          changedFields: ['modelName'],
+          changeNote: '旧版模型',
+          updatedBy: '管理员',
+          updatedAt: '2026-11-24T19:00:00+08:00',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="history-btn-COACH"]').trigger('click')
+    await flushPromises()
+    expect(api.getAgentModelRevisions).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="rollback-btn-3"]').trigger('click')
+    await flushPromises()
+
+    const unmountOverview = deferred()
+    api.getAgentModelOverview.mockReturnValueOnce(unmountOverview.promise)
+    await wrapper.get('[data-testid="rollback-confirm-submit"]').trigger('click')
+    await flushPromises()
+
+    wrapper.unmount()
+    unmountOverview.resolve(makeOverview())
+    await flushPromises()
+
+    expect(api.getAgentModelRevisions).toHaveBeenCalledTimes(1)
+
+    const overviewCallsAfterUnmount = api.getAgentModelOverview.mock.calls.length
+    await wrapper.vm.loadOverview({ preserveDrafts: false })
+    await wrapper.vm.loadRevisions(1)
+    expect(api.getAgentModelOverview).toHaveBeenCalledTimes(overviewCallsAfterUnmount)
+    expect(api.getAgentModelRevisions).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears testingScope and suppresses late test results/toasts when AgentModelTestDialog is dismissed mid-flight', async () => {
+    const globalTest = deferred()
+    const coachTest = deferred()
+    api.testAgentModelConnection
+      .mockReturnValueOnce(globalTest.promise)
+      .mockReturnValueOnce(coachTest.promise)
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    const globalTestBtn = wrapper.get('[data-testid="test-btn-GLOBAL"]')
+    const coachTestBtn = wrapper.get('[data-testid="test-btn-COACH"]')
+
+    await globalTestBtn.trigger('click')
+    await nextTick()
+    expect(api.testAgentModelConnection).toHaveBeenCalledTimes(1)
+    expect(globalTestBtn.attributes('data-loading')).toBe('true')
+    expect(wrapper.find('[data-testid="agent-model-test-dialog"]').exists()).toBe(true)
+
+    // Dismiss the dialog while GLOBAL test is still in flight
+    const dialogComp = wrapper.getComponent('[data-testid="agent-model-test-dialog"]')
+    dialogComp.vm.$emit('update:modelValue', false)
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="agent-model-test-dialog"]').exists()).toBe(false)
+    expect(globalTestBtn.attributes('data-loading')).toBe('false')
+
+    // Immediately able to start a test for another scope without being blocked by stale testingScope
+    await coachTestBtn.trigger('click')
+    await nextTick()
+    expect(api.testAgentModelConnection).toHaveBeenCalledTimes(2)
+    expect(api.testAgentModelConnection).toHaveBeenLastCalledWith('COACH', expect.any(Object))
+    expect(coachTestBtn.attributes('data-loading')).toBe('true')
+
+    // Late rejection from dismissed GLOBAL test must not toast, overwrite error state, or clear COACH loading
+    globalTest.reject(new Error('过期测试失败'))
+    await flushPromises()
+
+    expect(message.error).not.toHaveBeenCalled()
+    expect(coachTestBtn.attributes('data-loading')).toBe('true')
+    expect(wrapper.get('[data-testid="agent-model-test-dialog"]').text()).not.toContain('过期测试失败')
+
+    // Active COACH test resolves normally
+    coachTest.resolve({
+      success: true,
+      category: 'OK',
+      chat: 'OK',
+      toolCall: 'OK',
+      latencyMs: 210,
+      model: 'gpt-4o-mini',
+      message: '教练模型连接正常',
+    })
+    await flushPromises()
+
+    expect(coachTestBtn.attributes('data-loading')).toBe('false')
+    expect(wrapper.get('[data-testid="agent-model-test-dialog"]').text()).toContain('教练模型连接正常')
+  })
+
+  it('clears historyLoading and pendingRollback and suppresses late rejection toasts when revision drawer is dismissed mid-flight', async () => {
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="history-btn-GLOBAL"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="rollback-btn-2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="rollback-confirm-box"]').exists()).toBe(true)
+
+    // Start an in-flight revision load while pendingRollback is active
+    const inFlightRevisions = deferred()
+    api.getAgentModelRevisions.mockReturnValueOnce(inFlightRevisions.promise)
+    const pendingLoad = wrapper.vm.loadRevisions(2)
+    await nextTick()
+
+    // Dismiss the revision drawer mid-flight
+    const drawerComp = wrapper.getComponent('[data-testid="revision-history-drawer"]')
+    drawerComp.vm.$emit('update:modelValue', false)
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="revision-history-drawer"]').exists()).toBe(false)
+
+    // Late rejection from cancelled revision fetch must not toast or write historyError
+    inFlightRevisions.reject(new Error('修订接口超时'))
+    await pendingLoad
+    await flushPromises()
+
+    expect(message.error).not.toHaveBeenCalled()
+
+    // Re-open the drawer shell directly without triggering a new fetch:
+    // pendingRollback & historyError must remain cleared
+    drawerComp.vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(wrapper.find('[data-testid="rollback-confirm-box"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="revision-history-drawer"]').text()).not.toContain('修订接口超时')
+
+    // Verify historyLoading is immediately reset to false on dismiss when revisions list is empty
+    const emptyMount = mountSettings()
+    await flushPromises()
+    const firstRev = deferred()
+    api.getAgentModelRevisions.mockReturnValueOnce(firstRev.promise)
+    const openPromise = emptyMount.vm.openHistory('GLOBAL')
+    await nextTick()
+
+    const emptyDrawerComp = emptyMount.getComponent('[data-testid="revision-history-drawer"]')
+    expect(emptyDrawerComp.text()).not.toContain('暂无修订记录')
+
+    emptyDrawerComp.vm.$emit('update:modelValue', false)
+    await nextTick()
+    emptyDrawerComp.vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(emptyDrawerComp.text()).toContain('暂无修订记录')
+
+    firstRev.reject(new Error('首次加载被取消'))
+    await openPromise
+    await flushPromises()
+    expect(message.error).not.toHaveBeenCalled()
+    expect(emptyDrawerComp.text()).not.toContain('首次加载被取消')
   })
 })

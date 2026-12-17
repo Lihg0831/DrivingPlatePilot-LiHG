@@ -156,9 +156,10 @@ const sectionAriaLabel = computed(() => {
 <style scoped>
 .bar-chart-card {
   padding: 14px 16px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 10px;
-  background: var(--el-bg-color, #ffffff);
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .chart-head {
@@ -167,7 +168,7 @@ const sectionAriaLabel = computed(() => {
 
 .chart-title {
   margin: 0;
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-size: 14px;
   font-weight: 600;
 }
@@ -195,7 +196,7 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-label {
-  color: var(--el-text-color-primary, #1e293b);
+  color: var(--ws-ink, #09090b);
   font-size: 13px;
   font-weight: 500;
   overflow: hidden;
@@ -212,13 +213,13 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-tone-tag--danger {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .bar-tone-tag--warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .bar-track-wrap {
@@ -232,40 +233,41 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-track-bg {
-  fill: var(--el-fill-color-light, #eef2f6);
+  fill: var(--ws-surface-muted, #f4f4f5);
 }
 
 .bar-fill--good {
-  fill: var(--el-color-success, #16a34a);
+  fill: var(--ws-good-solid, #059669);
 }
 
 .bar-fill--info {
-  fill: var(--el-color-primary, #2563eb);
+  fill: var(--ws-primary, #2563eb);
 }
 
 .bar-fill--warning {
-  fill: var(--el-color-warning, #d97706);
+  fill: var(--ws-warning-solid, #d97706);
 }
 
 .bar-fill--danger {
-  fill: var(--el-color-danger, #dc2626);
+  fill: var(--ws-danger-solid, #dc2626);
 }
 
 .bar-fill--neutral {
-  fill: var(--el-color-info, #64748b);
+  fill: var(--ws-ink-muted, #71717a);
 }
 
 .bar-value {
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-align: right;
 }
 
 .chart-empty {
   margin: 0;
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-muted, #71717a);
   font-size: 13px;
 }
 

@@ -226,9 +226,10 @@ function formatMs(value) {
 
 .diag-card {
   padding: 14px 16px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .model-card-head {
@@ -241,8 +242,9 @@ function formatMs(value) {
 
 .model-card-head h4 {
   margin: 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 14px;
+  font-weight: 600;
 }
 
 .model-summary-grid {
@@ -254,27 +256,28 @@ function formatMs(value) {
 
 .model-summary-item {
   padding: 8px 10px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 6px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 8px;
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .model-summary-item dt {
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
 .model-summary-item dd {
   margin: 4px 0 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .truncated-hint {
   margin: 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 </style>

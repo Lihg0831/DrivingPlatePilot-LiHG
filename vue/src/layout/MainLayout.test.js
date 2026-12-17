@@ -1,16 +1,19 @@
 import { mount } from '@vue/test-utils'
-import { nextTick, reactive } from 'vue'
+import { defineComponent, nextTick, reactive, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import MainLayout from './MainLayout.vue'
 import mainLayoutSource from './MainLayout.vue?raw'
 import { appChildRoutes } from '@/router/routes'
 import { ROLE_LABELS } from '@/utils/labelMaps'
+import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
+import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 
 const mocks = vi.hoisted(() => ({
   route: null,
   router: { push: vi.fn() },
   store: {
     token: 'test-token',
-    user: { nickname: '测试学员', roleCode: 'STUDENT' },
+    user: { id: 1, nickname: '测试学员', roleCode: 'STUDENT' },
     clearAuth: vi.fn(),
   },
 }))
@@ -53,7 +56,15 @@ function mountLayout() {
 describe('MainLayout mobile navigation', () => {
   beforeEach(() => {
     mobileViewport = true
-    mocks.store.user = { nickname: '测试学员', roleCode: 'STUDENT' }
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-ws-theme')
+    useWorkspaceTheme().setTheme('light')
+    useWorkspacePortal().resetPortal()
+    mocks.store = reactive({
+      token: 'test-token',
+      user: { id: 1, nickname: '测试学员', roleCode: 'STUDENT' },
+      clearAuth: vi.fn(),
+    })
     vi.stubGlobal('matchMedia', vi.fn(() => ({
       matches: mobileViewport,
       media: '(max-width: 900px)',
@@ -72,6 +83,11 @@ describe('MainLayout mobile navigation', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.replaceChildren()
+    document.documentElement.removeAttribute('data-ws-theme')
+    localStorage.clear()
+    useWorkspaceTheme().setTheme('light')
+    useWorkspacePortal().resetPortal()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -237,4 +253,284 @@ describe('MainLayout mobile navigation', () => {
       }
     },
   )
+
+  it('orders appChildRoutes into 4 contiguous semantic groups with icons and renders only non-empty group headings per role', () => {
+    const groupOrder = []
+    for (const routeItem of appChildRoutes) {
+      expect(routeItem.meta?.icon).toBeTruthy()
+      const group = routeItem.meta?.group
+      expect(group).toBeTruthy()
+      if (groupOrder.at(-1) !== group) {
+        expect(groupOrder).not.toContain(group)
+        groupOrder.push(group)
+      }
+    }
+    expect(groupOrder).toEqual(['概览与智能', '教学与招生', '考试与题库', '平台与治理'])
+
+    mobileViewport = false
+    mocks.store.user = { id: 1, nickname: '测试学员', roleCode: 'STUDENT' }
+    const studentWrapper = mountLayout()
+    const studentGroupTitles = studentWrapper
+      .findAll('[data-testid="sidebar-group-label"]')
+      .map((el) => el.text().trim())
+
+    expect(studentGroupTitles).toEqual(['概览与智能', '教学与招生', '考试与题库'])
+    expect(studentWrapper.text()).not.toContain('平台与治理')
+
+    studentWrapper.unmount()
+    mocks.store.user = { id: 2, nickname: '管理员', roleCode: 'ADMIN' }
+    const adminWrapper = mountLayout()
+    const adminGroupTitles = adminWrapper
+      .findAll('[data-testid="sidebar-group-label"]')
+      .map((el) => el.text().trim())
+    expect(adminGroupTitles).toEqual(['概览与智能', '教学与招生', '考试与题库', '平台与治理'])
+  })
+
+  it('toggles desktop sidebar collapse, persists to localStorage, and preserves accessible menu titles', async () => {
+    mobileViewport = false
+    const layoutWrapper = mountLayout()
+    const collapseBtn = layoutWrapper.get('[data-testid="sidebar-collapse-toggle"]')
+    const aside = layoutWrapper.get('.aside')
+
+    expect(aside.classes()).not.toContain('is-collapsed')
+    expect(localStorage.getItem('ydt_ws_sidebar_collapsed')).toBeNull()
+
+    await collapseBtn.trigger('click')
+    await nextTick()
+
+    expect(aside.classes()).toContain('is-collapsed')
+    expect(localStorage.getItem('ydt_ws_sidebar_collapsed')).toBe('true')
+    expect(collapseBtn.attributes('aria-expanded')).toBe('false')
+
+    const collapsedItems = layoutWrapper
+      .findAll('[data-testid="menu-item"]')
+      .map((el) => el.text().trim())
+    expect(collapsedItems.length).toBeGreaterThan(0)
+    expect(collapsedItems).toContain('我的学车')
+
+    layoutWrapper.unmount()
+    const restoredWrapper = mountLayout()
+    expect(restoredWrapper.get('.aside').classes()).toContain('is-collapsed')
+
+    await restoredWrapper.get('[data-testid="sidebar-collapse-toggle"]').trigger('click')
+    await nextTick()
+    expect(restoredWrapper.get('.aside').classes()).not.toContain('is-collapsed')
+    expect(localStorage.getItem('ydt_ws_sidebar_collapsed')).toBe('false')
+  })
+
+  it('switches workspace data-ws-theme and cleans up documentElement attribute on unmount', async () => {
+    const layoutWrapper = mountLayout()
+    const root = layoutWrapper.get('.ws-root')
+    const themeToggle = layoutWrapper.get('[data-testid="ws-theme-toggle"]')
+
+    expect(root.attributes('data-ws-theme')).toBe('light')
+    expect(document.documentElement.getAttribute('data-ws-theme')).toBe('light')
+
+    await themeToggle.trigger('click')
+    await nextTick()
+
+    expect(root.attributes('data-ws-theme')).toBe('dark')
+    expect(document.documentElement.getAttribute('data-ws-theme')).toBe('dark')
+
+    layoutWrapper.unmount()
+    expect(document.documentElement.hasAttribute('data-ws-theme')).toBe(false)
+  })
+
+  it('updates session cache boundary data-session-key and discards KeepAlive views when store.user changes', async () => {
+    const layoutWrapper = mountLayout()
+    expect(layoutWrapper.get('[data-session-key]').attributes('data-session-key')).toBe('STUDENT:1')
+
+    mocks.store.user = { id: 88, roleCode: 'COACH', nickname: '新教练' }
+    await nextTick()
+    expect(layoutWrapper.get('[data-session-key]').attributes('data-session-key')).toBe('COACH:88')
+
+    mocks.store.user = null
+    await nextTick()
+    expect(layoutWrapper.get('[data-session-key]').attributes('data-session-key')).toBe('ANON:0')
+    layoutWrapper.unmount()
+
+    let mountCount = 0
+    const StudentDrivingStub = defineComponent({
+      name: 'WsStudentDriving',
+      setup() {
+        mountCount += 1
+        const count = ref(0)
+        return { count }
+      },
+      template: '<button data-testid="inc-btn" @click="count++">count={{ count }}</button>',
+    })
+    const AppointmentListStub = defineComponent({
+      name: 'WsAppointmentList',
+      template: '<div data-testid="appointments-stub">appointments</div>',
+    })
+
+    const realRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/app',
+          component: MainLayout,
+          children: [
+            { path: 'my-driving', component: StudentDrivingStub, meta: { title: '我的学车', roles: ['STUDENT'] } },
+            { path: 'appointments', component: AppointmentListStub, meta: { title: '练车预约', roles: ['STUDENT'] } },
+          ],
+        },
+      ],
+    })
+
+    await realRouter.push('/app/my-driving')
+    await realRouter.isReady()
+
+    mocks.store.user = { id: 1, roleCode: 'STUDENT', nickname: '学员甲' }
+    const RouterHost = defineComponent({ template: '<RouterView />' })
+    wrapper = mount(RouterHost, {
+      attachTo: document.body,
+      global: { plugins: [realRouter] },
+    })
+
+    expect(mountCount).toBe(1)
+    await wrapper.get('[data-testid="inc-btn"]').trigger('click')
+    expect(wrapper.get('[data-testid="inc-btn"]').text()).toBe('count=1')
+
+    await realRouter.push('/app/appointments')
+    await nextTick()
+    expect(wrapper.find('[data-testid="appointments-stub"]').exists()).toBe(true)
+
+    await realRouter.push('/app/my-driving')
+    await nextTick()
+    expect(mountCount).toBe(1)
+    expect(wrapper.get('[data-testid="inc-btn"]').text()).toBe('count=1')
+
+    mocks.store.user = { id: 2, roleCode: 'STUDENT', nickname: '学员乙' }
+    await nextTick()
+    expect(mountCount).toBe(2)
+    expect(wrapper.get('[data-testid="inc-btn"]').text()).toBe('count=0')
+
+    mocks.store.user = null
+    await nextTick()
+    expect(mountCount).toBe(2)
+    expect(wrapper.find('[data-testid="inc-btn"]').exists()).toBe(false)
+    expect(wrapper.get('[data-session-key]').attributes('data-session-key')).toBe('ANON:0')
+  })
+
+  it('reuses the same KeepAlive component instance when only route.query changes on the same /app/* path', async () => {
+    let mountCount = 0
+    const RoleAgentWorkspaceStub = defineComponent({
+      name: 'WsRoleAgentWorkspace',
+      setup() {
+        mountCount += 1
+        const localCounter = ref(0)
+        return { localCounter }
+      },
+      template: '<button data-testid="agent-state-btn" @click="localCounter++">state={{ localCounter }}</button>',
+    })
+
+    const realRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/app',
+          component: MainLayout,
+          children: [
+            { path: 'ai-assistant', component: RoleAgentWorkspaceStub, meta: { title: '智能助手', roles: ['ADMIN'] } },
+          ],
+        },
+      ],
+    })
+
+    await realRouter.push('/app/ai-assistant?analysisType=PLATFORM_PULSE')
+    await realRouter.isReady()
+
+    mocks.store.user = { id: 10, roleCode: 'ADMIN', nickname: '管理员' }
+    const RouterHost = defineComponent({ template: '<RouterView />' })
+    wrapper = mount(RouterHost, {
+      attachTo: document.body,
+      global: { plugins: [realRouter] },
+    })
+
+    expect(mountCount).toBe(1)
+    await wrapper.get('[data-testid="agent-state-btn"]').trigger('click')
+    expect(wrapper.get('[data-testid="agent-state-btn"]').text()).toBe('state=1')
+
+    await realRouter.push('/app/ai-assistant?analysisType=COACH_LOAD_REVIEW')
+    await nextTick()
+    await nextTick()
+
+    expect(mountCount).toBe(1)
+    expect(wrapper.get('[data-testid="agent-state-btn"]').text()).toBe('state=1')
+  })
+
+  it('keeps closed mobile drawer transform intact under prefers-reduced-motion', () => {
+    const reducedMotionMatch = mainLayoutSource.match(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{([\s\S]*)\}\s*<\/style>/)
+    expect(reducedMotionMatch).not.toBeNull()
+    const reducedMotionBlock = reducedMotionMatch[1]
+    const transformNoneRule = reducedMotionBlock.match(/([^{}]+)\{[^}]*transform:\s*none\s*!important[^}]*\}/)
+    expect(transformNoneRule).not.toBeNull()
+    expect(transformNoneRule[1]).not.toContain('.ws-sidebar')
+  })
+
+  it('moves focus to #workspace-main on route change while preserving active dialog focus', async () => {
+    const layoutWrapper = mountLayout()
+    const mainRegion = layoutWrapper.get('#workspace-main').element
+
+    expect(document.activeElement).not.toBe(mainRegion)
+
+    mocks.route.fullPath = '/app/appointments'
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(mainRegion)
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const dialogBtn = document.createElement('button')
+    dialogBtn.textContent = '对话框操作'
+    dialog.appendChild(dialogBtn)
+    document.body.appendChild(dialog)
+    dialogBtn.focus()
+    expect(document.activeElement).toBe(dialogBtn)
+
+    mocks.route.fullPath = '/app/trainings'
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(dialogBtn)
+  })
+
+  it('updates transition direction between ws-route-forward and ws-route-backward by appChildRoutes order', async () => {
+    mocks.route.path = '/app/my-driving'
+    mocks.route.fullPath = '/app/my-driving'
+    const layoutWrapper = mountLayout()
+    const region = layoutWrapper.get('.ws-main-region')
+
+    expect(region.attributes('data-route-transition')).toBe('ws-route-forward')
+
+    mocks.route.path = '/app/mock-exam'
+    mocks.route.fullPath = '/app/mock-exam'
+    await nextTick()
+    expect(region.attributes('data-route-transition')).toBe('ws-route-forward')
+
+    mocks.route.path = '/app/appointments'
+    mocks.route.fullPath = '/app/appointments'
+    await nextTick()
+    expect(region.attributes('data-route-transition')).toBe('ws-route-backward')
+
+    mocks.route.path = '/app/wrong-book'
+    mocks.route.fullPath = '/app/wrong-book'
+    await nextTick()
+    expect(region.attributes('data-route-transition')).toBe('ws-route-forward')
+  })
+
+  it('applies staggered cockpit reveal when portal reveal flag is active on mount', async () => {
+    vi.useFakeTimers()
+    const portal = useWorkspacePortal()
+    portal.state.revealReady = true
+
+    const layoutWrapper = mountLayout()
+    const root = layoutWrapper.get('.ws-root')
+    expect(root.attributes('data-portal-reveal')).toBe('true')
+    expect(portal.state.revealReady).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(520)
+    await nextTick()
+    expect(root.attributes('data-portal-reveal')).toBeUndefined()
+  })
 })

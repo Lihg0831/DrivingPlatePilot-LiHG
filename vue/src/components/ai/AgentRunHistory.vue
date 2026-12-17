@@ -88,7 +88,7 @@
       </el-select>
       <el-pagination
         v-if="total > pageSize"
-        small
+        size="small"
         background
         layout="prev, pager, next"
         :current-page="page"
@@ -388,11 +388,11 @@ function relativeTime(value) {
 
 <style scoped>
 .run-history {
-  margin-top: 20px;
+  margin-top: 0;
   padding: 14px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .history-head {
@@ -410,12 +410,13 @@ function relativeTime(value) {
 
 .history-head h3 {
   margin: 0;
-  color: var(--ydt-text);
-  font-size: 15px;
+  color: var(--ws-ink, var(--ydt-text, #09090b));
+  font-size: 14.5px;
+  font-weight: 600;
 }
 
 .history-head span {
-  color: var(--ydt-text-muted);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
@@ -443,19 +444,22 @@ function relativeTime(value) {
   min-width: 0;
   min-height: 44px;
   padding: 8px 10px 8px 12px;
-  border: 1px solid #dbe3ec;
+  border-top: 1px solid var(--ws-border, #e4e4e7);
+  border-right: 1px solid var(--ws-border, #e4e4e7);
+  border-bottom: 1px solid var(--ws-border, #e4e4e7);
   border-left: 3px solid transparent;
-  border-radius: 6px;
-  background: #fff;
+  border-radius: 8px;
+  background: var(--ws-surface, #ffffff);
   color: inherit;
   cursor: pointer;
   text-align: left;
+  transition: border-top-color 0.15s ease, border-right-color 0.15s ease, border-bottom-color 0.15s ease, background-color 0.15s ease;
 }
 
 /* 状态色条：一眼分得出成功 / 降级 / 失败 / 执行中。类名由 statusType 派生，见模板。 */
-.run-item--success { border-left-color: #22a06b; }
-.run-item--warning { border-left-color: #e8a33d; }
-.run-item--danger { border-left-color: #d9534f; }
+.run-item--success { border-left-color: #059669; }
+.run-item--warning { border-left-color: #d97706; }
+.run-item--danger { border-left-color: #dc2626; }
 .run-item--info { border-left-color: #2563eb; }
 
 /*
@@ -464,19 +468,19 @@ function relativeTime(value) {
  * 用户最需要"这行是什么状态"的时刻反而读不出来了。
  */
 .run-item:hover {
-  border-top-color: #93a8c0;
-  border-right-color: #93a8c0;
-  border-bottom-color: #93a8c0;
+  border-top-color: color-mix(in srgb, var(--ws-primary, #2563eb) 45%, var(--ws-border, #e4e4e7));
+  border-right-color: color-mix(in srgb, var(--ws-primary, #2563eb) 45%, var(--ws-border, #e4e4e7));
+  border-bottom-color: color-mix(in srgb, var(--ws-primary, #2563eb) 45%, var(--ws-border, #e4e4e7));
 }
 
 /* 选中态另走一个通道：右侧内色带 + 浅蓝底，左侧状态色条原样保留。
    （内色带不吃布局，也不会与 RUNNING 的蓝色左条混为一谈。） */
 .run-item.selected {
-  border-top-color: #2563eb;
-  border-right-color: #2563eb;
-  border-bottom-color: #2563eb;
-  background: #eff6ff;
-  box-shadow: inset -3px 0 0 #2563eb;
+  border-top-color: var(--ws-primary, #2563eb);
+  border-right-color: var(--ws-primary, #2563eb);
+  border-bottom-color: var(--ws-primary, #2563eb);
+  background: var(--ws-primary-soft, #eff6ff);
+  box-shadow: inset -3px 0 0 var(--ws-primary, #2563eb);
 }
 
 .run-main,
@@ -494,14 +498,14 @@ function relativeTime(value) {
 }
 
 .run-title {
-  color: var(--ydt-text);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 13px;
   font-weight: 600;
 }
 
 .run-summary,
 .run-meta time {
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   font-size: 12px;
 }
 
@@ -513,13 +517,13 @@ function relativeTime(value) {
   width: 30px;
   height: 30px;
   padding: 0;
-  color: #6b7280;
+  color: var(--ws-ink-muted, #71717a);
 }
 
 .run-delete:hover,
 .run-delete:focus-visible {
-  background: #fee2e2;
-  color: #dc2626;
+  background: color-mix(in srgb, var(--destructive, #dc2626) 14%, transparent);
+  color: var(--destructive, #dc2626);
   outline: none;
 }
 

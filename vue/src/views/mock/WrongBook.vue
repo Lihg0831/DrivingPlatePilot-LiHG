@@ -1,80 +1,473 @@
 <template>
-  <el-card>
-    <template #header>错题本</template>
-    <el-table :data="table.records" v-loading="loading" border>
-      <el-table-column prop="wrong.questionId" label="题目ID" width="90" />
-      <el-table-column prop="wrong.wrongTimes" label="错次" width="80" />
-      <el-table-column prop="wrong.lastWrongAt" label="最近错误" width="170" />
-      <el-table-column label="题干" min-width="240">
-        <template #default="{ row }">{{ row.question?.title }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="100">
-        <template #default="{ row }">
-          <el-button link type="danger" :disabled="removingIds.has(row.wrong.id)" @click="remove(row.wrong.id)">移除</el-button>
+  <div class="space-y-6">
+    <WsPageHeader
+      title="错题本"
+      description="集中复盘模拟考试中的错题，展开核对选项、正确答案与详细解析，熟练掌握后可移出错题本。"
+      badge="个人错题"
+    >
+      <template #actions>
+        <Button
+          type="button"
+          size="sm"
+          data-testid="wrong-book-go-exam"
+          @click="router.push('/app/mock-exam')"
+        >
+          <GraduationCap class="size-3.5" aria-hidden="true" />
+          <span>去模拟考试巩固</span>
+        </Button>
+      </template>
+    </WsPageHeader>
+
+    <section aria-label="错题统计概览" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <WsStatCard
+        label="错题总数"
+        :value="table.total"
+        hint="待巩固复习题目"
+        tone="danger"
+        :loading="loading && table.records.length === 0"
+      >
+        <template #icon>
+          <BookX class="size-4" aria-hidden="true" />
         </template>
-      </el-table-column>
-    </el-table>
-    <div v-if="error" class="local-error" data-testid="wrong-book-error">
-      <span>{{ error }}</span>
-      <el-button data-testid="wrong-book-retry" link type="primary" @click="load">重试</el-button>
-    </div>
-    <el-pagination
-      class="pager"
-      background
-      layout="prev, pager, next, total"
-      :total="table.total"
-      v-model:current-page="query.current"
-      :page-size="query.size"
-      @current-change="load"
+      </WsStatCard>
+
+      <WsStatCard
+        label="本页错题"
+        :value="table.records.length"
+        hint="点击行可展开选项与解析"
+        tone="primary"
+        :loading="loading && table.records.length === 0"
+      >
+        <template #icon>
+          <BookOpen class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+
+      <WsStatCard
+        label="高频错题"
+        :value="frequentWrongCount"
+        hint="本页错误 2 次及以上"
+        tone="warning"
+        :loading="loading && table.records.length === 0"
+      >
+        <template #icon>
+          <AlertTriangle class="size-4" aria-hidden="true" />
+        </template>
+      </WsStatCard>
+    </section>
+
+    <WsErrorBanner
+      v-if="error"
+      :message="error"
+      :loading="loading"
+      test-id="wrong-book-error"
+      retry-test-id="wrong-book-retry"
+      @retry="load()"
     />
-  </el-card>
+
+    <WsDataTable
+      data-testid="wrong-book-table"
+      aria-label="个人错题本列表"
+      min-width="820px"
+      :loading="loading && table.records.length === 0"
+      :empty="!loading && !error && table.records.length === 0"
+      empty-title="错题本为空"
+      empty-description="太棒了！当前暂无待巩固错题，可以前往模拟考试检验理论掌握情况。"
+    >
+      <template #empty>
+        <WsEmptyState
+          title="错题本为空"
+          description="太棒了！当前暂无待巩固错题，可以前往模拟考试检验理论掌握情况。"
+        >
+          <template #action>
+            <Button
+              type="button"
+              size="sm"
+              @click="router.push('/app/mock-exam')"
+            >
+              去模拟考试巩固
+            </Button>
+          </template>
+        </WsEmptyState>
+      </template>
+
+      <template #header>
+        <TableRow>
+          <TableHead class="w-10" aria-label="展开状态" />
+          <TableHead class="w-24">科目</TableHead>
+          <TableHead class="min-w-72">题干与章节</TableHead>
+          <TableHead class="w-24">错次</TableHead>
+          <TableHead class="w-40">最近错误</TableHead>
+          <TableHead class="w-44 text-right">操作</TableHead>
+        </TableRow>
+      </template>
+
+      <template v-for="(row, index) in table.records" :key="row.wrong?.id ?? index">
+        <TableRow
+          :data-testid="`wrong-book-row-${row.wrong?.id}`"
+          class="transition-colors"
+        >
+          <TableCell class="pr-0">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              :data-testid="`wrong-book-chevron-${row.wrong?.id}`"
+              :aria-expanded="isExpanded(row.wrong?.id)"
+              :aria-controls="`wrong-book-detail-${row.wrong?.id}`"
+              :aria-label="isExpanded(row.wrong?.id) ? '收起错题解析' : '展开错题解析'"
+              @click="toggleExpand(row.wrong?.id)"
+            >
+              <ChevronDown
+                v-if="isExpanded(row.wrong?.id)"
+                class="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <ChevronRight
+                v-else
+                class="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Button>
+          </TableCell>
+          <TableCell>
+            <WsStatusBadge :value="row.question?.subject" kind="subject" />
+          </TableCell>
+          <TableCell>
+            <div class="space-y-1">
+              <p class="font-medium text-foreground leading-snug">
+                {{ row.question?.title || '题目信息缺失' }}
+              </p>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span v-if="row.question?.chapter" class="rounded bg-muted px-1.5 py-0.5">
+                  {{ row.question.chapter }}
+                </span>
+                <span v-if="row.wrong?.questionId" class="font-mono tabular-nums">
+                  #{{ row.wrong.questionId }}
+                </span>
+              </div>
+            </div>
+          </TableCell>
+          <TableCell>
+            <WsStatusBadge
+              kind="custom"
+              :tone="Number(row.wrong?.wrongTimes) >= 3 ? 'danger' : 'warning'"
+              :label="`错 ${row.wrong?.wrongTimes ?? 1} 次`"
+            />
+          </TableCell>
+          <TableCell class="text-xs text-muted-foreground tabular-nums">
+            {{ row.wrong?.lastWrongAt || '—' }}
+          </TableCell>
+          <TableCell class="text-right">
+            <div class="inline-flex items-center justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                :data-testid="`wrong-book-toggle-${row.wrong?.id}`"
+                :aria-expanded="isExpanded(row.wrong?.id)"
+                :aria-controls="`wrong-book-detail-${row.wrong?.id}`"
+                @click="toggleExpand(row.wrong?.id)"
+              >
+                {{ isExpanded(row.wrong?.id) ? '收起解析' : '查看解析' }}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                :data-testid="`wrong-book-delete-btn-${row.wrong?.id}`"
+                :disabled="removingIds.has(row.wrong?.id)"
+                @click="requestRemove(row)"
+              >
+                <Trash2 class="size-3.5" aria-hidden="true" />
+                <span>移出错题本</span>
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>
+
+        <TableRow
+          v-if="isExpanded(row.wrong?.id)"
+          :id="`wrong-book-detail-${row.wrong?.id}`"
+          :data-testid="`wrong-book-detail-${row.wrong?.id}`"
+          class="bg-muted/25 hover:bg-muted/25"
+        >
+          <TableCell colspan="6" class="px-6 py-4">
+            <div class="space-y-4">
+              <div v-if="row.question?.imageUrl" class="flex justify-start">
+                <img
+                  :src="row.question.imageUrl"
+                  :alt="`${row.question?.title || '题目'}配图`"
+                  class="max-h-44 rounded-lg border border-border bg-card object-contain p-1"
+                />
+              </div>
+
+              <div v-if="questionOptions(row.question).length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div
+                  v-for="opt in questionOptions(row.question)"
+                  :key="opt.key"
+                  :data-option-key="opt.key"
+                  :data-correct-option="String(opt.isCorrect)"
+                  class="flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm leading-relaxed"
+                  :class="opt.isCorrect
+                    ? 'border-emerald-300 bg-emerald-50/90 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-100'
+                    : 'border-border bg-card text-foreground'"
+                >
+                  <div class="min-w-0">
+                    <span class="mr-1.5 font-semibold">{{ opt.key }}.</span>
+                    <span>{{ opt.text }}</span>
+                  </div>
+                  <span
+                    v-if="opt.isCorrect"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  >
+                    <Check class="size-3" aria-hidden="true" />
+                    <span>正确答案</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-border bg-card p-3.5 space-y-1.5 text-sm">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-medium text-muted-foreground">正确答案</span>
+                  <span class="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200">
+                    {{ row.question?.answer || '—' }}
+                  </span>
+                </div>
+                <p class="text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
+                  <span class="font-medium text-foreground">解析：</span>{{ row.question?.analysis || '暂无解析' }}
+                </p>
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      </template>
+
+      <template #footer>
+        <WsPagination
+          v-model:current="query.current"
+          :size="query.size"
+          :total="table.total"
+          :disabled="loading"
+          @change="load()"
+        />
+      </template>
+    </WsDataTable>
+
+    <WsConfirmDialog
+      :open="confirmOpen"
+      title="移出错题本"
+      :description="confirmDescription"
+      confirm-text="确认移出"
+      cancel-text="取消"
+      variant="destructive"
+      :loading="isConfirmDeleting"
+      @update:open="handleConfirmOpenChange"
+      @confirm="confirmRemove"
+    />
+  </div>
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  AlertTriangle,
+  BookOpen,
+  BookX,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  GraduationCap,
+  Trash2,
+} from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { wrongBookPage, wrongBookDelete } from '@/api/biz'
+import { wrongBookDelete, wrongBookPage } from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
+import { Button } from '@/components/ui/button'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import {
+  WsConfirmDialog,
+  WsDataTable,
+  WsEmptyState,
+  WsErrorBanner,
+  WsPageHeader,
+  WsPagination,
+  WsStatCard,
+  WsStatusBadge,
+} from '@/components/workspace'
+
+defineOptions({ name: 'WsWrongBook' })
+
+const router = useRouter()
 
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 const removingIds = reactive(new Set())
+const expandedIds = reactive(new Set())
 const query = reactive({ current: 1, size: 10 })
 const table = reactive({ records: [], total: 0 })
 
-async function load() {
-  loading.value = true
-  error.value = ''
+const confirmOpen = ref(false)
+const pendingDeleteRow = ref(null)
+
+let latestLoadId = 0
+let hasLoadedOnce = false
+let disposed = false
+
+const frequentWrongCount = computed(
+  () => table.records.filter((row) => Number(row?.wrong?.wrongTimes) >= 2).length,
+)
+
+const pendingDeleteId = computed(() => pendingDeleteRow.value?.wrong?.id ?? null)
+
+const isConfirmDeleting = computed(
+  () => pendingDeleteId.value != null && removingIds.has(pendingDeleteId.value),
+)
+
+const confirmDescription = computed(() => {
+  const title = pendingDeleteRow.value?.question?.title || '该道错题'
+  const snippet = title.length > 32 ? `${title.slice(0, 32)}…` : title
+  return `确定将「${snippet}」移出错题本吗？移出后若在模拟考试中再次答错仍会自动收录。`
+})
+
+function isExpanded(id) {
+  return expandedIds.has(id)
+}
+
+function toggleExpand(id) {
+  if (expandedIds.has(id)) expandedIds.delete(id)
+  else expandedIds.add(id)
+}
+
+function parseAnswerSet(answer) {
+  return new Set(
+    String(answer || '')
+      .toUpperCase()
+      .replace(/[^A-D]/g, '')
+      .split('')
+      .filter(Boolean),
+  )
+}
+
+function questionOptions(question) {
+  if (!question) return []
+  const answerSet = parseAnswerSet(question.answer)
+  const items = ['A', 'B', 'C', 'D']
+    .map((key) => ({ key, text: question[`option${key}`] }))
+    .filter((item) => item.text != null && String(item.text).trim() !== '')
+
+  if (items.length === 0 && Number(question.qType) === 2) {
+    return [
+      { key: 'A', text: '正确', isCorrect: answerSet.has('A') },
+      { key: 'B', text: '错误', isCorrect: answerSet.has('B') },
+    ]
+  }
+  return items.map((item) => ({
+    ...item,
+    isCorrect: answerSet.has(item.key),
+  }))
+}
+
+function handleConfirmOpenChange(nextOpen) {
+  confirmOpen.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    pendingDeleteRow.value = null
+  }
+}
+
+function requestRemove(row) {
+  if (!row?.wrong?.id || removingIds.has(row.wrong.id)) return
+  pendingDeleteRow.value = row
+  confirmOpen.value = true
+}
+
+async function confirmRemove() {
+  const id = pendingDeleteId.value
+  if (id == null) return
+  const ok = await executeRemove(id)
+  if (!disposed && ok) {
+    handleConfirmOpenChange(false)
+  }
+}
+
+async function load({ background = false } = {}) {
+  if (disposed) return
+  const loadId = ++latestLoadId
+  if (background) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+    error.value = ''
+  }
   try {
-    const res = await wrongBookPage(query)
-    table.records = res.records
-    table.total = res.total
+    const res = await wrongBookPage({ current: query.current, size: query.size })
+    if (!disposed && loadId === latestLoadId) {
+      table.records = Array.isArray(res?.records) ? res.records : []
+      table.total = Number(res?.total || 0)
+      hasLoadedOnce = true
+      error.value = ''
+    }
   } catch (e) {
-    error.value = e?.message || '错题本加载失败，请重试'
+    if (!disposed && loadId === latestLoadId && !background) {
+      error.value = e?.message || '错题本加载失败，请重试'
+    }
   } finally {
-    loading.value = false
+    if (!disposed && loadId === latestLoadId) {
+      loading.value = false
+      refreshing.value = false
+    }
+  }
+}
+
+async function executeRemove(id) {
+  if (disposed || removingIds.has(id)) return false
+  removingIds.add(id)
+  try {
+    await wrongBookDelete(id)
+    if (disposed) return false
+    ElMessage.success('已移除')
+    expandedIds.delete(id)
+    const remainingOnPage = table.records.filter((row) => row?.wrong?.id !== id).length
+    if (remainingOnPage === 0 && query.current > 1) {
+      query.current -= 1
+    }
+    await load()
+    return true
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '移除失败，请重试')
+    }
+    return false
+  } finally {
+    if (!disposed) {
+      removingIds.delete(id)
+    }
   }
 }
 
 async function remove(id) {
-  if (removingIds.has(id)) return
-  removingIds.add(id)
-  try {
-    await wrongBookDelete(id)
-    ElMessage.success('已移除')
-    await load()
-  } catch (e) {
-    ElMessage.error(e?.message || '移除失败，请重试')
-  } finally {
-    removingIds.delete(id)
+  await executeRemove(id)
+}
+
+onMounted(() => {
+  load()
+})
+
+onActivated(() => {
+  if (!disposed && hasLoadedOnce && !error.value) {
+    void load({ background: true })
   }
-}
+})
 
-onMounted(load)
+onDeactivated(() => {
+  handleConfirmOpenChange(false)
+})
+
+onUnmounted(() => {
+  disposed = true
+})
 </script>
-
-<style scoped>
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-</style>
