@@ -280,9 +280,9 @@ function formatDateTime(value) {
 
 .ai-streaming-card {
   padding: 16px 18px;
-  border: 1px dashed var(--el-color-primary-light-5, #a0cfff);
-  border-radius: 10px;
-  background: var(--el-color-primary-light-9, #ecf5ff);
+  border: 1px dashed color-mix(in srgb, var(--ws-primary, #2563eb) 42%, transparent);
+  border-radius: 12px;
+  background: var(--ws-primary-soft, #eff6ff);
   display: grid;
   gap: 10px;
 }
@@ -293,20 +293,20 @@ function formatDateTime(value) {
   align-items: center;
   gap: 8px;
   font-size: 14px;
-  color: var(--el-text-color-primary, #303133);
+  color: var(--ws-ink, #09090b);
 }
 
 .ai-streaming-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--el-color-primary, #409eff);
+  background: var(--ws-primary, #2563eb);
   animation: ydt-pulse 1.4s ease-in-out infinite;
 }
 
 .ai-streaming-status {
   font-size: 13px;
-  color: var(--el-color-primary, #409eff);
+  color: var(--ws-primary, #2563eb);
 }
 
 .ai-streaming-skeleton {
@@ -318,7 +318,12 @@ function formatDateTime(value) {
   display: block;
   height: 11px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #dbeafe 25%, #eff6ff 50%, #dbeafe 75%);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ws-primary, #2563eb) 18%, transparent) 25%,
+    color-mix(in srgb, var(--ws-primary, #2563eb) 8%, transparent) 50%,
+    color-mix(in srgb, var(--ws-primary, #2563eb) 18%, transparent) 75%
+  );
   background-size: 200% 100%;
   animation: ydt-shimmer 1.6s linear infinite;
 }

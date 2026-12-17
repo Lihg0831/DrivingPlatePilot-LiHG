@@ -85,34 +85,39 @@ const trajectory = computed(() => (Array.isArray(result.value.trajectory) ? resu
 
 .admin-result-tabs {
   display: inline-flex;
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
   margin-bottom: 14px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 10px;
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .admin-tab-btn {
   padding: 6px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--ydt-text-secondary, #526071);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   cursor: pointer;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-tab-btn:hover {
+  color: var(--ws-ink, #09090b);
 }
 
 .admin-tab-btn.is-active {
-  background: #fff;
-  color: var(--ydt-primary, #2563eb);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: var(--ws-surface, #ffffff);
+  color: var(--ws-primary, #2563eb);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.08);
 }
 
 .admin-tab-btn:focus-visible {
-  outline: 2px solid var(--ydt-primary, #2563eb);
+  outline: 2px solid var(--ws-primary, #2563eb);
   outline-offset: 2px;
 }
 

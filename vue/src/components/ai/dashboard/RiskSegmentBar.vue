@@ -159,9 +159,10 @@ const chartAriaLabel = computed(() => {
 <style scoped>
 .risk-bar-card {
   padding: 14px 16px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 10px;
-  background: var(--el-bg-color, #ffffff);
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .risk-head {
@@ -170,7 +171,7 @@ const chartAriaLabel = computed(() => {
 
 .risk-title {
   margin: 0;
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-size: 14px;
   font-weight: 600;
 }
@@ -181,7 +182,7 @@ const chartAriaLabel = computed(() => {
   height: 16px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--el-fill-color-light, #eef2f6);
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .risk-segment {
@@ -191,27 +192,27 @@ const chartAriaLabel = computed(() => {
 }
 
 .risk-segment + .risk-segment {
-  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.85);
+  box-shadow: inset 2px 0 0 var(--ws-surface, #ffffff);
 }
 
 .risk-segment--danger {
-  background: var(--el-color-danger, #dc2626);
+  background: #dc2626;
 }
 
 .risk-segment--warning {
-  background: var(--el-color-warning, #e6a23c);
+  background: #d97706;
 }
 
 .risk-segment--good {
-  background: var(--el-color-success, #16a34a);
+  background: #059669;
 }
 
 .risk-segment--info {
-  background: var(--el-color-primary, #2563eb);
+  background: var(--ws-primary, #2563eb);
 }
 
 .risk-segment--neutral {
-  background: var(--el-color-info, #94a3b8);
+  background: var(--ws-ink-muted, #71717a);
 }
 
 .risk-legend {
@@ -238,43 +239,60 @@ const chartAriaLabel = computed(() => {
 }
 
 .risk-dot--danger {
-  background: var(--el-color-danger, #dc2626);
+  background: #dc2626;
 }
 
 .risk-dot--warning {
-  background: var(--el-color-warning, #e6a23c);
+  background: #d97706;
 }
 
 .risk-dot--good {
-  background: var(--el-color-success, #16a34a);
+  background: #059669;
 }
 
 .risk-dot--info {
-  background: var(--el-color-primary, #2563eb);
+  background: var(--ws-primary, #2563eb);
 }
 
 .risk-dot--neutral {
-  background: var(--el-color-info, #94a3b8);
+  background: var(--ws-ink-muted, #71717a);
 }
 
 .risk-legend-label {
-  color: var(--el-text-color-regular, #475569);
+  color: var(--ws-ink-secondary, #52525b);
 }
 
 .risk-legend-count {
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .risk-legend-pct {
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-muted, #71717a);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .risk-empty {
   margin: 0;
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-muted, #71717a);
   font-size: 13px;
+}
+
+:global([data-ws-theme="dark"]) .risk-segment--danger,
+:global([data-ws-theme="dark"]) .risk-dot--danger {
+  background: #ef4444;
+}
+
+:global([data-ws-theme="dark"]) .risk-segment--warning,
+:global([data-ws-theme="dark"]) .risk-dot--warning {
+  background: #f59e0b;
+}
+
+:global([data-ws-theme="dark"]) .risk-segment--good,
+:global([data-ws-theme="dark"]) .risk-dot--good {
+  background: #10b981;
 }
 
 @media (max-width: 768px) {

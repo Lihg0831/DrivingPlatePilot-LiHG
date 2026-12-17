@@ -1,5 +1,5 @@
 <template>
-  <el-card class="scope-card ydt-card" :data-testid="`scope-card-${scope}`">
+  <el-card class="scope-card" :data-testid="`scope-card-${scope}`">
     <template #header>
       <div class="card-head">
         <div class="card-title-group">
@@ -21,6 +21,7 @@
           size="small"
           text
           type="primary"
+          class="history-trigger"
           :data-testid="`history-btn-${scope}`"
           @click="$emit('history')"
         >
@@ -40,9 +41,9 @@
     />
 
     <div v-if="scope !== 'GLOBAL'" class="effective-strip">
-      <span>当前生效：</span>
+      <span class="effective-label">当前生效：</span>
       <span class="effective-chip">{{ scopeView?.effectiveProviderType || '—' }}</span>
-      <span class="effective-chip">{{ scopeView?.effectiveBaseUrl || '—' }}</span>
+      <span class="effective-chip effective-chip--url">{{ scopeView?.effectiveBaseUrl || '—' }}</span>
       <span class="effective-chip">{{ scopeView?.effectiveModelName || '—' }}</span>
       <span v-if="scopeView?.overrides?.length" class="override-note">
         已覆盖字段：{{ scopeView.overrides.join('、') }}
@@ -50,35 +51,48 @@
       <span v-else class="override-note">全部继承上级配置</span>
     </div>
 
-    <el-form label-width="110px" class="scope-form" @submit.prevent>
+    <el-form label-position="top" class="scope-form" @submit.prevent>
       <el-form-item label="启用数据库配置">
-        <el-switch
-          v-model="form.useConfig"
-          :disabled="!masterKeyConfigured || saving"
-          :data-testid="`use-config-switch-${scope}`"
-        />
-        <span class="field-hint">
-          {{ scope === 'GLOBAL' ? '关闭后回退环境变量' : '关闭后回退全局或环境变量' }}
-        </span>
+        <div class="switch-row">
+          <el-switch
+            v-model="form.useConfig"
+            :disabled="!masterKeyConfigured || saving"
+            :data-testid="`use-config-switch-${scope}`"
+          />
+          <span class="field-hint">
+            {{ scope === 'GLOBAL' ? '关闭后回退环境变量' : '关闭后回退全局或环境变量' }}
+          </span>
+        </div>
       </el-form-item>
 
-      <el-form-item label="协议类型">
-        <el-select
-          v-model="form.providerType"
-          :clearable="scope !== 'GLOBAL'"
-          :placeholder="scope === 'GLOBAL' ? '请选择协议' : `继承（${inheritedView?.providerType || 'ENV'}）`"
-          :disabled="!masterKeyConfigured || saving"
-          :data-testid="`provider-select-${scope}`"
-          class="full-width"
-        >
-          <el-option
-            v-for="opt in PROVIDER_OPTIONS"
-            :key="opt.value"
-            :value="opt.value"
-            :label="opt.label"
+      <div class="scope-fields-grid">
+        <el-form-item label="协议类型">
+          <el-select
+            v-model="form.providerType"
+            :clearable="scope !== 'GLOBAL'"
+            :placeholder="scope === 'GLOBAL' ? '请选择协议' : `继承（${inheritedView?.providerType || 'ENV'}）`"
+            :disabled="!masterKeyConfigured || saving"
+            :data-testid="`provider-select-${scope}`"
+            class="full-width"
+          >
+            <el-option
+              v-for="opt in PROVIDER_OPTIONS"
+              :key="opt.value"
+              :value="opt.value"
+              :label="opt.label"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item label="模型名称">
+          <el-input
+            v-model="form.modelName"
+            :placeholder="scope === 'GLOBAL' ? '例如 qwen-plus' : `留空继承（${inheritedView?.modelName || '未配置'}）`"
+            :disabled="!masterKeyConfigured || saving"
+            :data-testid="`model-name-input-${scope}`"
           />
-        </el-select>
-      </el-form-item>
+        </el-form-item>
+      </div>
 
       <el-form-item label="模型服务地址">
         <el-input
@@ -96,18 +110,10 @@
         </div>
       </el-form-item>
 
-      <el-form-item label="模型名称">
-        <el-input
-          v-model="form.modelName"
-          :placeholder="scope === 'GLOBAL' ? '例如 qwen-plus' : `留空继承（${inheritedView?.modelName || '未配置'}）`"
-          :disabled="!masterKeyConfigured || saving"
-          :data-testid="`model-name-input-${scope}`"
-        />
-      </el-form-item>
-
       <el-form-item label="密钥策略">
         <el-radio-group
           v-model="form.apiKeyAction"
+          class="key-action-group"
           :disabled="!masterKeyConfigured || saving"
         >
           <el-radio
@@ -145,7 +151,7 @@
           :placeholder="keyInputPlaceholder"
           :data-testid="`api-key-input-${scope}`"
         />
-        <span class="field-hint">只写不读，页面永不回显；保存成功后立即从内存清空。</span>
+        <span class="field-hint field-hint--block">只写不读，页面永不回显；保存成功后立即从内存清空。</span>
       </el-form-item>
 
       <el-form-item label="变更说明">
@@ -308,32 +314,58 @@ function formatTime(value) {
   height: 100%;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+}
+
+.scope-card :deep(.el-card__header) {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+}
+
+.scope-card :deep(.el-card__body) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
 }
 
 .card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
+}
+
+.card-title-group {
+  min-width: 0;
+  flex: 1;
 }
 
 .card-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .card-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--ydt-text);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
 }
 
 .card-subtitle {
   margin-top: 4px;
   font-size: 12px;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+}
+
+.history-trigger {
+  flex-shrink: 0;
 }
 
 .scope-alert {
@@ -346,24 +378,70 @@ function formatTime(value) {
   align-items: center;
   gap: 6px;
   margin-bottom: 14px;
-  padding: 8px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 8px;
-  background: var(--ydt-surface-muted);
+  background: var(--ws-surface-muted, #f4f4f5);
   font-size: 12px;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+}
+
+.effective-label {
+  font-weight: 500;
 }
 
 .effective-chip {
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--ydt-surface);
-  border: 1px solid var(--ydt-border);
-  color: var(--ydt-text);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ws-surface, #ffffff);
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  color: var(--ws-ink, var(--ydt-text, #09090b));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.effective-chip--url {
+  word-break: break-all;
 }
 
 .override-note {
   margin-left: auto;
-  color: var(--ydt-muted);
+  color: var(--ws-ink-muted, #71717a);
+}
+
+.scope-form {
+  flex: 1;
+}
+
+.scope-form :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
+
+.scope-form :deep(.el-form-item__label) {
+  padding-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  line-height: 1.4;
+}
+
+.scope-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.key-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
 }
 
 .full-width {
@@ -371,33 +449,52 @@ function formatTime(value) {
 }
 
 .field-hint {
-  margin-left: 10px;
   font-size: 12px;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-muted, var(--ydt-text-secondary, #71717a));
+  line-height: 1.45;
+}
+
+.field-hint--block {
+  display: block;
+  margin-top: 4px;
 }
 
 .origin-warning {
   margin-top: 6px;
   font-size: 12px;
-  color: #d97706;
+  line-height: 1.45;
+  color: #b45309;
+}
+
+:global([data-ws-theme="dark"]) .origin-warning {
+  color: #fbbf24;
 }
 
 .card-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
+  margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid var(--ydt-border);
+  border-top: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
 }
 
 .audit-meta {
   font-size: 12px;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-muted, var(--ydt-text-secondary, #71717a));
 }
 
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .scope-fields-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

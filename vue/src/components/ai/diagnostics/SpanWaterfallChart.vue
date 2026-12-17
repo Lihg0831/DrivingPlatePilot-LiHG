@@ -133,9 +133,10 @@ const rows = computed(() => {
 <style scoped>
 .diag-card {
   padding: 14px 16px;
-  border: 1px solid var(--ydt-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .diag-card-head {
@@ -148,20 +149,22 @@ const rows = computed(() => {
 
 .diag-card-head h4 {
   margin: 0;
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 14px;
+  font-weight: 600;
 }
 
 .diag-card-head p {
   margin: 3px 0 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
 }
 
 .diag-card-meta {
-  color: var(--ydt-text-secondary, #526071);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -175,13 +178,14 @@ const rows = computed(() => {
   grid-template-columns: minmax(130px, 180px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: #f8fafc;
+  padding: 7px 10px;
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 8px;
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .waterfall-row:focus-visible {
-  outline: 2px solid var(--ydt-primary, #2563eb);
+  outline: 2px solid var(--ws-primary, #2563eb);
   outline-offset: 1px;
 }
 
@@ -192,7 +196,7 @@ const rows = computed(() => {
 }
 
 .waterfall-stage {
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 13px;
   font-weight: 600;
 }
@@ -201,7 +205,7 @@ const rows = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ydt-text-secondary, #526071);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
   font-size: 11px;
 }
 
@@ -216,13 +220,13 @@ const rows = computed(() => {
 }
 
 .track-bg {
-  fill: #e5e7eb;
+  fill: var(--ws-border, #e4e4e7);
 }
 
-.track-bar--success { fill: #22a06b; }
-.track-bar--warning { fill: #e8a33d; }
-.track-bar--danger { fill: #d9534f; }
-.track-bar--neutral { fill: #64748b; }
+.track-bar--success { fill: #059669; }
+.track-bar--warning { fill: #d97706; }
+.track-bar--danger { fill: #dc2626; }
+.track-bar--neutral { fill: #71717a; }
 
 .waterfall-metrics {
   display: flex;
@@ -232,14 +236,16 @@ const rows = computed(() => {
 }
 
 .waterfall-ms {
-  color: var(--ydt-text, #172033);
+  color: var(--ws-ink, var(--ydt-text, #09090b));
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .waterfall-pct {
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .status-pill {
@@ -249,14 +255,22 @@ const rows = computed(() => {
   font-weight: 600;
 }
 
-.status-pill--success { background: #ecf8f1; color: #176b43; }
-.status-pill--warning { background: #fff8e6; color: #8a5a00; }
-.status-pill--danger { background: #fff0f0; color: #a43737; }
-.status-pill--neutral { background: #f3f5f7; color: #526071; }
+.status-pill--success { background: #ecfdf5; color: #065f46; }
+.status-pill--warning { background: #fffbeb; color: #92400e; }
+.status-pill--danger { background: #fef2f2; color: #991b1b; }
+.status-pill--neutral { background: #e4e4e7; color: #3f3f46; }
+
+:global([data-ws-theme="dark"]) .track-bar--success { fill: #10b981; }
+:global([data-ws-theme="dark"]) .track-bar--warning { fill: #f59e0b; }
+:global([data-ws-theme="dark"]) .track-bar--danger { fill: #ef4444; }
+:global([data-ws-theme="dark"]) .status-pill--success { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+:global([data-ws-theme="dark"]) .status-pill--warning { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+:global([data-ws-theme="dark"]) .status-pill--danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+:global([data-ws-theme="dark"]) .status-pill--neutral { background: rgba(161, 161, 170, 0.18); color: #d4d4d8; }
 
 .diag-empty {
   margin: 0;
-  color: var(--ydt-text-muted, #7a8796);
+  color: var(--ws-ink-muted, var(--ydt-text-muted, #71717a));
   font-size: 13px;
 }
 

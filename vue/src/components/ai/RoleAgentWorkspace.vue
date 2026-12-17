@@ -11,10 +11,10 @@
     <section class="analysis-controls" aria-labelledby="analysis-controls-title">
       <div class="section-heading">
         <h2 id="analysis-controls-title">分析任务</h2>
-        <span>{{ selectedAnalysis?.title }}</span>
+        <span class="selected-analysis-pill">{{ selectedAnalysis?.title }}</span>
       </div>
       <div class="form-grid">
-        <label>
+        <label class="field-item field-item--type">
           <span>任务类型</span>
           <el-select v-model="analysisType" @change="resetPeriodForAnalysis">
             <el-option
@@ -25,33 +25,34 @@
             />
           </el-select>
         </label>
-        <label>
+        <label class="field-item field-item--period">
           <span>分析周期</span>
           <el-select v-model="periodDays">
             <el-option v-for="days in ALLOWED_PERIOD_DAYS" :key="days" :label="`${days} 天`" :value="days" />
           </el-select>
         </label>
-        <label class="focus-field">
+        <label class="field-item focus-field">
           <span>关注点</span>
           <el-input
             :model-value="focus"
             type="textarea"
-            :rows="3"
+            :rows="1"
+            resize="none"
             @update:model-value="updateFocus"
             placeholder="可选，补充本次需要优先关注的业务问题"
           />
         </label>
-      </div>
-      <div class="actions">
-        <el-button
-          data-testid="run-role-analysis-async"
-          type="primary"
-          :loading="isActive"
-          :disabled="entrancesLocked"
-          @click="submitAsync"
-        >
-          开始分析
-        </el-button>
+        <div class="actions">
+          <el-button
+            data-testid="run-role-analysis-async"
+            type="primary"
+            :loading="isActive"
+            :disabled="entrancesLocked"
+            @click="submitAsync"
+          >
+            开始分析
+          </el-button>
+        </div>
       </div>
     </section>
 
@@ -438,12 +439,21 @@ function showHistoryFailure(detail) {
 <style scoped>
 .role-agent-workspace,
 .role-agent-workspace-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
 }
 
+.role-agent-workspace-empty {
+  padding: 24px;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+}
+
 .workspace-header,
-.section-heading,
-.actions {
+.section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -451,73 +461,102 @@ function showHistoryFailure(detail) {
 }
 
 .workspace-header {
-  padding: 4px 0 18px;
-  border-bottom: 1px solid var(--ydt-border);
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
 }
 
 .workspace-header h1,
 .section-heading h2 {
   margin: 0;
-  color: var(--ydt-text);
-  letter-spacing: 0;
+  color: var(--ws-ink, var(--ydt-text, #09090b));
+  letter-spacing: -0.01em;
 }
 
 .workspace-header h1 {
   font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
-.workspace-header p,
-.section-heading span {
-  margin: 6px 0 0;
-  color: var(--ydt-text-secondary);
-  font-size: 14px;
+.workspace-header p {
+  margin: 4px 0 0;
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-size: 13.5px;
 }
 
 .analysis-controls {
-  padding: 18px 0;
-  border-bottom: 1px solid var(--ydt-border);
+  padding: 14px 18px;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .section-heading h2 {
-  font-size: 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.selected-analysis-pill {
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 999px;
+  background: var(--ws-surface-muted, #f4f4f5);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .form-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 16px;
+  grid-template-columns: minmax(176px, 216px) minmax(112px, 136px) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .form-grid label {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  color: var(--ydt-text-secondary);
-  font-size: 13px;
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .focus-field {
-  grid-column: 1 / -1;
+  grid-column: auto;
 }
 
-/* 后声明的这条与上面 :287 的 .actions 同特异性，级联上这条胜出：按钮一直是右对齐的
-   （上面那条 space-between 并不生效，唯一按钮也没因此挪位）。别只看 :287 就以为布局变了。 */
+.focus-field :deep(.el-textarea__inner) {
+  min-height: 32px !important;
+  height: 32px;
+  padding: 5px 11px;
+  line-height: 1.4;
+}
+
 .actions {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  margin-top: 16px;
+  margin-top: 0;
 }
 
 .workspace-alert {
-  margin-top: 16px;
+  margin-top: 0;
 }
 
 /* 两栏版式：默认单栏；只有 ≥1200px 才让历史进侧栏，窄屏上它仍然只是主列下方的一段。 */
 .workspace-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  margin-top: 16px;
+  gap: 18px;
+  margin-top: 0;
+}
+
+.workspace-layout-side :deep(.run-history) {
+  margin-top: 0;
 }
 
 @media (min-width: 1200px) {
@@ -529,7 +568,7 @@ function showHistoryFailure(detail) {
   /* 侧栏吸附：长报告滚动时历史仍在视野内。 */
   .workspace-layout-side {
     position: sticky;
-    top: 16px;
+    top: 72px;
   }
 
   /*
@@ -549,26 +588,38 @@ function showHistoryFailure(detail) {
 
 .workspace-state-card {
   padding: 20px;
-  border: 1px solid var(--ydt-border);
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+}
+
+.workspace-state-card--idle {
+  border-style: dashed;
+  background: var(--ws-surface-muted, #f4f4f5);
+  text-align: center;
+  padding: 28px 20px;
 }
 
 .workspace-state-card h3 {
   margin: 0;
-  color: var(--ydt-text);
-  font-size: 16px;
+  color: var(--ws-ink, var(--ydt-text, #09090b));
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .workspace-state-card p {
   margin: 8px 0 0;
-  color: var(--ydt-text-secondary);
-  font-size: 14px;
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-size: 13.5px;
   line-height: 1.7;
 }
 
+.workspace-state-card--idle p {
+  margin-top: 0;
+}
+
 .progress-label {
-  color: var(--el-color-primary, #2563eb) !important;
+  color: var(--ws-primary, #2563eb) !important;
   font-weight: 500;
 }
 
@@ -583,10 +634,10 @@ function showHistoryFailure(detail) {
 
 .progress-step-pill {
   padding: 3px 10px;
-  border: 1px solid #dbeafe;
+  border: 1px solid color-mix(in srgb, var(--ws-primary, #2563eb) 28%, transparent);
   border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--ws-primary-soft, #eff6ff);
+  color: var(--ws-primary, #2563eb);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -601,17 +652,32 @@ function showHistoryFailure(detail) {
 }
 
 .workspace-state-card--failed {
-  border-color: #f3c6c6;
-  background: #fff7f7;
+  border-color: color-mix(in srgb, var(--destructive, #dc2626) 36%, transparent);
+  background: color-mix(in srgb, var(--destructive, #dc2626) 7%, var(--ws-surface, #ffffff));
 }
 
 .failed-reason {
-  color: #a43737 !important;
+  color: var(--destructive, #dc2626) !important;
   font-weight: 500;
 }
 
 .failed-actions {
   margin-top: 14px;
+}
+
+@media (max-width: 960px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .focus-field {
+    grid-column: 1 / -1;
+  }
+
+  .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
 }
 
 @media (max-width: 640px) {
@@ -622,11 +688,16 @@ function showHistoryFailure(detail) {
     gap: 8px;
   }
 
+  .analysis-controls {
+    padding: 14px;
+  }
+
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .focus-field {
+  .focus-field,
+  .actions {
     grid-column: auto;
   }
 

@@ -112,30 +112,31 @@ const bannerAriaLabel = computed(() => (
 <style scoped>
 .status-banner {
   padding: 16px 18px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
+  border: 1px solid var(--ws-border, #e4e4e7);
   border-left-width: 4px;
-  border-radius: 10px;
-  background: var(--el-bg-color, #ffffff);
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .status-banner--good {
-  border-left-color: var(--el-color-success, #16a34a);
-  background: linear-gradient(90deg, rgba(22, 163, 74, 0.06) 0%, var(--el-bg-color, #ffffff) 48%);
+  border-left-color: #059669;
+  background: linear-gradient(90deg, rgba(5, 150, 105, 0.08) 0%, var(--ws-surface, #ffffff) 48%);
 }
 
 .status-banner--attention {
-  border-left-color: var(--el-color-warning, #d97706);
-  background: linear-gradient(90deg, rgba(217, 119, 6, 0.07) 0%, var(--el-bg-color, #ffffff) 48%);
+  border-left-color: #d97706;
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.09) 0%, var(--ws-surface, #ffffff) 48%);
 }
 
 .status-banner--warning {
-  border-left-color: var(--el-color-danger, #dc2626);
-  background: linear-gradient(90deg, rgba(220, 38, 38, 0.06) 0%, var(--el-bg-color, #ffffff) 48%);
+  border-left-color: #dc2626;
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.08) 0%, var(--ws-surface, #ffffff) 48%);
 }
 
 .status-banner--no-data {
-  border-left-color: var(--el-color-info, #64748b);
-  background: var(--el-fill-color-light, #f8fafc);
+  border-left-color: var(--ws-ink-muted, #71717a);
+  background: var(--ws-surface-muted, #f4f4f5);
 }
 
 .status-banner-main {
@@ -154,23 +155,23 @@ const bannerAriaLabel = computed(() => (
 }
 
 .status-banner--good .status-banner-indicator {
-  background: rgba(22, 163, 74, 0.12);
-  color: var(--el-color-success, #15803d);
+  background: rgba(5, 150, 105, 0.14);
+  color: #059669;
 }
 
 .status-banner--attention .status-banner-indicator {
-  background: rgba(217, 119, 6, 0.14);
-  color: var(--el-color-warning, #b45309);
+  background: rgba(217, 119, 6, 0.15);
+  color: #b45309;
 }
 
 .status-banner--warning .status-banner-indicator {
-  background: rgba(220, 38, 38, 0.12);
-  color: var(--el-color-danger, #b91c1c);
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
 }
 
 .status-banner--no-data .status-banner-indicator {
-  background: rgba(100, 116, 139, 0.12);
-  color: var(--el-color-info, #475569);
+  background: rgba(113, 113, 122, 0.14);
+  color: var(--ws-ink-secondary, #52525b);
 }
 
 .status-icon {
@@ -207,34 +208,34 @@ const bannerAriaLabel = computed(() => (
 }
 
 .status-badge-pill--good {
-  background: #dcfce7;
-  color: #166534;
+  background: #ecfdf5;
+  color: #065f46;
 }
 
 .status-badge-pill--attention {
-  background: #fef3c7;
+  background: #fffbeb;
   color: #92400e;
 }
 
 .status-badge-pill--warning {
-  background: #fee2e2;
+  background: #fef2f2;
   color: #991b1b;
 }
 
 .status-badge-pill--no-data {
-  background: #e2e8f0;
-  color: #334155;
+  background: #f4f4f5;
+  color: #3f3f46;
 }
 
 .status-banner-subtitle {
   margin: 0;
-  color: var(--el-text-color-secondary, #64748b);
+  color: var(--ws-ink-secondary, #52525b);
   font-size: 12px;
 }
 
 .status-banner-headline {
   margin: 0;
-  color: var(--el-text-color-primary, #172033);
+  color: var(--ws-ink, #09090b);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.5;
@@ -244,11 +245,50 @@ const bannerAriaLabel = computed(() => (
 .status-banner-degraded {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  border-radius: 8px;
   background: rgba(217, 119, 6, 0.1);
   color: #92400e;
   font-size: 12px;
   line-height: 1.5;
+}
+
+:global([data-ws-theme="dark"]) .status-banner--good .status-banner-indicator {
+  color: #34d399;
+}
+
+:global([data-ws-theme="dark"]) .status-banner--attention .status-banner-indicator {
+  color: #fbbf24;
+}
+
+:global([data-ws-theme="dark"]) .status-banner--warning .status-banner-indicator {
+  color: #f87171;
+}
+
+:global([data-ws-theme="dark"]) .status-badge-pill--good {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+:global([data-ws-theme="dark"]) .status-badge-pill--attention {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+:global([data-ws-theme="dark"]) .status-badge-pill--warning {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+:global([data-ws-theme="dark"]) .status-badge-pill--no-data {
+  background: rgba(161, 161, 170, 0.16);
+  color: #d4d4d8;
+}
+
+:global([data-ws-theme="dark"]) .status-banner-degraded {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
 }
 
 @media (max-width: 768px) {

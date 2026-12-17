@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="`连接测试结果 — ${scopeTitle}`"
-    width="520px"
+    width="min(520px, 94vw)"
     data-testid="agent-model-test-dialog"
     @update:model-value="$emit('update:modelValue', $event)"
   >
@@ -24,29 +24,38 @@
         <span class="meta-item">耗时：{{ result.latencyMs ?? 0 }} ms</span>
       </div>
 
-      <el-descriptions :column="1" border class="result-descriptions">
-        <el-descriptions-item label="对话测试">
-          <el-tag :type="stepTagType(result.chat)" size="small">{{ result.chat || '—' }}</el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="工具调用">
-          <el-tag :type="stepTagType(result.toolCall)" size="small">{{ result.toolCall || '—' }}</el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="诊断说明">
-          <span>{{ result.message || '—' }}</span>
-        </el-descriptions-item>
-      </el-descriptions>
+      <dl class="result-grid">
+        <div class="result-row">
+          <dt>对话测试</dt>
+          <dd>
+            <el-tag :type="stepTagType(result.chat)" size="small">{{ result.chat || '—' }}</el-tag>
+          </dd>
+        </div>
+        <div class="result-row">
+          <dt>工具调用</dt>
+          <dd>
+            <el-tag :type="stepTagType(result.toolCall)" size="small">{{ result.toolCall || '—' }}</el-tag>
+          </dd>
+        </div>
+        <div class="result-row">
+          <dt>诊断说明</dt>
+          <dd class="result-message">{{ result.message || '—' }}</dd>
+        </div>
+      </dl>
     </div>
 
     <template #footer>
-      <el-button
-        :loading="loading"
-        :disabled="loading"
-        data-testid="test-dialog-retry"
-        @click="$emit('retest')"
-      >
-        再次测试
-      </el-button>
-      <el-button type="primary" @click="$emit('update:modelValue', false)">关闭</el-button>
+      <div class="dialog-footer-actions">
+        <el-button
+          :loading="loading"
+          :disabled="loading"
+          data-testid="test-dialog-retry"
+          @click="$emit('retest')"
+        >
+          再次测试
+        </el-button>
+        <el-button type="primary" @click="$emit('update:modelValue', false)">关闭</el-button>
+      </div>
     </template>
   </el-dialog>
 </template>
@@ -77,7 +86,8 @@ function stepTagType(value) {
 <style scoped>
 .test-loading {
   padding: 20px 0;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-size: 13.5px;
 }
 
 .result-summary {
@@ -90,10 +100,48 @@ function stepTagType(value) {
 
 .meta-item {
   font-size: 13px;
-  color: var(--ydt-text-secondary);
+  color: var(--ws-ink-secondary, var(--ydt-text-secondary, #52525b));
+  font-variant-numeric: tabular-nums;
 }
 
-.result-descriptions {
-  margin-top: 8px;
+.result-grid {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.result-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
+  border-radius: 8px;
+  background: var(--ws-surface-muted, #f4f4f5);
+}
+
+.result-row dt {
+  color: var(--ws-ink-muted, var(--ydt-text-secondary, #71717a));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.result-row dd {
+  margin: 0;
+  color: var(--ws-ink, var(--ydt-text, #09090b));
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.result-message {
+  line-height: 1.5;
+}
+
+.dialog-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>
