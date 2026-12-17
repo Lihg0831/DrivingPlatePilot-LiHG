@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import BrandMark from '@/components/BrandMark.vue'
 import WorkspacePortalOverlay from './WorkspacePortalOverlay.vue'
+import portalOverlaySource from './WorkspacePortalOverlay.vue?raw'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 
 describe('WorkspacePortalOverlay', () => {
@@ -69,5 +70,12 @@ describe('WorkspacePortalOverlay', () => {
     state.phase = 'reveal'
     await wrapper.vm.$nextTick()
     expect(overlay.classes()).toContain('is-phase-reveal')
+  })
+
+  it('overrides .is-phase-reveal .portal-hud specificity inside prefers-reduced-motion: reduce', () => {
+    const reducedBlockMatch = portalOverlaySource.match(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{([\s\S]*)\}\s*<\/style>/)
+    expect(reducedBlockMatch).not.toBeNull()
+    const reducedBlock = reducedBlockMatch[1]
+    expect(reducedBlock).toMatch(/\.is-phase-reveal\s+\.portal-hud\s*\{[^}]*transition:\s*none;[^}]*transform:\s*none;[^}]*opacity:\s*1;[^}]*\}/)
   })
 })

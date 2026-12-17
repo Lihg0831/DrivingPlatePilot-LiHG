@@ -285,4 +285,50 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
     await flushPromises()
     expect(hostWrapper.text()).toContain('后台刷新学员')
   })
+
+  it('closes open detail Sheet and releases body scroll lock when deactivated inside KeepAlive', async () => {
+    const activeView = ref('students')
+    const studentsRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'students'
+                ? h(CoachStudents, { key: 'students', ref: studentsRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body, global: { stubs: wsStubs } })
+    try {
+      await flushPromises()
+      await hostWrapper.get('[data-testid="student-detail-101"]').trigger('click')
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      const studentsVm = studentsRef.value
+      expect(studentsVm.detailDlg).toBe(true)
+      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeTruthy()
+      expect(document.body.style.overflow).toBe('hidden')
+
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(studentsVm.detailDlg).toBe(false)
+      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+    } finally {
+      hostWrapper.unmount()
+      document.body.removeAttribute('style')
+    }
+  })
 })

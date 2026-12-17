@@ -284,7 +284,7 @@
                       <component
                         :is="Component"
                         v-if="Component && user"
-                        :key="viewRoute?.fullPath || route.fullPath"
+                        :key="viewRoute?.path || route.path"
                       />
                     </KeepAlive>
                   </Transition>

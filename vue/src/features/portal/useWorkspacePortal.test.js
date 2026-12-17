@@ -321,4 +321,79 @@ describe('useWorkspacePortal', () => {
     expect(state.phase).toBe('idle')
     expect(consumeRevealFlag()).toBe(false)
   })
+
+  it('aborts reveal and resets portal cleanly when router.push redirects to /login outside /app', async () => {
+    const currentRoute = { value: { path: '/' } }
+    const router = {
+      currentRoute,
+      push: vi.fn().mockImplementation(async () => {
+        currentRoute.value = { path: '/login' }
+        return {
+          type: 8,
+          from: { path: '/' },
+          to: { path: '/login' },
+        }
+      }),
+    }
+    const { useWorkspacePortal } = await import('./useWorkspacePortal')
+    const { state, launchWorkspace, consumeRevealFlag } = useWorkspacePortal()
+
+    const observedPhases = []
+    const launchPromise = launchWorkspace({
+      event: { clientX: 120, clientY: 48 },
+      roleCode: 'ADMIN',
+      targetPath: '/app/dashboard',
+      router,
+      authenticated: true,
+      forceMotion: true,
+    })
+
+    observedPhases.push(state.phase)
+    await vi.advanceTimersByTimeAsync(260)
+    observedPhases.push(state.phase)
+    await vi.advanceTimersByTimeAsync(60)
+    observedPhases.push(state.phase)
+    await launchPromise
+
+    expect(observedPhases).toEqual(['expand', 'ready', 'idle'])
+    expect(state.active).toBe(false)
+    expect(state.phase).toBe('idle')
+    expect(state.revealReady).toBe(false)
+    expect(consumeRevealFlag()).toBe(false)
+  })
+
+  it('still plays reveal when router redirects inside /app workspace (e.g. role fallback)', async () => {
+    const currentRoute = { value: { path: '/' } }
+    const router = {
+      currentRoute,
+      push: vi.fn().mockImplementation(async () => {
+        currentRoute.value = { path: '/app/appointments' }
+        return {
+          type: 8,
+          from: { path: '/' },
+          to: { path: '/app/appointments' },
+        }
+      }),
+    }
+    const { useWorkspacePortal } = await import('./useWorkspacePortal')
+    const { state, launchWorkspace, consumeRevealFlag } = useWorkspacePortal()
+
+    const launchPromise = launchWorkspace({
+      event: { clientX: 120, clientY: 48 },
+      roleCode: 'STUDENT',
+      targetPath: '/app/dashboard',
+      router,
+      authenticated: true,
+      forceMotion: true,
+    })
+
+    await vi.advanceTimersByTimeAsync(320)
+    expect(state.phase).toBe('reveal')
+    expect(state.revealReady).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(260)
+    await launchPromise
+    expect(state.active).toBe(false)
+    expect(consumeRevealFlag()).toBe(true)
+  })
 })

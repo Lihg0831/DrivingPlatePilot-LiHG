@@ -313,7 +313,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { BookOpenCheck, CarFront, RefreshCw, Search, Users } from 'lucide-vue-next'
 import { coachMyStudents } from '@/api/biz'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
@@ -452,6 +452,10 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !error.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  detailDlg.value = false
 })
 
 onBeforeUnmount(() => {

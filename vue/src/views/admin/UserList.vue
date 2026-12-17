@@ -389,7 +389,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Download, Eye, EyeOff, Loader2, Search, UserCog, UserPlus } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { reportExportUsers, userCreateCoach, userCreateStudent, usersPage } from '@/api/biz'
@@ -632,6 +632,11 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  coachDlg.value = false
+  stuDlg.value = false
 })
 
 onBeforeUnmount(() => {

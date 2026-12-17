@@ -266,7 +266,7 @@
 </template>
 
 <script setup>
-import { onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Download, Loader2, Plus } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { enrollmentCreate, enrollmentStatus, enrollmentsPage, reportExportEnrollments } from '@/api/biz'
@@ -470,6 +470,10 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !error.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  dlg.value = false
 })
 
 onBeforeUnmount(() => {

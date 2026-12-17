@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
 import { Button, buttonVariants } from './button'
 import {
   Card,
@@ -356,5 +356,318 @@ describe('shadcn-vue UI primitives', () => {
 
     wrapper.unmount()
     await flushPromises()
+  })
+
+  it('closes controlled Dialog and Sheet on KeepAlive deactivation and releases body scroll lock and aria-hidden', async () => {
+    const bg = document.createElement('div')
+    bg.id = 'app-bg-controlled'
+    bg.textContent = 'background'
+    document.body.appendChild(bg)
+
+    const dialogOpen = ref(false)
+    const sheetOpen = ref(false)
+    const activeView = ref('main')
+
+    const MainView = defineComponent({
+      name: 'MainOverlayView',
+      components: {
+        Dialog,
+        DialogContent,
+        DialogHeader,
+        DialogTitle,
+        DialogDescription,
+        Sheet,
+        SheetContent,
+        SheetHeader,
+        SheetTitle,
+        SheetDescription,
+      },
+      setup() {
+        return { dialogOpen, sheetOpen }
+      },
+      template: `
+        <div>
+          <Dialog v-model:open="dialogOpen">
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>保活弹窗</DialogTitle>
+                <DialogDescription>弹窗内容</DialogDescription>
+              </DialogHeader>
+            </DialogContent>
+          </Dialog>
+          <Sheet v-model:open="sheetOpen">
+            <SheetContent side="right">
+              <SheetHeader>
+                <SheetTitle>保活抽屉</SheetTitle>
+                <SheetDescription>抽屉内容</SheetDescription>
+              </SheetHeader>
+            </SheetContent>
+          </Sheet>
+        </div>
+      `,
+    })
+
+    const OtherView = defineComponent({
+      name: 'OtherKeepAliveView',
+      render: () => h('div', { 'data-testid': 'other-view' }, 'other'),
+    })
+
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () => (activeView.value === 'main' ? h(MainView, { key: 'main' }) : h(OtherView, { key: 'other' })),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    try {
+      dialogOpen.value = true
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeTruthy()
+      expect(bg.getAttribute('aria-hidden')).toBe('true')
+      expect(document.body.style.overflow).toBe('hidden')
+      expect(document.body.style.pointerEvents).toBe('none')
+
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(dialogOpen.value).toBe(false)
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeNull()
+      expect(bg.getAttribute('aria-hidden')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+
+      // Reactivate and verify Dialog stays closed, then test Sheet
+      activeView.value = 'main'
+      await flushPromises()
+      await nextTick()
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeNull()
+
+      sheetOpen.value = true
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeTruthy()
+      expect(bg.getAttribute('aria-hidden')).toBe('true')
+      expect(document.body.style.overflow).toBe('hidden')
+
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(sheetOpen.value).toBe(false)
+      expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull()
+      expect(bg.getAttribute('aria-hidden')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+    } finally {
+      hostWrapper.unmount()
+      document.body.removeAttribute('style')
+    }
+  })
+
+  it('closes uncontrolled DropdownMenu and Select on KeepAlive deactivation and stays closed on reactivation', async () => {
+    const bg = document.createElement('div')
+    bg.id = 'app-bg-uncontrolled'
+    bg.textContent = 'background'
+    document.body.appendChild(bg)
+
+    const activeView = ref('menu')
+
+    const MenuView = defineComponent({
+      name: 'UncontrolledMenuView',
+      components: {
+        DropdownMenu,
+        DropdownMenuTrigger,
+        DropdownMenuContent,
+        DropdownMenuItem,
+      },
+      template: `
+        <div>
+          <DropdownMenu :default-open="true">
+            <DropdownMenuTrigger>更多操作</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>导出明细</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      `,
+    })
+
+    const SelectView = defineComponent({
+      name: 'UncontrolledSelectView',
+      components: {
+        Select,
+        SelectTrigger,
+        SelectValue,
+        SelectContent,
+        SelectItem,
+      },
+      template: `
+        <div>
+          <Select :default-open="true">
+            <SelectTrigger><SelectValue placeholder="请选择" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">选项A</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      `,
+    })
+
+    const OtherView = defineComponent({
+      name: 'OtherView2',
+      render: () => h('div', 'other'),
+    })
+
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () => {
+              if (activeView.value === 'menu') return h(MenuView, { key: 'menu' })
+              if (activeView.value === 'select') return h(SelectView, { key: 'select' })
+              return h(OtherView, { key: 'other' })
+            },
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    try {
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="dropdown-menu-content"]')).toBeTruthy()
+      expect(document.body.style.overflow).toBe('hidden')
+      expect(document.body.style.pointerEvents).toBe('none')
+
+      // Deactivate MenuView
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="dropdown-menu-content"]')).toBeNull()
+      expect(bg.getAttribute('aria-hidden')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+
+      // Reactivate MenuView -> must remain closed
+      activeView.value = 'menu'
+      await flushPromises()
+      await nextTick()
+      expect(document.body.querySelector('[data-slot="dropdown-menu-content"]')).toBeNull()
+
+      // Switch to SelectView (uncontrolled defaultOpen=true)
+      activeView.value = 'select'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="select-content"]')).toBeTruthy()
+      expect(bg.getAttribute('aria-hidden')).toBe('true')
+      expect(document.body.style.overflow).toBe('hidden')
+
+      // Deactivate SelectView
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="select-content"]')).toBeNull()
+      expect(bg.getAttribute('aria-hidden')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+
+      // Reactivate SelectView -> must remain closed
+      activeView.value = 'select'
+      await flushPromises()
+      await nextTick()
+      expect(document.body.querySelector('[data-slot="select-content"]')).toBeNull()
+    } finally {
+      hostWrapper.unmount()
+      document.body.removeAttribute('style')
+    }
+  })
+
+  it('closes one-way controlled :open="true" Dialog on KeepAlive deactivation without double-emitting update:open', async () => {
+    const onUpdateOpen = vi.fn()
+    const activeView = ref('oneway')
+
+    const OneWayView = defineComponent({
+      name: 'OneWayDialogView',
+      components: { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription },
+      setup() {
+        return { onUpdateOpen }
+      },
+      template: `
+        <Dialog :open="true" @update:open="onUpdateOpen">
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>单向受控弹窗</DialogTitle>
+              <DialogDescription>描述</DialogDescription>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+      `,
+    })
+
+    const OtherView = defineComponent({
+      name: 'OtherView3',
+      render: () => h('div', 'other'),
+    })
+
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () => (activeView.value === 'oneway' ? h(OneWayView, { key: 'oneway' }) : h(OtherView, { key: 'other' })),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    try {
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeTruthy()
+
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+      expect(onUpdateOpen).toHaveBeenCalledTimes(1)
+      expect(onUpdateOpen).toHaveBeenCalledWith(false)
+    } finally {
+      hostWrapper.unmount()
+      document.body.removeAttribute('style')
+    }
   })
 })

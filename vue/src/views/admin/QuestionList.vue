@@ -189,7 +189,7 @@
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label>所属科目 <span class="text-destructive">*</span></Label>
-              <div role="radiogroup" aria-label="所属科目" class="flex items-center gap-2">
+              <div role="group" aria-label="所属科目" class="flex items-center gap-2">
                 <Button
                   v-for="item in FORM_SUBJECTS"
                   :key="item.value"
@@ -208,7 +208,7 @@
 
             <div class="space-y-1.5">
               <Label>题型 <span class="text-destructive">*</span></Label>
-              <div role="radiogroup" aria-label="题型" class="flex items-center gap-1.5">
+              <div role="group" aria-label="题型" class="flex items-center gap-1.5">
                 <Button
                   v-for="item in FORM_QTYPES"
                   :key="item.value"
@@ -305,7 +305,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { AlertTriangle, Download, Loader2, Plus, Upload } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -617,6 +617,10 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  dlg.value = false
 })
 
 onBeforeUnmount(() => {

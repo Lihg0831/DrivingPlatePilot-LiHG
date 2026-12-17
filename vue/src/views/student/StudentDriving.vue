@@ -219,7 +219,7 @@
 
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { CalendarClock, Check, CheckCircle2, GraduationCap, Loader2 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { studentEnrollment, studentReview } from '@/api/biz'
@@ -244,7 +244,6 @@ const LEARNING_STAGES = [
 ]
 
 const store = useUserStore()
-const route = useRoute()
 const router = useRouter()
 
 const loading = ref(true)
@@ -342,9 +341,6 @@ async function loadData({ background = false } = {}) {
       info.value = enrollmentData
       hasLoadedOnce = true
       loadError.value = ''
-      if (route.query?.scroll === 'enroll') {
-        /* no-op */
-      }
     }
   } catch (error) {
     if (!disposed && loadId === latestLoadId && !background) {

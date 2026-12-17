@@ -413,6 +413,53 @@ describe('MainLayout mobile navigation', () => {
     expect(wrapper.get('[data-session-key]').attributes('data-session-key')).toBe('ANON:0')
   })
 
+  it('reuses the same KeepAlive component instance when only route.query changes on the same /app/* path', async () => {
+    let mountCount = 0
+    const RoleAgentWorkspaceStub = defineComponent({
+      name: 'WsRoleAgentWorkspace',
+      setup() {
+        mountCount += 1
+        const localCounter = ref(0)
+        return { localCounter }
+      },
+      template: '<button data-testid="agent-state-btn" @click="localCounter++">state={{ localCounter }}</button>',
+    })
+
+    const realRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/app',
+          component: MainLayout,
+          children: [
+            { path: 'ai-assistant', component: RoleAgentWorkspaceStub, meta: { title: '智能助手', roles: ['ADMIN'] } },
+          ],
+        },
+      ],
+    })
+
+    await realRouter.push('/app/ai-assistant?analysisType=PLATFORM_PULSE')
+    await realRouter.isReady()
+
+    mocks.store.user = { id: 10, roleCode: 'ADMIN', nickname: '管理员' }
+    const RouterHost = defineComponent({ template: '<RouterView />' })
+    wrapper = mount(RouterHost, {
+      attachTo: document.body,
+      global: { plugins: [realRouter] },
+    })
+
+    expect(mountCount).toBe(1)
+    await wrapper.get('[data-testid="agent-state-btn"]').trigger('click')
+    expect(wrapper.get('[data-testid="agent-state-btn"]').text()).toBe('state=1')
+
+    await realRouter.push('/app/ai-assistant?analysisType=COACH_LOAD_REVIEW')
+    await nextTick()
+    await nextTick()
+
+    expect(mountCount).toBe(1)
+    expect(wrapper.get('[data-testid="agent-state-btn"]').text()).toBe('state=1')
+  })
+
   it('keeps closed mobile drawer transform intact under prefers-reduced-motion', () => {
     const reducedMotionMatch = mainLayoutSource.match(/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{([\s\S]*)\}\s*<\/style>/)
     expect(reducedMotionMatch).not.toBeNull()

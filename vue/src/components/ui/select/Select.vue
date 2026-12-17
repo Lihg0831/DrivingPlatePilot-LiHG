@@ -1,5 +1,7 @@
 <script setup>
-import { SelectRoot, useForwardPropsEmits } from 'reka-ui'
+import { computed } from 'vue'
+import { SelectRoot, useForwardProps } from 'reka-ui'
+import { useKeepAliveOpenState } from '../useKeepAliveOpenState'
 
 const props = defineProps({
   open: { type: Boolean, default: undefined },
@@ -17,11 +19,24 @@ const props = defineProps({
 
 const emits = defineEmits(['update:modelValue', 'update:open'])
 
-const forwarded = useForwardPropsEmits(props, emits)
+const forwardedProps = useForwardProps(props)
+const rootProps = computed(() => {
+  const { open: _open, defaultOpen: _defaultOpen, ...rest } = forwardedProps.value
+  return rest
+})
+
+const { effectiveOpen, handleOpenUpdate } = useKeepAliveOpenState(props, emits)
 </script>
 
 <template>
-  <SelectRoot data-slot="select" v-bind="forwarded">
-    <slot />
+  <SelectRoot
+    v-slot="slotProps"
+    data-slot="select"
+    v-bind="rootProps"
+    :open="effectiveOpen"
+    @update:open="handleOpenUpdate"
+    @update:model-value="emits('update:modelValue', $event)"
+  >
+    <slot v-bind="slotProps" />
   </SelectRoot>
 </template>

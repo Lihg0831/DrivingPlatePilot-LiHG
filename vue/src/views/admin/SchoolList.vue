@@ -333,7 +333,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Plus, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { schoolCreate, schoolsPage } from '@/api/biz'
@@ -499,6 +499,10 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  dlg.value = false
 })
 
 onBeforeUnmount(() => {

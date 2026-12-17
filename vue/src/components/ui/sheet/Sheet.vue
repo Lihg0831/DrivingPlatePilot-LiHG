@@ -1,5 +1,7 @@
 <script setup>
-import { DialogRoot, useForwardPropsEmits } from 'reka-ui'
+import { computed } from 'vue'
+import { DialogRoot, useForwardProps } from 'reka-ui'
+import { useKeepAliveOpenState } from '../useKeepAliveOpenState'
 
 const props = defineProps({
   open: { type: Boolean, default: undefined },
@@ -10,11 +12,23 @@ const props = defineProps({
 
 const emits = defineEmits(['update:open'])
 
-const forwarded = useForwardPropsEmits(props, emits)
+const forwardedProps = useForwardProps(props)
+const rootProps = computed(() => {
+  const { open: _open, defaultOpen: _defaultOpen, ...rest } = forwardedProps.value
+  return rest
+})
+
+const { effectiveOpen, handleOpenUpdate } = useKeepAliveOpenState(props, emits)
 </script>
 
 <template>
-  <DialogRoot data-slot="sheet" v-bind="forwarded">
-    <slot />
+  <DialogRoot
+    v-slot="slotProps"
+    data-slot="sheet"
+    v-bind="rootProps"
+    :open="effectiveOpen"
+    @update:open="handleOpenUpdate"
+  >
+    <slot v-bind="slotProps" />
   </DialogRoot>
 </template>

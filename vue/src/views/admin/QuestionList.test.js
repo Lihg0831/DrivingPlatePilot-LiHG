@@ -302,6 +302,11 @@ describe('QuestionList Precision Zinc Studio workspace (WsQuestionList)', () => 
     expect(qtype2).toBeTruthy()
     await new DOMWrapper(qtype2).trigger('click')
     expect(wrapper.vm.form.qType).toBe(2)
+
+    const dialogContent = document.body.querySelector('[data-slot="dialog-content"]')
+    expect(dialogContent.querySelector('[role="group"][aria-label="所属科目"]')).toBeTruthy()
+    expect(dialogContent.querySelector('[role="group"][aria-label="题型"]')).toBeTruthy()
+    expect(dialogContent.querySelectorAll('[role="radiogroup"]')).toHaveLength(0)
   })
 
   it('suppresses duplicate ElMessage.error on handled errors, supports KeepAlive refresh, and guards unmount', async () => {

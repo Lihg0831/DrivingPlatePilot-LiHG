@@ -286,4 +286,50 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
     await flushPromises()
     expect(wrapper2.vm.loadError).toBe('')
   })
+
+  it('closes open create Dialog and releases body scroll lock when deactivated inside KeepAlive', async () => {
+    const activeView = ref('schools')
+    const schoolsRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'schools'
+                ? h(SchoolList, { key: 'schools', ref: schoolsRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    try {
+      await flushPromises()
+      await hostWrapper.get('[data-testid="school-add-btn"]').trigger('click')
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      const schoolsVm = schoolsRef.value
+      expect(schoolsVm.dlg).toBe(true)
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeTruthy()
+      expect(document.body.style.overflow).toBe('hidden')
+
+      activeView.value = 'other'
+      await flushPromises()
+      await nextTick()
+      await flushPromises()
+      await nextTick()
+
+      expect(schoolsVm.dlg).toBe(false)
+      expect(document.body.querySelector('[data-slot="dialog-content"]')).toBeNull()
+      expect(document.body.style.overflow).toBe('')
+      expect(document.body.style.pointerEvents).toBe('')
+    } finally {
+      hostWrapper.unmount()
+      document.body.removeAttribute('style')
+    }
+  })
 })

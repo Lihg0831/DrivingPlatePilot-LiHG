@@ -24,6 +24,8 @@ const STATUS_TONE_MAP = {
   SUBMITTED: 'warning',
   REJECTED: 'danger',
   FAILED: 'danger',
+  ERROR: 'danger',
+  TIMEOUT: 'warning',
   BOOKED: 'info',
   CHECKED_IN: 'info',
   CANCELLED: 'neutral',

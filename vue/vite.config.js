@@ -40,8 +40,10 @@ export default defineConfig(({ mode }) => {
         'clsx',
         'tailwind-merge',
         '@vueuse/core',
-        'echarts',
         'echarts/core',
+        'echarts/charts',
+        'echarts/components',
+        'echarts/renderers',
       ],
     },
     css: {

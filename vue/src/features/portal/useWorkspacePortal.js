@@ -160,6 +160,28 @@ function safePush(router, targetPath) {
   }
 }
 
+function isWorkspacePath(path) {
+  return typeof path === 'string' && (path === '/app' || path.startsWith('/app/'))
+}
+
+function didFailWorkspaceNavigation(navResult, router) {
+  const currentPath = router?.currentRoute?.value?.path
+  if (typeof currentPath === 'string' && currentPath.length > 0 && !isWorkspacePath(currentPath)) {
+    return true
+  }
+  if (navResult) {
+    if (typeof currentPath === 'string' && currentPath.length > 0) {
+      return false
+    }
+    const failureTargetPath = navResult?.to?.path
+    if (typeof failureTargetPath === 'string' && isWorkspacePath(failureTargetPath)) {
+      return false
+    }
+    return true
+  }
+  return false
+}
+
 function raceWithTimeout(workPromise, timeoutMs) {
   return new Promise((resolve, reject) => {
     let settled = false
@@ -254,13 +276,19 @@ export function useWorkspacePortal() {
       const pushPromise = safePush(router, resolvedTargetPath)
       const pulsePromise = waitMs(READY_PULSE_MS)
 
-      const { timedOut } = await raceWithTimeout(
+      const { timedOut, value } = await raceWithTimeout(
         Promise.all([pushPromise, pulsePromise]),
         pushTimeoutMs,
       )
       if (token !== launchToken) return undefined
 
       if (timedOut) {
+        return undefined
+      }
+
+      const [navResult] = Array.isArray(value) ? value : [undefined]
+      if (didFailWorkspaceNavigation(navResult, router)) {
+        resetPortal()
         return undefined
       }
 

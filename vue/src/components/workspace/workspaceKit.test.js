@@ -117,6 +117,8 @@ describe('Workspace Composite Kit (Ws*)', () => {
       { value: 'SUBMITTED', label: '已提交', tone: 'warning' },
       { value: 'REJECTED', label: '已拒绝', tone: 'danger' },
       { value: 'FAILED', label: '失败', tone: 'danger' },
+      { value: 'ERROR', label: '异常', tone: 'danger' },
+      { value: 'TIMEOUT', label: '超时', tone: 'warning' },
       { value: 'BOOKED', label: '已预约', tone: 'info' },
       { value: 'CHECKED_IN', label: '已签到', tone: 'info' },
       { value: 'CANCELLED', label: '已取消', tone: 'neutral' },

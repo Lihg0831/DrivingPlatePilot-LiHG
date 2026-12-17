@@ -322,7 +322,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { AlertCircle, CalendarPlus, Download, Loader2 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
@@ -591,6 +591,12 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  dlg.value = false
+  latestCoachLoadId += 1
+  coachLoading.value = false
 })
 
 onBeforeUnmount(() => {

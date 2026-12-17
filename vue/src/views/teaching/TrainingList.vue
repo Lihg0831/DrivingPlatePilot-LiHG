@@ -364,7 +364,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { AlertCircle, Clock, Download, Loader2, Plus, Search } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
@@ -673,6 +673,15 @@ onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
   }
+})
+
+onDeactivated(() => {
+  if (dlg.value) {
+    dlg.value = false
+    resetForm()
+  }
+  latestOptionsLoadId += 1
+  optionsLoading.value = false
 })
 
 onBeforeUnmount(() => {

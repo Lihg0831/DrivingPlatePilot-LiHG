@@ -330,5 +330,11 @@ const portalStyle = computed(() => ({
   .portal-beam-fill {
     transform: scaleX(1);
   }
+
+  .is-phase-reveal .portal-hud {
+    transition: none;
+    transform: none;
+    opacity: 1;
+  }
 }
 </style>
