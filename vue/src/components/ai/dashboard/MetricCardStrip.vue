@@ -157,18 +157,18 @@ const desktopColumns = computed(() => {
 }
 
 .metric-tone-pill--good {
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--ws-good-bg, #ecfdf5);
+  color: var(--ws-good-ink, #065f46);
 }
 
 .metric-tone-pill--warning {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .metric-tone-pill--danger {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .metric-value-row {
@@ -197,21 +197,6 @@ const desktopColumns = computed(() => {
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-:global([data-ws-theme="dark"]) .metric-tone-pill--good {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-}
-
-:global([data-ws-theme="dark"]) .metric-tone-pill--warning {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-}
-
-:global([data-ws-theme="dark"]) .metric-tone-pill--danger {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
 }
 
 @media (max-width: 768px) {

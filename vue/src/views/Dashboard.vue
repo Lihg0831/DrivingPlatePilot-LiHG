@@ -124,19 +124,21 @@
       </section>
 
       <Card class="gap-0 overflow-hidden py-0">
-        <CardHeader class="border-b border-border/70 px-6 py-5">
-          <div class="flex items-center gap-2">
-            <span class="flex size-7 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
-              <BarChart3 class="size-4" aria-hidden="true" />
-            </span>
-            <CardTitle class="text-base">招生 / 预约 / 报考状态分布</CardTitle>
-          </div>
-          <CardDescription>
-            按业务状态实时汇总报名审批、练车预约与考场报考处理进展
-          </CardDescription>
+        <CardHeader class="flex flex-col gap-3 border-b border-border/70 px-5 py-4 sm:px-6 sm:py-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                  <BarChart3 class="size-4" aria-hidden="true" />
+                </span>
+                <CardTitle class="text-base leading-snug">招生 / 预约 / 报考状态分布</CardTitle>
+              </div>
+              <CardDescription>
+                按业务状态实时汇总报名审批、练车预约与考场报考处理进展
+              </CardDescription>
+            </div>
 
-          <CardAction>
-            <div class="flex flex-wrap items-center justify-end gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
               <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
                 <span class="size-2 rounded-full bg-blue-600 dark:bg-blue-400" aria-hidden="true" />
                 <span>招生</span>
@@ -153,11 +155,11 @@
                 <span class="font-semibold">{{ examRegTotal }}</span>
               </Badge>
             </div>
-          </CardAction>
+          </div>
 
           <div
             v-if="!loading && statusPills.length > 0"
-            class="col-span-full flex flex-wrap items-center gap-1.5 pt-2"
+            class="flex flex-wrap items-center gap-1.5 pt-1"
           >
             <Badge
               v-for="pill in statusPills"
@@ -248,7 +250,7 @@ import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,

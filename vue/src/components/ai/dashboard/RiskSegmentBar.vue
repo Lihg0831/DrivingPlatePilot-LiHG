@@ -196,15 +196,15 @@ const chartAriaLabel = computed(() => {
 }
 
 .risk-segment--danger {
-  background: #dc2626;
+  background: var(--ws-danger-solid, #dc2626);
 }
 
 .risk-segment--warning {
-  background: #d97706;
+  background: var(--ws-warning-solid, #d97706);
 }
 
 .risk-segment--good {
-  background: #059669;
+  background: var(--ws-good-solid, #059669);
 }
 
 .risk-segment--info {
@@ -239,15 +239,15 @@ const chartAriaLabel = computed(() => {
 }
 
 .risk-dot--danger {
-  background: #dc2626;
+  background: var(--ws-danger-solid, #dc2626);
 }
 
 .risk-dot--warning {
-  background: #d97706;
+  background: var(--ws-warning-solid, #d97706);
 }
 
 .risk-dot--good {
-  background: #059669;
+  background: var(--ws-good-solid, #059669);
 }
 
 .risk-dot--info {
@@ -278,21 +278,6 @@ const chartAriaLabel = computed(() => {
   margin: 0;
   color: var(--ws-ink-muted, #71717a);
   font-size: 13px;
-}
-
-:global([data-ws-theme="dark"]) .risk-segment--danger,
-:global([data-ws-theme="dark"]) .risk-dot--danger {
-  background: #ef4444;
-}
-
-:global([data-ws-theme="dark"]) .risk-segment--warning,
-:global([data-ws-theme="dark"]) .risk-dot--warning {
-  background: #f59e0b;
-}
-
-:global([data-ws-theme="dark"]) .risk-segment--good,
-:global([data-ws-theme="dark"]) .risk-dot--good {
-  background: #10b981;
 }
 
 @media (max-width: 768px) {

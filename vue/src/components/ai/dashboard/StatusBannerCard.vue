@@ -156,17 +156,17 @@ const bannerAriaLabel = computed(() => (
 
 .status-banner--good .status-banner-indicator {
   background: rgba(5, 150, 105, 0.14);
-  color: #059669;
+  color: var(--ws-good-accent, #059669);
 }
 
 .status-banner--attention .status-banner-indicator {
   background: rgba(217, 119, 6, 0.15);
-  color: #b45309;
+  color: var(--ws-warning-accent, #b45309);
 }
 
 .status-banner--warning .status-banner-indicator {
   background: rgba(220, 38, 38, 0.14);
-  color: #dc2626;
+  color: var(--ws-danger-accent, #dc2626);
 }
 
 .status-banner--no-data .status-banner-indicator {
@@ -208,23 +208,23 @@ const bannerAriaLabel = computed(() => (
 }
 
 .status-badge-pill--good {
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--ws-good-bg, #ecfdf5);
+  color: var(--ws-good-ink, #065f46);
 }
 
 .status-badge-pill--attention {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .status-badge-pill--warning {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .status-badge-pill--no-data {
-  background: #f4f4f5;
-  color: #3f3f46;
+  background: var(--ws-neutral-soft, #f4f4f5);
+  color: var(--ws-neutral-ink, #3f3f46);
 }
 
 .status-banner-subtitle {
@@ -245,50 +245,12 @@ const bannerAriaLabel = computed(() => (
 .status-banner-degraded {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border: 1px solid rgba(217, 119, 6, 0.25);
+  border: 1px solid var(--ws-warning-border, rgba(217, 119, 6, 0.25));
   border-radius: 8px;
-  background: rgba(217, 119, 6, 0.1);
-  color: #92400e;
+  background: var(--ws-warning-banner-bg, rgba(217, 119, 6, 0.1));
+  color: var(--ws-warning-ink, #92400e);
   font-size: 12px;
   line-height: 1.5;
-}
-
-:global([data-ws-theme="dark"]) .status-banner--good .status-banner-indicator {
-  color: #34d399;
-}
-
-:global([data-ws-theme="dark"]) .status-banner--attention .status-banner-indicator {
-  color: #fbbf24;
-}
-
-:global([data-ws-theme="dark"]) .status-banner--warning .status-banner-indicator {
-  color: #f87171;
-}
-
-:global([data-ws-theme="dark"]) .status-badge-pill--good {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-}
-
-:global([data-ws-theme="dark"]) .status-badge-pill--attention {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-}
-
-:global([data-ws-theme="dark"]) .status-badge-pill--warning {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-}
-
-:global([data-ws-theme="dark"]) .status-badge-pill--no-data {
-  background: rgba(161, 161, 170, 0.16);
-  color: #d4d4d8;
-}
-
-:global([data-ws-theme="dark"]) .status-banner-degraded {
-  border-color: rgba(245, 158, 11, 0.34);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fcd34d;
 }
 
 @media (max-width: 768px) {

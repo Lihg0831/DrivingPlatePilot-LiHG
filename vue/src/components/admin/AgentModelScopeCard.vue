@@ -463,11 +463,7 @@ function formatTime(value) {
   margin-top: 6px;
   font-size: 12px;
   line-height: 1.45;
-  color: #b45309;
-}
-
-:global([data-ws-theme="dark"]) .origin-warning {
-  color: #fbbf24;
+  color: var(--ws-warning-accent, #b45309);
 }
 
 .card-footer {

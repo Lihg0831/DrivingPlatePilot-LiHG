@@ -247,18 +247,18 @@ const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
 }
 
 .level-badge--danger {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .level-badge--warning {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .level-badge--good {
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--ws-good-bg, #ecfdf5);
+  color: var(--ws-good-ink, #065f46);
 }
 
 .highlight-reason {
@@ -369,21 +369,6 @@ const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
 .full-report-body {
   padding: 14px 16px 16px;
   border-top: 1px solid var(--ws-border, #e4e4e7);
-}
-
-:global([data-ws-theme="dark"]) .level-badge--danger {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-}
-
-:global([data-ws-theme="dark"]) .level-badge--warning {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-}
-
-:global([data-ws-theme="dark"]) .level-badge--good {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
 }
 
 @media (max-width: 768px) {

@@ -213,13 +213,13 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-tone-tag--danger {
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--ws-danger-bg, #fef2f2);
+  color: var(--ws-danger-ink, #991b1b);
 }
 
 .bar-tone-tag--warning {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--ws-warning-bg, #fffbeb);
+  color: var(--ws-warning-ink, #92400e);
 }
 
 .bar-track-wrap {
@@ -237,7 +237,7 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-fill--good {
-  fill: #059669;
+  fill: var(--ws-good-solid, #059669);
 }
 
 .bar-fill--info {
@@ -245,11 +245,11 @@ const sectionAriaLabel = computed(() => {
 }
 
 .bar-fill--warning {
-  fill: #d97706;
+  fill: var(--ws-warning-solid, #d97706);
 }
 
 .bar-fill--danger {
-  fill: #dc2626;
+  fill: var(--ws-danger-solid, #dc2626);
 }
 
 .bar-fill--neutral {
@@ -269,28 +269,6 @@ const sectionAriaLabel = computed(() => {
   margin: 0;
   color: var(--ws-ink-muted, #71717a);
   font-size: 13px;
-}
-
-:global([data-ws-theme="dark"]) .bar-tone-tag--danger {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-}
-
-:global([data-ws-theme="dark"]) .bar-tone-tag--warning {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-}
-
-:global([data-ws-theme="dark"]) .bar-fill--good {
-  fill: #10b981;
-}
-
-:global([data-ws-theme="dark"]) .bar-fill--warning {
-  fill: #f59e0b;
-}
-
-:global([data-ws-theme="dark"]) .bar-fill--danger {
-  fill: #ef4444;
 }
 
 @media (max-width: 768px) {

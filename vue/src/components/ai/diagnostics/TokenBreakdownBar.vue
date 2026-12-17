@@ -133,8 +133,8 @@ const segments = computed(() => {
 
 .token-track-empty { fill: var(--ws-surface-muted, #e4e4e7); }
 .seg-input { fill: var(--ws-primary, #2563eb); }
-.seg-output { fill: #059669; }
-.seg-cached { fill: #d97706; }
+.seg-output { fill: var(--ws-good-solid, #059669); }
+.seg-cached { fill: var(--ws-warning-solid, #d97706); }
 
 .token-metrics-grid {
   display: grid;
@@ -174,18 +174,6 @@ const segments = computed(() => {
 }
 
 .swatch--input { background: var(--ws-primary, #2563eb); }
-.swatch--output { background: #059669; }
-.swatch--cached { background: #d97706; }
-
-:global([data-ws-theme="dark"]) .seg-output,
-:global([data-ws-theme="dark"]) .swatch--output {
-  fill: #10b981;
-  background: #10b981;
-}
-
-:global([data-ws-theme="dark"]) .seg-cached,
-:global([data-ws-theme="dark"]) .swatch--cached {
-  fill: #f59e0b;
-  background: #f59e0b;
-}
+.swatch--output { background: var(--ws-good-solid, #059669); }
+.swatch--cached { background: var(--ws-warning-solid, #d97706); }
 </style>

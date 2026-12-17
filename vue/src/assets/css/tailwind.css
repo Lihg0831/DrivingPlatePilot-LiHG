@@ -59,6 +59,25 @@
   --ws-primary-hover: #1d4ed8;
   --ws-primary-soft: #eff6ff;
 
+  /* Semantic status & chart tokens — Light */
+  --ws-good-solid: #059669;
+  --ws-good-accent: #059669;
+  --ws-good-bg: #ecfdf5;
+  --ws-good-ink: #065f46;
+  --ws-warning-solid: #d97706;
+  --ws-warning-accent: #b45309;
+  --ws-warning-bg: #fffbeb;
+  --ws-warning-ink: #92400e;
+  --ws-warning-border: rgba(217, 119, 6, 0.25);
+  --ws-warning-banner-bg: rgba(217, 119, 6, 0.1);
+  --ws-danger-solid: #dc2626;
+  --ws-danger-accent: #dc2626;
+  --ws-danger-bg: #fef2f2;
+  --ws-danger-ink: #991b1b;
+  --ws-neutral-bg: #e4e4e7;
+  --ws-neutral-soft: #f4f4f5;
+  --ws-neutral-ink: #3f3f46;
+
   --radius: 0.625rem;
   --background: #ffffff;
   --foreground: #09090b;
@@ -161,6 +180,25 @@
   --ws-primary: #3b82f6;
   --ws-primary-hover: #60a5fa;
   --ws-primary-soft: rgba(59, 130, 246, 0.16);
+
+  /* Semantic status & chart tokens — Dark */
+  --ws-good-solid: #10b981;
+  --ws-good-accent: #34d399;
+  --ws-good-bg: rgba(16, 185, 129, 0.16);
+  --ws-good-ink: #6ee7b7;
+  --ws-warning-solid: #f59e0b;
+  --ws-warning-accent: #fbbf24;
+  --ws-warning-bg: rgba(245, 158, 11, 0.18);
+  --ws-warning-ink: #fcd34d;
+  --ws-warning-border: rgba(245, 158, 11, 0.34);
+  --ws-warning-banner-bg: rgba(245, 158, 11, 0.14);
+  --ws-danger-solid: #ef4444;
+  --ws-danger-accent: #f87171;
+  --ws-danger-bg: rgba(239, 68, 68, 0.18);
+  --ws-danger-ink: #fca5a5;
+  --ws-neutral-bg: rgba(161, 161, 170, 0.18);
+  --ws-neutral-soft: rgba(161, 161, 170, 0.16);
+  --ws-neutral-ink: #d4d4d8;
 
   --background: #09090b;
   --foreground: #fafafa;
