@@ -16,6 +16,7 @@
    - 阶段 4：`docs/superpowers/evidence/2026-12-13-stage4-verification.md` 与 A/B 对比报告 `docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`（已全量验收，含 `AC-04-01`~`AC-04-14`、L2 vs Supervisor 双轮 `-Xmx448m` A/B 门禁、回退开关演练与四角色纯 SVG/CSS 通俗化看板）
    - 阶段 5：`docs/superpowers/evidence/2026-12-13-stage5-verification.md`（已签字 **GO** 合并，含 `AC-05-01`~`AC-05-10`、Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 依赖矩阵、Workaround 实证处置、`-Xmx448m` JAR/黄金集回归、L1 并行图评估 `DEFER_TO_STAGE_6` 与 `pre-saa-upgrade` 回滚演练）
    - 阶段 6：`docs/superpowers/evidence/2026-12-14-stage6-verification.md`（已全量验收合并，含 `AC-06-01`~`AC-06-10`、双层契约统一、6 个核心巨型类拆分、14 个同形工具去重、前端共享骨架与路由/标签单一真相、`T6-9` 债务清理与 `-Xmx448m` 黄金集回归）
+   - 五角色实测缺陷修复（P0/P1/P2）：`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`（已全量验收合并，覆盖 17 项缺陷 `DEF-01`–`DEF-17` 及体验打磨）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -23,7 +24,7 @@
    - 阶段 3 参考基线：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（观测账本、黄金评测集 `v1`、管理员纯 SVG/CSS 可视化诊断台、非管理员隐藏技术块）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-14 刷新）
+## 当前状态（2026-12-19 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
@@ -60,6 +61,11 @@
   - 前端收敛与债务清理：`vue/src/components/ai/dashboard/AgentDashboardResult.vue` + `dashboardFallback.js`（`toAgentDashboardView`，含 `NO_DATA`/`FAILED` 空态与扁平历史回退）、`RoleAgentWorkspace`/`DrivingAgentPanel` 统一 `mainState`、`vue/src/features/role-agent/catalog.js` 以 `CAPABILITIES` 替代 `ROLE_KEYS`、`MainLayout.vue` 路由派生菜单、`labelMaps.js` 共享 `ROLE_LABELS`/`formatRole`；删除 8 个 `@Deprecated(forRemoval=true)` 类及 7 个专属测试、清理 `/auth/register` 链路 + `RegisterRequest` + `permitAll`（新增 `AuthRegisterSecurityTest`）、删除 `vue/src/utils/request.js` 与 `application.yml`/`AiAgentProperties.java` 死配置，保留 `@Deprecated` 同步入口（`DrivingAgentController.advice`、`RoleAgentController.analyze`）一个发布周期及 `ai.agent.graph.parallel-graph-enabled=false`。
   - 最终门禁全绿（`02c4da4`）：后端 **1400** tests（0F/0E/15 外部环境门禁跳过）+ `AgentGraphAsyncExecutorHandoffTest` 10 连跑 **10/10** + MySQL 8.0.46 Flyway 13 版本 & `MybatisPlusTransactionalRollbackIT` **11/11**（零模式漂移）+ `mvn package`（13 `V*.sql`）+ `-Xmx448m` 黄金集 `v1`（`supervisor` & `l2`，`c=1`/`c=4`）全部 **104/104** 通过（零 OOM，真实模型状态诚实记为 `"未执行"`）；前端 **63 文件 / 842** tests、`npm run build`（2460 模块）成功。
 - **v2.0 重构主线（阶段 0–6）已全部完成并合并至 `main`（`post-stage-6`）**：后续收尾已将 `AI_AGENT_DETERMINISTIC_FACTS_ENABLED`（L2 极速编排）与 `AI_AGENT_MODEL_CONFIG_ENABLED`（动态模型管理）在 `application.yml` / Compose / `.env.example` 中切为默认开启（保留显式 `false` 一键回退），修复 L2 异步终稿等待窗口、驾校/管理员聚合标签汉化与 SSE `DispatcherType.ASYNC` 安全分发；保持 `ai.agent.graph.parallel-graph-enabled=false`，并在下个发布周期确认无兼容调用后评估 `@Deprecated` 同步分析入口下线。
+- **五角色真实工作台走查与 P0/P1/P2 全面修复（2026-12-19）已全部完成并随 `fix/five-role-audit-p0-p1-p2` `--no-ff` 合并至 `main` 且推送 `origin`**（验收证据见 `docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`）：
+  - **P0**：修复 `BizQuestion.qType` Jackson 序列化映射（`DEF-01`）；`AgentRunQueryService.detail()` 严格裁剪非管理员 `graphId`/`orchestration`/`trajectory`/`toolTrace`/`modelName`/`modelAudit`/`adminDiagnostics` 与 `result`/`request` 嵌套技术键（`DEF-02`）；清理本机脏测试驾校 `sys_school.id=9` 与测试账号并修复 `SchoolQueryService` 中文编码（`DEF-05`）。
+  - **P1**：打通门户报名（`POST /api/student/enroll`）事务内同步写入 `biz_enrollment`（`DEF-03`）与 `/app/exam-reg` 标记「考试通过（`PASSED`）」自动单调推进 `sys_student.learning_stage`（`DEF-04`）；`GlobalExceptionHandler` 处理 `405`；补齐驾校编辑/启停、账号启停、学员阶段调整、级联驾校/教练下拉选择、驾校端隐藏越权角色筛选项与教练端学员抽屉调阶段（`DEF-05`/`DEF-11` 等）。
+  - **P2**：统一状态码中文映射与 `NonAdminNarrativeSanitizer` 非管理员 AI 报告去技术化（`DEF-06`/`SCHOOL-UX-02`/`COACH-UX-03`）、`GLOBAL` ENV 模型回退显式标识与连通性测试（`DEF-07`）、错题巩固全链路（默认题量=错题数、隐藏模考模式、错题本直达，`DEF-08`/`STUDENT-UX-01`）、本地矢量考场示意图替代失效外链（`DEF-10`）、跨账号官方信息缓存清理（`DEF-17`）、登录注册与移动端导航/表单/日期禁选/服务端检索体验打磨（`DEF-09`/`DEF-12`–`DEF-16`）。
+  - **全量回归门禁**：后端 **1416** tests（0F/0E/15 外部环境跳过）+ `mvn package` 成功；前端 **75 文件 / 1029** tests + `npm run build`（4821 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 
