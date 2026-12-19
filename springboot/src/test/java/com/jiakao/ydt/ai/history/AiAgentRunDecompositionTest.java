@@ -131,6 +131,12 @@ class AiAgentRunDecompositionTest {
             row.setModelBaseUrl("https://internal-secret.local/v1");
             row.setLlmCalls(3);
             row.setInputTokens(300L);
+            row.setToolTraceJson("[{\"tool\":\"MOCK_EXAM_STATS\",\"status\":\"SUCCEEDED\",\"error\":null}]");
+            row.setResultJson("{\"delivery\":\"# 正文\",\"orchestration\":{\"graphId\":\"" + graphId
+                    + "\",\"roleCode\":\"" + role + "\",\"turns\":2,\"llmCallCount\":3,\"promptTokens\":100,"
+                    + "\"completionTokens\":50,\"totalTokens\":150,\"finalAuthor\":\"author\","
+                    + "\"guardrailTripped\":\"\",\"degraded\":false,\"degradedReason\":\"\"},"
+                    + "\"toolTrace\":[{\"tool\":\"MOCK_EXAM_STATS\"}],\"trajectory\":[{\"event\":\"route\"}]}");
             row.setTrajectoryJson(trajectoryJson);
             when(mapper.selectOne(any())).thenReturn(row);
 
@@ -143,6 +149,31 @@ class AiAgentRunDecompositionTest {
             assertThat(detail.modelAudit())
                     .as("非管理员角色 %s 的 modelAudit 必须为 null", role)
                     .isNull();
+            assertThat(detail.graphId())
+                    .as("非管理员角色 %s 的 graphId 必须为 null", role)
+                    .isNull();
+            assertThat(detail.orchestration())
+                    .as("非管理员角色 %s 的 orchestration 必须为 null", role)
+                    .isNull();
+            assertThat(detail.trajectory())
+                    .as("非管理员角色 %s 的 trajectory 必须为空", role)
+                    .isEmpty();
+            assertThat(detail.toolTrace())
+                    .as("非管理员角色 %s 的 toolTrace 必须为空", role)
+                    .isEmpty();
+            assertThat(detail.modelName())
+                    .as("非管理员角色 %s 的 modelName 必须为 null", role)
+                    .isNull();
+            assertThat(detail.result().has("orchestration"))
+                    .as("非管理员角色 %s 的 result JSON 不得透出 orchestration", role)
+                    .isFalse();
+            assertThat(detail.result().has("trajectory"))
+                    .as("非管理员角色 %s 的 result JSON 不得透出 trajectory", role)
+                    .isFalse();
+            assertThat(detail.result().has("toolTrace"))
+                    .as("非管理员角色 %s 的 result JSON 不得透出 toolTrace", role)
+                    .isFalse();
+            assertThat(detail.delivery()).isEqualTo("# 正文");
         }
     }
 

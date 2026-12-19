@@ -393,7 +393,10 @@ class AiAgentRunServiceTest {
         assertThat(detail.errorType()).isEqualTo(AiAgentRunService.FAILURE_INTERRUPTED);
         assertThat(detail.errorMessage()).isEqualTo(AiAgentRunService.MESSAGE_INTERRUPTED);
         assertThat(detail.agentType()).isEqualTo("STUDENT_DRIVING");
-        assertThat(detail.graphId()).isEqualTo("student_driving_graph");
+        assertThat(detail.graphId())
+                .as("非管理员运行详情不暴露内部 graphId（DEF-02）")
+                .isNull();
+        assertThat(expired.getGraphId()).isEqualTo("student_driving_graph");
         assertThat(detail.request().path("internalGoal").asText())
                 .as("内部目标从脱敏后的 request JSON 读回")
                 .isEqualTo(com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService.STUDENT_GOAL);
@@ -759,27 +762,49 @@ class AiAgentRunServiceTest {
     void detailReadsGraphFieldsAndDegradesOldRowsToACompatibleEmptyState() throws Exception {
         BizAiAgentRun modern = completedRun("{"
                 + "\"delivery\":\"# 交付物\","
+                + "\"orchestration\":{\"graphId\":\"admin_governance_graph\",\"roleCode\":\"ADMIN\","
+                + "\"turns\":2,\"llmCallCount\":3,\"promptTokens\":10,\"completionTokens\":4,"
+                + "\"totalTokens\":14,\"finalAuthor\":\"governance_author\",\"guardrailTripped\":\"\","
+                + "\"degraded\":false,\"degradedReason\":\"\"}}");
+        modern.setRoleCode("ADMIN");
+        modern.setAgentType("ADMIN_GOVERNANCE");
+        modern.setGraphId("admin_governance_graph");
+        modern.setTrajectoryJson(recorderTrajectoryJson());
+        when(mapper.selectOne(any())).thenReturn(modern);
+
+        AiAgentRunDetail detail = service.detail(user(7L, "ADMIN"), 91L);
+
+        assertThat(detail.graphId()).isEqualTo("admin_governance_graph");
+        assertThat(detail.delivery()).isEqualTo("# 交付物");
+        assertThat(detail.orchestration()).isNotNull();
+        assertThat(detail.orchestration().finalAuthor()).isEqualTo("governance_author");
+        assertThat(detail.trajectory()).extracting(AgentTrajectoryEvent::event)
+                .containsExactly("route", "finalize");
+
+        BizAiAgentRun studentModern = completedRun("{"
+                + "\"delivery\":\"# 学员交付物\","
                 + "\"orchestration\":{\"graphId\":\"student_driving_graph\",\"roleCode\":\"STUDENT\","
                 + "\"turns\":2,\"llmCallCount\":3,\"promptTokens\":10,\"completionTokens\":4,"
                 + "\"totalTokens\":14,\"finalAuthor\":\"study_plan_author\",\"guardrailTripped\":\"\","
                 + "\"degraded\":false,\"degradedReason\":\"\"}}");
-        modern.setGraphId("student_driving_graph");
-        modern.setTrajectoryJson(recorderTrajectoryJson());
-        when(mapper.selectOne(any())).thenReturn(modern);
+        studentModern.setGraphId("student_driving_graph");
+        studentModern.setTrajectoryJson(recorderTrajectoryJson());
+        when(mapper.selectOne(any())).thenReturn(studentModern);
 
-        AiAgentRunDetail detail = service.detail(user(7L, "STUDENT"), 91L);
-
-        assertThat(detail.graphId()).isEqualTo("student_driving_graph");
-        assertThat(detail.delivery()).isEqualTo("# 交付物");
-        assertThat(detail.orchestration()).isNotNull();
-        assertThat(detail.orchestration().finalAuthor()).isEqualTo("study_plan_author");
-        assertThat(detail.trajectory()).extracting(AgentTrajectoryEvent::event)
-                .containsExactly("route", "finalize");
+        AiAgentRunDetail studentDetail = service.detail(user(7L, "STUDENT"), 91L);
+        assertThat(studentDetail.delivery()).isEqualTo("# 学员交付物");
+        assertThat(studentDetail.graphId()).isNull();
+        assertThat(studentDetail.orchestration()).isNull();
+        assertThat(studentDetail.trajectory()).isEmpty();
+        assertThat(studentDetail.toolTrace()).isEmpty();
+        assertThat(studentDetail.result().has("orchestration")).isFalse();
 
         BizAiAgentRun legacy = completedRun("{\"advice\":\"旧记录\"}");
+        legacy.setRoleCode("ADMIN");
+        legacy.setAgentType("ADMIN_GOVERNANCE");
         when(mapper.selectOne(any())).thenReturn(legacy);
 
-        AiAgentRunDetail old = service.detail(user(7L, "STUDENT"), 91L);
+        AiAgentRunDetail old = service.detail(user(7L, "ADMIN"), 91L);
 
         assertThat(old.graphId()).isNull();
         assertThat(old.orchestration()).isNull();
@@ -864,10 +889,12 @@ class AiAgentRunServiceTest {
     @Test
     void aPresentButNonArrayTrajectoryDegradesToAnEmptyTrajectory() {
         BizAiAgentRun row = completedRun("{\"delivery\":\"# 交付物\"}");
+        row.setRoleCode("ADMIN");
+        row.setAgentType("ADMIN_GOVERNANCE");
         row.setTrajectoryJson("{\"events\":[]}");
         when(mapper.selectOne(any())).thenReturn(row);
 
-        AiAgentRunDetail detail = service.detail(user(7L, "STUDENT"), 91L);
+        AiAgentRunDetail detail = service.detail(user(7L, "ADMIN"), 91L);
 
         assertThat(detail.trajectory())
                 .as("非数组轨迹按空态处理，而不是让详情读路径失败")
@@ -882,9 +909,11 @@ class AiAgentRunServiceTest {
     @Test
     void aTask12EraTrajectoryWithoutRunIdStillReadsWithZero() {
         BizAiAgentRun row = completedRun("{\"delivery\":\"# 交付物\"}");
+        row.setRoleCode("ADMIN");
+        row.setAgentType("ADMIN_GOVERNANCE");
         // Task 12 的形状：没有 runId 字段的事件对象数组。
-        row.setTrajectoryJson("[{\"seq\":0,\"event\":\"route\",\"graphId\":\"student_driving_graph\","
-                + "\"role\":\"STUDENT\",\"agent\":\"supervisor\",\"model\":\"qwen-plus\",\"turn\":1,"
+        row.setTrajectoryJson("[{\"seq\":0,\"event\":\"route\",\"graphId\":\"admin_governance_graph\","
+                + "\"role\":\"ADMIN\",\"agent\":\"supervisor\",\"model\":\"qwen-plus\",\"turn\":1,"
                 + "\"llmCallIndex\":0,\"systemPromptHash\":\"\",\"decision\":\"FINISH\","
                 + "\"inputChars\":0,\"inputHash\":\"\",\"outputChars\":0,\"outputHash\":\"\","
                 + "\"promptTokens\":0,\"completionTokens\":0,\"totalTokens\":0,\"usageSource\":\"\","
@@ -892,7 +921,7 @@ class AiAgentRunServiceTest {
                 + "\"degraded\":false}]");
         when(mapper.selectOne(any())).thenReturn(row);
 
-        AiAgentRunDetail detail = service.detail(user(7L, "STUDENT"), 91L);
+        AiAgentRunDetail detail = service.detail(user(7L, "ADMIN"), 91L);
 
         assertThat(detail.trajectory()).hasSize(1);
         assertThat(detail.trajectory().get(0).runId())
