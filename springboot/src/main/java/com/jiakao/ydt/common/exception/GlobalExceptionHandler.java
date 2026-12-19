@@ -8,6 +8,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -57,6 +58,12 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.OK)
     public R<Void> handleAccessDenied(AccessDeniedException e) {
         return R.fail(ResultCode.FORBIDDEN.getCode(), "无权限访问");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public R<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        return R.fail(HttpStatus.METHOD_NOT_ALLOWED.value(), "不支持的请求方式: " + e.getMethod());
     }
 
     @ExceptionHandler(Exception.class)

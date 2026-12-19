@@ -120,8 +120,8 @@ public class EnrollmentController {
     @Data
     public static class EnrollBody {
         private Long schoolId;
-        @NotBlank private String applicantName;
-        @NotBlank private String phone;
+        @NotBlank(message = "姓名不能为空") private String applicantName;
+        @NotBlank(message = "手机号不能为空") private String phone;
         private String idCard;
         private String source;
         private String remark;

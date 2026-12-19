@@ -91,6 +91,7 @@
           <TableHead class="w-36">联系电话</TableHead>
           <TableHead class="w-32">C1 / C2 收费</TableHead>
           <TableHead class="w-24">状态</TableHead>
+          <TableHead class="w-36 text-right">操作</TableHead>
         </TableRow>
       </template>
 
@@ -127,6 +128,32 @@
         <TableCell>
           <WsStatusBadge :value="row.status" kind="enabled" />
         </TableCell>
+        <TableCell class="text-right">
+          <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+              :data-testid="`school-edit-${row.id}`"
+              @click="openEdit(row)"
+            >
+              编辑
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              :class="isEnabledFlag(row.status) ? 'text-destructive hover:bg-destructive/10 hover:text-destructive' : 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40'"
+              :data-testid="`school-toggle-status-${row.id}`"
+              :disabled="statusUpdatingId === row.id"
+              @click="openToggleStatus(row)"
+            >
+              {{ isEnabledFlag(row.status) ? '停用' : '启用' }}
+            </Button>
+          </div>
+        </TableCell>
       </TableRow>
 
       <template #footer>
@@ -143,9 +170,9 @@
     <Dialog v-model:open="dlg">
       <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>新增驾校</DialogTitle>
+          <DialogTitle>{{ isEditing ? '编辑驾校' : '新增驾校' }}</DialogTitle>
           <DialogDescription>
-            填写驾校基础档案、收费标准，并同步创建该驾校的初始管理员登录账号。
+            {{ isEditing ? '更新驾校基础档案、联系方式与收费标准。' : '填写驾校基础档案、收费标准，并同步创建该驾校的初始管理员登录账号。' }}
           </DialogDescription>
         </DialogHeader>
 
@@ -278,7 +305,7 @@
             </div>
           </section>
 
-          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+          <section v-if="!isEditing" class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">初始驾校管理员账号</h3>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
@@ -329,6 +356,18 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <WsConfirmDialog
+      :open="statusConfirmOpen"
+      :title="statusConfirmTitle"
+      :description="statusConfirmDescription"
+      :confirm-text="statusConfirmTarget && isEnabledFlag(statusConfirmTarget.status) ? '确认停用' : '确认启用'"
+      cancel-text="取消"
+      :variant="statusConfirmTarget && isEnabledFlag(statusConfirmTarget.status) ? 'destructive' : 'default'"
+      :loading="statusUpdatingId !== null"
+      @update:open="handleStatusConfirmOpenChange"
+      @confirm="confirmToggleStatus"
+    />
   </div>
 </template>
 
@@ -336,7 +375,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Plus, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { schoolCreate, schoolsPage } from '@/api/biz'
+import { schoolCreate, schoolsPage, schoolUpdate } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import { Button } from '@/components/ui/button'
 import {
@@ -351,6 +390,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import {
+  WsConfirmDialog,
   WsDataTable,
   WsErrorBanner,
   WsPageHeader,
@@ -408,7 +448,11 @@ const showPassword = ref(false)
 const query = reactive({ current: 1, size: 10 })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
+const editingId = ref(null)
 const form = reactive(createEmptyForm())
+const statusConfirmOpen = ref(false)
+const statusConfirmTarget = ref(null)
+const statusUpdatingId = ref(null)
 
 let latestLoadId = 0
 let pendingForegroundLoads = 0
@@ -416,9 +460,22 @@ let pendingBackgroundLoads = 0
 let hasLoadedOnce = false
 let disposed = false
 
+const isEditing = computed(() => editingId.value !== null)
 const activeSchoolCount = computed(() =>
   table.records.filter((row) => isEnabledFlag(row?.status)).length,
 )
+const statusConfirmTitle = computed(() => {
+  const target = statusConfirmTarget.value
+  if (!target) return '确认操作'
+  return isEnabledFlag(target.status) ? '确认停用驾校' : '确认启用驾校'
+})
+const statusConfirmDescription = computed(() => {
+  const target = statusConfirmTarget.value
+  if (!target) return ''
+  return isEnabledFlag(target.status)
+    ? `停用「${target.name || `#${target.id}`}」后，该驾校将从门户榜单与报名列表中隐藏，是否继续？`
+    : `启用「${target.name || `#${target.id}`}」后，该驾校将恢复展示在门户列表与榜单中，是否继续？`
+})
 
 async function load({ background = false } = {}) {
   const loadId = ++latestLoadId
@@ -463,27 +520,114 @@ function handleRefresh() {
 }
 
 function openAdd() {
+  editingId.value = null
   Object.assign(form, createEmptyForm())
   showPassword.value = false
   dlg.value = true
 }
 
+function openEdit(row) {
+  editingId.value = row?.id ?? null
+  Object.assign(form, createEmptyForm(), {
+    name: row?.name ?? '',
+    city: row?.city ?? '',
+    shortName: row?.shortName ?? '',
+    licenseNo: row?.licenseNo ?? '',
+    address: row?.address ?? '',
+    contactName: row?.contactName ?? '',
+    contactPhone: row?.contactPhone ?? '',
+    contactEmail: row?.contactEmail ?? '',
+    workHours: row?.workHours ?? '',
+    priceC1: parseOptionalNumber(row?.priceC1),
+    priceC2: parseOptionalNumber(row?.priceC2),
+  })
+  showPassword.value = false
+  dlg.value = true
+}
+
+function openToggleStatus(row) {
+  if (!row || statusUpdatingId.value !== null) return
+  statusConfirmTarget.value = row
+  statusConfirmOpen.value = true
+}
+
+function handleStatusConfirmOpenChange(nextOpen) {
+  if (statusUpdatingId.value !== null && !nextOpen) return
+  statusConfirmOpen.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    statusConfirmTarget.value = null
+  }
+}
+
+async function confirmToggleStatus() {
+  const target = statusConfirmTarget.value
+  if (!target || statusUpdatingId.value !== null) return
+  const nextStatus = isEnabledFlag(target.status) ? 0 : 1
+  statusUpdatingId.value = target.id
+  try {
+    await schoolUpdate(target.id, { status: nextStatus })
+    if (disposed) return
+    ElMessage.success(nextStatus === 1 ? '已启用' : '已停用')
+    statusConfirmOpen.value = false
+    statusConfirmTarget.value = null
+    await load()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '状态更新失败')
+    }
+  } finally {
+    statusUpdatingId.value = null
+  }
+}
+
 async function save() {
   if (submitting.value) return
+  if (!String(form.name || '').trim()) {
+    ElMessage.warning('请填写驾校名称')
+    return
+  }
+  if (!isEditing.value) {
+    if (!String(form.username || '').trim()) {
+      ElMessage.warning('请填写登录名')
+      return
+    }
+    if (!String(form.password || '').trim()) {
+      ElMessage.warning('请填写登录密码')
+      return
+    }
+  }
   submitting.value = true
   try {
-    await schoolCreate({
-      ...form,
-      priceC1: parseOptionalNumber(form.priceC1),
-      priceC2: parseOptionalNumber(form.priceC2),
-    })
-    if (disposed) return
-    ElMessage.success('已创建')
+    if (isEditing.value) {
+      await schoolUpdate(editingId.value, {
+        name: form.name,
+        city: form.city,
+        shortName: form.shortName,
+        licenseNo: form.licenseNo,
+        address: form.address,
+        contactName: form.contactName,
+        contactPhone: form.contactPhone,
+        contactEmail: form.contactEmail,
+        workHours: form.workHours,
+        priceC1: parseOptionalNumber(form.priceC1),
+        priceC2: parseOptionalNumber(form.priceC2),
+      })
+      if (disposed) return
+      ElMessage.success('已保存')
+    } else {
+      await schoolCreate({
+        ...form,
+        priceC1: parseOptionalNumber(form.priceC1),
+        priceC2: parseOptionalNumber(form.priceC2),
+      })
+      if (disposed) return
+      ElMessage.success('已创建')
+    }
     dlg.value = false
     await load()
   } catch (e) {
     if (!disposed && !isHandledApiError(e)) {
-      ElMessage.error(e?.message || '创建失败')
+      ElMessage.error(e?.message || (isEditing.value ? '保存失败' : '创建失败'))
     }
   } finally {
     submitting.value = false
@@ -503,6 +647,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   dlg.value = false
+  statusConfirmOpen.value = false
 })
 
 onBeforeUnmount(() => {
@@ -512,8 +657,13 @@ onBeforeUnmount(() => {
 
 defineExpose({
   openAdd,
+  openEdit,
+  openToggleStatus,
+  confirmToggleStatus,
   save,
   dlg,
+  editingId,
+  statusConfirmOpen,
   form,
   submitting,
   table,

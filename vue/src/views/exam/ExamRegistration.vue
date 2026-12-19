@@ -237,7 +237,7 @@
           <TableHead class="w-28">报考状态</TableHead>
           <TableHead v-if="store.isCoach" class="w-44">状态更新时间</TableHead>
           <TableHead v-if="store.isCoach" class="min-w-32">备注</TableHead>
-          <TableHead v-if="store.isAdmin || store.isSchool" class="w-36 text-right">审核</TableHead>
+          <TableHead v-if="store.isAdmin || store.isSchool" class="w-48 text-right">审核</TableHead>
         </TableRow>
       </template>
 
@@ -279,7 +279,7 @@
               class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
               :data-testid="`approve-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
-              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
               @click="setS(row, 'APPROVED')"
             >
               通过
@@ -291,10 +291,23 @@
               class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
               :data-testid="`reject-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
-              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
               @click="setS(row, 'REJECTED')"
             >
               拒绝
+            </Button>
+            <Button
+              v-if="isApprovedStatus(row)"
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50 dark:text-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-950/40"
+              :data-testid="`pass-exam-status-${row.id}`"
+              :data-loading="String(Boolean(statusUpdating[row.id]))"
+              :disabled="Boolean(statusUpdating[row.id])"
+              @click="setS(row, 'PASSED')"
+            >
+              考试通过
             </Button>
           </div>
         </TableCell>
@@ -548,7 +561,8 @@ const SUBJECT_OPTIONS = [
   { value: 'SUBJECT4', label: '科目四' },
 ]
 
-const TERMINAL_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
+const TERMINAL_STATUSES = new Set(['REJECTED', 'PASSED'])
+const AUDIT_CLOSED_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
 
 function createEmptyForm() {
   return {
@@ -668,6 +682,23 @@ const lastRefreshText = computed(() => {
 
 function isTerminalStatus(row) {
   return TERMINAL_STATUSES.has(String(row?.status || '').toUpperCase())
+}
+
+function isAuditClosed(row) {
+  return AUDIT_CLOSED_STATUSES.has(String(row?.status || '').toUpperCase())
+}
+
+function isApprovedStatus(row) {
+  return String(row?.status || '').toUpperCase() === 'APPROVED'
+}
+
+function canTransitionStatus(row, targetStatus) {
+  const current = String(row?.status || '').toUpperCase()
+  const target = String(targetStatus || '').toUpperCase()
+  if (!current) return true
+  if (current === 'SUBMITTED') return target === 'APPROVED' || target === 'REJECTED'
+  if (current === 'APPROVED') return target === 'PASSED'
+  return false
 }
 
 function applyCoachFilter() {
@@ -845,7 +876,7 @@ async function save() {
 
 async function setS(row, status) {
   const recordId = row?.id
-  if (recordId == null || isTerminalStatus(row) || statusUpdating[recordId]) return
+  if (recordId == null || !canTransitionStatus(row, status) || statusUpdating[recordId]) return
   const requestId = (statusRequestIds[recordId] || 0) + 1
   statusRequestIds[recordId] = requestId
   statusUpdating[recordId] = true

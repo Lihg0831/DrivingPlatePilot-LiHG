@@ -527,8 +527,20 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
       expect(wrapper.get(`[data-testid="reject-exam-status-${id}"]`).element.disabled).toBe(true)
     }
 
+    // APPROVED row (id=2) exposes enabled "考试通过" action -> PASSED (DEF-04)
+    expect(wrapper.find('[data-testid="pass-exam-status-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pass-exam-status-3"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pass-exam-status-4"]').exists()).toBe(false)
+    const passBtn = wrapper.get('[data-testid="pass-exam-status-2"]')
+    expect(passBtn.element.disabled).toBe(false)
+    expect(passBtn.text()).toContain('考试通过')
+
     await wrapper.vm.setS({ id: 2, status: 'APPROVED' }, 'REJECTED')
     expect(api.examRegStatus).not.toHaveBeenCalled()
+
+    await passBtn.trigger('click')
+    await flushPromises()
+    expect(api.examRegStatus).toHaveBeenCalledWith(2, 'PASSED')
   })
 
   it('caches venue options across booking dialog openings, keeps el-date-picker popper inside DialogContent, uses WsErrorBanner, and suppresses handled API errors', async () => {

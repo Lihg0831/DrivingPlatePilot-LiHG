@@ -86,6 +86,41 @@ public class ExamRegistrationCommandService {
         }
         r.setStatus(targetStatus);
         registrationMapper.updateById(r);
+        if ("PASSED".equals(targetStatus)) {
+            advanceLearningStageIfNeeded(r.getStudentId(), r.getExamSubject());
+        }
+    }
+
+    private void advanceLearningStageIfNeeded(Long studentId, String examSubject) {
+        if (studentId == null) {
+            return;
+        }
+        Integer targetStage = nextStageAfterPass(examSubject);
+        if (targetStage == null) {
+            return;
+        }
+        SysStudent student = studentMapper.selectById(studentId);
+        if (student == null) {
+            return;
+        }
+        int currentStage = student.getLearningStage() == null ? 1 : student.getLearningStage();
+        if (currentStage < targetStage) {
+            student.setLearningStage(targetStage);
+            studentMapper.updateById(student);
+        }
+    }
+
+    private Integer nextStageAfterPass(String examSubject) {
+        if (examSubject == null) {
+            return null;
+        }
+        return switch (examSubject.trim().toUpperCase()) {
+            case "SUBJECT1" -> 2;
+            case "SUBJECT2" -> 3;
+            case "SUBJECT3" -> 4;
+            case "SUBJECT4" -> 5;
+            default -> null;
+        };
     }
 
     private String normalizeStatus(String status) {

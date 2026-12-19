@@ -115,4 +115,60 @@ class ExamRegistrationCommandServiceTest {
         assertThat(reg.getStatus()).isEqualTo("PASSED");
         verify(registrationMapper, times(2)).updateById(reg);
     }
+
+    @Test
+    void passingExamAutomaticallyAdvancesStudentLearningStageMonotonically() {
+        SecurityUser schoolUser = new SecurityUser(4L, "school1", "", Roles.SCHOOL, 10L, true);
+
+        // SUBJECT1 -> stage 2, SUBJECT2 -> stage 3, SUBJECT3 -> stage 4, SUBJECT4 -> stage 5
+        String[][] cases = {
+                {"SUBJECT1", "1", "2"},
+                {"SUBJECT2", "2", "3"},
+                {"SUBJECT3", "3", "4"},
+                {"SUBJECT4", "4", "5"},
+        };
+        for (String[] c : cases) {
+            BizExamRegistration reg = new BizExamRegistration();
+            reg.setId(100L);
+            reg.setSchoolId(10L);
+            reg.setStudentId(21L);
+            reg.setExamSubject(c[0]);
+            reg.setStatus("APPROVED");
+            when(registrationMapper.selectById(100L)).thenReturn(reg);
+
+            SysStudent student = new SysStudent();
+            student.setId(21L);
+            student.setSchoolId(10L);
+            student.setLearningStage(Integer.parseInt(c[1]));
+            when(studentMapper.selectById(21L)).thenReturn(student);
+
+            service.updateStatus(schoolUser, 100L, "PASSED");
+
+            assertThat(student.getLearningStage())
+                    .as("考试通过 %s 后应自动推进至阶段 %s", c[0], c[2])
+                    .isEqualTo(Integer.parseInt(c[2]));
+            verify(studentMapper).updateById(student);
+            clearInvocations(studentMapper);
+        }
+
+        // Monotonic guard: already at stage 4 passing SUBJECT1 must NOT downgrade
+        BizExamRegistration oldSubjectReg = new BizExamRegistration();
+        oldSubjectReg.setId(101L);
+        oldSubjectReg.setSchoolId(10L);
+        oldSubjectReg.setStudentId(22L);
+        oldSubjectReg.setExamSubject("SUBJECT1");
+        oldSubjectReg.setStatus("APPROVED");
+        when(registrationMapper.selectById(101L)).thenReturn(oldSubjectReg);
+
+        SysStudent advancedStudent = new SysStudent();
+        advancedStudent.setId(22L);
+        advancedStudent.setSchoolId(10L);
+        advancedStudent.setLearningStage(4);
+        when(studentMapper.selectById(22L)).thenReturn(advancedStudent);
+
+        service.updateStatus(schoolUser, 101L, "PASSED");
+
+        assertThat(advancedStudent.getLearningStage()).isEqualTo(4);
+        verify(studentMapper, never()).updateById(advancedStudent);
+    }
 }

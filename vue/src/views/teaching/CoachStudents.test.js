@@ -3,10 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
 import CoachStudents from './CoachStudents.vue'
 
-const api = vi.hoisted(() => ({ coachMyStudents: vi.fn() }))
+const api = vi.hoisted(() => ({
+  coachMyStudents: vi.fn(),
+  rosterLearningStage: vi.fn(),
+}))
+const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
-vi.mock('@/api/biz', () => ({ coachMyStudents: api.coachMyStudents }))
+vi.mock('@/api/biz', () => ({
+  coachMyStudents: api.coachMyStudents,
+  rosterLearningStage: api.rosterLearningStage,
+}))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ isCoach: true }) }))
+vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 
 const stubs = {
   RoleAgentShortcut: {
@@ -24,6 +32,10 @@ enableAutoUnmount(afterEach)
 describe('CoachStudents resilience', () => {
   beforeEach(() => {
     api.coachMyStudents.mockReset()
+    api.rosterLearningStage.mockReset()
+    api.rosterLearningStage.mockResolvedValue({})
+    message.success.mockReset()
+    message.error.mockReset()
   })
 
   it('keeps the page usable and recovers after a failed student request', async () => {
@@ -121,6 +133,10 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
 
   beforeEach(() => {
     api.coachMyStudents.mockReset()
+    api.rosterLearningStage.mockReset()
+    api.rosterLearningStage.mockResolvedValue({})
+    message.success.mockReset()
+    message.error.mockReset()
     api.coachMyStudents.mockResolvedValue([
       {
         studentId: 101,
@@ -330,5 +346,28 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
       hostWrapper.unmount()
       document.body.removeAttribute('style')
     }
+  })
+
+  it('allows coach to update a bound student learningStage inside the detail Sheet (DEF-11 / COACH-UX-01)', async () => {
+    const wrapper = mountWs()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="student-detail-101"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    const stageBtn = document.body.querySelector('[data-testid="coach-stage-option-2"]')
+    expect(stageBtn).toBeTruthy()
+    stageBtn.click()
+    await nextTick()
+
+    const saveBtn = document.body.querySelector('[data-testid="coach-stage-save-btn"]')
+    expect(saveBtn).toBeTruthy()
+    saveBtn.click()
+    await flushPromises()
+
+    expect(api.rosterLearningStage).toHaveBeenCalledWith(101, 2)
+    expect(wrapper.vm.current.learningStage).toBe(2)
+    expect(message.success).toHaveBeenCalledWith('学车阶段已更新')
   })
 })

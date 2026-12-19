@@ -4,8 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
+import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.UserListVO;
+import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
@@ -17,6 +20,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
 /**
  * 用户管理（管理员创建教练/学员账号）
  */
@@ -26,6 +34,7 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final SysUserMapper userMapper;
+    private final SysStudentMapper studentMapper;
     private final UserCommandService userCommandService;
 
     @GetMapping
@@ -49,7 +58,28 @@ public class UserController {
         q.orderByDesc(SysUser::getId);
         Page<SysUser> source = userMapper.selectPage(new Page<>(current, size), q);
         Page<UserListVO> result = new Page<>(source.getCurrent(), source.getSize(), source.getTotal());
-        result.setRecords(source.getRecords().stream().map(UserListVO::from).toList());
+        List<UserListVO> records = source.getRecords().stream().map(UserListVO::from).toList();
+        List<Long> studentUserIds = records.stream()
+                .filter(item -> Roles.STUDENT.equals(item.getRoleCode()) && item.getId() != null)
+                .map(UserListVO::getId)
+                .toList();
+        if (!studentUserIds.isEmpty()) {
+            List<SysStudent> students = studentMapper.selectList(new LambdaQueryWrapper<SysStudent>()
+                    .in(SysStudent::getUserId, studentUserIds));
+            if (students != null && !students.isEmpty()) {
+                Map<Long, SysStudent> byUserId = students.stream()
+                        .filter(st -> st.getUserId() != null)
+                        .collect(Collectors.toMap(SysStudent::getUserId, st -> st, (a, b) -> a));
+                for (UserListVO vo : records) {
+                    SysStudent st = byUserId.get(vo.getId());
+                    if (st != null) {
+                        vo.setStudentRowId(st.getId());
+                        vo.setLearningStage(st.getLearningStage());
+                    }
+                }
+            }
+        }
+        result.setRecords(records);
         return R.ok(result);
     }
 
@@ -70,14 +100,18 @@ public class UserController {
     @PutMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public R<Void> status(@PathVariable Long id, @RequestParam int status) {
+        SecurityUser su = SecurityUtils.requireUser();
+        if (status == 0 && Objects.equals(su.getId(), id)) {
+            throw new BusinessException("不能停用当前登录账号");
+        }
         userCommandService.updateStatus(id, status);
         return R.ok();
     }
 
     @Data
     public static class CreateCoachBody {
-        @NotBlank private String username;
-        @NotBlank private String password;
+        @NotBlank(message = "用户名不能为空") private String username;
+        @NotBlank(message = "密码不能为空") private String password;
         private String phone;
         private String nickname;
         private Long schoolId;
@@ -88,8 +122,8 @@ public class UserController {
 
     @Data
     public static class CreateStudentBody {
-        @NotBlank private String username;
-        @NotBlank private String password;
+        @NotBlank(message = "用户名不能为空") private String username;
+        @NotBlank(message = "密码不能为空") private String password;
         private String phone;
         private String nickname;
         private Long schoolId;

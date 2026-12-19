@@ -60,6 +60,7 @@ public class CoachController {
         List<CoachOptionVO> list = coaches.stream().map(c -> {
             CoachOptionVO vo = new CoachOptionVO();
             vo.setCoachId(c.getId());
+            vo.setSchoolId(c.getSchoolId());
             vo.setSpecialty(c.getSpecialty());
             SysUser usr = userMap.get(c.getUserId());
             if (usr != null) {
@@ -73,7 +74,7 @@ public class CoachController {
 
     @GetMapping("/options")
     @PreAuthorize("isAuthenticated()")
-    public R<List<CoachOptionVO>> options() {
+    public R<List<CoachOptionVO>> options(@RequestParam(required = false) Long schoolId) {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<SysCoach> q = new LambdaQueryWrapper<>();
         if (Roles.SCHOOL.equals(u.getRoleCode()) && u.getSchoolId() != null) {
@@ -85,8 +86,9 @@ public class CoachController {
             q.eq(SysCoach::getSchoolId, u.getSchoolId());
         } else if (Roles.COACH.equals(u.getRoleCode())) {
             q.eq(SysCoach::getUserId, u.getId());
+        } else if (Roles.ADMIN.equals(u.getRoleCode()) && schoolId != null) {
+            q.eq(SysCoach::getSchoolId, schoolId);
         }
-        // ADMIN: 全部
         List<SysCoach> coaches = coachMapper.selectList(q);
         if (coaches.isEmpty()) {
             return R.ok(List.of());
@@ -97,6 +99,7 @@ public class CoachController {
         List<CoachOptionVO> list = coaches.stream().map(c -> {
             CoachOptionVO vo = new CoachOptionVO();
             vo.setCoachId(c.getId());
+            vo.setSchoolId(c.getSchoolId());
             vo.setSpecialty(c.getSpecialty());
             SysUser usr = userMap.get(c.getUserId());
             if (usr != null) {
