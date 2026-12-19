@@ -493,7 +493,7 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     expect(api.officialExamScheduleInfo).toHaveBeenCalledTimes(2)
   })
 
-  it('renders single WsEmptyState (no duplicate el-empty) and labels coach local filter clearly', async () => {
+  it('renders single WsEmptyState (no duplicate el-empty) and supports server-side coach status/keyword filtering', async () => {
     Object.assign(store, { isCoach: true, isStudent: false, isAdmin: false, isSchool: false })
     const wrapper = mountPage()
     await flushPromises()
@@ -501,7 +501,21 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     expect(api.examRegPage).toHaveBeenCalledWith({ current: 1, size: 50 })
     expect(wrapper.find('.el-empty').exists()).toBe(false)
     expect(wrapper.findAll('[data-slot="ws-empty-state"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="coach-local-filter-label"]').text()).toContain('筛选当前页（按学员/状态）')
+    expect(wrapper.get('[data-testid="coach-local-filter-label"]').text()).toContain('筛选（按学员/状态）')
+
+    await wrapper.get('[data-testid="coach-status-PASSED"]').trigger('click')
+    await flushPromises()
+    expect(api.examRegPage).toHaveBeenLastCalledWith({ current: 1, size: 50, status: 'PASSED' })
+
+    await wrapper.get('[data-testid="coach-student-search"]').setValue('金萱')
+    await wrapper.get('[data-testid="coach-search-submit"]').trigger('click')
+    await flushPromises()
+    expect(api.examRegPage).toHaveBeenLastCalledWith({
+      current: 1,
+      size: 50,
+      status: 'PASSED',
+      keyword: '金萱',
+    })
   })
 
   it('disables approve/reject buttons on terminal statuses (APPROVED, REJECTED, PASSED) while enabling SUBMITTED', async () => {

@@ -29,14 +29,45 @@ public class WrongBookController {
     private final BizWrongBookMapper wrongBookMapper;
     private final BizQuestionMapper questionMapper;
 
+    public R<Page<WrongItemVO>> page(long current, long size) {
+        return page(current, size, null);
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('STUDENT')")
     public R<Page<WrongItemVO>> page(
             @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size) {
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) Integer subject) {
+        if (subject != null && subject != 1 && subject != 4) {
+            throw new BusinessException("subject 只能是 1 或 4");
+        }
         Long uid = SecurityUtils.requireUser().getId();
-        Page<BizWrongBook> p = wrongBookMapper.selectPage(new Page<>(current, size),
-                new LambdaQueryWrapper<BizWrongBook>().eq(BizWrongBook::getUserId, uid).orderByDesc(BizWrongBook::getLastWrongAt));
+        LambdaQueryWrapper<BizWrongBook> q = new LambdaQueryWrapper<BizWrongBook>()
+                .eq(BizWrongBook::getUserId, uid);
+        if (subject != null) {
+            List<BizWrongBook> allWrong = wrongBookMapper.selectList(
+                    new LambdaQueryWrapper<BizWrongBook>()
+                            .select(BizWrongBook::getQuestionId)
+                            .eq(BizWrongBook::getUserId, uid));
+            List<Long> allQids = allWrong == null ? List.of()
+                    : allWrong.stream().map(BizWrongBook::getQuestionId).distinct().collect(Collectors.toList());
+            if (allQids.isEmpty()) {
+                return R.ok(new Page<>(current, size, 0));
+            }
+            List<Long> subjectQids = questionMapper.selectList(
+                            new LambdaQueryWrapper<BizQuestion>()
+                                    .select(BizQuestion::getId)
+                                    .in(BizQuestion::getId, allQids)
+                                    .eq(BizQuestion::getSubject, subject))
+                    .stream().map(BizQuestion::getId).collect(Collectors.toList());
+            if (subjectQids.isEmpty()) {
+                return R.ok(new Page<>(current, size, 0));
+            }
+            q.in(BizWrongBook::getQuestionId, subjectQids);
+        }
+        q.orderByDesc(BizWrongBook::getLastWrongAt);
+        Page<BizWrongBook> p = wrongBookMapper.selectPage(new Page<>(current, size), q);
         List<Long> qids = p.getRecords().stream().map(BizWrongBook::getQuestionId).collect(Collectors.toList());
         Map<Long, BizQuestion> qmap = qids.isEmpty() ? Map.of() :
                 questionMapper.selectList(new LambdaQueryWrapper<BizQuestion>().in(BizQuestion::getId, qids))

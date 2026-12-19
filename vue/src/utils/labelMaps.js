@@ -89,6 +89,8 @@ const AGGREGATE_CATEGORY_LABELS = {
   student_enrollment: '学员报名',
   school_count: '驾校数量',
   coach_count: '教练数量',
+  coach_with_students: '已带教教练',
+  coach_without_students: '待分配学员教练',
   user_count: '用户数量',
   enrollment_status: '报名状态',
   appointment_status: '预约状态',
@@ -135,6 +137,10 @@ const AGGREGATE_VALUE_LABELS = {
   RUNNING: '运行中',
   SUBMITTED: '已提交',
   APPROVED: '已批准',
+  BOOKED: '已预约',
+  CHECKED_IN: '已签到',
+  ASSIGNED: '已分配',
+  UNASSIGNED: '未分配',
   CANCELLED: '已取消',
   COMPLETED: '已完成',
   SUCCESS: '成功',
@@ -157,6 +163,8 @@ const AGGREGATE_VALUE_LABELS = {
   SUBJECT2: '科目二',
   SUBJECT3: '科目三',
   SUBJECT4: '科目四',
+  1: '已启用',
+  0: '已停用',
   // 值本身就是中文（服务端刻意保留的失败桶标签）。
   失败: '失败',
 }

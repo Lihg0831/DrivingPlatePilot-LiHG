@@ -3,15 +3,15 @@
     <el-card class="card">
       <h2>驾考一点通</h2>
       <p class="sub">驾考服务管理系统</p>
-      <el-form :model="form" :rules="rules" ref="formRef" label-width="0" @submit.prevent>
+      <el-form :model="form" :rules="rules" ref="formRef" label-width="0" @submit.prevent="onSubmit">
         <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="用户名" prefix-icon="User" />
+          <el-input v-model="form.username" placeholder="请输入用户名" autocomplete="username" prefix-icon="User" />
         </el-form-item>
         <el-form-item prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="密码" prefix-icon="Lock" />
+          <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" autocomplete="current-password" prefix-icon="Lock" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" style="width: 100%" :loading="loading" @click="onSubmit">登录</el-button>
+          <el-button type="primary" native-type="submit" style="width: 100%" :loading="loading">登录</el-button>
         </el-form-item>
         <div class="links">
           <router-link to="/register">学员注册</router-link>
@@ -20,7 +20,7 @@
           <span class="sep">|</span>
           <router-link to="/register/school">驾校入驻</router-link>
           <span class="sep">|</span>
-          <router-link to="/">首页</router-link>
+          <router-link to="/">返回首页</router-link>
         </div>
       </el-form>
     </el-card>
@@ -32,6 +32,7 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { login } from '@/api/auth'
+import { isHandledApiError } from '@/api/request'
 import { useUserStore } from '@/stores/user'
 import { defaultWorkspacePath } from '@/router'
 
@@ -47,7 +48,12 @@ const rules = {
 }
 
 async function onSubmit() {
-  await formRef.value.validate()
+  if (loading.value) return
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
   loading.value = true
   try {
     const res = await login(form)
@@ -55,6 +61,10 @@ async function onSubmit() {
     ElMessage.success('登录成功')
     const redirect = route.query.redirect || defaultWorkspacePath(res.user?.roleCode)
     router.push(redirect)
+  } catch (err) {
+    if (!isHandledApiError(err)) {
+      ElMessage.error(err?.message || '登录失败，请检查账号和密码')
+    }
   } finally {
     loading.value = false
   }
@@ -67,10 +77,12 @@ async function onSubmit() {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
   background: linear-gradient(135deg, #1d2b3a 0%, #2c5282 100%);
 }
 .card {
-  width: 400px;
+  width: min(100%, 420px);
   padding: 12px 8px 8px;
 }
 h2 {
@@ -85,6 +97,10 @@ h2 {
   font-size: 14px;
 }
 .links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 0;
   text-align: center;
   font-size: 13px;
 }

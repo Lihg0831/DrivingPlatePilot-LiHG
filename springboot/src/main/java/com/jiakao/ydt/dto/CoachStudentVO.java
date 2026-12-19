@@ -7,6 +7,7 @@ import java.util.List;
 @Data
 public class CoachStudentVO {
     private Long studentId;
+    private String username;
     private String nickname;
     private String phone;
     private String email;

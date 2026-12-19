@@ -36,7 +36,7 @@
           size="sm"
           :disabled="busy || !status.enabled"
           data-testid="kb-incremental-btn"
-          @click="runIndex(false)"
+          @click="openIncrementalConfirm"
         >
           <Loader2 v-if="indexing" class="size-3.5 animate-spin" aria-hidden="true" />
           <Upload v-else class="size-3.5" aria-hidden="true" />
@@ -267,6 +267,17 @@
     </section>
 
     <WsConfirmDialog
+      :open="incrementalConfirmOpen"
+      title="确认增量索引"
+      :description="`将对${subjectLabel(subject)}题库发起增量向量索引任务，可能产生 Embedding 模型调用耗时，是否继续？`"
+      confirm-text="确认增量索引"
+      cancel-text="取消"
+      :loading="indexing"
+      @update:open="handleIncrementalOpenChange"
+      @confirm="confirmIncremental"
+    />
+
+    <WsConfirmDialog
       :open="rebuildConfirmOpen"
       title="确认重建索引"
       :description="`将清理并重建${subjectLabel(subject)}的向量索引，重建期间可能短暂影响检索命中率，是否继续？`"
@@ -316,6 +327,7 @@ const rebuilding = ref(false)
 const statusLoading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
+const incrementalConfirmOpen = ref(false)
 const rebuildConfirmOpen = ref(false)
 const hasLoadedOnceRef = ref(false)
 
@@ -474,6 +486,20 @@ function handleManualRefresh() {
   void refreshStatus({ background: hasLoadedOnceRef.value && !loadError.value })
 }
 
+function openIncrementalConfirm() {
+  if (busy.value || !status.enabled) return
+  incrementalConfirmOpen.value = true
+}
+
+function handleIncrementalOpenChange(nextOpen) {
+  if (indexing.value && !nextOpen) return
+  incrementalConfirmOpen.value = nextOpen
+}
+
+async function confirmIncremental() {
+  await runIndex(false)
+}
+
 function openRebuildConfirm() {
   if (busy.value || !status.enabled) return
   rebuildConfirmOpen.value = true
@@ -514,6 +540,8 @@ async function runIndex(rebuild) {
       rebuilding.value = false
       if (rebuild) {
         rebuildConfirmOpen.value = false
+      } else {
+        incrementalConfirmOpen.value = false
       }
       await refreshStatus({ background: true, preserveError: indexFailed })
     }
@@ -551,6 +579,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   isActive = false
+  incrementalConfirmOpen.value = false
   rebuildConfirmOpen.value = false
   stopPolling()
 })
@@ -570,6 +599,7 @@ defineExpose({
   runIndex,
   status,
   loadError,
+  incrementalConfirmOpen,
   rebuildConfirmOpen,
 })
 </script>

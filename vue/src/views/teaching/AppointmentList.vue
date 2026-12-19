@@ -96,7 +96,7 @@
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无练车预约"
-      empty-description="可切换状态筛选条件，学员可点击右上角「预约练车」发起新预约。"
+      :empty-description="emptyDescription"
     >
       <template #header>
         <TableRow>
@@ -277,6 +277,9 @@
                 type="datetime"
                 value-format="YYYY-MM-DD HH:mm:ss"
                 placeholder="请选择预约练车时间"
+                :disabled-date="disablePastDates"
+                :placement="isCompactViewport ? 'top-start' : 'bottom-start'"
+                popper-class="ydt-appointment-date-popper"
                 :append-to="datePopperHostRef || undefined"
                 class="w-full!"
                 data-testid="appointment-field-time"
@@ -401,7 +404,20 @@ function preventElPopperDismiss(event) {
   }
 }
 
+function disablePastDates(date) {
+  if (!date) return false
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  return date.getTime() < startOfToday.getTime()
+}
+
 const store = useUserStore()
+const isCompactViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
+function syncViewport() {
+  if (typeof window !== 'undefined') {
+    isCompactViewport.value = window.innerWidth <= 640
+  }
+}
 const loading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
@@ -433,6 +449,11 @@ const pageDescription = computed(() => {
   if (store.isStudent) return '查看个人练车预约进展，并按教练排期发起新的科目二/科目三练车预约。'
   if (store.isCoach) return '管理名下学员练车预约，完成现场签到核验与训练完结登记。'
   return '管理练车预约时段、现场签到状态与完课流转，支持导出预约明细。'
+})
+
+const emptyDescription = computed(() => {
+  if (store.isStudent) return '可切换状态筛选条件，或点击右上角「预约练车」发起新预约。'
+  return '当前筛选条件下暂无练车预约记录，可切换上方状态筛选查看。'
 })
 
 async function load({ background = false } = {}) {
@@ -584,6 +605,10 @@ async function exportAppointments() {
 
 onMounted(() => {
   disposed = false
+  syncViewport()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncViewport, { passive: true })
+  }
   void load()
 })
 
@@ -603,6 +628,9 @@ onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
   latestCoachLoadId += 1
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', syncViewport)
+  }
 })
 
 defineExpose({
@@ -627,3 +655,16 @@ defineExpose({
   statusUpdating,
 })
 </script>
+
+<style>
+@media (max-width: 640px) {
+  .ydt-appointment-date-popper {
+    max-width: calc(100vw - 24px) !important;
+  }
+
+  .ydt-appointment-date-popper .el-picker-panel {
+    max-height: 58dvh;
+    overflow-y: auto;
+  }
+}
+</style>

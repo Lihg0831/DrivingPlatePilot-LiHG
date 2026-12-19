@@ -235,13 +235,24 @@ const hasStoredKey = computed(() => Boolean(props.scopeView?.apiKeyConfigured))
 
 const effectiveKeyConfigured = computed(() => {
   if (props.scope === 'GLOBAL') {
+    if (effectiveSource.value === 'ENV') {
+      return Boolean(props.scopeView?.apiKeyConfigured || props.inheritedView?.apiKeyConfigured)
+    }
     return Boolean(props.scopeView?.apiKeyConfigured)
   }
   return Boolean(props.scopeView?.effectiveApiKeyConfigured)
 })
 
+const isGlobalUsingEnvFallbackKey = computed(() => (
+  props.scope === 'GLOBAL'
+  && effectiveSource.value === 'ENV'
+  && !props.scopeView?.apiKeyConfigured
+  && Boolean(props.inheritedView?.apiKeyConfigured)
+))
+
 const keyBadgeLabel = computed(() => {
   if (!props.masterKeyConfigured) return '不可用'
+  if (isGlobalUsingEnvFallbackKey.value) return '已配置 (ENV)'
   return effectiveKeyConfigured.value ? '已配置' : '未配置'
 })
 

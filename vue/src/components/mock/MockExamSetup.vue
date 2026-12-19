@@ -1,6 +1,15 @@
 <template>
   <section class="exam-setup" aria-labelledby="exam-setup-title">
-    <h2 id="exam-setup-title">开始模拟考试</h2>
+    <div class="setup-header">
+      <h2 id="exam-setup-title">{{ localWrongBook ? '错题巩固练习' : '开始模拟考试' }}</h2>
+      <span
+        v-if="localWrongBook"
+        data-testid="wrong-book-mode-banner"
+        class="wrong-book-badge"
+      >
+        错题巩固模式{{ wrongCount != null && wrongCount > 0 ? ` · ${wrongCount} 题待巩固` : '' }}
+      </span>
+    </div>
     <el-form class="setup-form" label-position="top" @submit="start">
       <el-form-item v-if="!subjectLocked" label="科目" class="field-subject">
         <div data-testid="setup-subject-field">
@@ -10,18 +19,51 @@
           </el-select>
         </div>
       </el-form-item>
+      <el-form-item v-if="allowWrongBookToggle" label="题库范围" class="field-wide">
+        <div class="source-toggle-row" role="group" aria-label="题库范围">
+          <button
+            type="button"
+            class="source-chip"
+            :class="{ 'is-active': !localWrongBook }"
+            :aria-pressed="!localWrongBook"
+            data-testid="setup-normal-bank-toggle"
+            @click="setWrongBook(false)"
+          >
+            全部题库
+          </button>
+          <button
+            type="button"
+            class="source-chip"
+            :class="{ 'is-active': localWrongBook }"
+            :aria-pressed="localWrongBook"
+            data-testid="setup-wrong-book-toggle"
+            @click="setWrongBook(true)"
+          >
+            错题巩固
+          </button>
+        </div>
+      </el-form-item>
       <el-form-item label="模式" class="field-wide">
         <el-radio-group v-model="localMode" class="mode-group" aria-label="选择考试模式">
           <el-radio-button value="RANDOM">随机做题</el-radio-button>
           <el-radio-button value="SEQUENTIAL">顺序做题</el-radio-button>
-          <el-radio-button value="SIMULATION">实战模拟</el-radio-button>
+          <el-radio-button v-if="!localWrongBook" value="SIMULATION">实战模拟</el-radio-button>
         </el-radio-group>
+        <span v-if="localWrongBook" class="field-hint field-hint--block">
+          错题巩固支持随机做题与顺序做题，答题后立即核对解析
+        </span>
       </el-form-item>
       <el-form-item v-if="localMode === 'SEQUENTIAL'" label="起始题号">
         <el-input-number v-model="localStartQuestionNo" :min="1" :max="9999" aria-label="起始题号" />
       </el-form-item>
       <el-form-item label="题量">
-        <el-input-number v-model="localQuestionCount" :min="5" :max="100" :disabled="localMode === 'SIMULATION'" aria-label="题量" />
+        <el-input-number
+          v-model="localQuestionCount"
+          :min="localWrongBook ? 1 : 5"
+          :max="100"
+          :disabled="localMode === 'SIMULATION'"
+          aria-label="题量"
+        />
         <span v-if="localMode === 'SIMULATION'" class="field-hint">实战模拟题量固定</span>
       </el-form-item>
       <el-alert v-if="error" class="field-wide" :title="error" type="error" show-icon role="alert" />
@@ -38,32 +80,57 @@ const props = defineProps({
   mode: { type: String, default: 'RANDOM' },
   questionCount: { type: Number, default: 10 },
   startQuestionNo: { type: Number, default: 1 },
+  wrongBook: { type: Boolean, default: false },
+  wrongCount: { type: Number, default: null },
+  allowWrongBookToggle: { type: Boolean, default: false },
   actionLabel: { type: String, default: '开始考试' },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
 })
 const emit = defineEmits(['start'])
 const localSubject = ref(props.subject || 1)
-const localMode = ref(props.mode)
+const localWrongBook = ref(Boolean(props.wrongBook))
+const localMode = ref(localWrongBook.value && props.mode === 'SIMULATION' ? 'RANDOM' : props.mode)
 const localQuestionCount = ref(props.questionCount)
 const localStartQuestionNo = ref(props.startQuestionNo)
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
 
 watch(() => props.subject, (value) => { if (value) localSubject.value = value })
-watch(() => props.mode, (value) => { if (value) localMode.value = value })
+watch(() => props.mode, (value) => {
+  if (!value) return
+  localMode.value = localWrongBook.value && value === 'SIMULATION' ? 'RANDOM' : value
+})
+watch(() => props.wrongBook, (value) => {
+  localWrongBook.value = Boolean(value)
+  if (localWrongBook.value && localMode.value === 'SIMULATION') {
+    localMode.value = 'RANDOM'
+  }
+})
 watch(() => props.questionCount, (value) => { if (value) localQuestionCount.value = value })
 watch(() => props.startQuestionNo, (value) => { if (value) localStartQuestionNo.value = value })
 
+function setWrongBook(next) {
+  localWrongBook.value = Boolean(next)
+  if (localWrongBook.value && localMode.value === 'SIMULATION') {
+    localMode.value = 'RANDOM'
+  }
+}
+
 function start(event) {
   event?.preventDefault?.()
-  emit('start', {
+  const effectiveMode = localWrongBook.value && localMode.value === 'SIMULATION' ? 'RANDOM' : localMode.value
+  const payload = {
     subject: localSubject.value,
-    mode: localMode.value,
-    questionCount: localMode.value === 'SIMULATION'
+    mode: effectiveMode,
+    questionCount: effectiveMode === 'SIMULATION'
       ? (localSubject.value === 1 ? 100 : 50)
       : localQuestionCount.value,
-    startQuestionNo: localMode.value === 'SEQUENTIAL' ? localStartQuestionNo.value : 1,
-  })
+    startQuestionNo: effectiveMode === 'SEQUENTIAL' ? localStartQuestionNo.value : 1,
+  }
+  if (localWrongBook.value) {
+    payload.wrongBook = true
+  }
+  emit('start', payload)
 }
 </script>
 
@@ -135,6 +202,62 @@ h2 {
   background: var(--exam-primary, var(--hp-green, #0e6b4b));
   color: var(--exam-primary-fg, #ffffff);
   box-shadow: -1px 0 0 0 var(--exam-primary, var(--hp-green, #0e6b4b));
+}
+
+.setup-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+}
+
+.setup-header h2 {
+  margin: 0;
+}
+
+.wrong-book-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.source-toggle-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.source-chip {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 8px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.source-chip.is-active {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font-weight: 600;
+}
+
+.field-hint--block {
+  display: block;
+  margin: 6px 0 0;
 }
 
 .field-hint {

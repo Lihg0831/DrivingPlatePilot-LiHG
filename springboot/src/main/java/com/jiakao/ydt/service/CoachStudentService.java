@@ -18,6 +18,7 @@ import com.jiakao.ydt.security.SecurityUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CoachStudentService {
+
+    private static final DateTimeFormatter APPOINTMENT_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final SysCoachMapper coachMapper;
     private final SysStudentMapper studentMapper;
@@ -73,6 +77,7 @@ public class CoachStudentService {
                 if (n == null || n.isBlank()) {
                     n = usr.getUsername();
                 }
+                vo.setUsername(usr.getUsername());
                 vo.setNickname(n);
                 vo.setPhone(usr.getPhone());
                 vo.setEmail(usr.getEmail());
@@ -88,7 +93,9 @@ public class CoachStudentService {
                 CoachStudentVO.AppointmentBrief b = new CoachStudentVO.AppointmentBrief();
                 b.setId(a.getId());
                 b.setSubjectType(a.getSubjectType());
-                b.setAppointmentTime(a.getAppointmentTime() != null ? a.getAppointmentTime().toString() : null);
+                b.setAppointmentTime(a.getAppointmentTime() != null
+                        ? a.getAppointmentTime().format(APPOINTMENT_TIME_FORMAT)
+                        : null);
                 b.setStatus(a.getStatus());
                 return b;
             }).collect(Collectors.toList()));

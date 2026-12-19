@@ -35,17 +35,29 @@ public class QuestionController {
     private final BizQuestionMapper questionMapper;
     private final QuestionQueryService questionQueryService;
 
+    public R<Page<BizQuestion>> page(long current, long size, Integer subject) {
+        return page(current, size, subject, null, null);
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public R<Page<BizQuestion>> page(
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
-            @RequestParam(required = false) Integer subject) {
+            @RequestParam(required = false) Integer subject,
+            @RequestParam(required = false) String chapter,
+            @RequestParam(required = false) String keyword) {
         validatePage(current, size);
         validateSubject(subject);
         LambdaQueryWrapper<BizQuestion> q = new LambdaQueryWrapper<>();
         if (subject != null) {
             q.eq(BizQuestion::getSubject, subject);
+        }
+        if (chapter != null && !chapter.isBlank()) {
+            q.eq(BizQuestion::getChapter, chapter.trim());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            q.like(BizQuestion::getTitle, keyword.trim());
         }
         q.orderByDesc(BizQuestion::getId);
         return R.ok(questionMapper.selectPage(new Page<>(current, size), q));

@@ -60,7 +60,12 @@
                 :data-testid="`mock-exam-pane-${tab.value}`"
                 class="mt-0"
               >
-                <MockExamPanel :guest="false" :identity-key="identityKey" :subject="tab.subject" />
+                <MockExamPanel
+                  :guest="false"
+                  :identity-key="identityKey"
+                  :subject="tab.subject"
+                  :start-config="tab.value === activeSubject ? initialStartConfig : null"
+                />
               </TabsContent>
             </template>
           </CardContent>
@@ -71,8 +76,8 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { BookX, History } from 'lucide-vue-next'
 import MockExamPanel from '@/components/MockExamPanel.vue'
 import { Button } from '@/components/ui/button'
@@ -88,11 +93,38 @@ const SUBJECT_TABS = [
   { value: '4', subject: 4, label: '科目四', hint: '安全文明驾驶常识与应急处置 · 实战 50 题 / 45 分钟' },
 ]
 
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 
-const activeSubject = ref('1')
-const visitedSubjects = reactive(new Set(['1']))
+function resolveQuerySubject(raw) {
+  const text = String(raw || '')
+  return SUBJECT_TABS.some((item) => item.value === text) ? text : '1'
+}
+
+const activeSubject = ref(resolveQuerySubject(route?.query?.subject))
+const visitedSubjects = reactive(new Set([activeSubject.value]))
+const initialStartConfig = computed(() => {
+  const modeParam = String(route?.query?.mode || '').toLowerCase()
+  if (modeParam === 'wrong-book' || modeParam === 'wrong_book') {
+    return {
+      subject: Number(activeSubject.value) || 1,
+      mode: 'RANDOM',
+      wrongBook: true,
+      boundaryMode: 'WRONG_BOOK',
+    }
+  }
+  return null
+})
+
+watch(
+  () => route?.query?.subject,
+  (nextSubject) => {
+    if (nextSubject !== undefined) {
+      selectSubject(nextSubject)
+    }
+  },
+)
 
 const activeSubjectMeta = computed(
   () => SUBJECT_TABS.find((item) => item.value === activeSubject.value) || SUBJECT_TABS[0],

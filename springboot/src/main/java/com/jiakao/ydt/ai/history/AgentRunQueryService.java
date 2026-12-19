@@ -111,7 +111,10 @@ public class AgentRunQueryService {
         List<BizAiAgentRun> records = result == null || result.getRecords() == null
                 ? List.of()
                 : result.getRecords();
-        List<AiAgentRunSummary> items = records.stream().map(this::summary).toList();
+        boolean isAdmin = "ADMIN".equals(owner.roleCode());
+        List<AiAgentRunSummary> items = records.stream()
+                .map(row -> summary(row, isAdmin))
+                .toList();
         return new AiAgentRunListResponse(
                 items,
                 result == null ? 0L : result.getTotal(),
@@ -150,6 +153,15 @@ public class AgentRunQueryService {
         AdminDiagnosticView adminDiagnostics = isAdmin
                 ? observabilityService.buildAdminDiagnosticView(row)
                 : null;
+        JsonNode exposedResult = isAdmin
+                ? rawResult
+                : NonAdminNarrativeSanitizer.sanitizeResultNode(stripKeys(rawResult, NON_ADMIN_STRIPPED_RESULT_KEYS));
+        String exposedSummary = isAdmin
+                ? row.getSummary()
+                : NonAdminNarrativeSanitizer.sanitizeText(row.getSummary());
+        String exposedDelivery = isAdmin
+                ? readDelivery(rawResult)
+                : NonAdminNarrativeSanitizer.sanitizeText(readDelivery(rawResult));
         return new AiAgentRunDetail(
                 row.getId(),
                 row.getAgentType(),
@@ -157,15 +169,15 @@ public class AgentRunQueryService {
                 row.getStatus(),
                 Boolean.TRUE.equals(row.getDegraded()),
                 isAdmin ? request : stripKeys(request, NON_ADMIN_STRIPPED_REQUEST_KEYS),
-                isAdmin ? rawResult : stripKeys(rawResult, NON_ADMIN_STRIPPED_RESULT_KEYS),
+                exposedResult,
                 trace,
-                row.getSummary(),
+                exposedSummary,
                 row.getErrorType(),
                 row.getErrorMessage(),
                 row.getStartedAt(),
                 row.getCompletedAt(),
                 row.getDurationMs() == null ? 0L : row.getDurationMs(),
-                readDelivery(rawResult),
+                exposedDelivery,
                 isAdmin ? row.getGraphId() : null,
                 isAdmin ? readOrchestration(rawResult) : null,
                 trajectory,
@@ -272,14 +284,17 @@ public class AgentRunQueryService {
         return normalized;
     }
 
-    private AiAgentRunSummary summary(BizAiAgentRun row) {
+    private AiAgentRunSummary summary(BizAiAgentRun row, boolean isAdmin) {
+        String text = isAdmin
+                ? row.getSummary()
+                : NonAdminNarrativeSanitizer.sanitizeText(row.getSummary());
         return new AiAgentRunSummary(
                 row.getId(),
                 row.getAgentType(),
                 row.getTitle(),
                 row.getStatus(),
                 Boolean.TRUE.equals(row.getDegraded()),
-                row.getSummary(),
+                text,
                 row.getStartedAt(),
                 row.getCompletedAt(),
                 row.getDurationMs() == null ? 0L : row.getDurationMs());

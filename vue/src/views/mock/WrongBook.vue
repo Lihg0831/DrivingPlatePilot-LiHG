@@ -9,6 +9,17 @@
         <Button
           type="button"
           size="sm"
+          data-testid="wrong-book-start-practice"
+          :disabled="table.total === 0 && !query.subject"
+          @click="startWrongBookPractice"
+        >
+          <BookOpen class="size-3.5" aria-hidden="true" />
+          <span>开始错题巩固</span>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           data-testid="wrong-book-go-exam"
           @click="router.push('/app/mock-exam')"
         >
@@ -55,6 +66,29 @@
         </template>
       </WsStatCard>
     </section>
+
+    <WsFilterBar>
+      <div role="group" aria-label="按科目筛选错题" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="item in SUBJECT_FILTERS"
+          :key="item.testId"
+          type="button"
+          size="sm"
+          :variant="query.subject === item.value ? 'default' : 'outline'"
+          :aria-pressed="query.subject === item.value"
+          :data-testid="item.testId"
+          @click="selectSubject(item.value)"
+        >
+          {{ item.label }}
+        </Button>
+      </div>
+
+      <template #actions>
+        <span class="text-xs text-muted-foreground tabular-nums">
+          共 {{ table.total }} 道错题
+        </span>
+      </template>
+    </WsFilterBar>
 
     <WsErrorBanner
       v-if="error"
@@ -293,6 +327,7 @@ import {
   WsDataTable,
   WsEmptyState,
   WsErrorBanner,
+  WsFilterBar,
   WsPageHeader,
   WsPagination,
   WsStatCard,
@@ -301,6 +336,12 @@ import {
 
 defineOptions({ name: 'WsWrongBook' })
 
+const SUBJECT_FILTERS = [
+  { value: null, label: '全部', testId: 'wrong-book-subject-ALL' },
+  { value: 1, label: '科目一', testId: 'wrong-book-subject-1' },
+  { value: 4, label: '科目四', testId: 'wrong-book-subject-4' },
+]
+
 const router = useRouter()
 
 const loading = ref(false)
@@ -308,7 +349,7 @@ const refreshing = ref(false)
 const error = ref('')
 const removingIds = reactive(new Set())
 const expandedIds = reactive(new Set())
-const query = reactive({ current: 1, size: 10 })
+const query = reactive({ current: 1, size: 10, subject: null })
 const table = reactive({ records: [], total: 0 })
 
 const confirmOpen = ref(false)
@@ -394,6 +435,22 @@ async function confirmRemove() {
   }
 }
 
+function selectSubject(subject) {
+  query.subject = subject
+  query.current = 1
+  void load()
+}
+
+function startWrongBookPractice() {
+  router.push({
+    path: '/app/mock-exam',
+    query: {
+      mode: 'wrong-book',
+      subject: String(query.subject || 1),
+    },
+  })
+}
+
 async function load({ background = false } = {}) {
   if (disposed) return
   const loadId = ++latestLoadId
@@ -404,7 +461,9 @@ async function load({ background = false } = {}) {
     error.value = ''
   }
   try {
-    const res = await wrongBookPage({ current: query.current, size: query.size })
+    const params = { current: query.current, size: query.size }
+    if (query.subject != null) params.subject = query.subject
+    const res = await wrongBookPage(params)
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
       table.total = Number(res?.total || 0)

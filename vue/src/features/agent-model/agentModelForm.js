@@ -128,14 +128,20 @@ export function buildSavePayload(scope, form) {
   }
 }
 
-export function buildTestPayload(scope, form) {
-  const isReplace = form.apiKeyAction === 'REPLACE'
+export function buildTestPayload(scope, form, { canFallbackEnvKey = false } = {}) {
+  const trimmedKey = emptyToNull(form.apiKey)
+  const useEnvFallbackKeep = scope === 'GLOBAL'
+    && form.apiKeyAction === 'REPLACE'
+    && !trimmedKey
+    && canFallbackEnvKey
+  const apiKeyAction = useEnvFallbackKeep ? 'KEEP' : form.apiKeyAction
+  const isReplace = apiKeyAction === 'REPLACE'
   return {
     providerType: emptyToNull(form.providerType),
     baseUrl: emptyToNull(form.baseUrl),
     modelName: emptyToNull(form.modelName),
-    apiKeyAction: form.apiKeyAction,
-    apiKey: isReplace ? emptyToNull(form.apiKey) : null,
+    apiKeyAction,
+    apiKey: isReplace ? trimmedKey : null,
   }
 }
 

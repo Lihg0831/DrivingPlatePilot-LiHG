@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
@@ -39,13 +40,21 @@ public class ExamRegistrationController {
     private final UserDisplayService userDisplayService;
     private final ExamRegistrationCommandService examRegistrationCommandService;
 
+    public R<Page<BizExamRegistration>> page(long current, long size) {
+        return page(current, size, null, null);
+    }
+
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     public R<Page<BizExamRegistration>> page(
             @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "100") long size) {
+            @RequestParam(defaultValue = "100") long size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword) {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizExamRegistration> q = new LambdaQueryWrapper<>();
+        List<Long> scopedStudentIds = null;
+        Long scopedSchoolId = null;
         if (Roles.STUDENT.equals(u.getRoleCode())) {
             SysStudent st = studentMapper.selectOne(new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getUserId, u.getId()));
             if (st == null) {
@@ -62,10 +71,22 @@ public class ExamRegistrationController {
             if (studs.isEmpty()) {
                 return R.ok(new Page<>(current, size));
             }
-            List<Long> studentIds = studs.stream().map(SysStudent::getId).collect(Collectors.toList());
-            q.in(BizExamRegistration::getStudentId, studentIds);
+            scopedStudentIds = studs.stream().map(SysStudent::getId).collect(Collectors.toList());
+            q.in(BizExamRegistration::getStudentId, scopedStudentIds);
         } else if (Roles.SCHOOL.equals(u.getRoleCode()) && u.getSchoolId() != null) {
-            q.eq(BizExamRegistration::getSchoolId, u.getSchoolId());
+            scopedSchoolId = u.getSchoolId();
+            q.eq(BizExamRegistration::getSchoolId, scopedSchoolId);
+        }
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim())) {
+            q.eq(BizExamRegistration::getStatus, status.trim().toUpperCase(Locale.ROOT));
+        }
+        if (keyword != null && !keyword.isBlank() && !Roles.STUDENT.equals(u.getRoleCode())) {
+            List<Long> matched = userDisplayService.findStudentIdsByKeyword(
+                    keyword.trim(), scopedStudentIds, scopedSchoolId);
+            if (matched.isEmpty()) {
+                return R.ok(new Page<>(current, size));
+            }
+            q.in(BizExamRegistration::getStudentId, matched);
         }
         q.orderByDesc(BizExamRegistration::getUpdateTime).orderByDesc(BizExamRegistration::getId);
         Page<BizExamRegistration> page = registrationMapper.selectPage(new Page<>(current, size), q);

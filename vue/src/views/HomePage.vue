@@ -457,10 +457,10 @@ async function restoreIdentity() {
   return false
 }
 function scrollTo(id) {
-  setActiveSection(id)
+  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  setActiveSection(id, { lockMs: reducedMotion ? 0 : 900 })
   const element = document.getElementById(id)
   if (!element?.scrollIntoView) return
-  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   element.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
 }
 function startPractice(payload) { scrollTo('exam'); examHub.value?.openPractice(payload?.subject || 1, payload) }
@@ -1088,19 +1088,30 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   .site-nav {
     grid-column: 1 / -1;
     grid-row: 2;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    padding-block-start: 4px;
+    overflow-x: visible;
+    gap: 4px;
+    padding-block-start: 6px;
     border-top: 1px solid rgba(226, 217, 200, 0.7);
+  }
+
+  .site-nav button {
+    min-block-size: 32px;
+    padding: 0 9px;
+    font-size: 12px;
   }
 
   .header-actions {
     grid-column: 2;
     grid-row: 1;
-    gap: 6px;
+    gap: 4px;
   }
 
   .school-entry {
-    display: none;
+    display: inline-flex;
+    padding: 0 8px;
+    font-size: 12px;
   }
 
   .page-content {

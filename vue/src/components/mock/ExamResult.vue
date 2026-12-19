@@ -17,7 +17,7 @@
         </div>
         <div>
           <dt>用时</dt>
-          <dd class="duration-value">用时 {{ formatDuration(result?.durationSec) }}</dd>
+          <dd class="duration-value">{{ formatDuration(result?.durationSec) }}</dd>
         </div>
       </dl>
     </header>

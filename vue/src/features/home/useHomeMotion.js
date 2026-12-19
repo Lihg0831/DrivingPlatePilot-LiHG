@@ -12,6 +12,7 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai'
   let revealObserver = null
   let spyObserver = null
   let scrollListenerAttached = false
+  let lockSpyUntil = 0
 
   function prefersReducedMotion() {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
@@ -23,8 +24,13 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai'
     scrolled.value = window.scrollY > 18
   }
 
-  function setActiveSection(id) {
-    if (sectionIds.includes(id)) activeSection.value = id
+  function setActiveSection(id, { lockMs = 0 } = {}) {
+    if (sectionIds.includes(id)) {
+      activeSection.value = id
+      if (lockMs > 0) {
+        lockSpyUntil = Date.now() + lockMs
+      }
+    }
   }
 
   function setupScrollSpy() {
@@ -44,6 +50,7 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai'
             bestId = id
           }
         }
+        if (Date.now() < lockSpyUntil) return
         if (bestId) activeSection.value = bestId
       },
       { rootMargin: '-18% 0px -52% 0px', threshold: [0, 0.12, 0.3, 0.6] },

@@ -56,7 +56,7 @@
     </div>
 
     <Teleport v-if="focusedExam && canTeleport" to="body">
-      <div ref="dialogRef" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
+      <div ref="dialogRef" tabindex="-1" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
         <div data-testid="focused-exam-backdrop" class="focused-exam-backdrop" aria-hidden="true" @click="closeExam"></div>
         <div class="focused-exam-panel" @click.stop>
           <header class="focused-exam-header">
@@ -117,17 +117,23 @@ let disposed = false
 const canTeleport = typeof document !== 'undefined' && !!document.body
 const guest = computed(() => props.persona?.kind !== 'STUDENT')
 const subjectName = computed(() => exams.find((exam) => exam.subject === focusedExam.value?.subject)?.title || '科目一')
-const dialogTitle = computed(() => focusedExam.value?.mode === 'SIMULATION' ? `${subjectName.value}实战模拟` : `${subjectName.value}练习`)
+const dialogTitle = computed(() => (
+  focusedExam.value?.mode === 'SIMULATION' ? `${subjectName.value}实战模拟` : `${subjectName.value}练习`
+))
 const dialogTitleId = 'focused-exam-title'
 
 function normalizeMode(mode) { return mode === 'SEQUENTIAL' || mode === 'SIMULATION' ? mode : 'RANDOM' }
 function buildStartConfig(subject, options = {}) {
-  const mode = normalizeMode(options.mode)
   const wrongBook = options.wrongBook === true || options.mode === 'WRONG_BOOK'
+  const rawMode = normalizeMode(options.mode)
+  const mode = wrongBook && rawMode === 'SIMULATION' ? 'RANDOM' : rawMode
+  const defaultWrongCount = wrongBook && Number(options.wrongCount) > 0
+    ? Math.min(Math.max(1, Number(options.wrongCount)), 100)
+    : null
   const config = {
     subject,
     mode,
-    questionCount: options.questionCount ?? (mode === 'SIMULATION' ? (subject === 1 ? 100 : 50) : 10),
+    questionCount: options.questionCount ?? defaultWrongCount ?? (mode === 'SIMULATION' ? (subject === 1 ? 100 : 50) : 10),
     startQuestionNo: options.startQuestionNo ?? 1,
   }
   if (wrongBook) {
@@ -279,17 +285,40 @@ function handlePanelStart(actualPayload = {}) {
     panelStarted = true
     emit('start-practice', payload)
   }
+  nextTick(() => {
+    const dialog = dialogRef.value
+    if (dialog && typeof document !== 'undefined' && !dialog.contains(document.activeElement)) {
+      dialog.focus?.()
+    }
+  })
 }
 defineExpose({ openPractice, closeExam })
+
+function handleDocumentKeydown(event) {
+  if (!focusedExam.value || event.key !== 'Escape') return
+  const dialog = dialogRef.value
+  if (!dialog) return
+  // If focus is inside the dialog, handleDialogKeydown already handles Escape
+  if (dialog.contains(event.target)) return
+  if (event.target?.closest?.('[role="alertdialog"], .el-message-box')) return
+  if (typeof document !== 'undefined' && document.querySelector('[role="alertdialog"], .el-message-box__wrapper[style*="display: block"], .el-overlay-message-box')) {
+    return
+  }
+  event.stopPropagation()
+  event.preventDefault()
+  closeExam()
+}
 
 watch(focusedExam, (exam) => {
   if (typeof window === 'undefined') return
   if (exam) {
     isolateBackground()
+    document.addEventListener('keydown', handleDocumentKeydown)
     nextTick(() => {
       if (focusedExam.value === exam) dialogRef.value?.querySelector('button')?.focus?.()
     })
   } else {
+    document.removeEventListener('keydown', handleDocumentKeydown)
     restoreBackground()
   }
 })
@@ -363,6 +392,9 @@ onBeforeUnmount(() => {
   operationSequence += 1
   pendingAbandon = null
   abandonDecision = null
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('keydown', handleDocumentKeydown)
+  }
   panelRef.value?.abandon?.()
   restoreBackground()
   openerElement = null
