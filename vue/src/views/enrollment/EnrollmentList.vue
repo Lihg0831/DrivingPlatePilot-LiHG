@@ -399,10 +399,24 @@ function openAdd() {
 
 async function save() {
   if (saveLoading.value) return
+  if (store.isAdmin && !parseOptionalNumber(form.schoolId)) {
+    ElMessage.warning('请填写所属驾校 ID')
+    return
+  }
+  if (!String(form.applicantName || '').trim()) {
+    ElMessage.warning('请输入学员姓名')
+    return
+  }
+  if (!String(form.phone || '').trim()) {
+    ElMessage.warning('请输入联系电话')
+    return
+  }
   saveLoading.value = true
   try {
     await enrollmentCreate({
       ...form,
+      applicantName: String(form.applicantName).trim(),
+      phone: String(form.phone).trim(),
       schoolId: parseOptionalNumber(form.schoolId),
     })
     if (disposed) return

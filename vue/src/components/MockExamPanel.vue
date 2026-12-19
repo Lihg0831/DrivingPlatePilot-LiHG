@@ -6,6 +6,9 @@
       :mode="setupConfig.mode"
       :question-count="setupConfig.questionCount || defaultQuestionCount"
       :start-question-no="setupConfig.startQuestionNo || 1"
+      :wrong-book="Boolean(setupConfig.wrongBook)"
+      :wrong-count="setupConfig.wrongCount"
+      :allow-wrong-book-toggle="!guest && !focusMode"
       :action-label="setupActionLabel"
       :loading="starting"
       :error="state.error"
@@ -90,9 +93,16 @@ async function handleStart(payload) {
   starting.value = true
   try {
     const context = {}
-    if (setupConfig.value.boundaryMode) context.boundaryMode = setupConfig.value.boundaryMode
-    if (setupConfig.value.wrongBook) context.wrongBook = true
-    if (setupConfig.value.wrongCount != null) context.wrongCount = setupConfig.value.wrongCount
+    const isWrongBook = payload.wrongBook !== undefined
+      ? Boolean(payload.wrongBook)
+      : Boolean(setupConfig.value.wrongBook)
+    if (isWrongBook) {
+      context.boundaryMode = setupConfig.value.boundaryMode || 'WRONG_BOOK'
+      context.wrongBook = true
+      if (setupConfig.value.wrongCount != null) context.wrongCount = setupConfig.value.wrongCount
+    } else if (setupConfig.value.boundaryMode && setupConfig.value.boundaryMode !== 'WRONG_BOOK') {
+      context.boundaryMode = setupConfig.value.boundaryMode
+    }
     const startPayload = { ...payload, ...context }
     const response = await session.start(startPayload)
     if (state.error) {

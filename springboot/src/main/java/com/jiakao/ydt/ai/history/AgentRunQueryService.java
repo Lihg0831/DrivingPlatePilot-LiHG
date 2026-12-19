@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jiakao.ydt.agent.contract.AdminDiagnosticView;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
@@ -110,13 +111,28 @@ public class AgentRunQueryService {
         List<BizAiAgentRun> records = result == null || result.getRecords() == null
                 ? List.of()
                 : result.getRecords();
-        List<AiAgentRunSummary> items = records.stream().map(this::summary).toList();
+        boolean isAdmin = "ADMIN".equals(owner.roleCode());
+        List<AiAgentRunSummary> items = records.stream()
+                .map(row -> summary(row, isAdmin))
+                .toList();
         return new AiAgentRunListResponse(
                 items,
                 result == null ? 0L : result.getTotal(),
                 normalizedPage,
                 normalizedPageSize);
     }
+
+    private static final List<String> NON_ADMIN_STRIPPED_RESULT_KEYS = List.of(
+            "orchestration",
+            "trajectory",
+            "toolTrace",
+            "graphId",
+            "modelName",
+            "modelAudit",
+            "adminDiagnostics");
+
+    private static final List<String> NON_ADMIN_STRIPPED_REQUEST_KEYS = List.of(
+            "graphId");
 
     @Transactional
     public AiAgentRunDetail detail(SecurityUser user, Long runId) {
@@ -129,35 +145,54 @@ public class AgentRunQueryService {
             throw new BusinessException("Agent 运行不存在或无权访问");
         }
         AgentRunCreationService.allowedAgentType(owner, row.getAgentType());
+        boolean isAdmin = "ADMIN".equals(owner.roleCode());
         JsonNode request = jsonCodec.readTree(row.getRequestJson(), "Agent 历史记录");
-        JsonNode result = jsonCodec.readTree(row.getResultJson(), "Agent 历史记录");
-        List<AiAgentToolTrace> trace = readTrace(row.getToolTraceJson());
-        List<AgentTrajectoryEvent> trajectory = readTrajectory(row.getTrajectoryJson());
-        AdminDiagnosticView adminDiagnostics = "ADMIN".equals(owner.roleCode())
+        JsonNode rawResult = jsonCodec.readTree(row.getResultJson(), "Agent 历史记录");
+        List<AiAgentToolTrace> trace = isAdmin ? readTrace(row.getToolTraceJson()) : List.of();
+        List<AgentTrajectoryEvent> trajectory = isAdmin ? readTrajectory(row.getTrajectoryJson()) : List.of();
+        AdminDiagnosticView adminDiagnostics = isAdmin
                 ? observabilityService.buildAdminDiagnosticView(row)
                 : null;
+        JsonNode exposedResult = isAdmin
+                ? rawResult
+                : NonAdminNarrativeSanitizer.sanitizeResultNode(stripKeys(rawResult, NON_ADMIN_STRIPPED_RESULT_KEYS));
+        String exposedSummary = isAdmin
+                ? row.getSummary()
+                : NonAdminNarrativeSanitizer.sanitizeText(row.getSummary());
+        String exposedDelivery = isAdmin
+                ? readDelivery(rawResult)
+                : NonAdminNarrativeSanitizer.sanitizeText(readDelivery(rawResult));
         return new AiAgentRunDetail(
                 row.getId(),
                 row.getAgentType(),
                 row.getTitle(),
                 row.getStatus(),
                 Boolean.TRUE.equals(row.getDegraded()),
-                request,
-                result,
+                isAdmin ? request : stripKeys(request, NON_ADMIN_STRIPPED_REQUEST_KEYS),
+                exposedResult,
                 trace,
-                row.getSummary(),
+                exposedSummary,
                 row.getErrorType(),
                 row.getErrorMessage(),
                 row.getStartedAt(),
                 row.getCompletedAt(),
                 row.getDurationMs() == null ? 0L : row.getDurationMs(),
-                readDelivery(result),
-                row.getGraphId(),
-                readOrchestration(result),
+                exposedDelivery,
+                isAdmin ? row.getGraphId() : null,
+                isAdmin ? readOrchestration(rawResult) : null,
                 trajectory,
-                row.getModelName(),
+                isAdmin ? row.getModelName() : null,
                 buildAdminModelAudit(owner, row),
                 adminDiagnostics);
+    }
+
+    private static JsonNode stripKeys(JsonNode node, List<String> keys) {
+        if (node == null || !node.isObject()) {
+            return node;
+        }
+        ObjectNode copy = ((ObjectNode) node).deepCopy();
+        copy.remove(keys);
+        return copy;
     }
 
     private static AiAgentRunModelAudit buildAdminModelAudit(
@@ -249,14 +284,17 @@ public class AgentRunQueryService {
         return normalized;
     }
 
-    private AiAgentRunSummary summary(BizAiAgentRun row) {
+    private AiAgentRunSummary summary(BizAiAgentRun row, boolean isAdmin) {
+        String text = isAdmin
+                ? row.getSummary()
+                : NonAdminNarrativeSanitizer.sanitizeText(row.getSummary());
         return new AiAgentRunSummary(
                 row.getId(),
                 row.getAgentType(),
                 row.getTitle(),
                 row.getStatus(),
                 Boolean.TRUE.equals(row.getDegraded()),
-                row.getSummary(),
+                text,
                 row.getStartedAt(),
                 row.getCompletedAt(),
                 row.getDurationMs() == null ? 0L : row.getDurationMs());

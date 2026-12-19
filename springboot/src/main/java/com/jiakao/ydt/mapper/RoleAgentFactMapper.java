@@ -730,9 +730,12 @@ public interface RoleAgentFactMapper {
             @Param("schoolId") Long schoolId, @Param("from") LocalDateTime from);
 
     @Select("""
-            SELECT 'school_onboarding' AS category, CAST(status AS CHAR) AS value, COUNT(*) AS count,
+            SELECT 'school_onboarding' AS category,
+                   CASE WHEN status = 1 THEN 'ACTIVE' ELSE 'DISABLED' END AS value,
+                   COUNT(*) AS count,
                    CURRENT_TIMESTAMP AS dataAsOf FROM sys_school
-              WHERE create_time >= #{from} AND create_time < CURRENT_TIMESTAMP GROUP BY status
+              WHERE create_time >= #{from} AND create_time < CURRENT_TIMESTAMP
+           GROUP BY CASE WHEN status = 1 THEN 'ACTIVE' ELSE 'DISABLED' END
             UNION ALL
             SELECT 'coach_onboarding' AS category,
                    CASE WHEN school_id IS NULL THEN 'PENDING' ELSE 'ACTIVE' END AS value,

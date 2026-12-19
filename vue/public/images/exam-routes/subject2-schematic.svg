@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" role="img" aria-labelledby="title desc">
+  <title id="title">科目二考场五项示意图</title>
+  <desc id="desc">科目二场地驾驶技能考试示意：倒车入库、侧方停车、曲线行驶、直角转弯、坡道定点停车与起步</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f5f7f4" />
+      <stop offset="100%" stop-color="#e8efe9" />
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 z" fill="#0e6b4b" />
+    </marker>
+  </defs>
+  <rect width="640" height="380" rx="16" fill="url(#bg)" />
+  <rect x="16" y="16" width="608" height="348" rx="12" fill="#ffffff" stroke="#d4e2d9" stroke-width="2" />
+
+  <text x="36" y="52" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#17231e">科目二考场五项路线示意图</text>
+  <text x="36" y="72" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" fill="#5b6b63">按顺序完成各考核项目，注意车速控制与点位观察</text>
+
+  <!-- 1. 倒车入库 -->
+  <g transform="translate(36,96)">
+    <rect width="172" height="114" rx="10" fill="#f7faf8" stroke="#c7dcd0" stroke-width="1.5" />
+    <text x="12" y="24" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="#0e6b4b">1. 倒车入库</text>
+    <path d="M22 44 H150 M68 44 V96 H104 V44" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M132 54 C112 54 88 60 86 84" fill="none" stroke="#0e6b4b" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+  </g>
+
+  <!-- 2. 侧方停车 -->
+  <g transform="translate(234,96)">
+    <rect width="172" height="114" rx="10" fill="#f7faf8" stroke="#c7dcd0" stroke-width="1.5" />
+    <text x="12" y="24" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="#0e6b4b">2. 侧方停车</text>
+    <path d="M18 52 H154 M54 52 V90 H122 V52" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M136 42 C116 42 104 72 88 72" fill="none" stroke="#0e6b4b" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+  </g>
+
+  <!-- 3. 曲线行驶 -->
+  <g transform="translate(432,96)">
+    <rect width="172" height="114" rx="10" fill="#f7faf8" stroke="#c7dcd0" stroke-width="1.5" />
+    <text x="12" y="24" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="#0e6b4b">3. 曲线行驶（S弯）</text>
+    <path d="M24 94 C24 62 72 62 86 68 C100 74 148 74 148 40" fill="none" stroke="#334155" stroke-width="18" stroke-linecap="round" opacity="0.16" />
+    <path d="M24 94 C24 62 72 62 86 68 C100 74 148 74 148 40" fill="none" stroke="#0e6b4b" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrow)" />
+  </g>
+
+  <!-- 4. 直角转弯 -->
+  <g transform="translate(36,228)">
+    <rect width="268" height="114" rx="10" fill="#f7faf8" stroke="#c7dcd0" stroke-width="1.5" />
+    <text x="12" y="24" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="#0e6b4b">4. 直角转弯</text>
+    <path d="M34 94 H156 V36" fill="none" stroke="#334155" stroke-width="22" stroke-linejoin="miter" opacity="0.16" />
+    <path d="M38 94 H156 V44" fill="none" stroke="#0e6b4b" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrow)" />
+    <text x="180" y="70" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569">提前开启转向灯</text>
+    <text x="180" y="88" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569">控制右侧30cm</text>
+  </g>
+
+  <!-- 5. 坡道定点停车与起步 -->
+  <g transform="translate(336,228)">
+    <rect width="268" height="114" rx="10" fill="#f7faf8" stroke="#c7dcd0" stroke-width="1.5" />
+    <text x="12" y="24" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700" fill="#0e6b4b">5. 坡道定点停车与起步</text>
+    <path d="M24 94 L126 52 H178 L244 94" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="148" y1="38" x2="148" y2="62" stroke="#d97706" stroke-width="2.5" />
+    <circle cx="148" cy="36" r="4" fill="#d97706" />
+    <text x="158" y="42" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600" fill="#b45309">定点标线</text>
+    <path d="M40 86 L124 52" fill="none" stroke="#0e6b4b" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+  </g>
+</svg>

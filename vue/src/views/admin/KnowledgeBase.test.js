@@ -259,10 +259,14 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="kb-error-banner"]').exists()).toBe(false)
 
-    // ragIndex failure surfaces WsErrorBanner without unhandled rejection and keeps error visible after status refresh
+    // ragIndex failure surfaces WsErrorBanner after confirming incremental index dialog without unhandled rejection
     api.ragIndex.mockRejectedValueOnce(new Error('向量写入失败'))
     api.ragStatus.mockResolvedValueOnce(makeStatus())
     await wrapper.get('[data-testid="kb-incremental-btn"]').trigger('click')
+    await flushPromises()
+    expect(api.ragIndex).not.toHaveBeenCalled()
+    expect(bodyWrapper().get('[data-slot="ws-confirm-dialog"]').text()).toContain('增量索引')
+    await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="kb-error-banner"]').text()).toContain('向量写入失败')

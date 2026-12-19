@@ -20,6 +20,8 @@ public class UserListVO {
     private String roleCode;
     private Long schoolId;
     private Integer status;
+    private Long studentRowId;
+    private Integer learningStage;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

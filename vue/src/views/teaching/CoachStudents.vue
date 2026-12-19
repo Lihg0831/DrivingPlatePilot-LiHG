@@ -222,6 +222,42 @@
             </div>
           </section>
 
+          <section
+            v-if="current.studentId != null"
+            class="space-y-2.5 rounded-lg border border-border bg-card p-4"
+            aria-label="调整学车阶段"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold text-foreground">学车阶段调整</h3>
+              <Button
+                type="button"
+                size="sm"
+                class="h-7 px-3 text-xs"
+                data-testid="coach-stage-save-btn"
+                :disabled="stageSaving || editingStage === Number(current.learningStage || 1)"
+                @click="saveStage"
+              >
+                <Loader2 v-if="stageSaving" class="size-3.5 animate-spin" aria-hidden="true" />
+                <span>{{ stageSaving ? '保存中...' : '保存阶段' }}</span>
+              </Button>
+            </div>
+            <div role="group" aria-label="选择学车阶段" class="flex flex-wrap items-center gap-1.5">
+              <Button
+                v-for="item in EDITABLE_STAGES"
+                :key="item.value"
+                type="button"
+                size="sm"
+                :variant="editingStage === item.value ? 'default' : 'outline'"
+                :aria-pressed="editingStage === item.value"
+                :data-testid="`coach-stage-option-${item.value}`"
+                :disabled="stageSaving"
+                @click="editingStage = item.value"
+              >
+                {{ item.label }}
+              </Button>
+            </div>
+          </section>
+
           <section class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <div class="rounded-lg border border-border bg-card px-3 py-2.5 text-center">
               <p class="text-xs text-muted-foreground">待练预约</p>
@@ -314,8 +350,10 @@
 
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
-import { BookOpenCheck, CarFront, RefreshCw, Search, Users } from 'lucide-vue-next'
-import { coachMyStudents } from '@/api/biz'
+import { BookOpenCheck, CarFront, Loader2, RefreshCw, Search, Users } from 'lucide-vue-next'
+import { ElMessage } from 'element-plus'
+import { coachMyStudents, rosterLearningStage } from '@/api/biz'
+import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -349,6 +387,8 @@ const STAGE_FILTERS = [
   { value: 5, label: '已结业', testId: 'stage-filter-5' },
 ]
 
+const EDITABLE_STAGES = STAGE_FILTERS.filter((item) => item.value !== null)
+
 const store = useUserStore()
 const loading = ref(false)
 const refreshing = ref(false)
@@ -358,6 +398,8 @@ const keyword = ref('')
 const selectedStage = ref(null)
 const detailDlg = ref(false)
 const current = ref(null)
+const editingStage = ref(1)
+const stageSaving = ref(false)
 
 let latestLoadId = 0
 let hasLoadedOnce = false
@@ -440,7 +482,30 @@ function resetFilters() {
 
 function openDetail(row) {
   current.value = row
+  editingStage.value = Number(row?.learningStage || 1)
   detailDlg.value = true
+}
+
+async function saveStage() {
+  if (stageSaving.value || !current.value || current.value.studentId == null) return
+  const nextStage = Number(editingStage.value)
+  stageSaving.value = true
+  try {
+    await rosterLearningStage(current.value.studentId, nextStage)
+    if (disposed) return
+    current.value.learningStage = nextStage
+    const target = list.value.find((item) => item?.studentId === current.value?.studentId)
+    if (target) {
+      target.learningStage = nextStage
+    }
+    ElMessage.success('学车阶段已更新')
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '学车阶段更新失败')
+    }
+  } finally {
+    stageSaving.value = false
+  }
 }
 
 onMounted(() => {

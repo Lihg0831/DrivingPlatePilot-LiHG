@@ -6,8 +6,9 @@ import SchoolList from './SchoolList.vue'
 const api = vi.hoisted(() => ({
   schoolsPage: vi.fn(),
   schoolCreate: vi.fn(),
+  schoolUpdate: vi.fn(),
 }))
-const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
 vi.mock('@/api/biz', () => api)
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
@@ -36,10 +37,13 @@ describe('SchoolList resilience', () => {
   beforeEach(() => {
     api.schoolsPage.mockReset()
     api.schoolCreate.mockReset()
+    api.schoolUpdate.mockReset()
     message.success.mockReset()
     message.error.mockReset()
+    message.warning.mockReset()
     api.schoolsPage.mockResolvedValue({ records: [{ id: 1, name: '平安驾校' }], total: 1 })
     api.schoolCreate.mockResolvedValue({})
+    api.schoolUpdate.mockResolvedValue({})
   })
 
   it('keeps the table and retries a failed page load without an unhandled rejection', async () => {
@@ -63,6 +67,8 @@ describe('SchoolList resilience', () => {
     await flushPromises()
     wrapper.vm.openAdd()
     wrapper.vm.form.name = '待创建驾校'
+    wrapper.vm.form.username = 'school_new'
+    wrapper.vm.form.password = '123456'
 
     const first = wrapper.vm.save()
     const second = wrapper.vm.save()
@@ -74,6 +80,8 @@ describe('SchoolList resilience', () => {
     api.schoolCreate.mockRejectedValueOnce(new Error('创建失败'))
     wrapper.vm.openAdd()
     wrapper.vm.form.name = '保留表单'
+    wrapper.vm.form.username = 'school_keep'
+    wrapper.vm.form.password = '123456'
     await expect(wrapper.vm.save()).resolves.toBeUndefined()
 
     expect(message.error).toHaveBeenCalledWith('创建失败')
@@ -113,8 +121,10 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
   beforeEach(() => {
     api.schoolsPage.mockReset()
     api.schoolCreate.mockReset()
+    api.schoolUpdate.mockReset()
     message.success.mockReset()
     message.error.mockReset()
+    message.warning.mockReset()
     api.schoolsPage.mockResolvedValue({
       records: [
         {
@@ -145,6 +155,41 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
       total: 12,
     })
     api.schoolCreate.mockResolvedValue({})
+    api.schoolUpdate.mockResolvedValue({})
+  })
+
+  it('supports editing school details, toggling enabled status with confirmation, and validates empty create form (DEF-05 / ADMIN-UX-03)', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    wrapper.vm.openAdd()
+    await wrapper.vm.save()
+    expect(api.schoolCreate).not.toHaveBeenCalled()
+    expect(message.warning).toHaveBeenCalledWith(expect.stringContaining('驾校名称'))
+    wrapper.vm.dlg = false
+    await nextTick()
+
+    await wrapper.get('[data-testid="school-edit-1"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(document.body.textContent).toContain('编辑驾校')
+    expect(document.body.querySelector('[data-testid="school-field-username"]')).toBeNull()
+    wrapper.vm.form.city = '武汉东湖'
+    await wrapper.vm.save()
+    await flushPromises()
+    expect(api.schoolUpdate).toHaveBeenCalledWith(1, expect.objectContaining({
+      name: '平安驾校',
+      city: '武汉东湖',
+    }))
+
+    await wrapper.get('[data-testid="school-toggle-status-1"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    const confirmBtn = document.body.querySelector('[data-testid="ws-confirm-submit"]')
+    expect(confirmBtn).toBeTruthy()
+    confirmBtn.click()
+    await flushPromises()
+    expect(api.schoolUpdate).toHaveBeenCalledWith(1, { status: 0 })
   })
 
   it('registers WsSchoolList name, renders KPI summary cards, enabled status badge, and tabular-nums pricing', async () => {

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchMe } from '@/api/auth'
+import { resetOfficialInfoCache } from '@/utils/officialInfoCache'
 
 export const useUserStore = defineStore('user', () => {
   const token = ref(localStorage.getItem('ydt_token') || '')
@@ -22,6 +23,7 @@ export const useUserStore = defineStore('user', () => {
     token.value = ''
     user.value = null
     localStorage.removeItem('ydt_token')
+    resetOfficialInfoCache()
   }
 
   async function loadProfile() {

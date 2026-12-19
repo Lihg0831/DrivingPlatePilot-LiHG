@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   enrollmentStatus: vi.fn(),
   reportExportEnrollments: vi.fn(),
 }))
-const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const store = reactive({ isAdmin: true, isSchool: false, user: { schoolId: 9, roleCode: 'ADMIN' } })
 
 function deferred() {
@@ -102,6 +102,7 @@ describe('EnrollmentList resilience', () => {
     const wrapper = mountPage()
     wrapper.vm.dlg = true
     wrapper.vm.form.applicantName = '张三'
+    wrapper.vm.form.phone = '13800000001'
     const save = wrapper.vm.save()
 
     await flushPromises()
@@ -170,6 +171,7 @@ describe('EnrollmentList resilience', () => {
     await flushPromises()
     wrapper.vm.dlg = true
     wrapper.vm.form.applicantName = '张三'
+    wrapper.vm.form.phone = '13800000001'
 
     await expect(wrapper.vm.save()).resolves.toBeUndefined()
     expect(message.error).toHaveBeenCalledWith('保存失败')
@@ -302,7 +304,15 @@ describe('EnrollmentList Precision Zinc Studio workspace (WsEnrollmentList)', ()
     const handled = Object.assign(new Error('已处理'), { __handledByInterceptor: true })
     api.enrollmentCreate.mockRejectedValueOnce(handled)
     wrapper.vm.openAdd()
+    wrapper.vm.form.applicantName = '李四'
+    wrapper.vm.form.phone = '13900000001'
     await wrapper.vm.save()
+
+    // DEF-12: empty submit blocked client-side before hitting backend
+    wrapper.vm.openAdd()
+    await wrapper.vm.save()
+    expect(message.warning).toHaveBeenCalledWith('请输入学员姓名')
+    expect(api.enrollmentCreate).toHaveBeenCalledTimes(1)
 
     api.enrollmentStatus.mockRejectedValueOnce(handled)
     await wrapper.vm.setStatus({ id: 1, status: 'PENDING' }, 'APPROVED')

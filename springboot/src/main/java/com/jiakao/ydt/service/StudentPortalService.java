@@ -8,11 +8,13 @@ import com.jiakao.ydt.dto.LoginResponse;
 import com.jiakao.ydt.dto.StudentEnrollRequest;
 import com.jiakao.ydt.dto.StudentEnrollmentVO;
 import com.jiakao.ydt.dto.StudentReviewRequest;
+import com.jiakao.ydt.entity.BizEnrollment;
 import com.jiakao.ydt.entity.BizReview;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.BizEnrollmentMapper;
 import com.jiakao.ydt.mapper.BizReviewMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
@@ -35,6 +37,7 @@ public class StudentPortalService {
     private final SysCoachMapper coachMapper;
     private final SysStudentMapper studentMapper;
     private final BizReviewMapper bizReviewMapper;
+    private final BizEnrollmentMapper enrollmentMapper;
     private final AuthService authService;
 
     @Transactional(rollbackFor = Exception.class)
@@ -70,6 +73,19 @@ public class StudentPortalService {
         st.setEnrollDate(LocalDate.now());
         st.setLearningStage(1);
         studentMapper.updateById(st);
+
+        BizEnrollment enrollment = new BizEnrollment();
+        enrollment.setSchoolId(req.getSchoolId());
+        String applicantName = (u.getNickname() != null && !u.getNickname().isBlank())
+                ? u.getNickname().trim()
+                : u.getUsername();
+        enrollment.setApplicantName(applicantName);
+        enrollment.setPhone(req.getPhone());
+        enrollment.setIdCard(st.getIdCardNo());
+        enrollment.setSource("门户在线报名");
+        enrollment.setStatus("APPROVED");
+        enrollment.setRemark("门户在线报名自动同步（账号：" + u.getUsername() + "）");
+        enrollmentMapper.insert(enrollment);
 
         return authService.refreshLogin(userId);
     }

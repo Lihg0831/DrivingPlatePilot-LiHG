@@ -45,7 +45,7 @@
     <WsFilterBar>
       <div role="group" aria-label="按角色筛选" class="flex flex-wrap items-center gap-1.5">
         <Button
-          v-for="item in ROLE_FILTERS"
+          v-for="item in visibleRoleFilters"
           :key="item.testId"
           type="button"
           size="sm"
@@ -123,6 +123,7 @@
           <TableHead class="w-36">手机号</TableHead>
           <TableHead class="w-24">驾校 ID</TableHead>
           <TableHead class="w-24">状态</TableHead>
+          <TableHead class="w-40 text-right">操作</TableHead>
         </TableRow>
       </template>
 
@@ -144,6 +145,41 @@
         </TableCell>
         <TableCell>
           <WsStatusBadge :value="row.status" kind="enabled" />
+        </TableCell>
+        <TableCell class="text-right">
+          <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              v-if="row.roleCode === 'STUDENT' && row.studentRowId"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+              :data-testid="`user-stage-edit-${row.id}`"
+              @click="openStageDialog(row)"
+            >
+              调整阶段
+            </Button>
+            <Button
+              v-if="store.isAdmin"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              :class="isEnabledFlag(row.status) ? 'text-destructive hover:bg-destructive/10 hover:text-destructive' : 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40'"
+              :data-testid="`user-toggle-status-${row.id}`"
+              :disabled="isSelfUser(row) || statusUpdatingId === row.id"
+              :title="isSelfUser(row) ? '不能停用当前登录账号' : ''"
+              @click="openStatusConfirm(row)"
+            >
+              {{ isEnabledFlag(row.status) ? '停用' : '启用' }}
+            </Button>
+            <span
+              v-if="!(row.roleCode === 'STUDENT' && row.studentRowId) && !store.isAdmin"
+              class="text-xs text-muted-foreground"
+            >
+              —
+            </span>
+          </div>
         </TableCell>
       </TableRow>
 
@@ -170,16 +206,27 @@
         <form class="space-y-4" @submit.prevent="saveCoach">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div v-if="store.isAdmin" class="space-y-1.5">
-              <Label for="coach-school-id">驾校 ID <span class="text-destructive">*</span></Label>
-              <Input
-                id="coach-school-id"
-                type="number"
-                min="1"
-                :model-value="coachForm.schoolId ?? ''"
-                data-testid="coach-field-schoolId"
-                class="tabular-nums"
+              <Label for="coach-school-id">所属驾校 <span class="text-destructive">*</span></Label>
+              <Select
+                :model-value="coachForm.schoolId != null ? String(coachForm.schoolId) : ''"
+                :disabled="schoolsLoading"
                 @update:model-value="coachForm.schoolId = parseOptionalNumber($event)"
-              />
+              >
+                <SelectTrigger id="coach-school-id" class="w-full" data-testid="coach-field-schoolId">
+                  <SelectValue :placeholder="schoolsLoading ? '加载驾校中...' : '请选择驾校'">
+                    {{ selectedSchoolLabel(coachForm.schoolId) }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="s in schoolOpts"
+                    :key="s.id"
+                    :value="String(s.id)"
+                  >
+                    {{ s.name }} (#{{ s.id }})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="space-y-1.5">
               <Label for="coach-nickname">昵称</Label>
@@ -287,29 +334,51 @@
         <form class="space-y-4" @submit.prevent="saveStudent">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div v-if="store.isAdmin" class="space-y-1.5">
-              <Label for="stu-school-id">驾校 ID <span class="text-destructive">*</span></Label>
-              <Input
-                id="stu-school-id"
-                type="number"
-                min="1"
-                :model-value="stuForm.schoolId ?? ''"
-                data-testid="student-field-schoolId"
-                class="tabular-nums"
-                @update:model-value="stuForm.schoolId = parseOptionalNumber($event)"
-              />
+              <Label for="stu-school-id">所属驾校 <span class="text-destructive">*</span></Label>
+              <Select
+                :model-value="stuForm.schoolId != null ? String(stuForm.schoolId) : ''"
+                :disabled="schoolsLoading"
+                @update:model-value="handleStudentSchoolChange($event)"
+              >
+                <SelectTrigger id="stu-school-id" class="w-full" data-testid="student-field-schoolId">
+                  <SelectValue :placeholder="schoolsLoading ? '加载驾校中...' : '请选择驾校'">
+                    {{ selectedSchoolLabel(stuForm.schoolId) }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="s in schoolOpts"
+                    :key="s.id"
+                    :value="String(s.id)"
+                  >
+                    {{ s.name }} (#{{ s.id }})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="space-y-1.5">
-              <Label for="stu-coach-id">绑定教练 ID</Label>
-              <Input
-                id="stu-coach-id"
-                type="number"
-                min="1"
-                :model-value="stuForm.coachId ?? ''"
-                data-testid="student-field-coachId"
-                class="tabular-nums"
-                placeholder="可选"
-                @update:model-value="stuForm.coachId = parseNullableNumber($event)"
-              />
+              <Label for="stu-coach-id">绑定教练</Label>
+              <Select
+                :model-value="stuForm.coachId != null ? String(stuForm.coachId) : NO_COACH_VALUE"
+                :disabled="coachesLoading"
+                @update:model-value="handleStudentCoachChange($event)"
+              >
+                <SelectTrigger id="stu-coach-id" class="w-full" data-testid="student-field-coachId">
+                  <SelectValue :placeholder="coachesLoading ? '加载教练中...' : '可选，暂不绑定'">
+                    {{ selectedCoachLabel(stuForm.coachId) }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem :value="NO_COACH_VALUE">暂不绑定教练</SelectItem>
+                  <SelectItem
+                    v-for="c in coachOpts"
+                    :key="c.coachId"
+                    :value="String(c.coachId)"
+                  >
+                    {{ c.nickname || c.username || `教练 #${c.coachId}` }}（{{ c.username || `#${c.coachId}` }}）
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="space-y-1.5">
               <Label for="stu-username">用户名 <span class="text-destructive">*</span></Label>
@@ -385,6 +454,61 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <Dialog v-model:open="stageDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>调整学车阶段</DialogTitle>
+          <DialogDescription>
+            为学员「{{ stageForm.nickname || stageForm.username }}」更新当前学车阶段（1-4 对应科目一至科目四，5 为已结业）。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3 py-1">
+          <div role="group" aria-label="学车阶段选项" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Button
+              v-for="opt in STAGE_OPTIONS"
+              :key="opt.value"
+              type="button"
+              size="sm"
+              :variant="stageForm.stage === opt.value ? 'default' : 'outline'"
+              :aria-pressed="stageForm.stage === opt.value"
+              :data-testid="`user-stage-option-${opt.value}`"
+              @click="stageForm.stage = opt.value"
+            >
+              {{ opt.label }}
+            </Button>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="stageSubmitting" @click="stageDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            data-testid="user-stage-save-btn"
+            :disabled="stageSubmitting"
+            @click="saveStudentStage"
+          >
+            <Loader2 v-if="stageSubmitting" class="size-4 animate-spin" aria-hidden="true" />
+            <span>{{ stageSubmitting ? '保存中...' : '确认调整' }}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <WsConfirmDialog
+      :open="statusConfirmOpen"
+      :title="statusConfirmTitle"
+      :description="statusConfirmDescription"
+      :confirm-text="statusConfirmTarget && isEnabledFlag(statusConfirmTarget.status) ? '确认停用' : '确认启用'"
+      cancel-text="取消"
+      :variant="statusConfirmTarget && isEnabledFlag(statusConfirmTarget.status) ? 'destructive' : 'default'"
+      :loading="statusUpdatingId !== null"
+      @update:open="handleStatusConfirmOpenChange"
+      @confirm="confirmToggleStatus"
+    />
   </div>
 </template>
 
@@ -392,7 +516,16 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Download, Eye, EyeOff, Loader2, Search, UserCog, UserPlus } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { reportExportUsers, userCreateCoach, userCreateStudent, usersPage } from '@/api/biz'
+import {
+  coachOptions,
+  reportExportUsers,
+  rosterLearningStage,
+  schoolsPage,
+  userCreateCoach,
+  userCreateStudent,
+  usersPage,
+  userStatus,
+} from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import { Button } from '@/components/ui/button'
 import {
@@ -405,9 +538,17 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  WsConfirmDialog,
   WsDataTable,
   WsErrorBanner,
   WsFilterBar,
@@ -427,6 +568,24 @@ const ROLE_FILTERS = [
   { value: 'COACH', label: '教练', testId: 'role-filter-COACH' },
   { value: 'STUDENT', label: '学员', testId: 'role-filter-STUDENT' },
 ]
+
+const STAGE_OPTIONS = [
+  { value: 1, label: '科目一' },
+  { value: 2, label: '科目二' },
+  { value: 3, label: '科目三' },
+  { value: 4, label: '科目四' },
+  { value: 5, label: '已结业' },
+]
+
+const NO_COACH_VALUE = '__NONE__'
+
+function isEnabledFlag(val) {
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase()
+    return Boolean(normalized) && normalized !== '0' && normalized !== 'false' && normalized !== 'disabled'
+  }
+  return Boolean(val)
+}
 
 function createCoachDefaults(schoolId) {
   return {
@@ -479,12 +638,107 @@ const coachDlg = ref(false)
 const stuDlg = ref(false)
 const coachForm = reactive(createCoachDefaults(1))
 const stuForm = reactive(createStudentDefaults(1))
+const schoolOpts = ref([])
+const schoolsLoading = ref(false)
+const coachOpts = ref([])
+const coachesLoading = ref(false)
+const stageDlg = ref(false)
+const stageSubmitting = ref(false)
+const stageForm = reactive({ userId: null, studentRowId: null, nickname: '', username: '', stage: 1 })
+const statusConfirmOpen = ref(false)
+const statusConfirmTarget = ref(null)
+const statusUpdatingId = ref(null)
 
 let latestLoadId = 0
+let latestCoachOptsId = 0
 let pendingForegroundLoads = 0
 let pendingBackgroundLoads = 0
 let hasLoadedOnce = false
 let disposed = false
+
+const visibleRoleFilters = computed(() =>
+  store.isAdmin
+    ? ROLE_FILTERS
+    : ROLE_FILTERS.filter((item) => item.value !== 'ADMIN' && item.value !== 'SCHOOL'),
+)
+
+const statusConfirmTitle = computed(() => {
+  const target = statusConfirmTarget.value
+  if (!target) return '确认操作'
+  return isEnabledFlag(target.status) ? '确认停用账号' : '确认启用账号'
+})
+
+const statusConfirmDescription = computed(() => {
+  const target = statusConfirmTarget.value
+  if (!target) return ''
+  const label = target.nickname || target.username || `#${target.id}`
+  return isEnabledFlag(target.status)
+    ? `停用「${label}」后将立即失效其登录会话，是否继续？`
+    : `启用「${label}」后将恢复该账号登录与使用权限，是否继续？`
+})
+
+function isSelfUser(row) {
+  return store.user?.id != null && Number(row?.id) === Number(store.user.id)
+}
+
+function selectedSchoolLabel(schoolId) {
+  if (schoolId == null || schoolId === '') return ''
+  const match = schoolOpts.value.find((s) => Number(s.id) === Number(schoolId))
+  return match ? `${match.name} (#${match.id})` : `驾校 #${schoolId}`
+}
+
+function selectedCoachLabel(coachId) {
+  if (coachId == null || coachId === '') return '暂不绑定教练'
+  const match = coachOpts.value.find((c) => Number(c.coachId) === Number(coachId))
+  return match ? `${match.nickname || match.username}（${match.username || `#${match.coachId}`}）` : `教练 #${coachId}`
+}
+
+async function loadSchoolOptions() {
+  if (!store.isAdmin || schoolsLoading.value) return
+  schoolsLoading.value = true
+  try {
+    const res = await schoolsPage({ current: 1, size: 200 })
+    if (!disposed) {
+      schoolOpts.value = Array.isArray(res?.records) ? res.records : []
+    }
+  } catch {
+    if (!disposed) {
+      schoolOpts.value = []
+    }
+  } finally {
+    if (!disposed) schoolsLoading.value = false
+  }
+}
+
+async function loadCoachOptionsForSchool(schoolId) {
+  const reqId = ++latestCoachOptsId
+  coachesLoading.value = true
+  try {
+    const params = store.isAdmin && schoolId ? { schoolId } : undefined
+    const res = await coachOptions(params)
+    if (!disposed && reqId === latestCoachOptsId) {
+      coachOpts.value = Array.isArray(res) ? res : []
+    }
+  } catch {
+    if (!disposed && reqId === latestCoachOptsId) {
+      coachOpts.value = []
+    }
+  } finally {
+    if (!disposed && reqId === latestCoachOptsId) {
+      coachesLoading.value = false
+    }
+  }
+}
+
+function handleStudentSchoolChange(val) {
+  stuForm.schoolId = parseOptionalNumber(val)
+  stuForm.coachId = null
+  void loadCoachOptionsForSchool(stuForm.schoolId)
+}
+
+function handleStudentCoachChange(val) {
+  stuForm.coachId = val === NO_COACH_VALUE ? null : parseNullableNumber(val)
+}
 
 const pageDescription = computed(() =>
   store.isAdmin
@@ -555,16 +809,99 @@ function openCoach() {
   Object.assign(coachForm, createCoachDefaults(store.user?.schoolId || 1))
   showCoachPassword.value = false
   coachDlg.value = true
+  if (store.isAdmin) {
+    void loadSchoolOptions()
+  }
 }
 
 function openStudent() {
-  Object.assign(stuForm, createStudentDefaults(store.user?.schoolId || 1))
+  const defaultSchoolId = store.user?.schoolId || 1
+  Object.assign(stuForm, createStudentDefaults(defaultSchoolId))
   showStuPassword.value = false
   stuDlg.value = true
+  if (store.isAdmin) {
+    void loadSchoolOptions()
+  }
+  void loadCoachOptionsForSchool(defaultSchoolId)
+}
+
+function openStageDialog(row) {
+  if (!row?.studentRowId) return
+  stageForm.userId = row.id
+  stageForm.studentRowId = row.studentRowId
+  stageForm.nickname = row.nickname || ''
+  stageForm.username = row.username || ''
+  stageForm.stage = Number(row.learningStage || 1)
+  stageDlg.value = true
+}
+
+async function saveStudentStage() {
+  if (stageSubmitting.value || !stageForm.studentRowId) return
+  stageSubmitting.value = true
+  try {
+    await rosterLearningStage(stageForm.studentRowId, stageForm.stage)
+    if (disposed) return
+    ElMessage.success('学车阶段已更新')
+    stageDlg.value = false
+    await load()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '学车阶段更新失败')
+    }
+  } finally {
+    stageSubmitting.value = false
+  }
+}
+
+function openStatusConfirm(row) {
+  if (!store.isAdmin || !row || isSelfUser(row) || statusUpdatingId.value !== null) return
+  statusConfirmTarget.value = row
+  statusConfirmOpen.value = true
+}
+
+function handleStatusConfirmOpenChange(nextOpen) {
+  if (statusUpdatingId.value !== null && !nextOpen) return
+  statusConfirmOpen.value = Boolean(nextOpen)
+  if (!nextOpen) {
+    statusConfirmTarget.value = null
+  }
+}
+
+async function confirmToggleStatus() {
+  const target = statusConfirmTarget.value
+  if (!target || statusUpdatingId.value !== null) return
+  const nextStatus = isEnabledFlag(target.status) ? 0 : 1
+  statusUpdatingId.value = target.id
+  try {
+    await userStatus(target.id, nextStatus)
+    if (disposed) return
+    ElMessage.success(nextStatus === 1 ? '已启用' : '已停用')
+    statusConfirmOpen.value = false
+    statusConfirmTarget.value = null
+    await load()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '状态更新失败')
+    }
+  } finally {
+    statusUpdatingId.value = null
+  }
 }
 
 async function saveCoach() {
   if (submitting.value) return
+  if (store.isAdmin && !parseOptionalNumber(coachForm.schoolId)) {
+    ElMessage.warning('请选择所属驾校')
+    return
+  }
+  if (!String(coachForm.username || '').trim()) {
+    ElMessage.warning('请填写用户名')
+    return
+  }
+  if (!String(coachForm.password || '').trim()) {
+    ElMessage.warning('请填写密码')
+    return
+  }
   submitting.value = true
   try {
     await userCreateCoach({
@@ -586,6 +923,18 @@ async function saveCoach() {
 
 async function saveStudent() {
   if (submitting.value) return
+  if (store.isAdmin && !parseOptionalNumber(stuForm.schoolId)) {
+    ElMessage.warning('请选择所属驾校')
+    return
+  }
+  if (!String(stuForm.username || '').trim()) {
+    ElMessage.warning('请填写用户名')
+    return
+  }
+  if (!String(stuForm.password || '').trim()) {
+    ElMessage.warning('请填写密码')
+    return
+  }
   submitting.value = true
   try {
     await userCreateStudent({
@@ -637,6 +986,8 @@ onActivated(() => {
 onDeactivated(() => {
   coachDlg.value = false
   stuDlg.value = false
+  stageDlg.value = false
+  statusConfirmOpen.value = false
 })
 
 onBeforeUnmount(() => {
@@ -647,6 +998,10 @@ onBeforeUnmount(() => {
 defineExpose({
   openCoach,
   openStudent,
+  openStageDialog,
+  saveStudentStage,
+  openStatusConfirm,
+  confirmToggleStatus,
   saveCoach,
   saveStudent,
   exportUsers,
@@ -655,6 +1010,9 @@ defineExpose({
   resetFilters,
   coachDlg,
   stuDlg,
+  stageDlg,
+  stageForm,
+  statusConfirmOpen,
   coachForm,
   stuForm,
   submitting,

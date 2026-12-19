@@ -551,8 +551,18 @@ async function handleTest(scope) {
   testError.value = ''
   testingScope.value = scope
 
+  const canFallbackEnvKey = scope === 'GLOBAL'
+    && Boolean(envInheritedView.value.apiKeyConfigured)
+    && !isOriginChanged(
+      envInheritedView.value.baseUrl,
+      String(forms[scope]?.baseUrl ?? '').trim() || envInheritedView.value.baseUrl,
+    )
+
   try {
-    const res = await testAgentModelConnection(scope, buildTestPayload(scope, forms[scope]))
+    const res = await testAgentModelConnection(
+      scope,
+      buildTestPayload(scope, forms[scope], { canFallbackEnvKey }),
+    )
     if (disposed || seq !== latestTestSeq) return
     testResult.value = res
   } catch (err) {

@@ -16,6 +16,7 @@ import com.jiakao.ydt.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +37,45 @@ public class UserDisplayService {
     private final SysCoachMapper coachMapper;
     private final SysUserMapper userMapper;
     private final BizExamVenueMapper venueMapper;
+
+    public List<Long> findStudentIdsByKeyword(
+            String keyword,
+            Collection<Long> restrictToStudentIds,
+            Long restrictToSchoolId) {
+        if (keyword == null || keyword.isBlank()) {
+            return Collections.emptyList();
+        }
+        String q = keyword.trim();
+        List<SysUser> users = userMapper.selectList(
+                new LambdaQueryWrapper<SysUser>()
+                        .and(w -> w.like(SysUser::getNickname, q).or().like(SysUser::getUsername, q)));
+        if (users == null || users.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<Long> matchedUserIds = users.stream()
+                .map(SysUser::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (matchedUserIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        LambdaQueryWrapper<SysStudent> sq = new LambdaQueryWrapper<SysStudent>()
+                .in(SysStudent::getUserId, matchedUserIds);
+        if (restrictToStudentIds != null) {
+            if (restrictToStudentIds.isEmpty()) {
+                return Collections.emptyList();
+            }
+            sq.in(SysStudent::getId, restrictToStudentIds);
+        }
+        if (restrictToSchoolId != null) {
+            sq.eq(SysStudent::getSchoolId, restrictToSchoolId);
+        }
+        List<SysStudent> studs = studentMapper.selectList(sq);
+        if (studs == null || studs.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return studs.stream().map(SysStudent::getId).filter(Objects::nonNull).collect(Collectors.toList());
+    }
 
     public void fillExamRegistrationStudents(List<BizExamRegistration> rows) {
         if (rows == null || rows.isEmpty()) {

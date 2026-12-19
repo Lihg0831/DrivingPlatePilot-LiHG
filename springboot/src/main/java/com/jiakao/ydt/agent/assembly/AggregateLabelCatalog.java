@@ -37,7 +37,7 @@ public final class AggregateLabelCatalog {
             "completed", "submitted", "passed", "failed", "missing", "all", "normal",
             "degraded", "success", "succeeded", "ready", "indexed", "running", "timeout",
             "error", "partial", "student", "coach", "school", "admin", "enabled", "disabled",
-            "open", "closed", "失败");
+            "open", "closed", "失败", "1", "0");
 
     private static final Pattern RATE_LITERAL = Pattern.compile("\\d{1,3}(?:\\.\\d{1,2})?%");
 
@@ -114,6 +114,8 @@ public final class AggregateLabelCatalog {
             Map.entry("SUBJECT2", "科目二"),
             Map.entry("SUBJECT3", "科目三"),
             Map.entry("SUBJECT4", "科目四"),
+            Map.entry("1", "已启用"),
+            Map.entry("0", "已停用"),
             Map.entry("失败", "失败"));
 
     private static final Set<String> EXAM_STATUS_CATEGORY_KEYS =

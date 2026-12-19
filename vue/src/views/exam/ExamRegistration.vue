@@ -156,10 +156,10 @@
           data-testid="coach-local-filter-label"
           class="text-xs font-medium text-muted-foreground"
         >
-          筛选当前页（按学员/状态）
+          筛选（按学员/状态）
         </span>
 
-        <div role="group" aria-label="按当前页报考状态筛选" class="flex flex-wrap items-center gap-1.5">
+        <div role="group" aria-label="按报考状态筛选" class="flex flex-wrap items-center gap-1.5">
           <Button
             v-for="item in COACH_STATUS_FILTERS"
             :key="item.testId"
@@ -174,26 +174,31 @@
           </Button>
         </div>
 
-        <div class="relative w-44 sm:w-52">
-          <Search
-            class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            v-model="coachFilter.studentName"
-            data-testid="coach-student-search"
-            aria-label="按学员姓名筛选当前页"
-            placeholder="按学员姓名筛选当前页..."
-            class="h-8 pl-8"
-            @update:model-value="applyCoachFilter"
-          />
-        </div>
+        <form class="flex items-center gap-1.5" @submit.prevent="submitCoachKeyword">
+          <div class="relative w-44 sm:w-52">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              v-model="coachFilter.studentName"
+              data-testid="coach-student-search"
+              aria-label="按学员姓名或账号搜索"
+              placeholder="按学员姓名/账号搜索..."
+              class="h-8 pl-8"
+              @update:model-value="scheduleCoachKeywordSearch"
+            />
+          </div>
+          <Button type="submit" size="sm" variant="outline" data-testid="coach-search-submit" :disabled="loading">
+            查询
+          </Button>
+        </form>
       </div>
 
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
           <span>
-            当前页 {{ filteredRecords.length }} / {{ table.records.length }} 条 · 全部共 {{ table.total }} 条 · 上次刷新 {{ lastRefreshText }}
+            共 {{ table.total }} 条 · 上次刷新 {{ lastRefreshText }}
           </span>
           <Button
             v-if="hasActiveCoachFilter"
@@ -237,7 +242,7 @@
           <TableHead class="w-28">报考状态</TableHead>
           <TableHead v-if="store.isCoach" class="w-44">状态更新时间</TableHead>
           <TableHead v-if="store.isCoach" class="min-w-32">备注</TableHead>
-          <TableHead v-if="store.isAdmin || store.isSchool" class="w-36 text-right">审核</TableHead>
+          <TableHead v-if="store.isAdmin || store.isSchool" class="w-48 text-right">审核</TableHead>
         </TableRow>
       </template>
 
@@ -279,7 +284,7 @@
               class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
               :data-testid="`approve-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
-              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
               @click="setS(row, 'APPROVED')"
             >
               通过
@@ -291,10 +296,23 @@
               class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
               :data-testid="`reject-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
-              :disabled="isTerminalStatus(row) || Boolean(statusUpdating[row.id])"
+              :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
               @click="setS(row, 'REJECTED')"
             >
               拒绝
+            </Button>
+            <Button
+              v-if="isApprovedStatus(row)"
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50 dark:text-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-950/40"
+              :data-testid="`pass-exam-status-${row.id}`"
+              :data-loading="String(Boolean(statusUpdating[row.id]))"
+              :disabled="Boolean(statusUpdating[row.id])"
+              @click="setS(row, 'PASSED')"
+            >
+              考试通过
             </Button>
           </div>
         </TableCell>
@@ -418,6 +436,7 @@
                 type="date"
                 value-format="YYYY-MM-DD"
                 placeholder="请选择计划考试日期"
+                :disabled-date="disablePastDates"
                 :append-to="datePopperHostRef || undefined"
                 class="w-full!"
                 data-testid="exam-reg-field-date"
@@ -469,11 +488,13 @@
 </template>
 
 <script>
-let cachedOfficialInfo = null
+import {
+  getOfficialInfoCache,
+  resetOfficialInfoCache,
+  setOfficialInfoCache,
+} from '@/utils/officialInfoCache'
 
-export function resetOfficialInfoCache() {
-  cachedOfficialInfo = null
-}
+export { resetOfficialInfoCache }
 </script>
 
 <script setup>
@@ -548,7 +569,8 @@ const SUBJECT_OPTIONS = [
   { value: 'SUBJECT4', label: '科目四' },
 ]
 
-const TERMINAL_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
+const TERMINAL_STATUSES = new Set(['REJECTED', 'PASSED'])
+const AUDIT_CLOSED_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
 
 function createEmptyForm() {
   return {
@@ -557,6 +579,13 @@ function createEmptyForm() {
     examDate: '',
     remark: '',
   }
+}
+
+function disablePastDates(date) {
+  if (!date) return false
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  return date.getTime() < startOfToday.getTime()
 }
 
 function preventElPopperDismiss(event) {
@@ -590,6 +619,7 @@ const form = reactive(createEmptyForm())
 const statusUpdating = reactive({})
 
 let refreshTimer = null
+let coachKeywordTimer = null
 let disposed = false
 let hasLoadedOnce = false
 let latestLoadId = 0
@@ -605,7 +635,7 @@ const official = reactive({
   remoteReachable: null,
 })
 
-const displayRecords = computed(() => (store.isCoach ? filteredRecords.value : table.records))
+const displayRecords = computed(() => table.records)
 
 const hasActiveCoachFilter = computed(() => Boolean(coachFilter.status || coachFilter.studentName?.trim()))
 
@@ -635,8 +665,8 @@ const pageDescription = computed(() => {
 const emptyStateCopy = computed(() => {
   if (store.isCoach && hasActiveCoachFilter.value) {
     return {
-      title: '当前页暂无匹配报考记录',
-      description: '当前筛选仅作用于本页数据，可清空筛选条件或切换分页查看更多学员记录。',
+      title: '暂无匹配报考记录',
+      description: '当前筛选条件下未找到匹配记录，可调整或清空筛选条件后重试。',
     }
   }
   if (store.isCoach) {
@@ -670,27 +700,60 @@ function isTerminalStatus(row) {
   return TERMINAL_STATUSES.has(String(row?.status || '').toUpperCase())
 }
 
+function isAuditClosed(row) {
+  return AUDIT_CLOSED_STATUSES.has(String(row?.status || '').toUpperCase())
+}
+
+function isApprovedStatus(row) {
+  return String(row?.status || '').toUpperCase() === 'APPROVED'
+}
+
+function canTransitionStatus(row, targetStatus) {
+  const current = String(row?.status || '').toUpperCase()
+  const target = String(targetStatus || '').toUpperCase()
+  if (!current) return true
+  if (current === 'SUBMITTED') return target === 'APPROVED' || target === 'REJECTED'
+  if (current === 'APPROVED') return target === 'PASSED'
+  return false
+}
+
 function applyCoachFilter() {
-  let rows = [...table.records]
-  if (coachFilter.status) {
-    rows = rows.filter((r) => r.status === coachFilter.status)
-  }
-  const name = coachFilter.studentName?.trim()
-  if (name) {
-    rows = rows.filter((r) => (r.studentNickname || '').includes(name))
-  }
-  filteredRecords.value = rows
+  filteredRecords.value = [...table.records]
 }
 
 function selectCoachStatus(status) {
   coachFilter.status = status
-  applyCoachFilter()
+  query.current = 1
+  void load()
+}
+
+function submitCoachKeyword() {
+  if (coachKeywordTimer) {
+    clearTimeout(coachKeywordTimer)
+    coachKeywordTimer = null
+  }
+  query.current = 1
+  void load()
+}
+
+function scheduleCoachKeywordSearch() {
+  if (coachKeywordTimer) clearTimeout(coachKeywordTimer)
+  coachKeywordTimer = setTimeout(() => {
+    coachKeywordTimer = null
+    query.current = 1
+    void load()
+  }, 260)
 }
 
 function resetCoachFilter() {
+  if (coachKeywordTimer) {
+    clearTimeout(coachKeywordTimer)
+    coachKeywordTimer = null
+  }
   coachFilter.status = ''
   coachFilter.studentName = ''
-  applyCoachFilter()
+  query.current = 1
+  void load()
 }
 
 function openOfficial() {
@@ -700,8 +763,9 @@ function openOfficial() {
 
 async function loadOfficial({ force = false } = {}) {
   if (store.isCoach || disposed) return
-  if (!force && cachedOfficialInfo) {
-    Object.assign(official, cachedOfficialInfo)
+  const cached = getOfficialInfoCache()
+  if (!force && cached) {
+    Object.assign(official, cached)
     infoLoading.value = false
     return
   }
@@ -716,7 +780,7 @@ async function loadOfficial({ force = false } = {}) {
         officialPageUrl: data?.officialPageUrl || '',
         remoteReachable: data?.remoteReachable ?? null,
       }
-      cachedOfficialInfo = normalized
+      setOfficialInfoCache(normalized)
       Object.assign(official, normalized)
     }
   } catch {
@@ -743,7 +807,13 @@ async function load({ background = false } = {}) {
     loading.value = true
   }
   try {
-    const res = await examRegPage({ current: query.current, size: query.size })
+    const params = { current: query.current, size: query.size }
+    if (store.isCoach) {
+      if (coachFilter.status) params.status = coachFilter.status
+      const kw = coachFilter.studentName?.trim()
+      if (kw) params.keyword = kw
+    }
+    const res = await examRegPage(params)
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
       table.total = Number(res?.total || 0)
@@ -845,7 +915,7 @@ async function save() {
 
 async function setS(row, status) {
   const recordId = row?.id
-  if (recordId == null || isTerminalStatus(row) || statusUpdating[recordId]) return
+  if (recordId == null || !canTransitionStatus(row, status) || statusUpdating[recordId]) return
   const requestId = (statusRequestIds[recordId] || 0) + 1
   statusRequestIds[recordId] = requestId
   statusUpdating[recordId] = true
@@ -880,6 +950,10 @@ function stopAutoRefresh() {
   if (refreshTimer) {
     clearInterval(refreshTimer)
     refreshTimer = null
+  }
+  if (coachKeywordTimer) {
+    clearTimeout(coachKeywordTimer)
+    coachKeywordTimer = null
   }
 }
 

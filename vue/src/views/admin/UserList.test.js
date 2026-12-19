@@ -7,10 +7,14 @@ const api = vi.hoisted(() => ({
   usersPage: vi.fn(),
   userCreateCoach: vi.fn(),
   userCreateStudent: vi.fn(),
+  userStatus: vi.fn(),
+  schoolsPage: vi.fn(),
+  coachOptions: vi.fn(),
+  rosterLearningStage: vi.fn(),
   reportExportUsers: vi.fn(),
 }))
-const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-const store = reactive({ isAdmin: true, isSchool: false, user: { schoolId: 9 } })
+const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
+const store = reactive({ isAdmin: true, isSchool: false, user: { id: 999, schoolId: 9 } })
 
 vi.mock('@/api/biz', () => api)
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
@@ -42,12 +46,21 @@ describe('UserList resilience', () => {
     api.usersPage.mockReset()
     api.userCreateCoach.mockReset()
     api.userCreateStudent.mockReset()
+    api.userStatus.mockReset()
+    api.schoolsPage.mockReset()
+    api.coachOptions.mockReset()
+    api.rosterLearningStage.mockReset()
     api.reportExportUsers.mockReset()
     message.success.mockReset()
     message.error.mockReset()
+    message.warning.mockReset()
     api.usersPage.mockResolvedValue({ records: [{ id: 1, nickname: '张三' }], total: 1 })
     api.userCreateCoach.mockResolvedValue({})
     api.userCreateStudent.mockResolvedValue({})
+    api.userStatus.mockResolvedValue({})
+    api.schoolsPage.mockResolvedValue({ records: [{ id: 9, name: '南湖驾校' }], total: 1 })
+    api.coachOptions.mockResolvedValue([{ coachId: 2, schoolId: 9, nickname: '李志强', username: 'coach_102' }])
+    api.rosterLearningStage.mockResolvedValue({})
   })
 
   it('keeps the table and retries a failed page load without an unhandled rejection', async () => {
@@ -69,6 +82,8 @@ describe('UserList resilience', () => {
     const wrapper = mountPage()
     await flushPromises()
     wrapper.vm.openCoach()
+    wrapper.vm.coachForm.username = 'coach_keep'
+    wrapper.vm.coachForm.password = '123456'
     wrapper.vm.coachForm.nickname = '保留教练'
 
     await expect(wrapper.vm.saveCoach()).resolves.toBeUndefined()
@@ -85,6 +100,8 @@ describe('UserList resilience', () => {
     const wrapper = mountPage()
     await flushPromises()
     wrapper.vm.openStudent()
+    wrapper.vm.stuForm.username = 'stu_dup'
+    wrapper.vm.stuForm.password = '123456'
     const first = wrapper.vm.saveStudent()
     const second = wrapper.vm.saveStudent()
 
@@ -95,6 +112,8 @@ describe('UserList resilience', () => {
 
     api.userCreateStudent.mockRejectedValueOnce(new Error('学员创建失败'))
     wrapper.vm.openStudent()
+    wrapper.vm.stuForm.username = 'stu_keep'
+    wrapper.vm.stuForm.password = '123456'
     wrapper.vm.stuForm.nickname = '保留学员'
     await expect(wrapper.vm.saveStudent()).resolves.toBeUndefined()
 
@@ -136,12 +155,17 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     api.usersPage.mockReset()
     api.userCreateCoach.mockReset()
     api.userCreateStudent.mockReset()
+    api.userStatus.mockReset()
+    api.schoolsPage.mockReset()
+    api.coachOptions.mockReset()
+    api.rosterLearningStage.mockReset()
     api.reportExportUsers.mockReset()
     message.success.mockReset()
     message.error.mockReset()
+    message.warning.mockReset()
     store.isAdmin = true
     store.isSchool = false
-    store.user = { schoolId: 9, roleCode: 'ADMIN' }
+    store.user = { id: 999, schoolId: 9, roleCode: 'ADMIN' }
     api.usersPage.mockResolvedValue({
       records: [
         { id: 1, nickname: '张教练', username: 'coach_1', phone: '13800001111', roleCode: 'COACH', schoolId: 9, status: 1 },
@@ -151,6 +175,10 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     })
     api.userCreateCoach.mockResolvedValue({})
     api.userCreateStudent.mockResolvedValue({})
+    api.userStatus.mockResolvedValue({})
+    api.schoolsPage.mockResolvedValue({ records: [{ id: 9, name: '南湖驾校' }, { id: 2, name: '兰剑驾校' }], total: 2 })
+    api.coachOptions.mockResolvedValue([{ coachId: 2, schoolId: 9, nickname: '李志强', username: 'coach_102' }])
+    api.rosterLearningStage.mockResolvedValue({})
     api.reportExportUsers.mockResolvedValue(new Blob(['csv']))
   })
 
@@ -250,10 +278,14 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     const handled = Object.assign(new Error('已处理异常'), { __handledByInterceptor: true })
     api.userCreateCoach.mockRejectedValueOnce(handled)
     wrapper.vm.openCoach()
+    wrapper.vm.coachForm.username = 'coach_err'
+    wrapper.vm.coachForm.password = '123456'
     await wrapper.vm.saveCoach()
 
     api.userCreateStudent.mockRejectedValueOnce(handled)
     wrapper.vm.openStudent()
+    wrapper.vm.stuForm.username = 'stu_err'
+    wrapper.vm.stuForm.password = '123456'
     await wrapper.vm.saveStudent()
 
     api.reportExportUsers.mockRejectedValueOnce(handled)
@@ -301,5 +333,63 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     pending.resolve({ records: [{ id: 9, nickname: '卸载后数据' }], total: 1 })
     await flushPromises()
     expect(detached.vm.table.records).toEqual([])
+  })
+
+  it('wires user status toggle for ADMIN, student stage adjustment, school/coach selectors, client validation, and hides ADMIN/SCHOOL chips for SCHOOL (DEF-05 / DEF-11 / SCHOOL-UX-03)', async () => {
+    api.usersPage.mockResolvedValue({
+      records: [
+        { id: 521, nickname: '金萱', username: 'student_521', roleCode: 'STUDENT', schoolId: 9, status: 1, studentRowId: 21, learningStage: 2 },
+        { id: 999, nickname: '当前管理员', username: 'admin', roleCode: 'ADMIN', schoolId: null, status: 1 },
+      ],
+      total: 2,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // Admin cannot disable self, can toggle other user
+    expect(wrapper.get('[data-testid="user-toggle-status-999"]').element.disabled).toBe(true)
+    await wrapper.get('[data-testid="user-toggle-status-521"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    document.body.querySelector('[data-testid="ws-confirm-submit"]').click()
+    await flushPromises()
+    expect(api.userStatus).toHaveBeenCalledWith(521, 0)
+
+    // Adjust student learning stage from UserList
+    await wrapper.get('[data-testid="user-stage-edit-521"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    wrapper.vm.stageForm.stage = 3
+    await wrapper.vm.saveStudentStage()
+    await flushPromises()
+    expect(api.rosterLearningStage).toHaveBeenCalledWith(21, 3)
+
+    // Empty submit blocked client-side
+    wrapper.vm.openCoach()
+    await flushPromises()
+    await wrapper.vm.saveCoach()
+    expect(api.userCreateCoach).not.toHaveBeenCalled()
+    expect(message.warning).toHaveBeenCalledWith(expect.stringContaining('用户名'))
+    expect(api.schoolsPage).toHaveBeenCalled()
+    wrapper.vm.coachDlg = false
+
+    // Student modal loads coachOptions
+    wrapper.vm.openStudent()
+    await flushPromises()
+    expect(api.coachOptions).toHaveBeenCalled()
+    wrapper.vm.stuDlg = false
+
+    // SCHOOL hides ADMIN & SCHOOL role filter chips and cannot toggle user status
+    store.isAdmin = false
+    store.isSchool = true
+    store.user = { id: 1, schoolId: 1, roleCode: 'SCHOOL' }
+    await nextTick()
+    expect(wrapper.find('[data-testid="role-filter-ADMIN"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="role-filter-SCHOOL"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="role-filter-COACH"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="role-filter-STUDENT"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-toggle-status-521"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="user-stage-edit-521"]').exists()).toBe(true)
   })
 })

@@ -37,7 +37,7 @@
 
       <div class="hero-support-actions">
         <button type="button" class="text-action" data-testid="open-workspace" @click="emit('open-workspace', $event)">
-          {{ isStudent ? '进入学习工作台' : '登录 / 注册' }}
+          {{ workspaceActionLabel }}
         </button>
         <button type="button" class="text-action text-action-ai" @click="emit('open-ai')">
           <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -189,6 +189,11 @@ const enrollmentStatusLabel = computed(() => {
 const stageLabel = computed(() => {
   const stage = Number(props.persona?.learningStage || 1)
   return ({ 1: '科目一阶段', 2: '科目二阶段', 3: '科目三阶段', 4: '科目四阶段', 5: '已结业（可评价）' })[stage] || '科目一阶段'
+})
+const workspaceActionLabel = computed(() => {
+  if (isStudent.value) return '进入学习工作台'
+  const kind = String(props.persona?.kind || 'GUEST').toUpperCase()
+  return kind !== 'GUEST' ? '进入工作台' : '登录 / 注册'
 })
 </script>
 

@@ -52,19 +52,64 @@
     </WsPageHeader>
 
     <WsFilterBar>
-      <div role="group" aria-label="按科目筛选" class="flex flex-wrap items-center gap-1.5">
-        <Button
-          v-for="item in SUBJECT_FILTERS"
-          :key="item.testId"
-          type="button"
-          size="sm"
-          :variant="query.subject === item.value ? 'default' : 'outline'"
-          :aria-pressed="query.subject === item.value"
-          :data-testid="item.testId"
-          @click="selectSubject(item.value)"
+      <div class="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="按科目筛选" class="flex flex-wrap items-center gap-1.5">
+          <Button
+            v-for="item in SUBJECT_FILTERS"
+            :key="item.testId"
+            type="button"
+            size="sm"
+            :variant="query.subject === item.value ? 'default' : 'outline'"
+            :aria-pressed="query.subject === item.value"
+            :data-testid="item.testId"
+            @click="selectSubject(item.value)"
+          >
+            {{ item.label }}
+          </Button>
+        </div>
+
+        <Select
+          :model-value="query.chapter || ALL_CHAPTER_VALUE"
+          @update:model-value="selectChapter"
         >
-          {{ item.label }}
-        </Button>
+          <SelectTrigger class="h-8 w-40" data-testid="question-chapter-filter" aria-label="按章节筛选">
+            <SelectValue placeholder="全部章节" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem :value="ALL_CHAPTER_VALUE">全部章节</SelectItem>
+            <SelectItem v-for="c in chapters" :key="c" :value="c">{{ c }}</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <form class="flex items-center gap-1.5" @submit.prevent="searchKeyword">
+          <div class="relative w-44 sm:w-56">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              v-model="query.keyword"
+              data-testid="question-keyword-input"
+              aria-label="按题干关键词搜索"
+              placeholder="搜索题干关键词..."
+              class="h-8 pl-8"
+            />
+          </div>
+          <Button type="submit" size="sm" variant="outline" data-testid="question-search-btn" :disabled="loading">
+            查询
+          </Button>
+          <Button
+            v-if="query.chapter || query.keyword"
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="question-filter-reset"
+            :disabled="loading"
+            @click="resetFilters"
+          >
+            重置
+          </Button>
+        </form>
       </div>
 
       <template #actions>
@@ -306,7 +351,7 @@
 
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, Download, Loader2, Plus, Upload } from 'lucide-vue-next'
+import { AlertTriangle, Download, Loader2, Plus, Search, Upload } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   questionChapters,
@@ -331,6 +376,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -344,6 +396,8 @@ import {
 import { downloadBlob } from '@/utils/download'
 
 defineOptions({ name: 'WsQuestionList' })
+
+const ALL_CHAPTER_VALUE = '__ALL__'
 
 const SUBJECT_FILTERS = [
   { value: null, label: '全部', testId: 'subject-filter-ALL' },
@@ -400,7 +454,7 @@ const submitting = ref(false)
 const importing = ref(false)
 const exporting = ref(false)
 const deletingId = ref(null)
-const query = reactive({ current: 1, size: 10, subject: null })
+const query = reactive({ current: 1, size: 10, subject: null, chapter: '', keyword: '' })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const form = reactive(createEmptyForm())
@@ -451,6 +505,9 @@ async function load({ background = false } = {}) {
   const subjectKey = getSubjectCacheKey(subject)
   const params = { current: query.current, size: query.size }
   if (subject != null) params.subject = subject
+  if (query.chapter) params.chapter = query.chapter
+  const kw = String(query.keyword || '').trim()
+  if (kw) params.keyword = kw
 
   if (background) {
     pendingBackgroundLoads += 1
@@ -489,6 +546,25 @@ async function load({ background = false } = {}) {
 
 function selectSubject(subject) {
   query.subject = subject
+  query.chapter = ''
+  query.current = 1
+  void load()
+}
+
+function selectChapter(value) {
+  query.chapter = value === ALL_CHAPTER_VALUE ? '' : String(value || '')
+  query.current = 1
+  void load()
+}
+
+function searchKeyword() {
+  query.current = 1
+  void load()
+}
+
+function resetFilters() {
+  query.chapter = ''
+  query.keyword = ''
   query.current = 1
   void load()
 }

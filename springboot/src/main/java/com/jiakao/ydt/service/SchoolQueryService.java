@@ -39,7 +39,7 @@ public class SchoolQueryService {
     public SchoolPublicDetailVO publicDetail(Long id) {
         SysSchool s = schoolMapper.selectById(id);
         if (s == null || s.getStatus() == null || s.getStatus() != 1) {
-            throw new BusinessException("椹炬牎涓嶅瓨鍦ㄦ垨宸插仠鐢?");
+            throw new BusinessException("驾校不存在或已停用");
         }
         SchoolPublicDetailVO vo = new SchoolPublicDetailVO();
         vo.setId(s.getId());

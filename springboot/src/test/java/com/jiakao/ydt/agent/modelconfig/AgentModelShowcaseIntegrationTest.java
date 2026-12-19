@@ -472,8 +472,11 @@ class AgentModelShowcaseIntegrationTest {
                         .with(authentication(studentAuth)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.modelName").value("global-showcase-model"))
+                .andExpect(jsonPath("$.data.modelName").doesNotExist())
                 .andExpect(jsonPath("$.data.modelAudit").doesNotExist())
+                .andExpect(jsonPath("$.data.graphId").doesNotExist())
+                .andExpect(jsonPath("$.data.orchestration").doesNotExist())
+                .andExpect(jsonPath("$.data.trajectory").isEmpty())
                 .andReturn().getResponse().getContentAsString();
         assertNoSecretsInText(studentRunDetail);
 

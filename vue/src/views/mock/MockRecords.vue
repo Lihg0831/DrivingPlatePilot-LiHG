@@ -141,8 +141,8 @@
 
       <template #header>
         <TableRow>
-          <TableHead v-if="store.isCoach" class="min-w-28">学员</TableHead>
           <TableHead class="w-14">#</TableHead>
+          <TableHead v-if="store.isCoach" class="min-w-28">学员</TableHead>
           <TableHead class="w-24">科目</TableHead>
           <TableHead class="w-24">得分</TableHead>
           <TableHead class="w-24">结果</TableHead>
@@ -154,11 +154,11 @@
       </template>
 
       <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
-        <TableCell v-if="store.isCoach" class="font-medium text-foreground">
-          {{ row.studentNickname || '—' }}
-        </TableCell>
         <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
           {{ (query.current - 1) * query.size + index + 1 }}
+        </TableCell>
+        <TableCell v-if="store.isCoach" class="font-medium text-foreground">
+          {{ row.studentNickname || '—' }}
         </TableCell>
         <TableCell>
           <WsStatusBadge :value="row.subject" kind="subject" />

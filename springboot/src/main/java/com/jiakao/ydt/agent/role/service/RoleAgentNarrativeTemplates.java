@@ -247,9 +247,9 @@ public final class RoleAgentNarrativeTemplates {
             return "异常状态";
         }
         return switch (value.toUpperCase(Locale.ROOT)) {
-            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL" -> "正常";
+            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL", "1" -> "正常";
             case "PENDING", "RUNNING" -> "待处理";
-            case "INACTIVE", "DISABLED", "CLOSED" -> "未启用";
+            case "INACTIVE", "DISABLED", "CLOSED", "0" -> "未启用";
             case "COMPLETED", "PASSED", "SUCCEEDED", "SUCCESS" -> "已完成";
             case "FAILED", "ERROR", "TIMEOUT", "DEGRADED", "MISSING", "PARTIAL" -> "异常";
             default -> "异常状态";

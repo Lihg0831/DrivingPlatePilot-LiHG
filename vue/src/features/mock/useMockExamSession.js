@@ -17,9 +17,15 @@ const SIMULATION_LIMIT_SEC = 45 * 60
 const MODES = new Set(['RANDOM', 'SEQUENTIAL', 'SIMULATION'])
 const SESSION_ERROR_PATTERN = /考试会话(?:不存在|已失效|已提交|已过期|不属于当前用户)|不能重复交卷|session.*(?:not found|invalid|expired|submitted|belong)|already submitted/i
 
+function stripErrorCodePrefix(msg) {
+  if (typeof msg !== 'string') return ''
+  return msg.replace(/^[A-Z][A-Z0-9_]{2,}:\s*/, '').trim()
+}
+
 function errorMessage(error, fallback) {
   const data = error?.response?.data
-  return (typeof data === 'string' ? data : data?.message || data?.msg) || error?.message || fallback
+  const raw = (typeof data === 'string' ? data : data?.message || data?.msg) || error?.message || fallback
+  return stripErrorCodePrefix(raw) || fallback
 }
 
 function isSessionError(error) {
@@ -218,7 +224,7 @@ export function useMockExamSession(options = {}) {
       return response
     } catch (error) {
       if (generation !== sessionGeneration) return false
-      state.error = error?.message || '考试开始失败'
+      state.error = errorMessage(error, '考试开始失败')
       state.errorHandled = isHandledApiError(error)
       state.phase = 'SETUP'
       return false

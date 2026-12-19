@@ -185,6 +185,18 @@
               </div>
             </Alert>
 
+            <Alert
+              v-if="store.isCoach && !optionsLoading && !optionsError && studentOpts.length === 0"
+              data-testid="training-empty-roster-alert"
+              class="border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <AlertCircle class="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <AlertTitle>暂无绑定学员</AlertTitle>
+              <AlertDescription>
+                当前名下暂无绑定学员，无法登记培训，请联系驾校分配学员。
+              </AlertDescription>
+            </Alert>
+
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5 sm:col-span-2">
                 <div class="flex items-center justify-between gap-2">
@@ -344,7 +356,7 @@
             <Button
               type="submit"
               :data-loading="String(submitting)"
-              :disabled="submitting"
+              :disabled="submitting || (store.isCoach && !optionsLoading && !optionsError && studentOpts.length === 0)"
               data-testid="training-save-btn"
             >
               <Loader2 v-if="submitting" class="size-4 animate-spin" aria-hidden="true" />

@@ -89,5 +89,5 @@ export const reportExportQuestions = () =>
 export const reportExportUsers = () =>
   request.get('/reports/export/users', { responseType: 'blob' })
 
-export const coachOptions = () => request.get('/coaches/options')
+export const coachOptions = (params) => request.get('/coaches/options', { params })
 export const studentsOptions = (params) => request.get('/students/options', { params })

@@ -239,7 +239,13 @@
                       fit="cover"
                       preview-teleported
                       class="h-14 w-22 overflow-hidden rounded-md border border-border"
-                    />
+                    >
+                      <template #error>
+                        <div class="flex h-full w-full items-center justify-center bg-muted/40 text-[10px] text-muted-foreground">
+                          示意图暂不可用
+                        </div>
+                      </template>
+                    </el-image>
                     <div
                       v-else
                       class="flex h-14 w-22 items-center justify-center rounded-md border border-dashed border-border bg-muted/40 text-[11px] text-muted-foreground"

@@ -73,7 +73,7 @@ public class SchoolController {
 
     @Data
     public static class CreateSchoolBody {
-        @NotBlank private String name;
+        @NotBlank(message = "驾校名称不能为空") private String name;
         private String city;
         private String shortName;
         private String licenseNo;
@@ -84,7 +84,7 @@ public class SchoolController {
         private String workHours;
         private BigDecimal priceC1;
         private BigDecimal priceC2;
-        @NotBlank private String username;
-        @NotBlank private String password;
+        @NotBlank(message = "登录名不能为空") private String username;
+        @NotBlank(message = "登录密码不能为空") private String password;
     }
 }

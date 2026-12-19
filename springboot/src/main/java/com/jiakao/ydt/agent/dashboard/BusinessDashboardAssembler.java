@@ -904,7 +904,8 @@ public class BusinessDashboardAssembler {
         String upper = value.trim().toUpperCase(Locale.ROOT);
         return "ACTIVE".equals(upper) || "APPROVED".equals(upper) || "PASSED".equals(upper)
                 || "SUCCEEDED".equals(upper) || "SUCCESS".equals(upper) || "NORMAL".equals(upper)
-                || "COMPLETED".equals(upper) || "READY".equals(upper) || "INDEXED".equals(upper);
+                || "COMPLETED".equals(upper) || "READY".equals(upper) || "INDEXED".equals(upper)
+                || "ENABLED".equals(upper) || "1".equals(upper);
     }
 
     private static String aggregateDisplayName(RoleAgentFactRows.AggregateRow row) {

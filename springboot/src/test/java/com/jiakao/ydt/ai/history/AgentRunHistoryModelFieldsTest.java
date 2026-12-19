@@ -129,8 +129,12 @@ class AgentRunHistoryModelFieldsTest {
         when(mapper.selectOne(any())).thenReturn(studentRow);
 
         AiAgentRunDetail studentDetail = service.detail(student, 102L);
-        assertThat(studentDetail.modelName()).isEqualTo("deepseek-chat");
+        assertThat(studentDetail.modelName()).isNull();
         assertThat(studentDetail.modelAudit()).isNull();
+        assertThat(studentDetail.graphId()).isNull();
+        assertThat(studentDetail.orchestration()).isNull();
+        assertThat(studentDetail.trajectory()).isEmpty();
+        assertThat(studentDetail.toolTrace()).isEmpty();
     }
 
     @Test

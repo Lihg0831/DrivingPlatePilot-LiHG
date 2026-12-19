@@ -91,7 +91,10 @@ const currentMarked = computed(() => Boolean(lookup(props.state.markedByQuestion
 const isLastQuestion = computed(() => props.state.currentIndex >= props.state.questions.length - 1)
 const nextDisabled = computed(() => props.state.startedMode !== 'SIMULATION' && !currentConfirmed.value)
 const progress = computed(() => props.state.questions.length ? Math.round(((props.state.currentIndex + 1) / props.state.questions.length) * 100) : 0)
-const modeLabel = computed(() => ({ RANDOM: '随机做题', SEQUENTIAL: '顺序做题', SIMULATION: '实战模拟' }[props.state.startedMode] || props.state.startedMode))
+const modeLabel = computed(() => {
+  const base = { RANDOM: '随机做题', SEQUENTIAL: '顺序做题', SIMULATION: '实战模拟' }[props.state.startedMode] || props.state.startedMode
+  return props.state.wrongBook ? `错题巩固 · ${base}` : base
+})
 const remainText = computed(() => {
   const sec = Math.max(0, Number(props.state.remainingSec) || 0)
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
