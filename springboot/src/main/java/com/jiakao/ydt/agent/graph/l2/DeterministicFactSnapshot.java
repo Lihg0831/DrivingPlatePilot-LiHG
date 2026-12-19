@@ -4,6 +4,8 @@ import com.jiakao.ydt.agent.model.DrivingAgentStep;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.StudentProfileTool;
+import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
+import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
 
@@ -28,12 +30,14 @@ public final class DeterministicFactSnapshot {
      * @param profile                学员档案（可选工具，失败时可为 {@code null}）
      * @param examStats              模拟考试统计（必需工具，非空）
      * @param wrongBook              错题本统计（可选工具，失败时可为 {@code null}）
-     * @param steps                  固定顺序的步骤列表（STUDENT_PROFILE → MOCK_EXAM_STATS → WRONG_BOOK）
+     * @param steps                  固定顺序的步骤列表（STUDENT_PROFILE → MOCK_EXAM_STATS → WRONG_BOOK [→ STUDENT_QUESTION_ACTIONS] [→ STUDENT_PROGRESS]）
      * @param caveats                去重且顺序稳定的告警提示
      * @param degraded               是否存在可选工具失败或超时降级
      * @param empty                  是否无可用练习与错题数据
      * @param factCutoffAt           本次运行捕获的事实截止时间点
      * @param maxObservedConcurrency 本次取证观测到的峰值并发数（严格 ≤ 2）
+     * @param questionActions        收藏与标记统计（可选，未注册或失败时为 {@code null}）
+     * @param progressContext        报考、预约与练车进度（可选，未注册或失败时为 {@code null}）
      */
     public record StudentFactsSnapshot(
             StudentProfileTool.Result profile,
@@ -44,7 +48,9 @@ public final class DeterministicFactSnapshot {
             boolean degraded,
             boolean empty,
             LocalDateTime factCutoffAt,
-            int maxObservedConcurrency) {
+            int maxObservedConcurrency,
+            StudentQuestionActionTool.Result questionActions,
+            StudentProgressContextTool.Result progressContext) {
 
         public StudentFactsSnapshot {
             Objects.requireNonNull(examStats, "examStats");
@@ -52,6 +58,21 @@ public final class DeterministicFactSnapshot {
             steps = steps == null ? List.of() : steps.stream().filter(Objects::nonNull).toList();
             caveats = deduplicateTexts(caveats);
             maxObservedConcurrency = Math.max(0, maxObservedConcurrency);
+        }
+
+        /** 兼容构造器（Task 2 之前的所有调用方）：不包含收藏/标记与报考/练车进度快照。 */
+        public StudentFactsSnapshot(
+                StudentProfileTool.Result profile,
+                MockExamStatsTool.Stats examStats,
+                WrongBookTool.Result wrongBook,
+                List<DrivingAgentStep> steps,
+                List<String> caveats,
+                boolean degraded,
+                boolean empty,
+                LocalDateTime factCutoffAt,
+                int maxObservedConcurrency) {
+            this(profile, examStats, wrongBook, steps, caveats, degraded, empty,
+                    factCutoffAt, maxObservedConcurrency, null, null);
         }
     }
 
