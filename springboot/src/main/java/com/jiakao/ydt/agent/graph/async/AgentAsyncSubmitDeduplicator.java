@@ -58,7 +58,11 @@ public class AgentAsyncSubmitDeduplicator {
         String period = request.periodDays() == null ? "" : String.valueOf(request.periodDays());
         String subject = request.subject() == null ? "" : String.valueOf(request.subject());
         String focus = request.input() == null ? "" : request.input().trim();
-        String fingerprint = sha256Hex(analysis + "|" + period + "|" + subject + "|" + focus);
+        String baseInput = analysis + "|" + period + "|" + subject + "|" + focus;
+        if (request.studentPreferences() != null && !request.studentPreferences().isEmpty()) {
+            baseInput = baseInput + "|" + request.studentPreferences().canonicalKey();
+        }
+        String fingerprint = sha256Hex(baseInput);
         return "agent:submit:" + userId + ":" + roleCode + ":" + agentType + ":" + fingerprint;
     }
 

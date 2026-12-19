@@ -278,6 +278,9 @@ public class AgentRunPreparationService {
         summary.put("goal", redactBounded(request.input()));
         summary.put(AgentGraphExecutionService.INTERNAL_GOAL_KEY, AgentGraphExecutionService.STUDENT_GOAL);
         summary.put("topK", request.topK() == null ? AgentGraphExecutionService.DEFAULT_TOP_K : request.topK());
+        if (request.studentPreferences() != null && !request.studentPreferences().isEmpty()) {
+            summary.put("preferences", request.studentPreferences().toSummaryMap());
+        }
         return Map.copyOf(summary);
     }
 

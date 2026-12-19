@@ -93,10 +93,26 @@ public class AiAgentProperties {
         private boolean parallelGraphEnabled = false;
         private List<String> parallelRoles = new ArrayList<>();
         private int parallelMaxConcurrency = MAX_STAGE4_CONCURRENCY;
+        public static final String STUDENT_REPORT_V1 = "v1";
+        public static final String STUDENT_REPORT_V2 = "v2";
+
         private boolean streamProgressEnabled = true;
         private boolean structuredAuthorEnabled = true;
         private boolean toolDistillationEnabled = true;
+        private String studentReportVersion = STUDENT_REPORT_V1;
         private ModelTiering modelTiering = new ModelTiering();
+
+        public String effectiveStudentReportVersion() {
+            if (studentReportVersion == null || studentReportVersion.isBlank()) {
+                return STUDENT_REPORT_V1;
+            }
+            String normalized = studentReportVersion.trim().toLowerCase(Locale.ROOT);
+            return STUDENT_REPORT_V2.equals(normalized) ? STUDENT_REPORT_V2 : STUDENT_REPORT_V1;
+        }
+
+        public boolean isStudentV2Enabled() {
+            return STUDENT_REPORT_V2.equals(effectiveStudentReportVersion());
+        }
 
         public boolean isDeterministicFactsEnabledFor(String roleCode) {
             return isRoleEnabled(deterministicFactsEnabled, deterministicFactsRoles, roleCode);

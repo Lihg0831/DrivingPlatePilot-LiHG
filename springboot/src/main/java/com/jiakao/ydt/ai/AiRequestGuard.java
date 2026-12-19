@@ -1,6 +1,7 @@
 package com.jiakao.ydt.ai;
 
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -73,6 +74,9 @@ public class AiRequestGuard {
         requireUser(user);
         if (request != null) {
             checkLength(request.goal(), properties.getMaxAgentGoalChars(), "目标长度");
+            if (request.preferences() != null) {
+                StudentPreferences.normalize(request.preferences());
+            }
         }
         checkRate("agent", "user:" + user.getId(), properties.getAgentRequestsPerWindow());
     }

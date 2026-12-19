@@ -1,5 +1,7 @@
 package com.jiakao.ydt.agent.graph.model;
 
+import com.jiakao.ydt.agent.model.StudentPreferences;
+
 /**
  * 服务端规范化后的图执行请求。
  *
@@ -27,7 +29,8 @@ package com.jiakao.ydt.agent.graph.model;
  *                     类型补齐同一个缺省，因此 {@code null} 通常只出现在服务端直接调用
  * @param subject      学生侧科目（1 或 4）；角色入口为 {@code null}
  * @param topK         学生侧证据条数；角色入口为 {@code null}
- * @param analysisType 角色分析类型名；学生入口为 {@code null}（它同时是"这是学生入口"的判据）
+ * @param analysisType       角色分析类型名；学生入口为 {@code null}（它同时是"这是学生入口"的判据）
+ * @param studentPreferences 学员端个性化备考偏好；旧请求与角色入口为 {@code null}
  */
 public record AgentGraphRequest(
         String graphId,
@@ -37,15 +40,29 @@ public record AgentGraphRequest(
         Integer periodDays,
         Integer subject,
         Integer topK,
-        String analysisType) {
+        String analysisType,
+        StudentPreferences studentPreferences) {
 
     public AgentGraphRequest {
         input = input == null ? "" : input;
     }
 
+    /** 兼容八参构造器（无个性化偏好）。 */
+    public AgentGraphRequest(
+            String graphId,
+            String agentType,
+            String goal,
+            String input,
+            Integer periodDays,
+            Integer subject,
+            Integer topK,
+            String analysisType) {
+        this(graphId, agentType, goal, input, periodDays, subject, topK, analysisType, null);
+    }
+
     /** Task 4 的两参兼容形状；M3 字段由执行服务补齐。 */
     public AgentGraphRequest(String graphId, String input) {
-        this(graphId, null, null, input, null, null, null, null);
+        this(graphId, null, null, input, null, null, null, null, null);
     }
 
     /**
@@ -61,7 +78,16 @@ public record AgentGraphRequest(
      */
     public static AgentGraphRequest forStudent(String goal, String input, Integer windowDays,
                                                Integer subject, Integer topK) {
-        return new AgentGraphRequest(null, null, goal, input, windowDays, subject, topK, null);
+        return forStudent(goal, input, windowDays, subject, topK, null);
+    }
+
+    /**
+     * 学生公开入口的服务端请求（携带可选个性化偏好）。
+     */
+    public static AgentGraphRequest forStudent(String goal, String input, Integer windowDays,
+                                               Integer subject, Integer topK,
+                                               StudentPreferences preferences) {
+        return new AgentGraphRequest(null, null, goal, input, windowDays, subject, topK, null, preferences);
     }
 
     /**
@@ -70,7 +96,7 @@ public record AgentGraphRequest(
     public static AgentGraphRequest forRole(String graphId, String agentType, String analysisType,
                                             String focus, Integer periodDays) {
         return new AgentGraphRequest(graphId, agentType, analysisType, focus, periodDays,
-                null, null, analysisType);
+                null, null, analysisType, null);
     }
 
     /** 是否为角色入口（角色入口一定带分析类型；学生入口的分析类型为空）。 */
@@ -81,18 +107,18 @@ public record AgentGraphRequest(
     /** 补齐服务端选定的图 ID（学生入口的 graphId 在构造期还不知道）。 */
     public AgentGraphRequest withGraphId(String resolvedGraphId) {
         return new AgentGraphRequest(resolvedGraphId, agentType, goal, input, periodDays,
-                subject, topK, analysisType);
+                subject, topK, analysisType, studentPreferences);
     }
 
     /** 补齐规范化后的任务文本与窗口。 */
     public AgentGraphRequest withNormalized(String normalizedInput, int resolvedPeriodDays) {
         return new AgentGraphRequest(graphId, agentType, goal, normalizedInput, resolvedPeriodDays,
-                subject, topK, analysisType);
+                subject, topK, analysisType, studentPreferences);
     }
 
     /** 补齐运行记录使用的 agentType 与图 ID。 */
     public AgentGraphRequest withEntrance(String resolvedGraphId, String resolvedAgentType) {
         return new AgentGraphRequest(resolvedGraphId, resolvedAgentType, goal, input, periodDays,
-                subject, topK, analysisType);
+                subject, topK, analysisType, studentPreferences);
     }
 }
