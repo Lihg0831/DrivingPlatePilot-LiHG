@@ -104,13 +104,21 @@ public class DrivingAdviceAgentService {
 
     /**
      * 剥离学员自由文本中的伪 XML/提示注入控制标签并折叠控制空白。
+     * 循环执行至不动点，防止嵌套/拆分标签绕过（如 {@code <sys<system>tem>}）。
      */
     public static String sanitizeStudentGoal(String raw) {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        String withoutTags = CONTROL_TAG_PATTERN.matcher(raw).replaceAll("");
-        return CONTROL_WHITESPACE_PATTERN.matcher(withoutTags).replaceAll(" ").trim();
+        String current = raw;
+        while (true) {
+            String next = CONTROL_TAG_PATTERN.matcher(current).replaceAll("");
+            if (next.equals(current)) {
+                break;
+            }
+            current = next;
+        }
+        return CONTROL_WHITESPACE_PATTERN.matcher(current).replaceAll(" ").trim();
     }
 
     /** 学生请求的字段规范化（subject/windowDays/topK/goal/preferences）；身份与工具不在这里。 */

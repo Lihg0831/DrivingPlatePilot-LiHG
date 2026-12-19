@@ -140,6 +140,9 @@ public record StudentPreferences(
     }
 
     public Map<String, Object> toSummaryMap() {
+        if (isEmpty()) {
+            return Map.of();
+        }
         Map<String, Object> summary = new LinkedHashMap<>();
         if (targetExamDate != null) {
             summary.put("targetExamDate", DateTimeFormatter.ISO_LOCAL_DATE.format(targetExamDate));
@@ -151,7 +154,14 @@ public record StudentPreferences(
             summary.put("studyPace", studyPace);
         }
         if (focusAreas != null && !focusAreas.isEmpty()) {
-            summary.put("focusAreas", List.copyOf(focusAreas));
+            List<String> cleanFocus = focusAreas.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            if (!cleanFocus.isEmpty()) {
+                summary.put("focusAreas", cleanFocus);
+            }
         }
         if (reportStyle != null && !reportStyle.isBlank()) {
             summary.put("reportStyle", reportStyle);
@@ -196,7 +206,7 @@ public record StudentPreferences(
         }
         String normalized = raw.trim().toUpperCase(Locale.ROOT);
         if (!allowed.contains(normalized)) {
-            throw new BusinessException(400, fieldName + " 不支持该取值: " + normalized);
+            throw new BusinessException(400, fieldName + " 不支持该取值: " + truncateForMessage(normalized));
         }
         return normalized;
     }
@@ -212,7 +222,7 @@ public record StudentPreferences(
             }
             String normalized = item.trim().toUpperCase(Locale.ROOT);
             if (!ALLOWED_FOCUS_AREAS.contains(normalized)) {
-                throw new BusinessException(400, "focusAreas 不支持该取值: " + normalized);
+                throw new BusinessException(400, "focusAreas 不支持该取值: " + truncateForMessage(normalized));
             }
             deduped.add(normalized);
             if (deduped.size() > MAX_FOCUS_AREAS) {
@@ -220,5 +230,14 @@ public record StudentPreferences(
             }
         }
         return deduped.isEmpty() ? List.of() : List.copyOf(deduped);
+    }
+
+    private static String truncateForMessage(String value) {
+        String sanitized = value.replaceAll("[\\p{Cntrl}\\s]+", " ").trim();
+        int maxCodePoints = 32;
+        if (sanitized.codePointCount(0, sanitized.length()) <= maxCodePoints) {
+            return sanitized;
+        }
+        return sanitized.substring(0, sanitized.offsetByCodePoints(0, maxCodePoints)) + "...";
     }
 }
