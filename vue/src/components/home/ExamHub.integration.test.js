@@ -150,7 +150,7 @@ describe('ExamHub real panel integration', () => {
     expect(mocks.mockPublicStart).toHaveBeenCalledWith({
       subject: 1,
       mode: 'RANDOM',
-      questionCount: 10,
+      questionCount: 7,
       startQuestionNo: 1,
       wrongBook: true,
     }, expect.objectContaining({ signal: expect.any(AbortSignal) }))

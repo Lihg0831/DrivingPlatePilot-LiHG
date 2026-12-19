@@ -174,7 +174,28 @@ class Stage5LegacyTrajectoryCompatTest {
         when(mapper.selectList(any())).thenReturn(List.of());
         when(mapper.selectOne(any())).thenReturn(rc2Row);
 
-        AiAgentRunDetail detail = service.detail(new SecurityUser(7L, "student", "", "STUDENT", null, true), 501L);
+        AiAgentRunDetail studentDetail = service.detail(new SecurityUser(7L, "student", "", "STUDENT", null, true), 501L);
+
+        assertThat(studentDetail.graphId()).isNull();
+        assertThat(studentDetail.delivery()).isEqualTo("# 科目一复习计划\n先刷交通标志错题。");
+        assertThat(studentDetail.result().path("dashboard").isMissingNode()).isTrue();
+        assertThat(studentDetail.orchestration()).isNull();
+        assertThat(studentDetail.modelName()).isNull();
+        assertThat(studentDetail.modelAudit()).isNull();
+        assertThat(studentDetail.trajectory()).isEmpty();
+
+        // ADMIN retains full RC2 24-field legacy trajectory and orchestration compatibility decoding
+        BizAiAgentRun adminRc2Row = baseCompletedRow();
+        adminRc2Row.setId(502L);
+        adminRc2Row.setUserId(1L);
+        adminRc2Row.setRoleCode("ADMIN");
+        adminRc2Row.setAgentType("ADMIN_GOVERNANCE");
+        adminRc2Row.setGraphId("student_driving_graph");
+        adminRc2Row.setResultJson(rc2Row.getResultJson());
+        adminRc2Row.setTrajectoryJson(rc2Row.getTrajectoryJson());
+        when(mapper.selectOne(any())).thenReturn(adminRc2Row);
+
+        AiAgentRunDetail detail = service.detail(new SecurityUser(1L, "admin", "", "ADMIN", null, true), 502L);
 
         assertThat(detail.graphId()).isEqualTo("student_driving_graph");
         assertThat(detail.delivery()).isEqualTo("# 科目一复习计划\n先刷交通标志错题。");

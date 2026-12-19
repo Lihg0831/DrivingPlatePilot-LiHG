@@ -423,9 +423,26 @@ class AgentObservabilitySpanAndMetricsTest {
         when(mapper.selectOne(any())).thenReturn(stored);
         when(mapper.update(any(), any(Wrapper.class))).thenReturn(1);
 
-        AiAgentRunDetail detail = service.detail(student, 101L);
-        assertThat(detail.trajectory()).hasSize(1);
-        assertThat(detail.trajectory().get(0).event()).isEqualTo(AgentTrajectoryEvent.ROUTE);
+        AiAgentRunDetail studentDetail = service.detail(student, 101L);
+        assertThat(studentDetail.trajectory()).isEmpty();
+        assertThat(studentDetail.graphId()).isNull();
+
+        SecurityUser admin = new SecurityUser(1L, "admin", "", "ADMIN", null, true);
+        BizAiAgentRun adminStored = new BizAiAgentRun();
+        adminStored.setId(102L);
+        adminStored.setUserId(1L);
+        adminStored.setRoleCode("ADMIN");
+        adminStored.setAgentType("ADMIN_GOVERNANCE");
+        adminStored.setStatus("SUCCEEDED");
+        adminStored.setDegraded(false);
+        adminStored.setRequestJson("{\"graphId\":\"admin_governance_graph\"}");
+        adminStored.setResultJson("{\"delivery\":\"# ok\"}");
+        adminStored.setTrajectoryJson(new AiHistoryJsonCodec(JSON).writeTrajectory(rec.persistedEvents()));
+        when(mapper.selectOne(any())).thenReturn(adminStored);
+
+        AiAgentRunDetail adminDetail = service.detail(admin, 102L);
+        assertThat(adminDetail.trajectory()).hasSize(1);
+        assertThat(adminDetail.trajectory().get(0).event()).isEqualTo(AgentTrajectoryEvent.ROUTE);
     }
 
     @Test
