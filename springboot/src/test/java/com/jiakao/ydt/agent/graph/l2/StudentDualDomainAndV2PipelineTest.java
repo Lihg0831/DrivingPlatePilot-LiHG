@@ -619,6 +619,108 @@ class StudentDualDomainAndV2PipelineTest {
     }
 
     @Test
+    void l2V2DecouplesRagUnavailableAllowsDomainConstantsAndGoalNumbersAndStripsProfileNoise() {
+        DrivingAgentToolRegistry base = buildFullPortraitTools();
+        DrivingAgentToolRegistry toolsWithNoisyProfileAndDownRag = new DrivingAgentToolRegistry(List.of(
+                drivingTool(StudentProfileTool.NAME, ctx -> new StudentProfileTool.Result(
+                        true,
+                        "学员档案：星辰驾校地址建设路88号，营业时间08:00-18:00，车型C1/C2。",
+                        "学员小明", 1, true, LocalDate.of(2026, 10, 1), "星辰驾校", "张教练")),
+                base.require(MockExamStatsTool.NAME),
+                base.require(WrongBookTool.NAME),
+                base.require(StudentQuestionActionTool.NAME),
+                base.require(StudentProgressContextTool.NAME),
+                drivingTool(DrivingKnowledgeTool.NAME, ctx ->
+                        new DrivingKnowledgeTool.Result(List.of(), false, "RAG_UNAVAILABLE"))
+        ));
+
+        // LLM mentions 90分及格线 in diagnosis_overview and student's own goal number "12天" in personalized_response
+        String llmReply = validStudentV2JsonFor55()
+                .replace("正处于查漏补缺的关键窗口。", "距离90分及格线只差临门一脚，保持正常复习节奏即可。")
+                .replace("围绕你设定的距考7天冲刺目标", "围绕你提出的12天冲刺要求与距考7天安排");
+        ScriptedChatModel model = new ScriptedChatModel(List.of(llmReply));
+        AgentGraphExecutionService service = buildService(model, toolsWithNoisyProfileAndDownRag);
+
+        AgentGraphExecutionService.Execution exec = service.executeSync(
+                studentUser(1001L),
+                AgentGraphRequest.forStudent("STUDY_PLAN", "希望12天内重点突破扣分题", 30, 1, 3,
+                        new StudentPreferences(LocalDate.now().plusDays(7), 30, "SPRINT",
+                                List.of("WRONG_BOOK", "TRICKY_RULES"), "CONCISE")));
+
+        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_COMPLETED);
+        assertThat(exec.degraded()).isFalse();
+        assertThat(exec.studentResponse().isDegraded()).isFalse();
+        assertThat(exec.studentResponse().getKnowledgeStatus()).isEqualTo("RAG_UNAVAILABLE");
+        assertThat(model.calls()).hasSize(1);
+        // Distilled user prompt must NOT leak ungrounded street number 88 or work hours 08:00-18:00
+        String sentUserPrompt = model.calls().get(0).getInstructions().stream()
+                .filter(UserMessage.class::isInstance)
+                .map(Message::getText)
+                .collect(Collectors.joining("\n"));
+        assertThat(sentUserPrompt).doesNotContain("建设路88号", "08:00-18:00");
+    }
+
+    @Test
+    void l2V2SurgicallyPatchesSingleFailingSectionPreservingFiveLlmSectionsWithoutDegrading() {
+        DrivingAgentToolRegistry tools = buildFullPortraitTools();
+        // Attempt 1: 5 sections valid, ONLY weakness_breakdown has hallucinated 888
+        String oneBadSection = validStudentV2JsonFor55()
+                .replace("顽固错题共6题", "顽固错题共888题");
+        // Attempt 2 (targeted single-section retry): still hallucinates 777 in weakness_breakdown
+        String stillBadRetry = """
+                {"sections":[{"key":"weakness_breakdown","title":"薄弱环节深度拆解","markdown":"虚构777题。"}]}
+                """;
+        ScriptedChatModel model = new ScriptedChatModel(List.of(oneBadSection, stillBadRetry));
+        AgentGraphExecutionService service = buildService(model, tools);
+
+        AgentGraphExecutionService.Execution exec = service.executeSync(
+                studentUser(1001L),
+                AgentGraphRequest.forStudent("STUDY_PLAN", "考前冲刺清错题", 30, 1, 3,
+                        new StudentPreferences(LocalDate.now().plusDays(7), 30, "SPRINT",
+                                List.of("WRONG_BOOK"), "CONCISE")));
+
+        assertThat(model.calls()).hasSize(2);
+        // Tier 2: 1/6 patched <= floor(6/2) for non-admin -> COMPLETED & degraded=false
+        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_COMPLETED);
+        assertThat(exec.degraded()).isFalse();
+        assertThat(exec.studentResponse().isDegraded()).isFalse();
+        // Other 5 LLM sections preserved verbatim, bad numbers absent, deterministic weakness_breakdown patched in
+        String delivery = exec.studentResponse().getDelivery();
+        assertThat(delivery)
+                .doesNotContain("888", "777", AgentGraphResult.DEGRADE_LABEL)
+                .contains("正处于查漏补缺的关键窗口")
+                .contains("## 薄弱环节深度拆解")
+                .contains("高速公路");
+        // Verify audit span records section_patched
+        assertThat(exec.recorder().spanEvents().stream()
+                .map(e -> e.summary() == null ? "" : e.summary())
+                .anyMatch(d -> d.contains("section_patched=weakness_breakdown"))).isTrue();
+    }
+
+    @Test
+    void l2V2MarksDegradedWhenMajorityOfSectionsFailTwice() {
+        DrivingAgentToolRegistry tools = buildFullPortraitTools();
+        // 4 of 6 sections contain hallucinated 888 (> floor(6/2))
+        String fourBad = validStudentV2JsonFor55()
+                .replace("正处于查漏补缺的关键窗口", "虚构888分诊断")
+                .replace("本助手仅生成只读备考计划", "虚构888条要求")
+                .replace("顽固错题共6题", "顽固错题共888题")
+                .replace("以90分及格线打底", "以888分打底");
+        ScriptedChatModel model = new ScriptedChatModel(List.of(fourBad, fourBad));
+        AgentGraphExecutionService service = buildService(model, tools);
+
+        AgentGraphExecutionService.Execution exec = service.executeSync(
+                studentUser(1001L),
+                AgentGraphRequest.forStudent("STUDY_PLAN", "考前冲刺", 30, 1, 3,
+                        new StudentPreferences(LocalDate.now().plusDays(7), 30, "SPRINT",
+                                List.of("WRONG_BOOK"), "CONCISE")));
+
+        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_DEGRADED);
+        assertThat(exec.degraded()).isTrue();
+        assertThat(exec.studentResponse().isDegraded()).isTrue();
+    }
+
+    @Test
     void l2V2DirectMarkdownRollbackStillEnforcesSectionScopedDualDomainGate() {
         properties.getGraph().setStructuredAuthorEnabled(false);
         DrivingAgentToolRegistry tools = buildFullPortraitTools();

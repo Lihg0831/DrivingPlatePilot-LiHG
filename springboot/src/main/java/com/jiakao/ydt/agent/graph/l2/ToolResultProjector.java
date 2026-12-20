@@ -319,13 +319,19 @@ public class ToolResultProjector {
                     : "暂未报名驾校";
             fields.put("enrollmentStatus", enrollmentStatus);
             prompt.append("- 驾校与教练状态：").append(enrollmentStatus).append('\n');
-            if (!profile.content().isBlank()) {
-                TextSanitization content = sanitizeText(profile.content(), distillEnabled, DEFAULT_MAX_TEXT_CODE_POINTS);
-                if (!content.text().isEmpty()) {
-                    fields.put("profileSummary", content.text());
-                    prompt.append("- 档案备注：").append(content.text()).append('\n');
+            if (!profile.schoolName().isBlank()) {
+                TextSanitization school = sanitizeText(profile.schoolName(), distillEnabled, 60);
+                if (!school.text().isEmpty()) {
+                    fields.put("schoolName", school.text());
                 }
-                anyTruncated |= content.truncated();
+                anyTruncated |= school.truncated();
+            }
+            if (!profile.coachName().isBlank()) {
+                TextSanitization coach = sanitizeText(profile.coachName(), distillEnabled, 40);
+                if (!coach.text().isEmpty()) {
+                    fields.put("coachName", coach.text());
+                }
+                anyTruncated |= coach.truncated();
             }
         }
         if (diagnostic.effectiveExamDate() != null && diagnostic.daysToExam() != null) {
