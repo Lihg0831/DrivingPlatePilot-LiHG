@@ -58,6 +58,9 @@ describe('ScoreTrendChart.vue', () => {
     const refLine = card.get('[data-testid="trend-reference-line"]')
     expect(refLine.attributes('stroke-dasharray')).toBeTruthy()
     expect(card.text()).toContain('及格线 90 分')
+    const refLabel = card.get('[data-testid="trend-reference-label"]')
+    expect(refLabel.attributes('text-anchor')).toBe('start')
+    expect(Number(refLabel.attributes('x'))).toBeLessThan(60)
 
     const polyline = card.get('[data-testid="trend-polyline"]')
     const pointPairs = polyline.attributes('points').trim().split(/\s+/)

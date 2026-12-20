@@ -60,9 +60,9 @@
           <text
             v-if="referenceLine.label"
             data-testid="trend-reference-label"
-            :x="VIEWBOX_WIDTH - PAD_RIGHT"
+            :x="PAD_LEFT + 4"
             :y="referenceLine.labelY"
-            text-anchor="end"
+            text-anchor="start"
             class="trend-reference-label"
           >
             {{ referenceLine.label }}

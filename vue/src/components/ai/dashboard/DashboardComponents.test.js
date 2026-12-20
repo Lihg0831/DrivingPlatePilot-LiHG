@@ -686,6 +686,19 @@ describe('dashboardFallback.js (AC-04-12)', () => {
       label: '去练该章错题',
     })
 
+    // Non-primitive query values (objects, arrays, booleans, NaN) must be dropped
+    expect(
+      normalizeActionRoute({
+        path: '/app/wrong-book',
+        query: { subject: 4, chapter: { nested: 'bad' }, mode: ['arr'] },
+        label: '仅保留基本类型参数',
+      }),
+    ).toEqual({
+      path: '/app/wrong-book',
+      query: { subject: '4' },
+      label: '仅保留基本类型参数',
+    })
+
     expect(normalizeActionRoute({ path: '/app/users', query: {}, label: '用户管理' })).toBeNull()
     expect(normalizeActionRoute({ path: 'javascript:alert(1)', label: 'XSS' })).toBeNull()
     expect(normalizeActionRoute({ path: 'https://evil.example/app/mock-exam', label: '外链' })).toBeNull()

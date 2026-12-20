@@ -373,6 +373,11 @@ function parseQueryChapter(raw) {
   return typeof raw === 'string' ? raw.trim() : ''
 }
 
+function isCurrentWrongBookRoute() {
+  const path = typeof route?.path === 'string' ? route.path.trim() : ''
+  return !path || path === '/app/wrong-book'
+}
+
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
@@ -386,25 +391,58 @@ const query = reactive({
 })
 const table = reactive({ records: [], total: 0 })
 
-watch(
-  () => [route?.query?.subject, route?.query?.chapter],
-  ([nextSubject, nextChapter]) => {
-    const parsedSubject = parseQuerySubject(nextSubject)
-    const parsedChapter = parseQueryChapter(nextChapter)
-    if (parsedSubject === query.subject && parsedChapter === query.chapter) return
-    query.subject = parsedSubject
-    query.chapter = parsedChapter
-    query.current = 1
-    void load()
-  },
-)
-
 const confirmOpen = ref(false)
 const pendingDeleteRow = ref(null)
 
 let latestLoadId = 0
 let hasLoadedOnce = false
+let active = true
 let disposed = false
+
+function syncFiltersFromRoute() {
+  const parsedSubject = parseQuerySubject(route?.query?.subject)
+  const parsedChapter = parseQueryChapter(route?.query?.chapter)
+  if (parsedSubject === query.subject && parsedChapter === query.chapter) {
+    return false
+  }
+  query.subject = parsedSubject
+  query.chapter = parsedChapter
+  query.current = 1
+  return true
+}
+
+function syncRouteQuery() {
+  if (!router || typeof router.replace !== 'function' || !isCurrentWrongBookRoute()) return
+  const currentQuery = route?.query && typeof route.query === 'object' ? route.query : {}
+  const nextQuery = { ...currentQuery }
+  if (query.subject == null) {
+    delete nextQuery.subject
+  } else {
+    nextQuery.subject = String(query.subject)
+  }
+  if (query.chapter) {
+    nextQuery.chapter = query.chapter
+  } else {
+    delete nextQuery.chapter
+  }
+  const currentKeys = Object.keys(currentQuery)
+  const nextKeys = Object.keys(nextQuery)
+  const unchanged = currentKeys.length === nextKeys.length
+    && nextKeys.every((key) => String(currentQuery[key] ?? '') === String(nextQuery[key] ?? ''))
+  if (!unchanged) {
+    void router.replace({ query: nextQuery })
+  }
+}
+
+watch(
+  () => [route?.path, route?.query?.subject, route?.query?.chapter],
+  () => {
+    if (!active || disposed || !isCurrentWrongBookRoute()) return
+    if (syncFiltersFromRoute()) {
+      void load()
+    }
+  },
+)
 
 const frequentWrongCount = computed(
   () => table.records.filter((row) => Number(row?.wrong?.wrongTimes) >= 2).length,
@@ -485,6 +523,7 @@ async function confirmRemove() {
 function selectSubject(subject) {
   query.subject = subject
   query.current = 1
+  syncRouteQuery()
   void load()
 }
 
@@ -492,13 +531,7 @@ function clearChapterFilter() {
   if (!query.chapter) return
   query.chapter = ''
   query.current = 1
-  if (route?.query && Object.prototype.hasOwnProperty.call(route.query, 'chapter')) {
-    const nextQuery = { ...route.query }
-    delete nextQuery.chapter
-    if (router && typeof router.replace === 'function') {
-      void router.replace({ query: nextQuery })
-    }
-  }
+  syncRouteQuery()
   void load()
 }
 
@@ -579,12 +612,19 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  if (!disposed && hasLoadedOnce && !error.value) {
+  active = true
+  if (disposed) return
+  if (isCurrentWrongBookRoute() && syncFiltersFromRoute()) {
+    void load()
+    return
+  }
+  if (hasLoadedOnce && !error.value) {
     void load({ background: true })
   }
 })
 
 onDeactivated(() => {
+  active = false
   handleConfirmOpenChange(false)
 })
 

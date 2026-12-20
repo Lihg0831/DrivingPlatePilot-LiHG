@@ -58,7 +58,8 @@ export function normalizeActionRoute(raw) {
     const cleanKey = cleanString(key)
     if (!ALLOWED_ACTION_QUERY_KEYS.has(cleanKey)) continue
     const val = rawQuery[key]
-    if (val === null || val === undefined) continue
+    if (typeof val !== 'string' && typeof val !== 'number') continue
+    if (typeof val === 'number' && !Number.isFinite(val)) continue
     const cleanVal = String(val).trim()
     if (!cleanVal) continue
     query[cleanKey] = cleanVal
