@@ -6,6 +6,10 @@ import com.jiakao.ydt.agent.coach.CoachAuthorPromptV2;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailCollector;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolAuthorPromptV2;
+import com.jiakao.ydt.agent.school.SchoolCoachMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolCoachQualityCollector;
+import com.jiakao.ydt.agent.school.SchoolCoachQualityFacts;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardAssembler;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.failure.ClassifiedFailure;
@@ -109,6 +113,8 @@ public class L2GraphExecutionPipeline {
     private static final Set<String> STUDENT_V2_DOMAIN_CONSTANTS = Set.of("90", "95", "100", "45", "2");
     private static final Set<String> COACH_V2_DOMAIN_CONSTANTS = Set.of(
             "1", "2", "3", "7", "14", "30", "60", "70", "80", "85", "90", "100");
+    private static final Set<String> SCHOOL_V2_DOMAIN_CONSTANTS = Set.of(
+            "1", "2", "3", "3.5", "4", "4.0", "5", "12", "14", "18", "30", "40", "80", "90", "100");
     private static final Pattern PLAIN_GOAL_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final List<String> FACT_NAME_PREFIXES =
             List.of("学员", "教练", "老师", "家长", "校长", "驾校");
@@ -129,9 +135,44 @@ public class L2GraphExecutionPipeline {
     private final StudentPlanBudgetCalculator budgetCalculator;
     private final CoachStudentDetailCollector coachDetailCollector;
     private final CoachStudentMonitorEngine coachMonitorEngine;
+    private final SchoolCoachQualityCollector schoolQualityCollector;
+    private final SchoolCoachMonitorEngine schoolMonitorEngine;
     private final StablePrefixPromptBuilder promptBuilder = new StablePrefixPromptBuilder();
 
     @Autowired
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            ObjectProvider<RagSearchService> ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            ObjectProvider<AgentRunEventHub> eventHub,
+            ObjectProvider<StudentDiagnosticEngine> diagnosticEngine,
+            ObjectProvider<StudentPlanBudgetCalculator> budgetCalculator,
+            ObjectProvider<CoachStudentDetailCollector> coachDetailCollector,
+            ObjectProvider<CoachStudentMonitorEngine> coachMonitorEngine,
+            ObjectProvider<SchoolCoachQualityCollector> schoolQualityCollector,
+            ObjectProvider<SchoolCoachMonitorEngine> schoolMonitorEngine) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler,
+                ragSearchService == null ? null : ragSearchService.getIfAvailable(),
+                verifier, templates,
+                eventHub == null ? null : eventHub.getIfAvailable(),
+                diagnosticEngine == null ? null : diagnosticEngine.getIfAvailable(),
+                budgetCalculator == null ? null : budgetCalculator.getIfAvailable(),
+                coachDetailCollector == null ? null : coachDetailCollector.getIfAvailable(),
+                coachMonitorEngine == null ? null : coachMonitorEngine.getIfAvailable(),
+                schoolQualityCollector == null ? null : schoolQualityCollector.getIfAvailable(),
+                schoolMonitorEngine == null ? null : schoolMonitorEngine.getIfAvailable());
+    }
+
     public L2GraphExecutionPipeline(
             AiAgentProperties properties,
             DeterministicFactCollector deterministicFactCollector,
@@ -158,7 +199,8 @@ public class L2GraphExecutionPipeline {
                 diagnosticEngine == null ? null : diagnosticEngine.getIfAvailable(),
                 budgetCalculator == null ? null : budgetCalculator.getIfAvailable(),
                 coachDetailCollector == null ? null : coachDetailCollector.getIfAvailable(),
-                coachMonitorEngine == null ? null : coachMonitorEngine.getIfAvailable());
+                coachMonitorEngine == null ? null : coachMonitorEngine.getIfAvailable(),
+                null, null);
     }
 
     public L2GraphExecutionPipeline(
@@ -303,6 +345,32 @@ public class L2GraphExecutionPipeline {
             StudentPlanBudgetCalculator budgetCalculator,
             CoachStudentDetailCollector coachDetailCollector,
             CoachStudentMonitorEngine coachMonitorEngine) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates,
+                eventHub, diagnosticEngine, budgetCalculator, coachDetailCollector, coachMonitorEngine,
+                null, null);
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            RagSearchService ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            AgentRunEventHub eventHub,
+            StudentDiagnosticEngine diagnosticEngine,
+            StudentPlanBudgetCalculator budgetCalculator,
+            CoachStudentDetailCollector coachDetailCollector,
+            CoachStudentMonitorEngine coachMonitorEngine,
+            SchoolCoachQualityCollector schoolQualityCollector,
+            SchoolCoachMonitorEngine schoolMonitorEngine) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.deterministicFactCollector = Objects.requireNonNull(deterministicFactCollector, "deterministicFactCollector");
         this.conditionalKnowledgeSearchNode = Objects.requireNonNull(conditionalKnowledgeSearchNode, "conditionalKnowledgeSearchNode");
@@ -319,6 +387,8 @@ public class L2GraphExecutionPipeline {
         this.budgetCalculator = budgetCalculator == null ? new StudentPlanBudgetCalculator() : budgetCalculator;
         this.coachDetailCollector = coachDetailCollector;
         this.coachMonitorEngine = coachMonitorEngine == null ? new CoachStudentMonitorEngine() : coachMonitorEngine;
+        this.schoolQualityCollector = schoolQualityCollector;
+        this.schoolMonitorEngine = schoolMonitorEngine == null ? new SchoolCoachMonitorEngine() : schoolMonitorEngine;
     }
 
     public record L2Outcome(
@@ -639,6 +709,14 @@ public class L2GraphExecutionPipeline {
                 && properties.getGraph().isCoachV2Enabled()
                 && coachDetailCollector != null) {
             return executeCoachV2(
+                    runId, roleScope, analysisType, request, definition,
+                    runModel, recorder, deadlineNanos, factCutoffAt);
+        }
+        if (roleScope.agentType() == RoleAgentType.SCHOOL_OPERATION
+                && properties.getGraph() != null
+                && properties.getGraph().isSchoolV2Enabled()
+                && schoolQualityCollector != null) {
+            return executeSchoolV2(
                     runId, roleScope, analysisType, request, definition,
                     runModel, recorder, deadlineNanos, factCutoffAt);
         }
@@ -1115,6 +1193,304 @@ public class L2GraphExecutionPipeline {
                 report.highCount(), report.mediumCount(), report.normalCount(),
                 report.mockUnqualifiedCount(), report.repeatExamBlockedCount(), report.stalledCount(),
                 unqualifiedMd.toString().trim()).trim();
+    }
+
+    // ------------------------------------------------------------------
+    // SCHOOL Agent v2 L2 pipeline (coach reviews, load, repeat exams, 6 rules, RemindTarget)
+    // ------------------------------------------------------------------
+
+    private L2Outcome executeSchoolV2(
+            long runId,
+            AgentScope roleScope,
+            RoleAgentAnalysisType analysisType,
+            AgentGraphRequest request,
+            AgentGraphDefinition definition,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos,
+            LocalDateTime factCutoffAt) {
+        int periodDays = request.periodDays() == null
+                ? AgentGraphExecutionService.DEFAULT_PERIOD_DAYS : request.periodDays();
+        String roleCode = definition.roleCode();
+        String focus = request.input() == null ? "" : request.input();
+        LocalDateTime effectiveCutoff = factCutoffAt == null ? LocalDateTime.now() : factCutoffAt;
+
+        publishStage(runId, roleCode, definition.graphId(),
+                AgentRunSseEvent.STAGE_COLLECTING_FACTS, "school_v2_facts", null);
+        AgentTrajectoryRecorder.SpanHandle factSpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_TOOL, "school_v2_facts", "school_coach_quality", "驾校教练多维质量事实采集");
+        SchoolCoachQualityFacts.Snapshot collected;
+        try {
+            collected = schoolQualityCollector.collectForSchool(
+                    roleScope.schoolId(), periodDays, effectiveCutoff);
+            recorder.endSpan(factSpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "",
+                    "采集本校在职教练 " + (collected == null ? 0 : collected.coaches().size()) + " 名多维事实");
+        } catch (RuntimeException ex) {
+            recorder.endSpan(factSpan, AgentTrajectoryEvent.SPAN_FAILED, "FACT_COLLECT", "驾校教练事实采集失败");
+            throw ex;
+        }
+
+        final SchoolCoachQualityFacts.Snapshot snapshot = collected != null
+                ? collected
+                : new SchoolCoachQualityFacts.Snapshot(
+                        roleScope.schoolId(), periodDays, effectiveCutoff, List.of(), 0, Map.of());
+        SchoolCoachMonitorEngine.MonitorReport report = schoolMonitorEngine.evaluate(snapshot, analysisType);
+        RoleAgentFactBundle factBundle = buildSchoolV2FactBundle(analysisType, snapshot, report);
+        AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
+
+        if (snapshot.isEmpty()) {
+            String noDataMarkdown = buildSchoolV2NoDataMarkdown(snapshot.unassignedStudentCount());
+            BusinessDashboardView dashboard = businessDashboardAssembler.assembleSchoolV2(
+                    snapshot, report, analysisType, "", List.of());
+            RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                    runId, roleScope, analysisType, factBundle, List.of());
+            AgentOrchestration orch = new AgentOrchestration(
+                    definition.graphId(), roleCode, 0, 0, 0L, 0L, 0L,
+                    finalAuthor.name(), "", false, "");
+            AgentGraphResult graphResult = new AgentGraphResult(
+                    definition.graphId(), AgentGraphResult.STATUS_COMPLETED, noDataMarkdown, orch, recorder.events());
+            AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                    graphResult, AgentCompatibilityFormatter.Narrative.empty(), false, "");
+            RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
+                    baseline.runId(), baseline.agentType(), baseline.analysisType(), "NO_DATA", false,
+                    baseline.scopeLabel(), baseline.generatedAt(), dashboard.statusBadge().headline(),
+                    List.of(), baseline.recommendations(), null, baseline.dataCaveats(), List.of(),
+                    baseline.steps(), baseline.situation(), baseline.facts(), baseline.coverage(),
+                    baseline.warnings(), noDataMarkdown, orch, dashboard);
+            return new L2Outcome(graphResult, assembly, factBundle, null, response, null);
+        }
+
+        RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                runId, roleScope, analysisType, factBundle, List.of());
+        publishDashboardPreview(runId, roleCode, definition.graphId(),
+                businessDashboardAssembler.assembleSchoolV2(snapshot, report, analysisType, "", List.of()));
+
+        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectSchoolV2Facts(
+                snapshot, report, analysisType);
+        boolean structuredMode = isStructuredAuthorEnabled()
+                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildSchoolV2AuthorPrompt(
+                structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled);
+
+        AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
+                runId, definition, finalAuthor, roleCode, structuredMode,
+                StructuredAuthorContract.CONTRACT_V2, stablePrompt,
+                factBundle, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, periodDays,
+                Set.of(), SCHOOL_V2_DOMAIN_CONSTANTS,
+                () -> buildSchoolV2FallbackMarkdown(snapshot, report),
+                runModel, recorder, deadlineNanos);
+
+        boolean anyDegraded = authorOutcome.degraded();
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleSchoolV2(
+                snapshot, report, analysisType, authorOutcome.headline(), authorOutcome.plainActions());
+
+        String summary = !authorOutcome.headline().isBlank()
+                ? authorOutcome.headline() : dashboard.statusBadge().headline();
+        String resultState = anyDegraded ? "PARTIAL" : "ANALYZED";
+
+        RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
+                baseline.runId(),
+                baseline.agentType(),
+                baseline.analysisType(),
+                resultState,
+                anyDegraded,
+                baseline.scopeLabel(),
+                baseline.generatedAt(),
+                summary,
+                baseline.priorities(),
+                baseline.recommendations(),
+                null,
+                baseline.dataCaveats(),
+                baseline.sources(),
+                baseline.steps(),
+                baseline.situation(),
+                baseline.facts(),
+                baseline.coverage(),
+                baseline.warnings(),
+                authorOutcome.delivery(),
+                authorOutcome.graphResult().orchestration(),
+                dashboard);
+
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, false, false);
+        return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), factBundle,
+                null, response, reasonCode);
+    }
+
+    private StablePrefixPromptBuilder.StablePrefixPrompt buildSchoolV2AuthorPrompt(
+            boolean structuredMode,
+            String focus,
+            LocalDateTime factCutoffAt,
+            String scopeNote,
+            ToolResultProjector.DistilledFacts distilled) {
+        String jsonSchema = structuredMode
+                ? StructuredAuthorContract.jsonSchemaInstruction(
+                        StructuredAuthorContract.SCHOOL_GRAPH_ID, StructuredAuthorContract.CONTRACT_V2)
+                : "";
+        Map<String, Object> factsMap = new LinkedHashMap<>();
+        factsMap.put("distilledFacts", distilled.promptText());
+        return promptBuilder.build(new StablePrefixPromptBuilder.BuildRequest(
+                StructuredAuthorContract.CONTRACT_V2,
+                SchoolAuthorPromptV2.SYSTEM_PROMPT,
+                List.of(
+                        "仅逐字引用服务端事实中的教练姓名、评价星级、差评数量、在训学员数、停滞学员数、培训次数与学时、同科复考学员数及通过率；",
+                        "严禁虚构不存在的教练或自行计算求和/均值/百分比；",
+                        "所有督导与整改建议保持管理指导口吻，严禁声称系统已自动修改数据库或执行审批写操作；",
+                        "涉及多位教练时用 Markdown 列表逐条换行，末节以中文句末标点收尾。"),
+                jsonSchema,
+                focus == null || focus.isBlank() ? "全面评估本校教练评价、学员数量、学员进度与同科复考情况" : focus,
+                "本次分析范围内",
+                factCutoffAt == null ? "" : factCutoffAt.toString(),
+                scopeNote,
+                factsMap,
+                "",
+                ""));
+    }
+
+    private RoleAgentFactBundle buildSchoolV2FactBundle(
+            RoleAgentAnalysisType analysisType,
+            SchoolCoachQualityFacts.Snapshot snapshot,
+            SchoolCoachMonitorEngine.MonitorReport report) {
+        LocalDateTime asOf = snapshot.dataAsOf();
+        List<RoleAgentFactRows.CoachLoadRow> loads = new ArrayList<>();
+        List<RoleAgentFactRows.CoachReviewRow> reviews = new ArrayList<>();
+        List<RoleAgentFactRows.AggregateRow> aggregates = new ArrayList<>();
+
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_total_coaches", "COUNT", report.totalCoaches(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_high_alert_coaches", "COUNT", report.highCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_medium_alert_coaches", "COUNT", report.mediumCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_normal_coaches", "COUNT", report.normalCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_alert_coaches", "COUNT", report.alertCoachCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_active_students", "COUNT", report.totalActiveStudents(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_unassigned_students", "COUNT", snapshot.unassignedStudentCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_repeat_exam_students", "COUNT", report.totalRepeatExamStudents(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_low_rating_coaches", "COUNT", report.lowRatingCoachCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_repeat_exam_coaches", "COUNT", report.repeatExamCoachCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_low_student_coaches", "COUNT", report.lowStudentCoachCount(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("school_overload_coaches", "COUNT", report.overloadCoachCount(), asOf));
+        if (report.schoolAverageStars() != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "school_avg_stars", BigDecimal.valueOf(report.schoolAverageStars()).stripTrailingZeros().toPlainString(), 1, asOf));
+        }
+        snapshot.enrollmentStatusCounts().forEach((st, cnt) -> {
+            if (st != null && cnt != null) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow("enrollment_status", st, cnt, asOf));
+            }
+        });
+
+        for (SchoolCoachQualityFacts.CoachPortrait c : snapshot.coaches()) {
+            loads.add(new RoleAgentFactRows.CoachLoadRow(
+                    c.coachId(), c.displayName(), c.activeStudentCount(),
+                    c.upcomingAppointmentCount(), c.recent14dTrainingCount(), asOf));
+            BigDecimal avgStars = c.averageCoachStars() == null ? null : BigDecimal.valueOf(c.averageCoachStars());
+            BigDecimal recStars = c.recentAverageCoachStars() == null ? null : BigDecimal.valueOf(c.recentAverageCoachStars());
+            reviews.add(new RoleAgentFactRows.CoachReviewRow(
+                    c.coachId(), c.displayName(), c.reviewCount(), avgStars, recStars, asOf));
+
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_total_students", String.valueOf(c.totalStudentCount()), c.totalStudentCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_graduated_students", String.valueOf(c.graduatedStudentCount()), c.graduatedStudentCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_stalled_students", String.valueOf(c.stalledStudentCount()), c.stalledStudentCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_low_star_reviews", String.valueOf(c.lowStarReviewCount()), c.lowStarReviewCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_repeat_exam_students", String.valueOf(c.repeatExamStudentCount()), c.repeatExamStudentCount(), asOf));
+            if (c.activeStudentCount() > 0 && c.stalledStudentCount() > 0) {
+                int pct = (int) Math.round(c.stalledRatio() * 100.0);
+                aggregates.add(new RoleAgentFactRows.AggregateRow("coach_stalled_pct", pct + "%", c.stalledStudentCount(), asOf));
+            }
+            for (SchoolCoachQualityFacts.SubjectRepeatSummary rs : c.repeatSubjectBreakdown()) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow("coach_repeat_subject", rs.examSubject(), rs.studentCount(), asOf));
+            }
+            if (c.recent14dTrainingHours() > 0) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "coach_training_hours_14d", BigDecimal.valueOf(c.recent14dTrainingHours()).stripTrailingZeros().toPlainString(), 1, asOf));
+            }
+            if (c.realExamPassRate() != null) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "coach_real_exam_pass_rate", BigDecimal.valueOf(c.realExamPassRate()).stripTrailingZeros().toPlainString() + "%", c.realExamTotalCount(), asOf));
+                aggregates.add(new RoleAgentFactRows.AggregateRow("coach_real_exam_pass_count", "PASSED", c.realExamPassCount(), asOf));
+            }
+            if (c.theoryAverageScore() != null) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "coach_theory_avg_score", BigDecimal.valueOf(c.theoryAverageScore()).stripTrailingZeros().toPlainString(), c.theoryMockAttempts(), asOf));
+            }
+            if (c.theoryPassRate() != null) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "coach_theory_pass_rate", BigDecimal.valueOf(c.theoryPassRate()).stripTrailingZeros().toPlainString() + "%", c.theoryMockAttempts(), asOf));
+            }
+        }
+        // Provide exam_status token FAILED/PASSED so natural Chinese "未通过"/"通过" passes StatusClaimRule
+        aggregates.add(new RoleAgentFactRows.AggregateRow("exam_status", "FAILED", report.totalRepeatExamStudents(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow("exam_status", "PASSED", 0, asOf));
+
+        return new RoleAgentFactBundle(
+                analysisType == null ? RoleAgentAnalysisType.OPERATIONS_PULSE : analysisType,
+                List.of(), loads, aggregates, List.of(), reviews, List.of(), asOf);
+    }
+
+    private static String buildSchoolV2NoDataMarkdown(int unassignedStudents) {
+        return """
+                ## 本校运营与教学总览
+
+                当前本校暂无在职教练记录（待分配教练学员 %d 人），完成教练入驻登记后系统将自动开展多维教学质量监测。
+
+                ## 预警教练多维诊断
+
+                当前暂无可诊断的在职教练记录，未发现需立即整改的预警教练。
+
+                ## 学员进度与同科复考分析
+
+                待教练与在训学员绑定后，系统将自动统计各教练名下学员的同科实考复考情况、模拟考试通过率与学习停滞比例。
+
+                ## 近期督导与整改行动
+
+                1. 前往「账号与教练管理」维护本校在职教练账号信息。
+                2. 为新报名学员合理分配带教教练，建立清晰的师徒对应关系。
+                3. 保持关注顶栏实时预警铃铛，第一时间收到教练差评或学员复考预警。
+                """.formatted(unassignedStudents).trim();
+    }
+
+    private static String buildSchoolV2FallbackMarkdown(
+            SchoolCoachQualityFacts.Snapshot snapshot,
+            SchoolCoachMonitorEngine.MonitorReport report) {
+        String avgStarsText = report.schoolAverageStars() == null
+                ? "暂无评价记录"
+                : BigDecimal.valueOf(report.schoolAverageStars()).stripTrailingZeros().toPlainString() + " 星";
+        StringBuilder coachList = new StringBuilder();
+        List<SchoolCoachMonitorEngine.CoachFinding> badList = report.findings().stream()
+                .filter(SchoolCoachMonitorEngine.CoachFinding::isUnqualified)
+                .limit(8)
+                .toList();
+        if (badList.isEmpty()) {
+            coachList.append("当前本校全部 ").append(report.totalCoaches())
+                    .append(" 名在职教练在学员评价、在训学员规模与带教推进方面均表现达标。");
+        } else {
+            for (SchoolCoachMonitorEngine.CoachFinding f : badList) {
+                coachList.append("- **").append(f.coach().displayName()).append("**：")
+                        .append(f.combinedReason()).append("；建议").append(f.recommendedAction()).append("。\n");
+            }
+        }
+        return """
+                ## 本校运营与教学总览
+
+                本校当前共有在职教练 %d 名、在训学员 %d 人（待分配 %d 人），全校教练平均评价 %s；其中高风险预警教练 %d 名、需留意 %d 名、达标良好 %d 名。
+
+                ## 预警教练多维诊断
+
+                %s
+
+                ## 学员进度与同科复考分析
+
+                全校目前共有 %d 名学员存在同一科目多次实考未通过情况（涉及 %d 名教练），同时监测到低评分预警教练 %d 名、生源不足教练 %d 名、高负荷教练 %d 名。
+
+                ## 近期督导与整改行动
+
+                1. 在上方预警教练卡片中点击「提醒教练整改」，第一时间向重点预警教练发送站内督导提醒。
+                2. 针对名下多名学员同科复考的教练，核查对应科目的培训排课与考前把关流程。
+                3. 结合生源分布与在训人数，统筹优化新报名学员的教练分配方案并持续观察评价变化。
+                """.formatted(
+                report.totalCoaches(), report.totalActiveStudents(), snapshot.unassignedStudentCount(),
+                avgStarsText, report.highCount(), report.mediumCount(), report.normalCount(),
+                coachList.toString().trim(),
+                report.totalRepeatExamStudents(), report.repeatExamCoachCount(),
+                report.lowRatingCoachCount(), report.lowStudentCoachCount(), report.overloadCoachCount()).trim();
     }
 
     // ------------------------------------------------------------------

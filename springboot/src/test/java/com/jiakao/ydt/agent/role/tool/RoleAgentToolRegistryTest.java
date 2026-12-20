@@ -60,7 +60,7 @@ class RoleAgentToolRegistryTest {
         RoleAgentToolRegistry registry = new RoleAgentToolRegistry(List.of(schoolLoad));
         RoleAgentToolContext context = new RoleAgentToolContext(
                 new AgentScope(RoleAgentType.SCHOOL_OPERATION, 11L, 31L, "当前驾校"),
-                RoleAgentAnalysisType.OPERATIONS_PULSE,
+                RoleAgentAnalysisType.STUDENT_PROGRESS_RISK,
                 30);
 
         BusinessException error = catchThrowableOfType(
