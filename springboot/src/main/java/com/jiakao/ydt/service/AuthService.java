@@ -171,6 +171,8 @@ public class AuthService {
         vo.setNickname(u.getNickname());
         vo.setPhone(u.getPhone());
         vo.setEmail(u.getEmail());
+        vo.setAvatar(u.getAvatar());
+        vo.setCreateTime(u.getCreateTime());
         vo.setRoleCode(u.getRoleCode());
         vo.setSchoolId(resolveJwtSchoolId(u));
         if (Roles.STUDENT.equals(u.getRoleCode())) {
@@ -180,11 +182,29 @@ public class AuthService {
                 vo.setStudentId(st.getId());
                 vo.setSchoolId(st.getSchoolId());
                 vo.setLearningStage(st.getLearningStage());
+                vo.setEnrollDate(st.getEnrollDate());
+                vo.setIdCardMasked(maskIdCard(st.getIdCardNo()));
                 boolean en = st.getSchoolId() != null;
                 vo.setEnrolled(en);
                 boolean submitted = bizReviewMapper.countByStudentUserId(u.getId()) > 0;
                 vo.setReviewSubmitted(submitted);
                 vo.setCanSubmitReview(Boolean.TRUE.equals(en) && !submitted);
+                if (st.getSchoolId() != null) {
+                    SysSchool school = schoolMapper.selectById(st.getSchoolId());
+                    if (school != null) {
+                        vo.setSchoolName(school.getName());
+                    }
+                }
+                if (st.getCoachId() != null) {
+                    SysCoach coach = coachMapper.selectById(st.getCoachId());
+                    if (coach != null && coach.getUserId() != null) {
+                        SysUser coachUser = userMapper.selectById(coach.getUserId());
+                        if (coachUser != null) {
+                            vo.setCoachName(coachUser.getNickname() != null && !coachUser.getNickname().isBlank()
+                                    ? coachUser.getNickname() : coachUser.getUsername());
+                        }
+                    }
+                }
             }
         }
         if (Roles.COACH.equals(u.getRoleCode())) {
@@ -193,8 +213,56 @@ public class AuthService {
             if (c != null) {
                 vo.setCoachId(c.getId());
                 vo.setSchoolId(c.getSchoolId());
+                vo.setCoachLicenseNo(c.getLicenseNo());
+                vo.setCoachSpecialty(c.getSpecialty());
+                vo.setCoachIntro(c.getIntro());
+                if (c.getSchoolId() != null) {
+                    SysSchool school = schoolMapper.selectById(c.getSchoolId());
+                    if (school != null) {
+                        vo.setSchoolName(school.getName());
+                    }
+                }
+            }
+        }
+        if (Roles.SCHOOL.equals(u.getRoleCode())) {
+            SysSchool school = schoolMapper.selectOne(new LambdaQueryWrapper<SysSchool>()
+                    .eq(SysSchool::getUserId, u.getId()));
+            if (school == null && u.getSchoolId() != null) {
+                school = schoolMapper.selectById(u.getSchoolId());
+            }
+            if (school != null) {
+                vo.setSchoolId(school.getId());
+                vo.setSchoolName(school.getName());
+                UserProfileVO.SchoolProfileVO sp = new UserProfileVO.SchoolProfileVO();
+                sp.setName(school.getName());
+                sp.setShortName(school.getShortName());
+                sp.setCity(school.getCity());
+                sp.setLicenseNo(school.getLicenseNo());
+                sp.setAddress(school.getAddress());
+                sp.setContactName(school.getContactName());
+                sp.setContactPhone(school.getContactPhone());
+                sp.setContactEmail(school.getContactEmail());
+                sp.setWorkHours(school.getWorkHours());
+                sp.setPriceC1(school.getPriceC1());
+                sp.setPriceC2(school.getPriceC2());
+                vo.setSchoolProfile(sp);
             }
         }
         return vo;
+    }
+
+    public static String maskIdCard(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        int len = trimmed.length();
+        if (len >= 8) {
+            return trimmed.substring(0, 4) + "*".repeat(len - 8) + trimmed.substring(len - 4);
+        }
+        if (len >= 4) {
+            return trimmed.substring(0, 2) + "****" + trimmed.substring(len - 2);
+        }
+        return "****";
     }
 }

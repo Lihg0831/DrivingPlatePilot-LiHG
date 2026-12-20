@@ -19,6 +19,10 @@ export const useUserStore = defineStore('user', () => {
     localStorage.setItem('ydt_token', t)
   }
 
+  function setUser(u) {
+    user.value = u
+  }
+
   function clearAuth() {
     token.value = ''
     user.value = null
@@ -31,5 +35,5 @@ export const useUserStore = defineStore('user', () => {
     user.value = await fetchMe()
   }
 
-  return { token, user, roleCode, isAdmin, isSchool, isCoach, isStudent, setAuth, clearAuth, loadProfile }
+  return { token, user, roleCode, isAdmin, isSchool, isCoach, isStudent, setAuth, setUser, clearAuth, loadProfile }
 })

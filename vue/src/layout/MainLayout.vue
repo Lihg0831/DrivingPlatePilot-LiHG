@@ -118,13 +118,19 @@
         <div class="ws-aside-foot p-2.5 border-t border-[var(--ws-border)]/70 shrink-0">
           <Tooltip :disabled="!effectiveCollapsed">
             <TooltipTrigger as-child>
-              <div
-                class="ws-user-card flex items-center gap-2.5 rounded-lg transition-colors"
+              <button
+                type="button"
+                data-testid="workspace-user-card"
+                aria-label="查看或编辑个人资料"
+                title="点击查看/编辑个人资料"
+                class="ws-user-card w-full flex items-center gap-2.5 rounded-lg text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
                 :class="effectiveCollapsed
-                  ? 'justify-center p-1'
-                  : 'px-2.5 py-2 bg-[var(--ws-surface-muted)]/75 border border-[var(--ws-border)]/75'"
+                  ? 'justify-center p-1 hover:bg-[var(--ws-surface-muted)]'
+                  : 'px-2.5 py-2 bg-[var(--ws-surface-muted)]/75 border border-[var(--ws-border)]/75 hover:bg-[var(--ws-surface-muted)] hover:border-[var(--ws-primary)]/40'"
+                @click="openProfileDialog"
               >
                 <Avatar class="size-8 shrink-0 border border-[var(--ws-border)] bg-[var(--ws-surface)]">
+                  <AvatarImage v-if="user?.avatar" :src="user.avatar" :alt="userDisplayName" />
                   <AvatarFallback class="bg-[var(--ws-primary-soft)] text-[var(--ws-primary)] font-semibold text-xs">
                     {{ userInitial }}
                   </AvatarFallback>
@@ -137,10 +143,15 @@
                     {{ formatRole(user?.roleCode) }}
                   </span>
                 </div>
-              </div>
+                <Pencil
+                  v-if="!effectiveCollapsed"
+                  class="size-3.5 shrink-0 text-[var(--ws-ink-muted)]"
+                  aria-hidden="true"
+                />
+              </button>
             </TooltipTrigger>
             <TooltipContent side="right" :side-offset="10">
-              {{ userDisplayName }} · {{ formatRole(user?.roleCode) }}
+              {{ userDisplayName }} · {{ formatRole(user?.roleCode) }}（点击编辑资料）
             </TooltipContent>
           </Tooltip>
         </div>
@@ -295,6 +306,7 @@
         </div>
       </div>
     </TooltipProvider>
+    <UserProfileDialog v-model:open="profileDialogOpen" />
   </div>
 </template>
 
@@ -345,6 +357,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -354,9 +367,10 @@ import {
   X,
 } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import UserProfileDialog from '@/components/workspace/UserProfileDialog.vue'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 import { useRoutePrewarm } from '@/features/workspace/useRoutePrewarm'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
@@ -432,6 +446,7 @@ const userSessionKey = computed(
 )
 
 const navOpen = ref(false)
+const profileDialogOpen = ref(false)
 const navToggleRef = ref(null)
 const navCloseRef = ref(null)
 const mainRegionRef = ref(null)
@@ -638,6 +653,13 @@ watch(
     if (roleCode) prewarmRoleRoutes(roleCode)
   },
 )
+
+function openProfileDialog() {
+  if (isMobile.value && navOpen.value) {
+    closeNav({ restoreFocus: false })
+  }
+  profileDialogOpen.value = true
+}
 
 function logout() {
   store.clearAuth()
