@@ -281,6 +281,27 @@ class DrivingAgentControllerTest {
         verify(service, org.mockito.Mockito.never()).graphRequestFor(any(), any());
     }
 
+    @Test
+    void malformedTargetExamDateJsonReturnsControlled400InsteadOf500() throws Exception {
+        DrivingAdviceAgentService service = mock(DrivingAdviceAgentService.class);
+        AgentGraphAsyncExecutor asyncExecutor = mock(AgentGraphAsyncExecutor.class);
+        MockMvc mvc = MockMvcBuilders
+                .standaloneSetup(new DrivingAgentController(service, mock(AiRequestGuard.class), asyncExecutor))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        mvc.perform(post(ASYNC_URI)
+                        .principal(principal(student(501L)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subject\":1,\"preferences\":{\"targetExamDate\":\"not-a-date\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("请求参数格式错误"))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        verify(service, org.mockito.Mockito.never()).graphRequestFor(any(), any());
+    }
+
     private static SecurityUser student(long id) {
         SecurityUser user = new SecurityUser(id, "student", "", "STUDENT", null, true);
         SecurityContextHolder.getContext().setAuthentication(

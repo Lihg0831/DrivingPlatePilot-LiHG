@@ -102,9 +102,15 @@ function resolveQuerySubject(raw) {
   return SUBJECT_TABS.some((item) => item.value === text) ? text : '1'
 }
 
-const activeSubject = ref(resolveQuerySubject(route?.query?.subject))
+function isCurrentMockExamRoute() {
+  const path = route?.path
+  return !path || path === '/app/mock-exam'
+}
+
+const activeSubject = ref(resolveQuerySubject(isCurrentMockExamRoute() ? route?.query?.subject : undefined))
 const visitedSubjects = reactive(new Set([activeSubject.value]))
 const initialStartConfig = computed(() => {
+  if (!isCurrentMockExamRoute()) return null
   const modeParam = String(route?.query?.mode || '').toLowerCase()
   if (modeParam === 'wrong-book' || modeParam === 'wrong_book') {
     return {
@@ -126,8 +132,9 @@ const initialStartConfig = computed(() => {
 })
 
 watch(
-  () => route?.query?.subject,
-  (nextSubject) => {
+  [() => route?.path, () => route?.query?.subject],
+  ([, nextSubject]) => {
+    if (!isCurrentMockExamRoute()) return
     if (nextSubject !== undefined) {
       selectSubject(nextSubject)
     }

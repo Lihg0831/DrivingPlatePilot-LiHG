@@ -165,8 +165,12 @@ public class WrongBookTool implements DrivingAgentTool {
     ) {
         public Result {
             items = List.copyOf(items == null ? List.of() : items);
-            chapterCounts = Map.copyOf(chapterCounts == null ? Map.of() : chapterCounts);
-            typeCounts = Map.copyOf(typeCounts == null ? Map.of() : typeCounts);
+            chapterCounts = chapterCounts == null || chapterCounts.isEmpty()
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(chapterCounts));
+            typeCounts = typeCounts == null || typeCounts.isEmpty()
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(typeCounts));
             stubbornChapterCounts = stubbornChapterCounts == null || stubbornChapterCounts.isEmpty()
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(stubbornChapterCounts));

@@ -262,3 +262,25 @@ export function formatStudentPreferencesSubtitle(prefs, todayStr) {
   }
   return parts.join(' · ')
 }
+
+export function formatPlanBudgetSubtitle(planBudget) {
+  if (!planBudget || typeof planBudget !== 'object' || Array.isArray(planBudget)) {
+    return ''
+  }
+  const parts = []
+  const dailyMinutes = Number(planBudget.dailyMinutes)
+  if (Number.isFinite(dailyMinutes) && dailyMinutes > 0) {
+    parts.push(`每日 ${Math.round(dailyMinutes)} 分钟`)
+  }
+  const paceKey = typeof planBudget.effectivePace === 'string' ? planBudget.effectivePace.trim().toUpperCase() : ''
+  if (paceKey && STUDY_PACE_LABELS[paceKey]) {
+    parts.push(STUDY_PACE_LABELS[paceKey])
+  }
+  if (planBudget.daysToExam !== null && planBudget.daysToExam !== undefined && planBudget.daysToExam !== '') {
+    const days = Number(planBudget.daysToExam)
+    if (Number.isFinite(days) && days >= 0) {
+      parts.push(days === 0 ? '今日考试' : `距考 ${Math.round(days)} 天`)
+    }
+  }
+  return parts.join(' · ')
+}

@@ -182,6 +182,49 @@ class StudentPortraitCollectionTest {
         assertThat(compat.latestWrongAt()).isNull();
     }
 
+    @Test
+    void wrongBookPreservesDescendingOrderForChapterAndTypeCountsAndStaysUnmodifiable() {
+        BizWrongBookMapper wrongMapper = mock(BizWrongBookMapper.class);
+        QuestionQueryService questionQueryService = mock(QuestionQueryService.class);
+
+        String[] chapters = {"让行规则", "灯光使用", "高速公路", "交通标志", "扣分罚款", "安全距离"};
+        List<BizWrongBook> rows = new ArrayList<>();
+        Map<Long, BizQuestion> questions = new LinkedHashMap<>();
+        long qId = 1L;
+        for (int idx = 0; idx < chapters.length; idx++) {
+            int count = chapters.length - idx; // 6, 5, 4, 3, 2, 1
+            int qType = idx < 2 ? 1 : (idx < 4 ? 3 : 2); // 11 单选(1), 7 多选(3), 3 判断(2)
+            for (int c = 0; c < count; c++) {
+                rows.add(wrongRow(501L, qId, 1, LocalDateTime.now().minusHours(qId)));
+                questions.put(qId, question(qId, 1, chapters[idx], qType));
+                qId++;
+            }
+        }
+        when(wrongMapper.selectList(any())).thenReturn(rows);
+        when(questionQueryService.mapByIds(any())).thenReturn(questions);
+
+        WrongBookTool tool = new WrongBookTool(wrongMapper, questionQueryService);
+        WrongBookTool.Result result = tool.execute(studentCtx(501L, 1, 30));
+
+        assertThat(new ArrayList<>(result.chapterCounts().entrySet()))
+                .containsExactly(
+                        Map.entry("让行规则", 6),
+                        Map.entry("灯光使用", 5),
+                        Map.entry("高速公路", 4),
+                        Map.entry("交通标志", 3),
+                        Map.entry("扣分罚款", 2),
+                        Map.entry("安全距离", 1));
+        assertThat(new ArrayList<>(result.typeCounts().entrySet()))
+                .containsExactly(
+                        Map.entry("单选题", 11),
+                        Map.entry("多选题", 7),
+                        Map.entry("判断题", 3));
+        assertThatThrownBy(() -> result.chapterCounts().put("新章节", 1))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> result.typeCounts().put("新题型", 1))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
     // ------------------------------------------------------------------
     // 3. AiRoleContextService & StudentProfileTool summary
     // ------------------------------------------------------------------

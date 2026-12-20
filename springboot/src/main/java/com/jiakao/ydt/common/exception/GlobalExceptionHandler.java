@@ -4,6 +4,7 @@ import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindException;
@@ -58,6 +59,13 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.OK)
     public R<Void> handleAccessDenied(AccessDeniedException e) {
         return R.fail(ResultCode.FORBIDDEN.getCode(), "无权限访问");
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public R<Void> handleMessageNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMostSpecificCause().getMessage());
+        return R.fail(ResultCode.BAD_REQUEST.getCode(), "请求参数格式错误");
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)

@@ -184,6 +184,12 @@ describe('DrivingAgentPanel.vue personalization & v2 dashboard integration', () 
         subject: 1,
         windowDays: 30,
         contractVersion: 'v2',
+        planBudget: {
+          dailyMinutes: 30,
+          effectivePace: 'SPRINT',
+          daysToExam: 7,
+          dailyTotalQuestions: 50,
+        },
         delivery: '## 学情诊断与现状定位\n\n继续巩固。',
         dashboard: {
           statusBadge: {
@@ -256,5 +262,13 @@ describe('DrivingAgentPanel.vue personalization & v2 dashboard integration', () 
       path: '/app/mock-exam',
       query: { subject: '1', mode: 'simulation' },
     })
+
+    // Editing form preferences after a report is shown must not mutate the displayed report subtitle.
+    expect(wrapper.text()).toContain('科目一 · 近 30 天学习概览 · 每日 30 分钟 · 冲刺 · 距考 7 天')
+    await wrapper.get('[data-testid="student-preferences-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="pref-minutes-90"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('科目一 · 近 30 天学习概览 · 每日 30 分钟 · 冲刺 · 距考 7 天')
+    expect(wrapper.text()).not.toContain('科目一 · 近 30 天学习概览 · 每日 90 分钟')
   })
 })

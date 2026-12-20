@@ -420,6 +420,7 @@ import {
   computeMaxExamDate,
   computePresetExamDate,
   formatLocalDate,
+  formatPlanBudgetSubtitle,
   formatStudentPreferencesSubtitle,
   loadStudentPreferences,
   resetStudentPreferences,
@@ -593,7 +594,12 @@ const studentSubtitle = computed(() => {
   const subjectLabel = subjectNum === 4 ? '科目四' : '科目一'
   const days = Number(result.value?.windowDays ?? form.windowDays)
   const windowText = Number.isFinite(days) && days > 0 ? `近 ${days} 天` : '近期'
-  const prefSummary = !historyResult.value ? preferencesSubtitle.value : ''
+  let prefSummary = ''
+  if (mainState.value === 'loading') {
+    prefSummary = preferencesSubtitle.value
+  } else if (result.value?.planBudget) {
+    prefSummary = formatPlanBudgetSubtitle(result.value.planBudget)
+  }
   return prefSummary
     ? `${subjectLabel} · ${windowText}学习概览 · ${prefSummary}`
     : `${subjectLabel} · ${windowText}学习概览`

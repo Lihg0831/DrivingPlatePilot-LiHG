@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MockExam from './MockExam.vue'
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
-const routeMock = reactive({ query: {} })
+const routeMock = reactive({ path: '/app/mock-exam', query: {} })
 const store = reactive({
   token: 'tok-student',
   user: { id: 10, username: 'stu01', roleCode: 'STUDENT' },
@@ -76,6 +76,7 @@ function mountPage() {
 describe('MockExam Precision Zinc Studio workspace (WsMockExam)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeMock.path = '/app/mock-exam'
     routeMock.query = {}
     mountCountBySubject = { 1: 0, 4: 0 }
   })
@@ -201,6 +202,37 @@ describe('MockExam Precision Zinc Studio workspace (WsMockExam)', () => {
       mode: 'RANDOM',
       wrongBook: true,
       boundaryMode: 'WRONG_BOOK',
+    })
+  })
+
+  it('ignores non-mock-exam route query changes while KeepAlive-cached and syncs when returning', async () => {
+    routeMock.path = '/app/mock-exam'
+    routeMock.query = { subject: '1', mode: 'wrong-book' }
+    const wrapper = mountPage()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="mock-exam-pane-1"]').attributes('data-active')).toBe('true')
+
+    // Navigating to /app/wrong-book?subject=4 must not mutate cached MockExam's activeSubject
+    routeMock.path = '/app/wrong-book'
+    routeMock.query = { subject: '4', chapter: '灯光使用' }
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="mock-exam-pane-1"]').attributes('data-active')).toBe('true')
+    expect(wrapper.find('[data-testid="mock-panel-subject-4"]').exists()).toBe(false)
+
+    // Returning to /app/mock-exam?subject=4&mode=simulation syncs both subject and SIMULATION config
+    routeMock.path = '/app/mock-exam'
+    routeMock.query = { subject: '4', mode: 'simulation' }
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="mock-exam-pane-4"]').attributes('data-active')).toBe('true')
+    const simPanel = wrapper.get('[data-testid="mock-panel-subject-4"]')
+    expect(JSON.parse(simPanel.attributes('data-start-config'))).toEqual({
+      subject: 4,
+      mode: 'SIMULATION',
+      wrongBook: false,
+      boundaryMode: null,
     })
   })
 })
