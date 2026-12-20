@@ -88,7 +88,8 @@
    ```
 
 2. 准备环境变量并直接启动后端（保持 `FLYWAY_ENABLED=true`）：
-   - Flyway 自动先执行纯结构基线 `V20260101__baseline_schema.sql`，再依次执行 `V20260728`–`V20261208` 全部增量迁移。
+   - Flyway 自动先执行纯结构基线 `V20260101__baseline_schema.sql`，再依次执行 `V20260728`–`V20261208` 全部增量迁移；其中 AI 持久化与向量状态表按顺序由 `V20260729__ai_history_persistence.sql`（创建 AI 会话、消息与 Agent 运行历史表）→ `V20260729.1__ai_rag_index_state.sql`（创建 RAG 索引状态表）依次建立。
+   - **缺表即视为部署未完成**：无论使用 Flyway 初始化新 MySQL 数据卷，还是对存量库做一次性 baseline，缺任一表时，部署尚未完成；管理员 AI 治理和 Agent 运行不得把缺表当成空数据，也不得跳过迁移错误。
 3. **按需导入演示与题库种子数据**（不归 Flyway 管理）：
    - 如需题库与演示账号，可在建表完成后按需导入所需业务数据（切勿在已完成增量迁移的库上直接整库重放含 `DROP TABLE` 的 `database/jiakao_yidiantong.sql`）。
 
