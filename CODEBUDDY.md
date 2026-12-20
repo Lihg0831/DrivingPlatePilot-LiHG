@@ -6,12 +6,12 @@
 
 1. `docs/项目重构计划书.md`（v1.6）
 2. `docs/refactor-specs/README.md`（v2.0）
-3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`、`docs/superpowers/evidence/2026-12-14-stage6-verification.md`、`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`、`docs/superpowers/evidence/2026-12-14-stage6-verification.md`、`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`、`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`
 4. 已完成阶段规格与参考基线：`04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`（均为 v2.0）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态（2026-12-19 更新）
+## 当前状态（2026-12-20 更新）
 
 - **已完成阶段**：
   - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)）。回滚标签 `pre-agent-model-config`（`9625af3`）。
@@ -39,7 +39,7 @@
     - 全量回归（`02c4da4`）：后端 **1400** tests（0F/0E/15 外部环境跳过）+ `AgentGraphAsyncExecutorHandoffTest` 10 连跑 **10/10** + MySQL 8 Flyway 13 版本 & `MybatisPlusTransactionalRollbackIT` **11/11**（零模式漂移）+ `mvn package`（13 `V*.sql`）+ `-Xmx448m` 黄金集 `v1`（`supervisor`/`l2`，`c=1`/`c=4`）**104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；前端 **63 文件 / 842** tests 与 `npm run build`（2460 模块）全绿。
 - **文档版本**：`docs/项目重构计划书.md` **v1.6**、`docs/refactor-specs/README.md` **v2.0**、`SPEC-03`~`SPEC-06` 均为 **v2.0**（已落实 2026-12-07 阶段 2 复盘重规划：阶段 3 增管理员纯 SVG/CSS 可视化诊断与非管理员隐藏技术块，阶段 4 前置 L2 极速编排与角色通俗化看板，阶段 5 完成受控依赖升级 POC，阶段 6 完成双层视图契约与巨型类结构收敛）。
 - **本机 Maven 约定**：在 `springboot/` 下执行需加 `-s ../.tools/maven-settings.xml`（详见 `docs/refactor-specs/README.md` §七，不得写入 SPEC/脚本/CI）。
-- **当前总进度**：v2.0 重构计划 **阶段 0–6 已全部完成并合并至 `main`（`post-stage-6`）**；后续已完成首页与多角色工作台视觉重塑，以及 **2026-12-19 五角色真实工作台走查 P0/P1/P2 全面修复**（`fix/five-role-audit-p0-p1-p2` `--no-ff` 合并至 `main`，验收证据见 `docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`：覆盖 `DEF-01`–`DEF-17` 及五端体验打磨，含门户报名同步写 `biz_enrollment`、考场 `PASSED` 自动推进学员阶段、非管理员运行详情与文案脱敏、错题巩固全链路、本地矢量考场示意图；后端 **1416** tests + `mvn package`、前端 **75 文件 / 1029** tests + `npm run build` 全绿）。
+- **当前总进度**：v2.0 重构计划 **阶段 0–6 已全部完成并合并至 `main`（`post-stage-6`）**；后续已完成首页与多角色工作台视觉重塑、**2026-12-19 五角色真实工作台走查 P0/P1/P2 全面修复**（`fix/five-role-audit-p0-p1-p2` `--no-ff` 合并至 `main`，验收证据见 `docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`）以及 **2026-12-20 学员端 Agent v2（全量学车画像、个性化预算与可视化直达闭环）**（`feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main`，锚点 `post-student-agent-v2`，验收证据见 `docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`：零表结构变更、零新增前端依赖，`-Xmx448m` 冻结黄金集 `v1` 4 轮 104/104、前端 78 文件 / 1055 用例 + `vite build` 全绿，支持 `AI_AGENT_STUDENT_REPORT_VERSION=v1` 一键回退）。
 
 ## 阶段 1 已交付能力（不可破坏）
 
@@ -77,7 +77,7 @@
 
 ## 下一阶段 / 后续说明（阶段 0–6 已收官）
 
-v2.0 重构计划阶段 0–6 已全部验收通过并合并至 `main`（回滚锚点体系包含 `pre-agent-model-config`、`post-agent-model-config`、`post-stage-2b`、`post-stage-2a`、`post-stage-3`、`post-stage-4`、`pre-saa-upgrade`、`post-saa-upgrade`、`post-stage-5` 与 `post-stage-6`）。新会话基于 `main`（`post-stage-6`）开展后续演进时，请注意：
+v2.0 重构计划阶段 0–6 及学员端 Agent v2 已全部验收通过并合并至 `main`（回滚锚点体系包含 `pre-agent-model-config`、`post-agent-model-config`、`post-stage-2b`、`post-stage-2a`、`post-stage-3`、`post-stage-4`、`pre-saa-upgrade`、`post-saa-upgrade`、`post-stage-5`、`post-stage-6` 与 `post-student-agent-v2`）。新会话基于 `main`（`post-student-agent-v2`）开展后续演进时，请注意：
 
 1. 确认当前处于最新 `main`（含 `post-stage-6`）且工作区干净，遵守 `CODEBUDDY.md` 不可破坏约束、独立分支开发与中文提交纪律；
 2. 保持 `ai.agent.graph.parallel-graph-enabled=false`（若未来需启用 L1 原生并行图，必须先满足 `2026-12-13-stage5-verification.md` §7 列出的全部前置改造与 `-Xmx448m` 黄金集门禁）；
