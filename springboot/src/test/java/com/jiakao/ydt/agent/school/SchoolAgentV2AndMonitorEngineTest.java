@@ -307,4 +307,22 @@ class SchoolAgentV2AndMonitorEngineTest {
         assertEquals("NO_DATA", v1Outcome.roleResponse().resultState());
         verify(v1Fallback, times(1)).collect(any(), any(), anyInt(), any());
     }
+
+    @Test
+    void schoolMapperSqlMatchesRealMysqlSchemaForBizReviewAndSchoolUserOwnership() throws Exception {
+        var selectReviews = SchoolCoachQualityMapper.class.getMethod(
+                "selectCoachReviews", Long.class, Long.class, LocalDateTime.class, LocalDateTime.class);
+        String reviewSql = String.join("\n",
+                selectReviews.getAnnotation(org.apache.ibatis.annotations.Select.class).value());
+        assertFalse(reviewSql.contains("r.id"),
+                "biz_review 主键为 student_user_id，不存在 id 列，禁止 ORDER BY r.id");
+        assertTrue(reviewSql.contains("r.student_user_id"),
+                "selectCoachReviews 必须使用 r.student_user_id 作为次序稳定列");
+
+        var selectSchoolUsers = SchoolCoachQualityMapper.class.getMethod("selectActiveSchoolUserIds", Long.class);
+        String schoolUserSql = String.join("\n",
+                selectSchoolUsers.getAnnotation(org.apache.ibatis.annotations.Select.class).value());
+        assertTrue(schoolUserSql.contains("sys_school") && schoolUserSql.contains("user_id"),
+                "SCHOOL 账号在实库中通过 sys_school.user_id 归属驾校，不能仅查 sys_user.school_id");
+    }
 }

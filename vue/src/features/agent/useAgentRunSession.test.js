@@ -1019,4 +1019,14 @@ describe('useAgentRunSession SSE integration and polling fallback', () => {
     expect(session.progressLabel.value).toBe('')
     expect(session.progressEvents.value).toEqual([])
   })
+
+  it('surfaces Chinese network error copy instead of raw English "Network Error" when submit fails on transport', async () => {
+    const netErr = Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' })
+    api.drivingAgentAdviceAsync.mockRejectedValueOnce(netErr)
+
+    const session = useAgentRunSession({ agentType: 'STUDENT_DRIVING' })
+    await expect(session.submitAsync({ subject: 1 })).rejects.toBe(netErr)
+    expect(session.error.value).toBe('网络连接失败，请检查网络后重试')
+    expect(session.error.value).not.toContain('Network Error')
+  })
 })

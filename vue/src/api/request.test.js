@@ -227,6 +227,7 @@ describe('api/request hardening', () => {
     })
     await expect(rejected(networkErr)).rejects.toBe(networkErr)
     expect(isHandledApiError(networkErr)).toBe(true)
+    expect(networkErr.displayMessage).toBe('网络连接失败，请检查网络后重试')
     expect(messageMock.error).toHaveBeenLastCalledWith('网络连接失败，请检查网络后重试')
 
     messageMock.error.mockClear()

@@ -77,7 +77,21 @@ function toRunId(value) {
 }
 
 function messageOf(error, fallback) {
-  return error && error.message ? error.message : fallback
+  if (!error) return fallback
+  if (typeof error.displayMessage === 'string' && error.displayMessage.trim()) {
+    return error.displayMessage.trim()
+  }
+  const raw = typeof error.message === 'string' ? error.message.trim() : ''
+  if (error.code === 'ECONNABORTED' || /timeout/i.test(raw)) {
+    return '请求超时，请检查网络后重试'
+  }
+  if (error.code === 'ERR_NETWORK' || /^network error$/i.test(raw)) {
+    return '网络连接失败，请检查网络后重试'
+  }
+  if (/^request failed with status code 5\d\d$/i.test(raw)) {
+    return '服务暂时不可用，请稍后重试'
+  }
+  return raw || fallback
 }
 
 /** 诊断用：把非法 id 原样描述出来，避免把契约偏差误报成"字段缺失"。 */
