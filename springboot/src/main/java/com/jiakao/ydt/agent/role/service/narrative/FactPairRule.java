@@ -25,7 +25,7 @@ public final class FactPairRule implements NarrativeRule {
 
     public static final String RULE_ID = "fact_pair";
 
-    private static final Pattern GENERIC_CHAPTER_NUMBER = Pattern.compile("章节[\\s:：为共]{0,3}(\\d+(?:\\.\\d+)?)\\s*(?:道|题|次)");
+    private static final Pattern GENERIC_CHAPTER_NUMBER = Pattern.compile("章节[\\s:：为共]{0,3}(\\d+(?:\\.\\d+)?)(?!\\s*(?:个|项|类|门))");
 
     @Override
     public String ruleId() {
