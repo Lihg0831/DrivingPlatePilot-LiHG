@@ -146,7 +146,14 @@
       </article>
     </div>
 
-    <el-dialog :model-value="detailVisible" title="驾校详情" width="min(92vw, 680px)" class="school-detail-dialog" @close="emit('close-detail')">
+    <el-dialog
+      :model-value="detailVisible"
+      title="驾校详情"
+      width="min(92vw, 680px)"
+      class="school-detail-dialog"
+      append-to-body
+      @close="emit('close-detail')"
+    >
       <div v-if="detailLoading">正在加载详情...</div>
       <div v-else-if="detailError" class="state-error">
         {{ detailError }}

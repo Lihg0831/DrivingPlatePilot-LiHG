@@ -6,7 +6,10 @@ import SchoolDiscoverySection from './SchoolDiscoverySection.vue'
 
 const dialogStub = {
   template: '<div v-if="modelValue" role="dialog"><slot /></div>',
-  props: ['modelValue'],
+  props: {
+    modelValue: Boolean,
+    appendToBody: Boolean,
+  },
 }
 
 function mountDiscovery(props = {}, options = {}) {
@@ -898,5 +901,16 @@ describe('SchoolDiscoverySection', () => {
 
     expect(wrapper.findAll('.state-skeleton > span').length).toBeGreaterThanOrEqual(9)
     expect(wrapper.text()).toContain('正在加载...')
+  })
+
+  it('teleports the school detail dialog to document body so ancestor reveal transforms cannot clip the overlay', () => {
+    const wrapper = mountDiscovery({
+      detailVisible: true,
+      schoolDetail: { name: '兰剑驾校', city: '武汉市' },
+    })
+
+    const dialog = wrapper.findComponent(dialogStub)
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('appendToBody')).toBe(true)
   })
 })
