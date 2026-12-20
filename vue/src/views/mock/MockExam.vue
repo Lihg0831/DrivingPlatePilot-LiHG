@@ -114,6 +114,14 @@ const initialStartConfig = computed(() => {
       boundaryMode: 'WRONG_BOOK',
     }
   }
+  if (modeParam === 'simulation') {
+    return {
+      subject: Number(activeSubject.value) || 1,
+      mode: 'SIMULATION',
+      wrongBook: false,
+      boundaryMode: null,
+    }
+  }
   return null
 })
 

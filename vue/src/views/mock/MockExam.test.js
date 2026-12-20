@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MockExam from './MockExam.vue'
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
+const routeMock = reactive({ query: {} })
 const store = reactive({
   token: 'tok-student',
   user: { id: 10, username: 'stu01', roleCode: 'STUDENT' },
@@ -13,6 +14,7 @@ const store = reactive({
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal()),
+  useRoute: () => routeMock,
   useRouter: () => routerMock,
 }))
 
@@ -29,6 +31,7 @@ const MockExamPanelStub = defineComponent({
     guest: Boolean,
     identityKey: [String, Number],
     subject: Number,
+    startConfig: { type: Object, default: null },
   },
   setup(props) {
     mountCountBySubject[props.subject] = (mountCountBySubject[props.subject] || 0) + 1
@@ -41,6 +44,7 @@ const MockExamPanelStub = defineComponent({
           'data-subject': String(props.subject),
           'data-guest': String(props.guest),
           'data-identity': String(props.identityKey),
+          'data-start-config': props.startConfig ? JSON.stringify(props.startConfig) : '',
           class: 'mock-exam-panel phase-SETUP',
         },
         [
@@ -72,6 +76,7 @@ function mountPage() {
 describe('MockExam Precision Zinc Studio workspace (WsMockExam)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeMock.query = {}
     mountCountBySubject = { 1: 0, 4: 0 }
   })
 
@@ -169,5 +174,33 @@ describe('MockExam Precision Zinc Studio workspace (WsMockExam)', () => {
     expect(pane4.attributes('role')).toBe('tabpanel')
     expect(pane4.attributes('data-active')).toBe('true')
     expect(wrapper.get('[data-testid="mock-exam-pane-1"]').attributes('data-active')).toBeUndefined()
+  })
+
+  it('preselects SIMULATION startConfig when route.query.mode=simulation and preserves wrong-book mode', async () => {
+    routeMock.query = { subject: '1', mode: 'simulation' }
+    const simWrapper = mountPage()
+    await nextTick()
+
+    const simPanel = simWrapper.get('[data-testid="mock-panel-subject-1"]')
+    expect(JSON.parse(simPanel.attributes('data-start-config'))).toEqual({
+      subject: 1,
+      mode: 'SIMULATION',
+      wrongBook: false,
+      boundaryMode: null,
+    })
+
+    simWrapper.unmount()
+
+    routeMock.query = { subject: '4', mode: 'wrong-book' }
+    const wbWrapper = mountPage()
+    await nextTick()
+
+    const wbPanel = wbWrapper.get('[data-testid="mock-panel-subject-4"]')
+    expect(JSON.parse(wbPanel.attributes('data-start-config'))).toEqual({
+      subject: 4,
+      mode: 'RANDOM',
+      wrongBook: true,
+      boundaryMode: 'WRONG_BOOK',
+    })
   })
 })

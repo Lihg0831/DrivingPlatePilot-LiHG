@@ -1,18 +1,20 @@
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WrongBook from './WrongBook.vue'
 
 const { api, message, routerMock } = vi.hoisted(() => ({
   api: { wrongBookPage: vi.fn(), wrongBookDelete: vi.fn() },
   message: { success: vi.fn(), error: vi.fn() },
-  routerMock: { push: vi.fn() },
+  routerMock: { push: vi.fn(), replace: vi.fn() },
 }))
+const routeMock = reactive({ query: {} })
 
 vi.mock('@/api/biz', () => api)
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal()),
+  useRoute: () => routeMock,
   useRouter: () => routerMock,
 }))
 
@@ -31,6 +33,7 @@ function bodyWrapper() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  routeMock.query = {}
   api.wrongBookPage.mockReset().mockResolvedValue({ records: [], total: 0 })
   api.wrongBookDelete.mockReset().mockResolvedValue({})
 })
@@ -305,6 +308,50 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     })
     await flushPromises()
     expect(hostWrapper.text()).toContain('新增错题')
+  })
+
+  it('auto-applies route.query.subject & chapter on load, shows removable chapter chip, and reacts to route query updates', async () => {
+    routeMock.query = { subject: '1', chapter: '交通标志' }
+    api.wrongBookPage.mockResolvedValue({ records: [SAMPLE_ITEM], total: 1 })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 1,
+      chapter: '交通标志',
+    })
+    const chip = wrapper.get('[data-testid="wrong-book-chapter-chip"]')
+    expect(chip.text()).toContain('章节筛选：交通标志')
+
+    // Clicking clear button clears chapter filter, updates route query, and reloads
+    api.wrongBookPage.mockClear()
+    await wrapper.get('[data-testid="wrong-book-clear-chapter"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="wrong-book-chapter-chip"]').exists()).toBe(false)
+    expect(routerMock.replace).toHaveBeenCalledWith({ query: { subject: '1' } })
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 1,
+    })
+
+    // Navigating from Agent dashboard to another chapter updates filter reactively
+    api.wrongBookPage.mockClear()
+    routeMock.query = { subject: '4', chapter: '安全文明驾驶' }
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="wrong-book-chapter-chip"]').text()).toContain('章节筛选：安全文明驾驶')
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 4,
+      chapter: '安全文明驾驶',
+    })
   })
 })
 

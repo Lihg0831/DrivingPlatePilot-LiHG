@@ -25,6 +25,16 @@
           <p v-if="item.action" class="highlight-action">
             <span class="action-prefix">建议：</span>{{ item.action }}
           </p>
+          <div v-if="item.actionRoute" class="highlight-card-footer">
+            <button
+              type="button"
+              data-testid="highlight-action-route"
+              class="highlight-route-btn"
+              @click="handleActionRoute(item.actionRoute)"
+            >
+              {{ item.actionRoute.label || '去练习' }}
+            </button>
+          </div>
         </article>
       </div>
 
@@ -72,6 +82,7 @@
 import { computed, ref } from 'vue'
 
 import AgentDelivery from '../AgentDelivery.vue'
+import { normalizeActionRoute } from './dashboardFallback'
 
 const LEVEL_MAP = {
   HIGH: { label: '重点关注', tone: 'danger' },
@@ -114,6 +125,8 @@ const props = defineProps({
   },
 })
 
+const emit = defineEmits(['navigate'])
+
 const expanded = ref(false)
 
 const safeInitialCount = computed(() => {
@@ -133,6 +146,7 @@ const normalizedHighlights = computed(() => {
       const customLabel = typeof item.levelLabel === 'string' ? item.levelLabel.trim() : ''
       const reason = typeof item.reason === 'string' ? item.reason.trim() : ''
       const action = typeof item.action === 'string' ? item.action.trim() : ''
+      const actionRoute = normalizeActionRoute(item.actionRoute)
       return {
         key: `${title}-${index}`,
         title,
@@ -141,6 +155,7 @@ const normalizedHighlights = computed(() => {
         tone: LEVEL_MAP[level].tone,
         reason,
         action,
+        actionRoute,
       }
     })
     .filter(Boolean)
@@ -170,6 +185,12 @@ const visibleActions = computed(() => {
 
 const trimmedDelivery = computed(() => (typeof props.delivery === 'string' ? props.delivery.trim() : ''))
 const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
+
+function handleActionRoute(route) {
+  const safe = normalizeActionRoute(route)
+  if (!safe) return
+  emit('navigate', safe)
+}
 </script>
 
 <style scoped>
@@ -280,6 +301,37 @@ const hasDelivery = computed(() => trimmedDelivery.value.length > 0)
 .action-prefix {
   color: var(--ws-primary, #2563eb);
   font-weight: 600;
+}
+
+.highlight-card-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.highlight-route-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 7px;
+  background: var(--ws-surface, #ffffff);
+  color: var(--ws-primary, #2563eb);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.highlight-route-btn:hover {
+  border-color: var(--ws-primary, #2563eb);
+  background: var(--ws-primary-soft, #eff6ff);
+}
+
+.highlight-route-btn:focus-visible {
+  outline: 2px solid var(--ws-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .toggle-more-btn {

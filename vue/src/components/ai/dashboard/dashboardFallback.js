@@ -2,6 +2,15 @@ import { formatAggregateCategory, formatAggregateValue } from '@/utils/labelMaps
 
 const VALID_LEVELS = new Set(['GOOD', 'ATTENTION', 'WARNING', 'NO_DATA'])
 const MAX_PLAIN_ACTIONS = 3
+const MAX_QUICK_ACTIONS = 3
+export const ALLOWED_ACTION_PATHS = new Set([
+  '/app/wrong-book',
+  '/app/mock-exam',
+  '/app/mock-records',
+  '/app/exam-reg',
+  '/app/appointments',
+])
+export const ALLOWED_ACTION_QUERY_KEYS = new Set(['subject', 'chapter', 'mode'])
 const AGENT_TYPE_TO_ROLE = {
   STUDENT_DRIVING: 'STUDENT',
   COACH_TEACHING: 'COACH',
@@ -35,6 +44,31 @@ function rawNumberString(value) {
 
 function cleanString(value) {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+export function normalizeActionRoute(raw) {
+  const obj = asObject(raw)
+  if (!obj) return null
+  const path = cleanString(obj.path)
+  if (!ALLOWED_ACTION_PATHS.has(path)) return null
+
+  const rawQuery = asObject(obj.query) || {}
+  const query = {}
+  for (const key of Object.keys(rawQuery).sort()) {
+    const cleanKey = cleanString(key)
+    if (!ALLOWED_ACTION_QUERY_KEYS.has(cleanKey)) continue
+    const val = rawQuery[key]
+    if (val === null || val === undefined) continue
+    const cleanVal = String(val).trim()
+    if (!cleanVal) continue
+    query[cleanKey] = cleanVal
+  }
+
+  return {
+    path,
+    query,
+    label: cleanString(obj.label),
+  }
 }
 
 function uniqueStrings(list, limit = MAX_PLAIN_ACTIONS) {
@@ -89,38 +123,62 @@ function normalizeBackendDashboard(raw) {
   const chartSeries = Array.isArray(raw.chartSeries)
     ? raw.chartSeries
       .filter((series) => Boolean(asObject(series)))
-      .map((series) => ({
-        type: cleanString(series.type) || 'horizontal-bar',
-        title: cleanString(series.title),
-        items: Array.isArray(series.items)
-          ? series.items
-            .filter((entry) => Boolean(asObject(entry)))
-            .map((entry) => ({
-              label: cleanString(entry.label),
-              value: entry.value,
-              unit: cleanString(entry.unit),
-              ...(entry.ratio !== undefined ? { ratio: entry.ratio } : {}),
-              tone: cleanString(entry.tone) || 'info',
-            }))
-            .filter((entry) => entry.label)
-          : [],
-      }))
+      .map((series) => {
+        const refVal = finiteNumberOrNull(series.referenceValue)
+        const refLabel = cleanString(series.referenceLabel)
+        return {
+          type: cleanString(series.type) || 'horizontal-bar',
+          title: cleanString(series.title),
+          items: Array.isArray(series.items)
+            ? series.items
+              .filter((entry) => Boolean(asObject(entry)))
+              .map((entry) => ({
+                label: cleanString(entry.label),
+                value: entry.value,
+                unit: cleanString(entry.unit),
+                ...(entry.ratio !== undefined ? { ratio: entry.ratio } : {}),
+                tone: cleanString(entry.tone) || 'info',
+              }))
+              .filter((entry) => entry.label)
+            : [],
+          ...(refVal !== null ? { referenceValue: refVal } : {}),
+          ...(refLabel ? { referenceLabel: refLabel } : {}),
+        }
+      })
     : []
 
   const highlights = Array.isArray(raw.highlights)
     ? raw.highlights
       .filter((item) => Boolean(asObject(item)))
-      .map((item) => ({
-        title: cleanString(item.title),
-        level: cleanString(item.level).toUpperCase() || 'MEDIUM',
-        levelLabel: cleanString(item.levelLabel),
-        reason: cleanString(item.reason),
-        action: cleanString(item.action),
-      }))
+      .map((item) => {
+        const actionRoute = normalizeActionRoute(item.actionRoute)
+        return {
+          title: cleanString(item.title),
+          level: cleanString(item.level).toUpperCase() || 'MEDIUM',
+          levelLabel: cleanString(item.levelLabel),
+          reason: cleanString(item.reason),
+          action: cleanString(item.action),
+          ...(actionRoute ? { actionRoute } : {}),
+        }
+      })
       .filter((item) => item.title)
     : []
 
   const plainActions = uniqueStrings(raw.plainActions, MAX_PLAIN_ACTIONS)
+
+  const quickActions = []
+  if (Array.isArray(raw.quickActions)) {
+    const seenRoutes = new Set()
+    for (const entry of raw.quickActions) {
+      const safe = normalizeActionRoute(entry)
+      if (!safe) continue
+      const dedupKey = `${safe.path}?${JSON.stringify(safe.query)}`
+      if (seenRoutes.has(dedupKey)) continue
+      seenRoutes.add(dedupKey)
+      quickActions.push(safe)
+      if (quickActions.length >= MAX_QUICK_ACTIONS) break
+    }
+  }
 
   return {
     statusBadge,
@@ -128,6 +186,7 @@ function normalizeBackendDashboard(raw) {
     chartSeries,
     highlights,
     plainActions,
+    quickActions,
   }
 }
 
@@ -163,6 +222,7 @@ function buildFailedDashboard(source) {
     chartSeries: [],
     highlights: [],
     plainActions: ['请稍后重试或调整统计范围后重新分析'],
+    quickActions: [],
   }
 }
 
@@ -244,6 +304,7 @@ function buildStudentDashboard(safeResult) {
         `先完成 1 套${subjectLabel}全真模拟，建立当前水平基准`,
         '模拟结束后及时回看错题解析，标记易混淆知识点',
       ],
+      quickActions: [],
     }
   }
 
@@ -351,6 +412,7 @@ function buildStudentDashboard(safeResult) {
     chartSeries,
     highlights,
     plainActions,
+    quickActions: [],
   }
 }
 
@@ -420,6 +482,7 @@ function buildRoleDashboard(safeResult, roleCode = '') {
       chartSeries: [],
       highlights: [],
       plainActions: noDataActions.length ? noDataActions : ['补充近期业务记录或调整统计周期后重新查看'],
+      quickActions: [],
     }
   }
 
@@ -611,6 +674,7 @@ function buildRoleDashboard(safeResult, roleCode = '') {
     chartSeries,
     highlights,
     plainActions,
+    quickActions: [],
   }
 }
 
@@ -676,6 +740,7 @@ function buildEmptyEnvelopeDashboard(envelope, resolvedRole) {
       chartSeries: [],
       highlights: [],
       plainActions: ['补充近期业务记录或调整统计周期后重新查看'],
+      quickActions: [],
     }
   }
   const isDegraded = Boolean(envelope?.degraded) || status === 'DEGRADED'
@@ -690,6 +755,7 @@ function buildEmptyEnvelopeDashboard(envelope, resolvedRole) {
     chartSeries: [],
     highlights: [],
     plainActions: [],
+    quickActions: [],
   }
 }
 
