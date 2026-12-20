@@ -72,11 +72,12 @@ public interface SchoolCoachQualityMapper {
     }
 
     @Select("""
-            SELECT u.id
+            SELECT DISTINCT u.id
               FROM sys_user u
-             WHERE u.school_id = #{schoolId}
-               AND u.role_code = 'SCHOOL'
+              LEFT JOIN sys_school sc ON sc.user_id = u.id
+             WHERE u.role_code = 'SCHOOL'
                AND u.status = 1
+               AND (u.school_id = #{schoolId} OR sc.id = #{schoolId})
           ORDER BY u.id ASC
              LIMIT 20
             """)
@@ -119,7 +120,7 @@ public interface SchoolCoachQualityMapper {
                <if test="coachId != null">
                  AND r.coach_id = #{coachId}
                </if>
-          ORDER BY r.create_time DESC, r.id DESC
+          ORDER BY r.create_time DESC, r.student_user_id DESC
              LIMIT 2000
             </script>
             """)

@@ -112,6 +112,11 @@ request.interceptors.response.use(
       err.httpStatus = status
     }
 
+    const message = mapTransportErrorMessage(err, status)
+    if (err && typeof err === 'object' && !err.displayMessage) {
+      err.displayMessage = message
+    }
+
     if (err?.config?.silentError) {
       if (status === 401) {
         handleUnauthorized()
@@ -119,7 +124,6 @@ request.interceptors.response.use(
       return Promise.reject(err)
     }
 
-    const message = mapTransportErrorMessage(err, status)
     ElMessage.error(message)
     if (err && typeof err === 'object') {
       err.__handledByInterceptor = true

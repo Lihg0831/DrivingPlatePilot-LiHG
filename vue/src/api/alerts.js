@@ -72,6 +72,21 @@ export async function streamAlerts({ onEvent, signal } = {}) {
     if (typeof response?.status === 'number') err.httpStatus = response.status
     throw err
   }
+  const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase()
+  if (contentType.includes('application/json')) {
+    let body = null
+    try {
+      body = await response.json()
+    } catch {
+      body = null
+    }
+    const err = new Error(body?.message || '预警推送鉴权失败')
+    const code = Number(body?.code)
+    if (Number.isInteger(code) && code >= 400) {
+      err.httpStatus = code
+    }
+    throw err
+  }
   const reader = response.body?.getReader?.()
   if (!reader) {
     throw new Error('当前环境不支持流式推送')
