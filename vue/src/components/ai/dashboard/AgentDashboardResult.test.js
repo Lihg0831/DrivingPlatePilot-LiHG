@@ -412,5 +412,56 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     })
     expect(wrapper.get('[data-stub-remind-dialog]').attributes('data-open')).toBe('true')
     expect(wrapper.get('[data-stub-remind-dialog]').attributes('data-target')).toBe('林明')
+
+    const schoolWrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'SCHOOL',
+        result: {
+          dashboard: {
+            statusBadge: { level: 'WARNING', label: '1 名教练触发重点预警', headline: '王教练评分与复考需督导' },
+            metricCards: [{ key: 'coach_total', label: '在职教练', value: '1', unit: '名', tone: 'info' }],
+            chartSeries: [],
+            highlights: [
+              {
+                title: '王教练',
+                level: 'HIGH',
+                levelLabel: '重点预警',
+                reason: '学员评价均星 3.0 分，2 名学员科目二复考',
+                action: '一对一复盘教学方法',
+                actionRoute: { path: '/app/exam-reg', query: {}, label: '查看考场报考' },
+                remindTarget: {
+                  targetType: 'COACH',
+                  targetId: 10,
+                  targetName: '王教练',
+                  ruleCode: 'COACH_LOW_RATING',
+                  defaultTitle: '学员评价质量整改提醒',
+                  defaultContent: '请及时复盘近期低星评价与科目二带教质量',
+                },
+              },
+            ],
+            plainActions: ['优先督导王教练整改'],
+            quickActions: [{ path: '/app/users', query: {}, label: '账号与教练管理' }],
+          },
+        },
+      },
+      global: {
+        stubs: {
+          ...stubs,
+          RemindDialog: {
+            name: 'RemindDialog',
+            props: ['open', 'target'],
+            template: '<div data-stub-remind-dialog :data-open="String(open)" :data-target="target?.targetName || \'\'" />',
+          },
+        },
+      },
+    })
+    const schoolRemindBtn = schoolWrapper.get('[data-testid="highlight-remind-btn"]')
+    expect(schoolRemindBtn.text()).toBe('提醒教练整改')
+    await schoolRemindBtn.trigger('click')
+    expect(schoolWrapper.emitted('remind')[0][0]).toMatchObject({
+      targetType: 'COACH',
+      targetId: 10,
+      targetName: '王教练',
+    })
   })
 })

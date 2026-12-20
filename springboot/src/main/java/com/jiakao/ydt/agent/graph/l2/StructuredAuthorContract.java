@@ -39,10 +39,17 @@ public final class StructuredAuthorContract {
             new SectionSpec("targeted_guidance", "理论与实操分类带教方案"),
             new SectionSpec("next_actions", "下一步跟进与提醒计划"));
 
+    private static final List<SectionSpec> SCHOOL_V2_SECTIONS = List.of(
+            new SectionSpec("school_overview", "本校运营与教学总览"),
+            new SectionSpec("unqualified_coaches", "预警教练多维诊断"),
+            new SectionSpec("student_progress_and_exams", "学员进度与同科复考分析"),
+            new SectionSpec("governance_actions", "近期督导与整改行动"));
+
     private static final Map<String, List<SectionSpec>> SECTIONS_BY_GRAPH;
     private static final Map<String, String> SCHEMA_INSTRUCTIONS;
     private static final String STUDENT_V2_SCHEMA_INSTRUCTION;
     private static final String COACH_V2_SCHEMA_INSTRUCTION;
+    private static final String SCHOOL_V2_SCHEMA_INSTRUCTION;
 
     static {
         Map<String, List<SectionSpec>> map = new LinkedHashMap<>();
@@ -79,6 +86,7 @@ public final class StructuredAuthorContract {
         SCHEMA_INSTRUCTIONS = Collections.unmodifiableMap(schemas);
         STUDENT_V2_SCHEMA_INSTRUCTION = buildStudentV2SchemaInstruction(STUDENT_V2_SECTIONS);
         COACH_V2_SCHEMA_INSTRUCTION = buildSchemaInstruction(COACH_V2_SECTIONS);
+        SCHOOL_V2_SCHEMA_INSTRUCTION = buildSchemaInstruction(SCHOOL_V2_SECTIONS);
     }
 
     private StructuredAuthorContract() {
@@ -102,6 +110,9 @@ public final class StructuredAuthorContract {
             }
             if (COACH_GRAPH_ID.equals(graphId)) {
                 return COACH_V2_SECTIONS;
+            }
+            if (SCHOOL_GRAPH_ID.equals(graphId)) {
+                return SCHOOL_V2_SECTIONS;
             }
         }
         return sectionsFor(graphId);
@@ -129,6 +140,9 @@ public final class StructuredAuthorContract {
             }
             if (COACH_GRAPH_ID.equals(graphId)) {
                 return COACH_V2_SCHEMA_INSTRUCTION;
+            }
+            if (SCHOOL_GRAPH_ID.equals(graphId)) {
+                return SCHOOL_V2_SCHEMA_INSTRUCTION;
             }
         }
         return jsonSchemaInstruction(graphId);

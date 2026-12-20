@@ -2,6 +2,8 @@ package com.jiakao.ydt.agent.graph.l2;
 
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolCoachMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolCoachQualityFacts;
 import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
@@ -837,6 +839,116 @@ public class ToolResultProjector {
                 snapshot.dataAsOf(),
                 fields,
                 snippets,
+                List.of(),
+                prompt.toString().trim());
+    }
+
+    /**
+     * 驾校端 Agent v2 全景教练质量与学员进度事实蒸馏投影（0 计算改写，逐字保真）。
+     */
+    public DistilledFacts projectSchoolV2Facts(
+            SchoolCoachQualityFacts.Snapshot snapshot,
+            SchoolCoachMonitorEngine.MonitorReport report,
+            RoleAgentAnalysisType analysisType) {
+        return projectSchoolV2Facts(snapshot, report, analysisType, isDistillationEnabled());
+    }
+
+    public DistilledFacts projectSchoolV2Facts(
+            SchoolCoachQualityFacts.Snapshot snapshot,
+            SchoolCoachMonitorEngine.MonitorReport report,
+            RoleAgentAnalysisType analysisType,
+            boolean distillEnabled) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(report, "report");
+
+        Map<String, Object> fields = new LinkedHashMap<>();
+        boolean anyTruncated = false;
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("[驾校运营与教练质量总览]\n");
+        if (snapshot.dataAsOf() != null) {
+            prompt.append("- 数据截止：").append(snapshot.dataAsOf()).append('\n');
+        }
+        prompt.append("- 分析视角：").append(analysisType == null ? "OPERATIONS_PULSE" : analysisType.name()).append('\n');
+        prompt.append("- 本校在职教练总数：").append(report.totalCoaches()).append(" 名\n");
+        prompt.append("- 教练达标分布：高风险预警 ").append(report.highCount())
+                .append(" 名、需留意 ").append(report.mediumCount())
+                .append(" 名、达标良好 ").append(report.normalCount()).append(" 名\n");
+        prompt.append("- 全校在训学员总数：").append(report.totalActiveStudents())
+                .append(" 人（未分配教练学员 ").append(snapshot.unassignedStudentCount()).append(" 人）\n");
+        if (report.schoolAverageStars() != null) {
+            prompt.append("- 全校教练加权平均星级：").append(verbatimDouble(report.schoolAverageStars())).append(" 星\n");
+        } else {
+            prompt.append("- 全校教练评价星级：暂无评价记录\n");
+        }
+        prompt.append("- 全校同科复考受阻学员总数：").append(report.totalRepeatExamStudents()).append(" 人\n");
+        prompt.append("- 预警维度统计：低评分教练 ").append(report.lowRatingCoachCount())
+                .append(" 名、学员同科复考教练 ").append(report.repeatExamCoachCount())
+                .append(" 名、生源不足教练 ").append(report.lowStudentCoachCount())
+                .append(" 名、超负荷教练 ").append(report.overloadCoachCount()).append(" 名\n");
+
+        fields.put("totalCoaches", String.valueOf(report.totalCoaches()));
+        fields.put("alertCoachCount", String.valueOf(report.alertCoachCount()));
+        fields.put("totalActiveStudents", String.valueOf(report.totalActiveStudents()));
+        fields.put("totalRepeatExamStudents", String.valueOf(report.totalRepeatExamStudents()));
+        if (report.schoolAverageStars() != null) {
+            fields.put("schoolAverageStars", verbatimDouble(report.schoolAverageStars()));
+        }
+
+        prompt.append("\n[教练逐人全景画像与监测命中]\n");
+        int limit = distillEnabled ? 30 : report.findings().size();
+        int idx = 0;
+        for (SchoolCoachMonitorEngine.CoachFinding f : report.findings()) {
+            if (idx >= limit) {
+                anyTruncated = true;
+                break;
+            }
+            idx++;
+            SchoolCoachQualityFacts.CoachPortrait c = f.coach();
+            prompt.append("- ").append(c.displayName())
+                    .append("（预警等级：").append(f.highestSeverity()).append("）：");
+            List<String> parts = new ArrayList<>();
+            parts.add("在训学员" + c.activeStudentCount() + "人（总计" + c.totalStudentCount()
+                    + "人、已结业" + c.graduatedStudentCount() + "人、停滞" + c.stalledStudentCount() + "人）");
+            if (c.reviewCount() > 0) {
+                parts.add("学员评价" + c.reviewCount() + "条，均星"
+                        + (c.effectiveStars() == null ? "暂无" : verbatimDouble(c.effectiveStars()) + "星")
+                        + "，低星差评" + c.lowStarReviewCount() + "条");
+                if (!c.recentLowStarSnippets().isEmpty()) {
+                    parts.add("近期低星反馈摘要：" + String.join(" / ", c.recentLowStarSnippets()));
+                }
+            } else {
+                parts.add("暂无学员评价");
+            }
+            parts.add("近14天培训" + c.recent14dTrainingCount() + "次/" + verbatimDouble(c.recent14dTrainingHours())
+                    + "学时，待办预约" + c.upcomingAppointmentCount() + "次");
+            if (c.repeatExamStudentCount() > 0) {
+                String subj = c.repeatSubjectsText();
+                parts.add("同科复考学员" + c.repeatExamStudentCount() + "人"
+                        + (subj.isEmpty() ? "" : "（" + subj + "）"));
+            }
+            if (c.realExamPassRate() != null) {
+                parts.add("实考通过率" + verbatimDouble(c.realExamPassRate()) + "%（"
+                        + c.realExamPassCount() + "/" + c.realExamTotalCount() + "）");
+            }
+            if (c.theoryAverageScore() != null) {
+                parts.add("理论模考均分" + verbatimDouble(c.theoryAverageScore()) + "分（通过率"
+                        + verbatimDouble(c.theoryPassRate() == null ? 0.0 : c.theoryPassRate()) + "%）");
+            }
+            if (f.isUnqualified()) {
+                parts.add("命中监测预警：" + f.combinedReason());
+            } else {
+                parts.add("各项指标达标良好");
+            }
+            prompt.append(String.join("；", parts)).append('\n');
+        }
+
+        return new DistilledFacts(
+                "SCHOOL",
+                distillEnabled,
+                anyTruncated,
+                snapshot.dataAsOf(),
+                fields,
+                List.of(),
                 List.of(),
                 prompt.toString().trim());
     }

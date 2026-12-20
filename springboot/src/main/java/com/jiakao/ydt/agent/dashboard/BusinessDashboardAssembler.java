@@ -5,6 +5,8 @@ import com.jiakao.ydt.agent.assembly.FactGate;
 import com.jiakao.ydt.agent.assembly.RolePresentationProfile;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolCoachMonitorEngine;
+import com.jiakao.ydt.agent.school.SchoolCoachQualityFacts;
 import com.jiakao.ydt.agent.graph.l2.DeterministicFactSnapshot;
 import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
@@ -1084,6 +1086,207 @@ public class BusinessDashboardAssembler {
         return new BusinessDashboardView(
                 badge, cards, charts, highlights,
                 resolvePlainActions(verifiedPlainActions, fallbackActions));
+    }
+
+    /**
+     * 驾校端 Agent v2 确定性全景教练监测看板装配器（5 卡 + 3 图 + 带「提醒教练整改」高亮卡）。
+     */
+    public BusinessDashboardView assembleSchoolV2(
+            SchoolCoachQualityFacts.Snapshot snapshot,
+            SchoolCoachMonitorEngine.MonitorReport report,
+            RoleAgentAnalysisType analysisType,
+            String verifiedHeadline,
+            List<String> verifiedPlainActions) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(report, "report");
+
+        if (snapshot.isEmpty() || report.totalCoaches() == 0) {
+            BusinessDashboardView.StatusBadge emptyBadge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_NO_DATA,
+                    "暂无在职教练",
+                    pickHeadline(verifiedHeadline, "当前驾校尚未登记在职教练，完成教练入驻与学员分配后将自动开展教学质量监测"));
+            List<BusinessDashboardView.MetricCard> emptyCards = List.of(
+                    new BusinessDashboardView.MetricCard("coach_total", "在职教练", "0", "名",
+                            BusinessDashboardView.TONE_NEUTRAL, "暂无在职教练"),
+                    new BusinessDashboardView.MetricCard("active_students", "在训学员总数", "0", "人",
+                            BusinessDashboardView.TONE_NEUTRAL, "待分配学员 " + snapshot.unassignedStudentCount() + " 人"));
+            List<BusinessDashboardView.ActionRoute> emptyQuick = List.of(
+                    BusinessDashboardView.ActionRoute.safeOrNull("/app/users", Map.of(), "账号与教练管理"));
+            return new BusinessDashboardView(
+                    emptyBadge, emptyCards, List.of(), List.of(),
+                    resolvePlainActions(verifiedPlainActions, List.of("先在账号与教练管理中维护本校教练并分配在训学员")),
+                    emptyQuick);
+        }
+
+        int totalCoaches = report.totalCoaches();
+        int alertCoaches = report.alertCoachCount();
+        int highCount = report.highCount();
+        int mediumCount = report.mediumCount();
+        int normalCount = report.normalCount();
+
+        // 1. 5 deterministic KPI metric cards
+        List<BusinessDashboardView.MetricCard> cards = new ArrayList<>(5);
+        cards.add(new BusinessDashboardView.MetricCard(
+                "coach_total", "在职教练", String.valueOf(totalCoaches), "名",
+                BusinessDashboardView.TONE_INFO, "当前驾校在岗教练总数"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "alert_coaches", "异常预警教练", String.valueOf(alertCoaches), "名",
+                highCount > 0 ? BusinessDashboardView.TONE_DANGER
+                        : (mediumCount > 0 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_GOOD),
+                highCount > 0 ? "高危预警 " + highCount + " 名、需留意 " + mediumCount + " 名"
+                        : (mediumCount > 0 ? "需留意 " + mediumCount + " 名" : "全部教练达标良好")));
+        String avgStarsVal = report.schoolAverageStars() == null ? "暂无" : formatDoubleVerbatim(report.schoolAverageStars());
+        String avgStarsTone = report.schoolAverageStars() == null ? BusinessDashboardView.TONE_NEUTRAL
+                : (report.schoolAverageStars() >= 4.2 ? BusinessDashboardView.TONE_GOOD
+                : (report.schoolAverageStars() >= 3.8 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_DANGER));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "school_avg_stars", "全校教练均星", avgStarsVal,
+                report.schoolAverageStars() == null ? "" : "分",
+                avgStarsTone,
+                report.lowRatingCoachCount() > 0 ? report.lowRatingCoachCount() + " 名教练评分偏低或有差评" : "近期学员口碑整体平稳"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "repeat_exam_students", "同科复考学员", String.valueOf(report.totalRepeatExamStudents()), "人",
+                report.totalRepeatExamStudents() > 0 ? BusinessDashboardView.TONE_DANGER : BusinessDashboardView.TONE_GOOD,
+                report.repeatExamCoachCount() > 0 ? "涉及 " + report.repeatExamCoachCount() + " 名教练名下学员" : "暂无同科多次复考受阻"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "active_students", "在训学员总数", String.valueOf(report.totalActiveStudents()), "人",
+                BusinessDashboardView.TONE_INFO,
+                snapshot.unassignedStudentCount() > 0
+                        ? "另有 " + snapshot.unassignedStudentCount() + " 名学员待分配教练"
+                        : "全校在训学员均已分配教练"));
+
+        // 2. 3 pure SVG charts
+        List<BusinessDashboardView.ChartSeries> charts = new ArrayList<>(3);
+        charts.add(new BusinessDashboardView.ChartSeries(
+                BusinessDashboardView.CHART_RISK_SEGMENT,
+                "教练综合达标分布",
+                List.of(
+                        new BusinessDashboardView.ChartItem("不合格预警", highCount, "名",
+                                ratio(highCount, totalCoaches), BusinessDashboardView.TONE_DANGER),
+                        new BusinessDashboardView.ChartItem("需留意", mediumCount, "名",
+                                ratio(mediumCount, totalCoaches), BusinessDashboardView.TONE_WARNING),
+                        new BusinessDashboardView.ChartItem("达标良好", normalCount, "名",
+                                ratio(normalCount, totalCoaches), BusinessDashboardView.TONE_GOOD))));
+
+        List<SchoolCoachQualityFacts.CoachPortrait> loadSorted = snapshot.coaches().stream()
+                .sorted(Comparator.comparingInt(SchoolCoachQualityFacts.CoachPortrait::activeStudentCount).reversed()
+                        .thenComparing(SchoolCoachQualityFacts.CoachPortrait::displayName))
+                .limit(MAX_CHART_ITEMS)
+                .toList();
+        int maxActive = Math.max(1, loadSorted.stream()
+                .mapToInt(SchoolCoachQualityFacts.CoachPortrait::activeStudentCount).max().orElse(1));
+        List<BusinessDashboardView.ChartItem> loadItems = new ArrayList<>();
+        for (SchoolCoachQualityFacts.CoachPortrait c : loadSorted) {
+            int active = c.activeStudentCount();
+            String tone = active >= 18 ? BusinessDashboardView.TONE_DANGER
+                    : (active >= 12 || active <= 2 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_INFO);
+            loadItems.add(new BusinessDashboardView.ChartItem(
+                    c.displayName(), active, "人", ratio(active, maxActive), tone));
+        }
+        if (!loadItems.isEmpty()) {
+            charts.add(new BusinessDashboardView.ChartSeries(
+                    BusinessDashboardView.CHART_HORIZONTAL_BAR, "教练在训学员数量分布", loadItems));
+        }
+
+        List<SchoolCoachQualityFacts.CoachPortrait> ratedCoaches = snapshot.coaches().stream()
+                .filter(c -> c.reviewCount() > 0 && c.effectiveStars() != null)
+                .sorted(Comparator.comparingDouble(c -> c.effectiveStars()))
+                .limit(MAX_CHART_ITEMS)
+                .toList();
+        if (!ratedCoaches.isEmpty()) {
+            List<BusinessDashboardView.ChartItem> starItems = new ArrayList<>();
+            for (SchoolCoachQualityFacts.CoachPortrait c : ratedCoaches) {
+                double stars = c.effectiveStars();
+                String tone = stars < 3.5 ? BusinessDashboardView.TONE_DANGER
+                        : (stars < 4.0 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_GOOD);
+                starItems.add(new BusinessDashboardView.ChartItem(
+                        c.displayName(), BigDecimal.valueOf(stars).setScale(1, RoundingMode.HALF_UP),
+                        "分", Math.min(1.0, stars / 5.0), tone));
+            }
+            charts.add(new BusinessDashboardView.ChartSeries(
+                    BusinessDashboardView.CHART_HORIZONTAL_BAR, "教练学员评价星级排行", starItems));
+        }
+
+        // 3. Highlight cards (unqualified coaches first, each with one-click RemindTarget(COACH))
+        List<BusinessDashboardView.HighlightItem> highlights = new ArrayList<>();
+        for (SchoolCoachMonitorEngine.CoachFinding f : report.findings()) {
+            if (highlights.size() >= MAX_HIGHLIGHTS) {
+                break;
+            }
+            SchoolCoachQualityFacts.CoachPortrait c = f.coach();
+            String level = f.highestSeverity();
+            String levelLabel = highlightLabel(level, "重点预警", "需留意", "达标良好");
+            BusinessDashboardView.ActionRoute actionRoute;
+            if (SchoolCoachMonitorEngine.RULE_STUDENT_REPEAT_EXAM.equals(f.primaryRuleCode())) {
+                actionRoute = BusinessDashboardView.ActionRoute.safeOrNull("/app/exam-reg", Map.of(), "查看考场报考");
+            } else if (SchoolCoachMonitorEngine.RULE_INACTIVE_TRAINING.equals(f.primaryRuleCode())) {
+                actionRoute = BusinessDashboardView.ActionRoute.safeOrNull("/app/trainings", Map.of(), "查看培训签到");
+            } else {
+                actionRoute = BusinessDashboardView.ActionRoute.safeOrNull("/app/users", Map.of(), "管理教练档案");
+            }
+            BusinessDashboardView.RemindTarget remindTarget = f.isUnqualified()
+                    ? BusinessDashboardView.RemindTarget.safeOrNull(
+                            "COACH", c.coachId(), c.displayName(),
+                            f.primaryRuleCode(), f.defaultReminderTitle(), f.defaultReminderContent())
+                    : null;
+            highlights.add(new BusinessDashboardView.HighlightItem(
+                    c.displayName(),
+                    level,
+                    levelLabel,
+                    f.combinedReason(),
+                    f.recommendedAction(),
+                    actionRoute,
+                    remindTarget));
+        }
+
+        // 4. Status badge
+        BusinessDashboardView.StatusBadge badge;
+        if (highCount > 0) {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_WARNING,
+                    highCount + " 名教练触发重点预警",
+                    pickHeadline(verifiedHeadline,
+                            "本校 " + totalCoaches + " 名在职教练中有 " + highCount + " 名高风险预警（共 " + alertCoaches
+                                    + " 名需督导），建议优先开展整改提醒"));
+        } else if (mediumCount > 0) {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_ATTENTION,
+                    mediumCount + " 名教练指标待关注",
+                    pickHeadline(verifiedHeadline,
+                            "本校 " + totalCoaches + " 名教练整体平稳，其中 " + mediumCount + " 名在评价、生源或带教节奏上需重点留意"));
+        } else {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_GOOD,
+                    "全校带教与运营平稳",
+                    pickHeadline(verifiedHeadline,
+                            "本校 " + totalCoaches + " 名在职教练评价、学员负荷与学员考试进度均表现良好"));
+        }
+
+        // 5. Quick actions & plain actions
+        List<BusinessDashboardView.ActionRoute> quickActions = List.of(
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/exam-reg", Map.of(), "考场报考"),
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/trainings", Map.of(), "培训签到"),
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/users", Map.of(), "账号与教练管理"));
+
+        List<String> fallbackActions = new ArrayList<>();
+        if (!report.findings().isEmpty() && report.findings().get(0).isUnqualified()) {
+            SchoolCoachMonitorEngine.CoachFinding top = report.findings().get(0);
+            fallbackActions.add("优先督导「" + top.coach().displayName() + "」：" + top.recommendedAction());
+        }
+        if (report.repeatExamCoachCount() > 0) {
+            fallbackActions.add("复核 " + report.repeatExamCoachCount() + " 名教练名下同科复考学员的培训与报考把关");
+        }
+        if (report.lowRatingCoachCount() > 0) {
+            fallbackActions.add("针对 " + report.lowRatingCoachCount() + " 名低星预警教练开展教学沟通复盘与整改跟进");
+        }
+        if (fallbackActions.isEmpty()) {
+            fallbackActions.add("保持周期巡检教练评价、在训人数与学员实考通过率变化");
+        }
+
+        return new BusinessDashboardView(
+                badge, cards, charts, highlights,
+                resolvePlainActions(verifiedPlainActions, fallbackActions),
+                quickActions);
     }
 
     private BusinessDashboardView assembleAdmin(

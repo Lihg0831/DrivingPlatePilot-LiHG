@@ -67,13 +67,13 @@ class RoleAgentRuntimeTest {
         LocalDateTime asOf = LocalDateTime.of(2026, 9, 8, 10, 0);
 
         RoleAgentPlan plan = com.jiakao.ydt.agent.role.RoleAgentTestFixtures.plan(
-                "SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
+                "SCHOOL_COACH_REVIEWS", "SCHOOL_COACH_LOAD", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
         assertThat(plan.role()).isEqualTo(RoleAgentType.SCHOOL_OPERATION);
         assertThat(plan.analysisType()).isEqualTo(RoleAgentAnalysisType.OPERATIONS_PULSE);
         assertThat(plan.periodDays()).isEqualTo(30);
         assertThat(plan.replanningRound()).isZero();
         assertThat(plan.steps()).extracting(RoleAgentStep::toolName)
-                .containsExactly("SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
+                .containsExactly("SCHOOL_COACH_REVIEWS", "SCHOOL_COACH_LOAD", "SCHOOL_STUDENT_THEORY", "SCHOOL_ENROLLMENT_FUNNEL");
         assertThat(plan.steps()).allSatisfy(step -> assertThat(step.input())
                 .containsExactlyInAnyOrderEntriesOf(Map.of("periodDays", 30, "retry", false)));
 
