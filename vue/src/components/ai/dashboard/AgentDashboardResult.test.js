@@ -133,9 +133,42 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     const metricStrip = wrapper.get('[data-testid="dashboard-metric-strip"]')
     expect(banner.element.compareDocumentPosition(riskBar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(riskBar.element.compareDocumentPosition(metricStrip.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(wrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
+    // AC-ZD-03: 非管理员不渲染恐慌式黄色降级条，也不暴露 [降级] 前缀
+    expect(wrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="dashboard-highlight-actions"]').text()).toContain('张三')
     expect(wrapper.get('[data-delivery]').text()).toContain('重点回访张三')
+
+    // 非管理员若直出包含 [降级] 前缀行，展示层兜底剥离
+    const strippedWrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'STUDENT',
+        result: {
+          degraded: true,
+          delivery: '[降级]模型服务调用失败，已切换降级汇总输出\n\n## 学情诊断\n平均分84分。',
+        },
+      },
+      global: { stubs },
+    })
+    expect(strippedWrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
+    expect(strippedWrapper.get('[data-delivery]').text()).not.toContain('[降级]')
+    expect(strippedWrapper.get('[data-delivery]').text()).toContain('## 学情诊断')
+
+    // 管理员仍保留真实降级状态条供治理诊断
+    const adminDegradedWrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'ADMIN',
+        result: {
+          status: 'DEGRADED',
+          degraded: true,
+          resultState: 'PARTIAL',
+          summary: '平台降级概览',
+          delivery: '[降级]交付物未通过事实约束\n\n## 治理结论\n已批准35条。',
+        },
+      },
+      global: { stubs },
+    })
+    expect(adminDegradedWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
+    expect(adminDegradedWrapper.get('[data-delivery]').text()).toContain('[降级]')
   })
 
   it.each(['COACH', 'SCHOOL', 'ADMIN'])('renders role NO_DATA view consistently for %s', (roleCode) => {

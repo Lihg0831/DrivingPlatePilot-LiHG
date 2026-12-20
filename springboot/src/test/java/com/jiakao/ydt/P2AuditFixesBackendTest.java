@@ -200,11 +200,34 @@ class P2AuditFixesBackendTest {
         AiAgentRunDetail detail = queryService.detail(school, 488L);
 
         assertThat(detail.delivery())
-                .doesNotContain("[降级]本次运行提前结束", "交付物未通过事实约束", "theoryPractice",
+                .startsWith("## 运营概览")
+                .doesNotContain("[降级]", "提示：", "本次运行提前结束", "交付物未通过事实约束", "theoryPractice",
                         "wrongQuestionCount", "latestScore", "passRate", "coachReviews", "reviewCount",
                         "coach_count", "BOOKED", "PENDING", "APPROVED", "REJECTED")
                 .contains("理论练习记录", "错题数", "已预约", "待审核");
         assertThat(detail.summary()).doesNotContain("BOOKED").contains("已预约");
+
+        // Provider outage fallback prefix must also be completely stripped for non-admin
+        BizAiAgentRun studentRow = new BizAiAgentRun();
+        studentRow.setId(490L);
+        studentRow.setUserId(2L);
+        studentRow.setRoleCode("STUDENT");
+        studentRow.setAgentType("STUDENT_DRIVING");
+        studentRow.setStatus("DEGRADED");
+        studentRow.setDegraded(true);
+        studentRow.setSummary("[降级]模型服务调用失败，已切换降级汇总输出");
+        studentRow.setRequestJson("{\"subject\":1}");
+        studentRow.setResultJson("{\"delivery\":" + objectMapper.writeValueAsString(
+                "[降级]模型服务调用失败，已切换降级汇总输出\n\n## 学情诊断与现状定位\n当前平均分84分。") + "}");
+        when(runMapper.selectOne(any())).thenReturn(studentRow);
+        SecurityUser student = new SecurityUser(2L, "student_002", "", "STUDENT", 1L, true);
+        AiAgentRunDetail studentDetail = queryService.detail(student, 490L);
+        assertThat(studentDetail.delivery())
+                .startsWith("## 学情诊断与现状定位")
+                .doesNotContain("[降级]", "模型服务调用失败", "降级汇总输出", "提示：");
+        assertThat(studentDetail.summary()).doesNotContain("[降级]", "模型服务调用失败").isNotBlank();
+        assertThat(com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper.labelOf("RAG_UNAVAILABLE"))
+                .isEqualTo("知识库暂不可用");
         assertThat(detail.result().path("resultState").asText()).isEqualTo("PARTIAL");
         assertThat(detail.result().path("dashboard").path("statusBadge").path("level").asText()).isEqualTo("WARNING");
         assertThat(detail.result().path("dashboard").path("statusBadge").path("headline").asText())

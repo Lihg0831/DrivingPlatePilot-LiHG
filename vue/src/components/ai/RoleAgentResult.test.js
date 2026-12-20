@@ -419,16 +419,24 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
     expect(adminWrapper.text()).not.toContain('biz_secret_metric')
   })
 
-  it('surfaces a plain-language degraded notice on StatusBannerCard for degraded or PARTIAL results', () => {
-    const degradedWrapper = mount(RoleAgentResult, {
+  it('hides degraded banner for non-admin PARTIAL results while preserving it for ADMIN', () => {
+    const coachWrapper = mount(RoleAgentResult, {
       props: {
         roleCode: 'COACH',
         result: { resultState: 'PARTIAL', summary: '部分完成', recommendations: [] },
       },
       global: { stubs },
     })
+    expect(coachWrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
 
-    expect(degradedWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
+    const adminWrapper = mount(RoleAgentResult, {
+      props: {
+        roleCode: 'ADMIN',
+        result: { resultState: 'PARTIAL', summary: '部分完成', recommendations: [] },
+      },
+      global: { stubs },
+    })
+    expect(adminWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
   })
 
   it('never leaks sensitive internal fields, PII, or truncated advice projection', () => {

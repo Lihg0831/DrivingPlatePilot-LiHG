@@ -385,6 +385,31 @@ describe('AgentRunHistory', () => {
     // 上一个列表的错误不能挂到新列表上。
     expect(wrapper.find('[data-testid="agent-run-delete-error"]').exists()).toBe(false)
   })
+
+  it('AC-ZD-03: labels DEGRADED as 已完成 (success) for non-admin histories while keeping 已降级 (warning) for ADMIN', async () => {
+    api.aiAgentRuns.mockResolvedValue({
+      items: [{ id: 101, title: '备考计划', status: 'DEGRADED', summary: '每日刷题计划' }],
+      total: 1,
+      page: 1,
+      pageSize: 8,
+    })
+
+    for (const agentType of ['STUDENT_DRIVING', 'COACH_TEACHING', 'SCHOOL_OPERATION']) {
+      const wrapper = mount(AgentRunHistory, { props: { agentType } })
+      await flushPromises()
+      const row = wrapper.get('[data-run-id="101"]')
+      expect(row.classes()).toContain('run-item--success')
+      expect(row.text()).toContain('已完成')
+      expect(row.text()).not.toContain('基础报告')
+      expect(row.text()).not.toContain('已降级')
+    }
+
+    const adminWrapper = mount(AgentRunHistory, { props: { agentType: 'ADMIN_GOVERNANCE' } })
+    await flushPromises()
+    const adminRow = adminWrapper.get('[data-run-id="101"]')
+    expect(adminRow.classes()).toContain('run-item--warning')
+    expect(adminRow.text()).toContain('已降级')
+  })
 })
 
 // ------------------------------------------------------------------

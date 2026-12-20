@@ -340,7 +340,7 @@ function isAdminHistory() {
 function statusLabel(status) {
   return {
     SUCCEEDED: '已完成',
-    DEGRADED: isAdminHistory() ? '已降级' : '基础报告',
+    DEGRADED: isAdminHistory() ? '已降级' : '已完成',
     FAILED: '失败',
     RUNNING: '执行中',
   }[status] || status || '未知'
@@ -349,7 +349,7 @@ function statusLabel(status) {
 function statusType(status) {
   return {
     SUCCEEDED: 'success',
-    DEGRADED: isAdminHistory() ? 'warning' : 'info',
+    DEGRADED: isAdminHistory() ? 'warning' : 'success',
     FAILED: 'danger',
     RUNNING: 'info',
   }[status] || 'info'
