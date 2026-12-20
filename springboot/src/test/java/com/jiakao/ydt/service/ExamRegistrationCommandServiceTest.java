@@ -171,4 +171,57 @@ class ExamRegistrationCommandServiceTest {
         assertThat(advancedStudent.getLearningStage()).isEqualTo(4);
         verify(studentMapper, never()).updateById(advancedStudent);
     }
+
+    @Test
+    void failedStatusEnforcesSubjectPassLinesDoesNotAdvanceStageAndPublishesEvent() {
+        org.springframework.context.ApplicationEventPublisher publisher =
+                mock(org.springframework.context.ApplicationEventPublisher.class);
+        ExamRegistrationCommandService serviceWithEvents = new ExamRegistrationCommandService(
+                registrationMapper, studentMapper, venueMapper, publisher);
+        SecurityUser schoolUser = new SecurityUser(4L, "school1", "", Roles.SCHOOL, 10L, true);
+
+        // SUBJECT2 pass line is 80: PASSED with 79 -> 400, FAILED with 80 -> 400, FAILED with 75 -> OK
+        BizExamRegistration sub2 = new BizExamRegistration();
+        sub2.setId(201L);
+        sub2.setSchoolId(10L);
+        sub2.setStudentId(21L);
+        sub2.setExamSubject("SUBJECT2");
+        sub2.setStatus("APPROVED");
+        when(registrationMapper.selectById(201L)).thenReturn(sub2);
+
+        assertThatThrownBy(() -> serviceWithEvents.updateStatus(schoolUser, 201L, "PASSED", 79))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("80");
+        assertThatThrownBy(() -> serviceWithEvents.updateStatus(schoolUser, 201L, "FAILED", 80))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("80");
+
+        serviceWithEvents.updateStatus(schoolUser, 201L, "FAILED", 75);
+        assertThat(sub2.getStatus()).isEqualTo("FAILED");
+        assertThat(sub2.getExamScore()).isEqualTo(75);
+        verify(studentMapper, never()).updateById(any());
+        verify(publisher).publishEvent(any(com.jiakao.ydt.alert.event.ExamResultRecordedEvent.class));
+
+        // SUBJECT1 pass line is 90: PASSED with 85 -> 400, PASSED with 92 -> OK
+        BizExamRegistration sub1 = new BizExamRegistration();
+        sub1.setId(202L);
+        sub1.setSchoolId(10L);
+        sub1.setStudentId(22L);
+        sub1.setExamSubject("SUBJECT1");
+        sub1.setStatus("APPROVED");
+        when(registrationMapper.selectById(202L)).thenReturn(sub1);
+        SysStudent st = new SysStudent();
+        st.setId(22L);
+        st.setLearningStage(1);
+        when(studentMapper.selectById(22L)).thenReturn(st);
+
+        assertThatThrownBy(() -> serviceWithEvents.updateStatus(schoolUser, 202L, "PASSED", 85))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("90");
+
+        serviceWithEvents.updateStatus(schoolUser, 202L, "PASSED", 92);
+        assertThat(sub1.getStatus()).isEqualTo("PASSED");
+        assertThat(sub1.getExamScore()).isEqualTo(92);
+        assertThat(st.getLearningStage()).isEqualTo(2);
+    }
 }

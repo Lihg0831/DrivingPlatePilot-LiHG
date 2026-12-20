@@ -656,6 +656,46 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
 
     expect(vm.dlg).toBe(false)
   })
+
+  it('allows recording FAILED exam result with score via the score entry dialog', async () => {
+    Object.assign(store, { isCoach: false, isStudent: false, isAdmin: false, isSchool: true })
+    api.examRegPage.mockResolvedValue({
+      records: [
+        {
+          id: 88,
+          studentNickname: '林明',
+          examSubject: 'SUBJECT2',
+          venueName: '第一考场',
+          examDate: '2026-12-20',
+          status: 'APPROVED',
+          examScore: null,
+        },
+      ],
+      total: 1,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await nextTick()
+
+    const failBtn = wrapper.get('[data-testid="fail-exam-status-88"]')
+    expect(failBtn.text()).toContain('未通过')
+    await failBtn.trigger('click')
+    await flushPromises()
+    expect(api.examRegStatus).toHaveBeenCalledWith(88, 'FAILED')
+
+    await wrapper.get('[data-testid="score-exam-status-88"]').trigger('click')
+    await nextTick()
+    expect(bodyWrapper().find('[data-testid="result-dlg-failed"]').exists()).toBe(true)
+
+    await bodyWrapper().get('[data-testid="result-dlg-failed"]').trigger('click')
+    const scoreInput = bodyWrapper().get('[data-testid="result-dlg-score"]')
+    await scoreInput.setValue('72')
+    await bodyWrapper().get('[data-testid="result-dlg-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(api.examRegStatus).toHaveBeenLastCalledWith(88, 'FAILED', 72)
+  })
 })
 
 function deferred() {

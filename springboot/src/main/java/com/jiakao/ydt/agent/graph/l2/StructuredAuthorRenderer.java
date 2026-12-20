@@ -217,6 +217,7 @@ public class StructuredAuthorRenderer {
 
         boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
                 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
 
@@ -236,9 +237,10 @@ public class StructuredAuthorRenderer {
                 }
             }
         } else {
-            // Full fact gate (v1 / non-student roles, includes FactPair paired key-value verification!)
+            // Full fact gate (v1 / role v2, includes FactPair paired key-value verification!)
             String deliveryViolation = verifier.deliveryViolation(
-                    normalizedMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays);
+                    normalizedMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                    roleV2 ? safeBudgetNumbers : Set.of());
             if (!deliveryViolation.isEmpty()) {
                 return RenderResult.failed(deliveryViolation);
             }
@@ -265,7 +267,7 @@ public class StructuredAuthorRenderer {
         }
 
         // Verify optional headline & plainActions (strip any ungrounded/forbidden items safely)
-        Set<String> dashboardAllowedNumbers = studentV2 ? safeBudgetNumbers : Set.of();
+        Set<String> dashboardAllowedNumbers = (studentV2 || roleV2) ? safeBudgetNumbers : Set.of();
         String safeHeadline = verifyDashboardText(
                 textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
                 dashboardAllowedNumbers);
@@ -341,6 +343,7 @@ public class StructuredAuthorRenderer {
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
         boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
                 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
         List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
@@ -354,7 +357,7 @@ public class StructuredAuthorRenderer {
                 continue;
             }
             String sectionViolation = verifySingleSection(
-                    spec, body, studentV2, trustedFacts, effectiveKnowledge,
+                    spec, body, studentV2, roleV2, trustedFacts, effectiveKnowledge,
                     analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
             if (sectionViolation.isEmpty()) {
                 validSections.put(spec.key(), body);
@@ -363,7 +366,7 @@ public class StructuredAuthorRenderer {
             }
         }
 
-        Set<String> dashboardAllowedNumbers = studentV2 ? safeBudgetNumbers : Set.of();
+        Set<String> dashboardAllowedNumbers = (studentV2 || roleV2) ? safeBudgetNumbers : Set.of();
         String safeHeadline = verifyDashboardText(
                 textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
                 dashboardAllowedNumbers);
@@ -417,6 +420,7 @@ public class StructuredAuthorRenderer {
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
         boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
                 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
         List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
@@ -439,7 +443,7 @@ public class StructuredAuthorRenderer {
                 continue;
             }
             String violation = verifySingleSection(
-                    spec, body, studentV2, trustedFacts, effectiveKnowledge,
+                    spec, body, studentV2, roleV2, trustedFacts, effectiveKnowledge,
                     analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
             if (violation.isEmpty()) {
                 repaired.put(key, body);
@@ -496,6 +500,7 @@ public class StructuredAuthorRenderer {
             StructuredAuthorContract.SectionSpec spec,
             String body,
             boolean studentV2,
+            boolean roleV2,
             RoleAgentFactBundle trustedFacts,
             RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge,
             Integer analysisPeriodDays,
@@ -508,7 +513,7 @@ public class StructuredAuthorRenderer {
                                 "## " + spec.title() + "\n\n" + body)));
         Set<String> allowedBudget = studentV2
                 ? allowedBudgetForStudentV2Section(spec.key(), safeTimingNumbers, safeBudgetNumbers)
-                : Set.of();
+                : (roleV2 ? safeBudgetNumbers : Set.of());
         String violation = verifier.deliveryViolation(
                 sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, allowedBudget);
         if (!violation.isEmpty()) {

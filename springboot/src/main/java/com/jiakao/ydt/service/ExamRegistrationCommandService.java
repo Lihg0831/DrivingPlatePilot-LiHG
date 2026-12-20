@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.alert.event.ExamResultRecordedEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.controller.ExamRegistrationController;
@@ -11,24 +12,45 @@ import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.BizExamVenueMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Set;
 
 /**
- * 考场报考写路径服务（SPEC-02B FR-2B-02）。
+ * 考场报考写路径服务（SPEC-02B FR-2B-02 + Package 3 AC-AL-01）。
  */
 @Service
-@RequiredArgsConstructor
 public class ExamRegistrationCommandService {
 
-    private static final Set<String> EXAM_STATUS_SET = Set.of("SUBMITTED", "APPROVED", "REJECTED", "PASSED");
+    private static final Set<String> EXAM_STATUS_SET = Set.of("SUBMITTED", "APPROVED", "REJECTED", "PASSED", "FAILED");
 
     private final BizExamRegistrationMapper registrationMapper;
     private final SysStudentMapper studentMapper;
     private final BizExamVenueMapper venueMapper;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public ExamRegistrationCommandService(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            BizExamVenueMapper venueMapper,
+            ApplicationEventPublisher eventPublisher) {
+        this.registrationMapper = registrationMapper;
+        this.studentMapper = studentMapper;
+        this.venueMapper = venueMapper;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /** Backwards-compatible constructor for unit tests. */
+    public ExamRegistrationCommandService(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            BizExamVenueMapper venueMapper) {
+        this(registrationMapper, studentMapper, venueMapper, null);
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public void create(SecurityUser u, ExamRegistrationController.RegBody body) {
@@ -65,6 +87,11 @@ public class ExamRegistrationCommandService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(SecurityUser u, Long id, String status) {
+        updateStatus(u, id, status, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updateStatus(SecurityUser u, Long id, String status, Integer examScore) {
         BizExamRegistration r = registrationMapper.selectById(id);
         if (r == null) {
             throw new BusinessException("记录不存在");
@@ -84,10 +111,42 @@ public class ExamRegistrationCommandService {
         if (!isAllowedExamTransition(currentStatus, targetStatus)) {
             throw new BusinessException("非法状态流转");
         }
+        if (examScore != null) {
+            if (!"PASSED".equals(targetStatus) && !"FAILED".equals(targetStatus)) {
+                throw new BusinessException(400, "仅录入考试结果（通过/未通过）时支持填写考试成绩");
+            }
+            validateExamScore(r.getExamSubject(), targetStatus, examScore);
+            r.setExamScore(examScore);
+        }
         r.setStatus(targetStatus);
         registrationMapper.updateById(r);
         if ("PASSED".equals(targetStatus)) {
             advanceLearningStageIfNeeded(r.getStudentId(), r.getExamSubject());
+        }
+        if (("PASSED".equals(targetStatus) || "FAILED".equals(targetStatus)) && eventPublisher != null) {
+            eventPublisher.publishEvent(new ExamResultRecordedEvent(
+                    r.getId(), r.getSchoolId(), r.getStudentId(),
+                    r.getExamSubject(), targetStatus, r.getExamScore(), r.getExamDate()));
+        }
+    }
+
+    public static int passThresholdForSubject(String examSubject) {
+        if (examSubject != null && "SUBJECT2".equalsIgnoreCase(examSubject.trim())) {
+            return 80;
+        }
+        return 90;
+    }
+
+    private void validateExamScore(String examSubject, String targetStatus, int examScore) {
+        if (examScore < 0 || examScore > 100) {
+            throw new BusinessException(400, "考试成绩必须在 0 到 100 之间");
+        }
+        int passLine = passThresholdForSubject(examSubject);
+        if ("PASSED".equals(targetStatus) && examScore < passLine) {
+            throw new BusinessException(400, "考试通过成绩不得低于及格线 " + passLine + " 分");
+        }
+        if ("FAILED".equals(targetStatus) && examScore >= passLine) {
+            throw new BusinessException(400, "考试未通过成绩应低于及格线 " + passLine + " 分");
         }
     }
 
@@ -135,7 +194,7 @@ public class ExamRegistrationCommandService {
             return "APPROVED".equals(to) || "REJECTED".equals(to);
         }
         if ("APPROVED".equals(from)) {
-            return "PASSED".equals(to);
+            return "PASSED".equals(to) || "FAILED".equals(to);
         }
         return false;
     }

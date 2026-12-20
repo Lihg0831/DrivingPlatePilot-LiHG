@@ -25,8 +25,18 @@
           <p v-if="item.action" class="highlight-action">
             <span class="action-prefix">建议：</span>{{ item.action }}
           </p>
-          <div v-if="item.actionRoute" class="highlight-card-footer">
+          <div v-if="item.actionRoute || item.remindTarget" class="highlight-card-footer">
             <button
+              v-if="item.remindTarget"
+              type="button"
+              data-testid="highlight-remind-btn"
+              class="highlight-remind-btn"
+              @click="handleRemind(item.remindTarget)"
+            >
+              {{ item.remindTarget.targetType === 'COACH' ? '提醒教练整改' : '发送提醒' }}
+            </button>
+            <button
+              v-if="item.actionRoute"
               type="button"
               data-testid="highlight-action-route"
               class="highlight-route-btn"
@@ -82,7 +92,7 @@
 import { computed, ref } from 'vue'
 
 import AgentDelivery from '../AgentDelivery.vue'
-import { normalizeActionRoute } from './dashboardFallback'
+import { normalizeActionRoute, normalizeRemindTarget } from './dashboardFallback'
 
 const LEVEL_MAP = {
   HIGH: { label: '重点关注', tone: 'danger' },
@@ -125,7 +135,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['navigate'])
+const emit = defineEmits(['navigate', 'remind'])
 
 const expanded = ref(false)
 
@@ -147,6 +157,7 @@ const normalizedHighlights = computed(() => {
       const reason = typeof item.reason === 'string' ? item.reason.trim() : ''
       const action = typeof item.action === 'string' ? item.action.trim() : ''
       const actionRoute = normalizeActionRoute(item.actionRoute)
+      const remindTarget = normalizeRemindTarget(item.remindTarget)
       return {
         key: `${title}-${index}`,
         title,
@@ -156,6 +167,7 @@ const normalizedHighlights = computed(() => {
         reason,
         action,
         actionRoute,
+        remindTarget,
       }
     })
     .filter(Boolean)
@@ -190,6 +202,12 @@ function handleActionRoute(route) {
   const safe = normalizeActionRoute(route)
   if (!safe) return
   emit('navigate', safe)
+}
+
+function handleRemind(target) {
+  const safe = normalizeRemindTarget(target)
+  if (!safe) return
+  emit('remind', safe)
 }
 </script>
 
@@ -305,9 +323,34 @@ function handleActionRoute(route) {
 
 .highlight-card-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: auto;
   padding-top: 4px;
+}
+
+.highlight-remind-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--ws-primary, #2563eb);
+  border-radius: 7px;
+  background: var(--ws-primary, #2563eb);
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: opacity 0.15s ease;
+}
+
+.highlight-remind-btn:hover {
+  opacity: 0.9;
+}
+
+.highlight-remind-btn:focus-visible {
+  outline: 2px solid var(--ws-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .highlight-route-btn {

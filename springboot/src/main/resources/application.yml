@@ -69,6 +69,9 @@ jwt:
 app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:}
+  alerts:
+    enabled: ${APP_ALERTS_ENABLED:true}
+    scheduled-scan-enabled: ${APP_ALERTS_SCHEDULED_SCAN_ENABLED:true}
 
 management:
   endpoints:
@@ -136,6 +139,8 @@ ai:
       structured-author-enabled: ${AI_AGENT_STRUCTURED_AUTHOR_ENABLED:true}
       tool-distillation-enabled: ${AI_AGENT_TOOL_DISTILLATION_ENABLED:true}
       student-report-version: ${AI_AGENT_STUDENT_REPORT_VERSION:v2}
+      coach-report-version: ${AI_AGENT_COACH_REPORT_VERSION:v2}
+      school-report-version: ${AI_AGENT_SCHOOL_REPORT_VERSION:v2}
       model-tiering:
         enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:false}
         router-models:

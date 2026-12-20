@@ -54,7 +54,13 @@ export const routePlannedPath = (routeId) => request.get(`/exam-venues/routes/${
 
 export const examRegPage = (params) => request.get('/exam-registrations', { params })
 export const examRegCreate = (data) => request.post('/exam-registrations', data)
-export const examRegStatus = (id, status) => request.put(`/exam-registrations/${id}/status`, null, { params: { status } })
+export const examRegStatus = (id, status, examScore) => {
+  const params = { status }
+  if (examScore !== undefined && examScore !== null && examScore !== '') {
+    params.examScore = examScore
+  }
+  return request.put(`/exam-registrations/${id}/status`, null, { params })
+}
 
 export const officialExamScheduleInfo = () => request.get('/exam-schedule/official-info')
 

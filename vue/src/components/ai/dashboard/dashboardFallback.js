@@ -9,8 +9,14 @@ export const ALLOWED_ACTION_PATHS = new Set([
   '/app/mock-records',
   '/app/exam-reg',
   '/app/appointments',
+  '/app/my-students',
+  '/app/trainings',
+  '/app/users',
+  '/app/enrollments',
+  '/app/dashboard',
 ])
-export const ALLOWED_ACTION_QUERY_KEYS = new Set(['subject', 'chapter', 'mode'])
+export const ALLOWED_ACTION_QUERY_KEYS = new Set(['subject', 'chapter', 'mode', 'status', 'keyword'])
+const VALID_REMIND_TARGET_TYPES = new Set(['STUDENT', 'COACH'])
 const AGENT_TYPE_TO_ROLE = {
   STUDENT_DRIVING: 'STUDENT',
   COACH_TEACHING: 'COACH',
@@ -69,6 +75,22 @@ export function normalizeActionRoute(raw) {
     path,
     query,
     label: cleanString(obj.label),
+  }
+}
+
+export function normalizeRemindTarget(raw) {
+  const obj = asObject(raw)
+  if (!obj) return null
+  const targetType = cleanString(obj.targetType).toUpperCase()
+  const targetId = finiteNumberOrNull(obj.targetId)
+  if (!VALID_REMIND_TARGET_TYPES.has(targetType) || targetId === null || targetId <= 0) return null
+  return {
+    targetType,
+    targetId: Math.floor(targetId),
+    targetName: cleanString(obj.targetName),
+    ruleCode: cleanString(obj.ruleCode),
+    defaultTitle: cleanString(obj.defaultTitle),
+    defaultContent: cleanString(obj.defaultContent),
   }
 }
 
@@ -153,6 +175,7 @@ function normalizeBackendDashboard(raw) {
       .filter((item) => Boolean(asObject(item)))
       .map((item) => {
         const actionRoute = normalizeActionRoute(item.actionRoute)
+        const remindTarget = normalizeRemindTarget(item.remindTarget)
         return {
           title: cleanString(item.title),
           level: cleanString(item.level).toUpperCase() || 'MEDIUM',
@@ -160,6 +183,7 @@ function normalizeBackendDashboard(raw) {
           reason: cleanString(item.reason),
           action: cleanString(item.action),
           ...(actionRoute ? { actionRoute } : {}),
+          ...(remindTarget ? { remindTarget } : {}),
         }
       })
       .filter((item) => item.title)

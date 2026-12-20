@@ -101,10 +101,17 @@ public class ExamRegistrationController {
         return R.ok();
     }
 
+    public R<Void> status(Long id, String status) {
+        return status(id, status, null);
+    }
+
     @PutMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
-    public R<Void> status(@PathVariable Long id, @RequestParam String status) {
-        examRegistrationCommandService.updateStatus(SecurityUtils.requireUser(), id, status);
+    public R<Void> status(
+            @PathVariable Long id,
+            @RequestParam String status,
+            @RequestParam(required = false) Integer examScore) {
+        examRegistrationCommandService.updateStatus(SecurityUtils.requireUser(), id, status, examScore);
         return R.ok();
     }
 

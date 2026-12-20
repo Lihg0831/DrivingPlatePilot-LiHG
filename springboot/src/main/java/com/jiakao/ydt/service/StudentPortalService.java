@@ -1,6 +1,8 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.alert.event.CoachReviewSubmittedEvent;
+import com.jiakao.ydt.alert.event.StudentCoachAssignedEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
@@ -20,16 +22,16 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
 @Service
-@RequiredArgsConstructor
 public class StudentPortalService {
 
     private final SysUserMapper userMapper;
@@ -39,6 +41,38 @@ public class StudentPortalService {
     private final BizReviewMapper bizReviewMapper;
     private final BizEnrollmentMapper enrollmentMapper;
     private final AuthService authService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public StudentPortalService(
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            BizReviewMapper bizReviewMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            AuthService authService,
+            ApplicationEventPublisher eventPublisher) {
+        this.userMapper = userMapper;
+        this.schoolMapper = schoolMapper;
+        this.coachMapper = coachMapper;
+        this.studentMapper = studentMapper;
+        this.bizReviewMapper = bizReviewMapper;
+        this.enrollmentMapper = enrollmentMapper;
+        this.authService = authService;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public StudentPortalService(
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            BizReviewMapper bizReviewMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            AuthService authService) {
+        this(userMapper, schoolMapper, coachMapper, studentMapper, bizReviewMapper, enrollmentMapper, authService, null);
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public LoginResponse enroll(Long userId, StudentEnrollRequest req) {
@@ -86,6 +120,11 @@ public class StudentPortalService {
         enrollment.setStatus("APPROVED");
         enrollment.setRemark("门户在线报名自动同步（账号：" + u.getUsername() + "）");
         enrollmentMapper.insert(enrollment);
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new StudentCoachAssignedEvent(
+                    req.getSchoolId(), req.getCoachId(), st.getId()));
+        }
 
         return authService.refreshLogin(userId);
     }
@@ -155,6 +194,11 @@ public class StudentPortalService {
         r.setCoachStars(req.getCoachStars());
         r.setContent(req.getContent());
         bizReviewMapper.insert(r);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new CoachReviewSubmittedEvent(
+                    r.getId(), st.getSchoolId(), st.getCoachId(),
+                    req.getCoachStars(), req.getSchoolStars(), req.getContent()));
+        }
     }
 }
 

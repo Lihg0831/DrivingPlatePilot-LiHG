@@ -13,6 +13,7 @@ const STATUS_LABELS = {
   APPROVED: '已通过',
   REJECTED: '已拒绝',
   PASSED: '考试通过',
+  FAILED: '考试未通过',
   BOOKED: '已预约',
   CHECKED_IN: '已签到',
   COMPLETED: '已完成',
