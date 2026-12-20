@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -139,11 +140,19 @@ public class AiRoleContextService {
             return missingContext(roleCode, "当前学员档案不存在或未完成关联，不能猜测或编造个人信息。", true);
         }
         if (student.getSchoolId() == null) {
-            return missingContext(roleCode, "当前学员尚未报名驾校，不得猜测或编造驾校名称。", true);
+            StudentProfileSummary summary = new StudentProfileSummary(
+                    student.getLearningStage(), false, student.getEnrollDate(), "", "");
+            return new RoleContext(roleCode, false,
+                    bounded("当前学员尚未报名驾校，不得猜测或编造驾校名称。"), true,
+                    studentDisplayName(user), summary);
         }
         SysSchool school = schoolMapper.selectById(student.getSchoolId());
         if (!validSchool(school, student.getSchoolId())) {
-            return missingContext(roleCode, "当前学员已记录驾校关联，但驾校档案不存在或已停用。", true);
+            StudentProfileSummary summary = new StudentProfileSummary(
+                    student.getLearningStage(), false, student.getEnrollDate(), "", "");
+            return new RoleContext(roleCode, false,
+                    bounded("当前学员已记录驾校关联，但驾校档案不存在或已停用。"), true,
+                    studentDisplayName(user), summary);
         }
 
         StringBuilder content = new StringBuilder("当前学员档案（服务端查询结果，仅供当前学员本人使用）：\n")
@@ -157,6 +166,7 @@ public class AiRoleContextService {
         }
         content.append("当前学习阶段：").append(stage(student.getLearningStage())).append('\n');
 
+        String coachName = "";
         if (student.getCoachId() == null) {
             content.append("当前绑定教练：暂未绑定");
         } else {
@@ -165,12 +175,16 @@ public class AiRoleContextService {
                 content.append("当前绑定教练：档案未找到或不属于当前驾校");
             } else {
                 SysUser coachUser = coach.getUserId() == null ? null : userMapper.selectById(coach.getUserId());
+                coachName = text(displayName(coachUser, ""), "");
                 content.append("当前绑定教练：").append(displayName(coachUser, "已绑定教练")).append('\n')
                         .append("教练教学方向：").append(text(coach.getSpecialty(), "未填写"));
             }
         }
+        StudentProfileSummary summary = new StudentProfileSummary(
+                student.getLearningStage(), true, student.getEnrollDate(),
+                text(school.getName(), ""), coachName);
         return new RoleContext(roleCode, true, bounded(content.toString()), true,
-                studentDisplayName(user));
+                studentDisplayName(user), summary);
     }
 
     /**
@@ -405,12 +419,26 @@ public class AiRoleContextService {
         return value != null && !value.isBlank();
     }
 
+    public record StudentProfileSummary(
+            Integer learningStage,
+            boolean enrolled,
+            LocalDate enrollDate,
+            String schoolName,
+            String coachName
+    ) {
+        public StudentProfileSummary {
+            schoolName = schoolName == null ? "" : schoolName;
+            coachName = coachName == null ? "" : coachName;
+        }
+    }
+
     public record RoleContext(
             String roleCode,
             boolean privateDataAvailable,
             String content,
             boolean privateContextRequested,
-            String displayName
+            String displayName,
+            StudentProfileSummary studentSummary
     ) {
         public RoleContext {
             content = content == null ? "" : content;
@@ -429,7 +457,17 @@ public class AiRoleContextService {
                 boolean privateDataAvailable,
                 String content,
                 boolean privateContextRequested) {
-            this(roleCode, privateDataAvailable, content, privateContextRequested, "");
+            this(roleCode, privateDataAvailable, content, privateContextRequested, "", null);
+        }
+
+        /** 兼容构造器（Task 2 之前的所有调用方）：没有结构化学员摘要。 */
+        public RoleContext(
+                String roleCode,
+                boolean privateDataAvailable,
+                String content,
+                boolean privateContextRequested,
+                String displayName) {
+            this(roleCode, privateDataAvailable, content, privateContextRequested, displayName, null);
         }
     }
 }

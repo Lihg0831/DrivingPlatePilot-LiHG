@@ -18,6 +18,8 @@ import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.StudentProfileTool;
+import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
+import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -161,8 +163,16 @@ public class DeterministicFactCollector {
         Supplier<WrongBookTool.Result> wrongBookSupplier = toolRegistry.names().contains(WrongBookTool.NAME)
                 ? () -> (WrongBookTool.Result) toolRegistry.require(WrongBookTool.NAME).execute(ctx)
                 : null;
+        Supplier<StudentQuestionActionTool.Result> questionActionSupplier =
+                toolRegistry.names().contains(StudentQuestionActionTool.NAME)
+                        ? () -> (StudentQuestionActionTool.Result) toolRegistry.require(StudentQuestionActionTool.NAME).execute(ctx)
+                        : null;
+        Supplier<StudentProgressContextTool.Result> progressSupplier =
+                toolRegistry.names().contains(StudentProgressContextTool.NAME)
+                        ? () -> (StudentProgressContextTool.Result) toolRegistry.require(StudentProgressContextTool.NAME).execute(ctx)
+                        : null;
         return collectStudentFactsInternal(scope, ctx, profileSupplier, examSupplier, wrongBookSupplier,
-                recorder, remainingTimeoutMillis, factCutoffAt);
+                questionActionSupplier, progressSupplier, recorder, remainingTimeoutMillis, factCutoffAt);
     }
 
     public DeterministicFactSnapshot.StudentFactsSnapshot collectStudentFacts(
@@ -180,6 +190,7 @@ public class DeterministicFactCollector {
                 profileTool == null ? null : () -> profileTool.execute(ctx),
                 () -> examTool.execute(ctx),
                 wrongBookTool == null ? null : () -> wrongBookTool.execute(ctx),
+                null, null,
                 recorder, remainingTimeoutMillis, factCutoffAt);
     }
 
@@ -189,6 +200,8 @@ public class DeterministicFactCollector {
             Supplier<StudentProfileTool.Result> profileSupplier,
             Supplier<MockExamStatsTool.Stats> examSupplier,
             Supplier<WrongBookTool.Result> wrongBookSupplier,
+            Supplier<StudentQuestionActionTool.Result> questionActionSupplier,
+            Supplier<StudentProgressContextTool.Result> progressSupplier,
             AgentTrajectoryRecorder recorder,
             long remainingTimeoutMillis,
             LocalDateTime factCutoffAt) {
@@ -209,7 +222,7 @@ public class DeterministicFactCollector {
         long deadlineNanos = deadlineNanos(remainingTimeoutMillis);
         String parentSpanId = recorder == null ? "" : recorder.currentSpanId();
 
-        // Submit 3 independent read-only branches bounded by per-run Semaphore(<= 2)
+        // Submit independent read-only branches bounded by per-run Semaphore(<= 2)
         BranchHandle<StudentProfileTool.Result> profileHandle = submitBranch(
                 StudentProfileTool.NAME,
                 profileSupplier,
@@ -225,11 +238,27 @@ public class DeterministicFactCollector {
                 wrongBookSupplier,
                 runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
 
+        BranchHandle<StudentQuestionActionTool.Result> questionActionHandle = questionActionSupplier == null
+                ? null
+                : submitBranch(
+                        StudentQuestionActionTool.NAME,
+                        questionActionSupplier,
+                        runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
+
+        BranchHandle<StudentProgressContextTool.Result> progressHandle = progressSupplier == null
+                ? null
+                : submitBranch(
+                        StudentProgressContextTool.NAME,
+                        progressSupplier,
+                        runGate, activeInRun, peakInRun, deadlineNanos, recorder, parentSpanId);
+
         // Await required MOCK_EXAM_STATS first so slow optional branches never starve it
         BranchOutcome<MockExamStatsTool.Stats> examOutcome = awaitBranch(examHandle, deadlineNanos, recorder);
         if (!examOutcome.succeeded() || examOutcome.value() == null) {
             cancelQuietly(profileHandle);
             cancelQuietly(wrongBookHandle);
+            cancelQuietly(questionActionHandle);
+            cancelQuietly(progressHandle);
             if (examOutcome.timedOut()) {
                 throw new BusinessException(504, "TIMEOUT: Agent 执行超时");
             }
@@ -249,12 +278,41 @@ public class DeterministicFactCollector {
         BranchOutcome<StudentProfileTool.Result> profileOutcome = awaitBranch(profileHandle, deadlineNanos, recorder);
         if (profileOutcome.error() instanceof SecurityException sec) {
             cancelQuietly(wrongBookHandle);
+            cancelQuietly(questionActionHandle);
+            cancelQuietly(progressHandle);
             throw sec;
         }
 
         BranchOutcome<WrongBookTool.Result> wrongBookOutcome = awaitBranch(wrongBookHandle, deadlineNanos, recorder);
         if (wrongBookOutcome.error() instanceof SecurityException sec) {
+            cancelQuietly(questionActionHandle);
+            cancelQuietly(progressHandle);
             throw sec;
+        }
+
+        StudentQuestionActionTool.Result questionActions = null;
+        BranchOutcome<StudentQuestionActionTool.Result> questionActionOutcome = null;
+        boolean questionActionsFailed = false;
+        if (questionActionHandle != null) {
+            questionActionOutcome = awaitBranch(questionActionHandle, deadlineNanos, recorder);
+            if (questionActionOutcome.error() instanceof SecurityException sec) {
+                cancelQuietly(progressHandle);
+                throw sec;
+            }
+            questionActions = questionActionOutcome.succeeded() ? questionActionOutcome.value() : null;
+            questionActionsFailed = questionActions == null;
+        }
+
+        StudentProgressContextTool.Result progressContext = null;
+        BranchOutcome<StudentProgressContextTool.Result> progressOutcome = null;
+        boolean progressFailed = false;
+        if (progressHandle != null) {
+            progressOutcome = awaitBranch(progressHandle, deadlineNanos, recorder);
+            if (progressOutcome.error() instanceof SecurityException sec) {
+                throw sec;
+            }
+            progressContext = progressOutcome.succeeded() ? progressOutcome.value() : null;
+            progressFailed = progressContext == null;
         }
 
         StudentProfileTool.Result profile = profileOutcome.succeeded() ? profileOutcome.value() : null;
@@ -263,13 +321,20 @@ public class DeterministicFactCollector {
 
         boolean profileFailed = profile == null;
         boolean wrongBookFailed = wrongBook == null;
-        boolean degraded = profileFailed || wrongBookFailed;
+        boolean degraded = profileFailed || wrongBookFailed || questionActionsFailed || progressFailed;
 
         // Deterministic fixed step order: STUDENT_PROFILE -> MOCK_EXAM_STATS -> WRONG_BOOK
-        List<DrivingAgentStep> steps = List.of(
-                toStudentStep(StudentProfileTool.NAME, profileOutcome, profile != null),
-                toStudentStep(MockExamStatsTool.NAME, examOutcome, true),
-                toStudentStep(WrongBookTool.NAME, wrongBookOutcome, wrongBook != null));
+        // -> [STUDENT_QUESTION_ACTIONS] -> [STUDENT_PROGRESS]
+        List<DrivingAgentStep> steps = new ArrayList<>(5);
+        steps.add(toStudentStep(StudentProfileTool.NAME, profileOutcome, profile != null));
+        steps.add(toStudentStep(MockExamStatsTool.NAME, examOutcome, true));
+        steps.add(toStudentStep(WrongBookTool.NAME, wrongBookOutcome, wrongBook != null));
+        if (questionActionOutcome != null) {
+            steps.add(toStudentStep(StudentQuestionActionTool.NAME, questionActionOutcome, questionActions != null));
+        }
+        if (progressOutcome != null) {
+            steps.add(toStudentStep(StudentProgressContextTool.NAME, progressOutcome, progressContext != null));
+        }
 
         List<String> caveats = new ArrayList<>();
         if (!stats.hasHistory()) {
@@ -281,6 +346,12 @@ public class DeterministicFactCollector {
         }
         if (wrongBookFailed) {
             caveats.add("错题本读取失败或超时，已降级忽略。");
+        }
+        if (questionActionsFailed) {
+            caveats.add("收藏与标记记录读取失败或超时，已降级忽略。");
+        }
+        if (progressFailed) {
+            caveats.add("报考与约车进度读取失败或超时，已降级忽略。");
         }
         if (degraded) {
             caveats.add(PARTIAL_FACTS_CAVEAT);
@@ -296,7 +367,9 @@ public class DeterministicFactCollector {
                 degraded,
                 empty,
                 factCutoffAt,
-                peakInRun.get());
+                peakInRun.get(),
+                questionActions,
+                progressContext);
     }
 
     // ------------------------------------------------------------------

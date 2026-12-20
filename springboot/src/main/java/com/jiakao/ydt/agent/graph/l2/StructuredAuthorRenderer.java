@@ -85,7 +85,24 @@ public class StructuredAuthorRenderer {
             RoleAgentFactBundle trustedFacts,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
             Integer analysisPeriodDays) {
-        List<StructuredAuthorContract.SectionSpec> contract = StructuredAuthorContract.sectionsFor(graphId);
+        return renderAndVerify(graphId, StructuredAuthorContract.CONTRACT_V1, rawOutput,
+                trustedFacts, knowledgeEvidence, analysisPeriodDays, Set.of(), Set.of());
+    }
+
+    public RenderResult renderAndVerify(
+            String graphId,
+            String contractVersion,
+            String rawOutput,
+            RoleAgentFactBundle trustedFacts,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        String effectiveVersion = (contractVersion == null || contractVersion.isBlank())
+                ? StructuredAuthorContract.CONTRACT_V1
+                : contractVersion.trim();
+        List<StructuredAuthorContract.SectionSpec> contract =
+                StructuredAuthorContract.sectionsFor(graphId, effectiveVersion);
         if (contract.isEmpty()) {
             return RenderResult.failed("不支持的图结构化输出契约: " + graphId);
         }
@@ -165,11 +182,33 @@ public class StructuredAuthorRenderer {
         RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
 
-        // Full fact gate (includes FactPair paired key-value verification!)
-        String deliveryViolation = verifier.deliveryViolation(
-                normalizedMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays);
-        if (!deliveryViolation.isEmpty()) {
-            return RenderResult.failed(deliveryViolation);
+        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
+        Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
+
+        if (studentV2) {
+            // Section-scoped dual-domain verification: each section only receives its authorized budget whitelist
+            for (StructuredAuthorContract.SectionSpec spec : contract) {
+                String sectionMarkdown = AgentGraphResultAssembler.normalizeDeliveryStructure(
+                        RoleAgentSensitiveDataPolicy.readableTableNames(
+                                RoleAgentSensitiveDataPolicy.redactModelText(
+                                        "## " + spec.title() + "\n\n" + bodyByKey.get(spec.key()))));
+                Set<String> sectionBudget = allowedBudgetForStudentV2Section(
+                        spec.key(), safeTimingNumbers, safeBudgetNumbers);
+                String sectionViolation = verifier.deliveryViolation(
+                        sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, sectionBudget);
+                if (!sectionViolation.isEmpty()) {
+                    return RenderResult.failed("[" + spec.key() + "] " + sectionViolation);
+                }
+            }
+        } else {
+            // Full fact gate (v1 / non-student roles, includes FactPair paired key-value verification!)
+            String deliveryViolation = verifier.deliveryViolation(
+                    normalizedMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays);
+            if (!deliveryViolation.isEmpty()) {
+                return RenderResult.failed(deliveryViolation);
+            }
         }
 
         // Explicit secondary FactPair check across rendered lines for strict defense-in-depth
@@ -193,19 +232,42 @@ public class StructuredAuthorRenderer {
         }
 
         // Verify optional headline & plainActions (strip any ungrounded/forbidden items safely)
+        Set<String> dashboardAllowedNumbers = studentV2 ? safeBudgetNumbers : Set.of();
         String safeHeadline = verifyDashboardText(
-                textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays);
+                textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                dashboardAllowedNumbers);
         List<String> safePlainActions = verifyPlainActions(
-                root.get("plainActions"), trustedFacts, effectiveKnowledge, analysisPeriodDays);
+                root.get("plainActions"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                dashboardAllowedNumbers);
 
         return RenderResult.ok(normalizedMarkdown, safeHeadline, safePlainActions);
+    }
+
+    static Set<String> allowedBudgetForStudentV2Section(
+            String sectionKey,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        if ("weakness_breakdown".equals(sectionKey)) {
+            return Set.of();
+        }
+        if ("diagnosis_overview".equals(sectionKey)) {
+            return diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
+        }
+        if ("personalized_response".equals(sectionKey)
+                || "schedule_plan".equals(sectionKey)
+                || "targeted_drills".equals(sectionKey)
+                || "next_actions".equals(sectionKey)) {
+            return planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
+        }
+        return Set.of();
     }
 
     private String verifyDashboardText(
             String rawText,
             RoleAgentFactBundle trustedFacts,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledge,
-            Integer periodDays) {
+            Integer periodDays,
+            Set<String> allowedBudgetNumbers) {
         if (rawText == null || rawText.isBlank()) {
             return "";
         }
@@ -215,7 +277,8 @@ public class StructuredAuthorRenderer {
         if (redacted.isEmpty() || containsForbiddenPhrase(redacted)) {
             return "";
         }
-        String violation = verifier.deliveryViolation(redacted, trustedFacts, knowledge, periodDays);
+        String violation = verifier.deliveryViolation(
+                redacted, trustedFacts, knowledge, periodDays, allowedBudgetNumbers);
         return violation.isEmpty() ? redacted : "";
     }
 
@@ -223,7 +286,8 @@ public class StructuredAuthorRenderer {
             JsonNode arrayNode,
             RoleAgentFactBundle trustedFacts,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledge,
-            Integer periodDays) {
+            Integer periodDays,
+            Set<String> allowedBudgetNumbers) {
         if (arrayNode == null || !arrayNode.isArray() || arrayNode.isEmpty()) {
             return List.of();
         }
@@ -232,7 +296,8 @@ public class StructuredAuthorRenderer {
             if (item == null || !item.isTextual()) {
                 continue;
             }
-            String clean = verifyDashboardText(item.asText(), trustedFacts, knowledge, periodDays);
+            String clean = verifyDashboardText(
+                    item.asText(), trustedFacts, knowledge, periodDays, allowedBudgetNumbers);
             if (!clean.isEmpty()) {
                 verified.add(clean);
                 if (verified.size() >= BusinessDashboardView.MAX_PLAIN_ACTIONS) {

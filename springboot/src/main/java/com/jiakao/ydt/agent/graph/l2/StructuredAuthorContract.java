@@ -19,11 +19,23 @@ public final class StructuredAuthorContract {
     public static final String SCHOOL_GRAPH_ID = "school_operation_graph";
     public static final String ADMIN_GRAPH_ID = "admin_governance_graph";
 
+    public static final String CONTRACT_V1 = "v1";
+    public static final String CONTRACT_V2 = "v2";
+
     public record SectionSpec(String key, String title) {
     }
 
+    private static final List<SectionSpec> STUDENT_V2_SECTIONS = List.of(
+            new SectionSpec("diagnosis_overview", "学情诊断与现状定位"),
+            new SectionSpec("personalized_response", "针对你的备考要求"),
+            new SectionSpec("weakness_breakdown", "薄弱环节深度拆解"),
+            new SectionSpec("schedule_plan", "分阶段量化备考排期"),
+            new SectionSpec("targeted_drills", "专项练习与防丢分技巧"),
+            new SectionSpec("next_actions", "下一步行动"));
+
     private static final Map<String, List<SectionSpec>> SECTIONS_BY_GRAPH;
     private static final Map<String, String> SCHEMA_INSTRUCTIONS;
+    private static final String STUDENT_V2_SCHEMA_INSTRUCTION;
 
     static {
         Map<String, List<SectionSpec>> map = new LinkedHashMap<>();
@@ -58,6 +70,7 @@ public final class StructuredAuthorContract {
             schemas.put(entry.getKey(), buildSchemaInstruction(entry.getValue()));
         }
         SCHEMA_INSTRUCTIONS = Collections.unmodifiableMap(schemas);
+        STUDENT_V2_SCHEMA_INSTRUCTION = buildStudentV2SchemaInstruction(STUDENT_V2_SECTIONS);
     }
 
     private StructuredAuthorContract() {
@@ -74,8 +87,15 @@ public final class StructuredAuthorContract {
         return SECTIONS_BY_GRAPH.getOrDefault(graphId, List.of());
     }
 
+    public static List<SectionSpec> sectionsFor(String graphId, String version) {
+        if (STUDENT_GRAPH_ID.equals(graphId) && isV2(version)) {
+            return STUDENT_V2_SECTIONS;
+        }
+        return sectionsFor(graphId);
+    }
+
     /**
-     * 返回该图静态、确定性、高缓存命中的结构化 JSON 输出契约说明。
+     * 返回该图静态、确定性、高缓存命中的结构化 JSON 输出契约说明（默认 v1）。
      */
     public static String jsonSchemaInstruction(String graphId) {
         String schema = graphId == null ? null : SCHEMA_INSTRUCTIONS.get(graphId);
@@ -83,6 +103,21 @@ public final class StructuredAuthorContract {
             throw new IllegalArgumentException("不支持的图 ID: " + graphId);
         }
         return schema;
+    }
+
+    /**
+     * 返回指定版本的结构化 JSON 输出契约说明；仅对 {@code student_driving_graph + v2} 返回 v2 六节双域契约，
+     * 其余图与版本统一委托 v1。
+     */
+    public static String jsonSchemaInstruction(String graphId, String version) {
+        if (STUDENT_GRAPH_ID.equals(graphId) && isV2(version)) {
+            return STUDENT_V2_SCHEMA_INSTRUCTION;
+        }
+        return jsonSchemaInstruction(graphId);
+    }
+
+    private static boolean isV2(String version) {
+        return version != null && CONTRACT_V2.equalsIgnoreCase(version.trim());
     }
 
     private static String buildSchemaInstruction(List<SectionSpec> specs) {
@@ -110,6 +145,41 @@ public final class StructuredAuthorContract {
         sb.append("2. 每个 section 的 markdown 必须非空，严格遵守共享写作契约与只读动作口径，键值数字必须与服务端事实严格成对匹配；\n");
         sb.append("3. 排版易读要求：涉及多名学员、多位教练、多个问题项或分优先级/分步骤说明时，必须使用 Markdown 列表（如 `- **姓名/优先级**：简洁要点` 或 `1. **步骤**：...`）并在每条之间用 \\n 换行，严禁把多个对象用分号挤在同一段大块文字里；\n");
         sb.append("4. 严禁自行计算求和、均值、百分比或虚构姓名/状态/天数；末节正文必须以中文句末标点（。！？）收尾。");
+        return sb.toString();
+    }
+
+    private static String buildStudentV2SchemaInstruction(List<SectionSpec> specs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("请严格只返回一个合法 JSON 对象（不要在 JSON 之外输出解释文字），结构如下：\n");
+        sb.append("{\n");
+        sb.append("  \"headline\": \"不超过40字的一句话通俗核心结论（可引用服务端事实与计划预算数字）\",\n");
+        sb.append("  \"plainActions\": [\"不超过3条大白话只读行动建议（可引用服务端计划预算中的每日时长、题量或倒计时）\"],\n");
+        sb.append("  \"sections\": [\n");
+        for (int i = 0; i < specs.size(); i++) {
+            SectionSpec spec = specs.get(i);
+            sb.append("    {\"key\": \"").append(spec.key())
+                    .append("\", \"title\": \"").append(spec.title())
+                    .append("\", \"markdown\": \"本节正文（不得包含一级或二级标题行；分条内容用 Markdown 列表与 \\n 换行）\"}");
+            if (i < specs.size() - 1) {
+                sb.append(',');
+            }
+            sb.append('\n');
+        }
+        sb.append("  ]\n");
+        sb.append("}\n");
+        sb.append("硬性规则（分节双域数字门禁）：\n");
+        sb.append("1. sections 必须且只能包含上述全部 ").append(specs.size())
+                .append(" 个固定 key，禁止遗漏、重复或自创任何其他 key；每个 section 的 markdown 必须非空；\n");
+        sb.append("2. weakness_breakdown（薄弱环节深度拆解）仅允许引用服务端数据库事实与条件知识证据中的数字，")
+                .append("严禁出现任何每日题量、每日时长、阶段天数或倒计时等计划预算数字，且章节名与错题数必须严格成对匹配；\n");
+        sb.append("3. diagnosis_overview（学情诊断与现状定位）仅允许引用服务端数据库事实及诊断时效数")
+                .append("（距考天数、平均每题耗时秒数、大套模拟均时），不得混入每日题量配额；\n");
+        sb.append("4. personalized_response、schedule_plan、targeted_drills、next_actions 以及 headline、plainActions ")
+                .append("允许逐字引用服务端事实与「服务端已测算可执行计划预算」中的数字（每日分钟数、每日总题量、错题复练配额、")
+                .append("专项练习配额、每周模拟次数、阶段起止天数、及格线与稳妥线），但严禁自行计算、改写或编造任何未给出的数字；\n");
+        sb.append("5. 严禁出现具体题号（如题N/第N题/题号N）、数据库表名、隐私信息或写操作指令（提交/审批/预约/删除/修改状态）；\n");
+        sb.append("6. 末节 next_actions（下一步行动）必须写成 3–4 条编号只读行动步骤（复练/复习/模拟/核对/观察/记录），")
+                .append("并以中文句末标点（。！？）完整收尾。");
         return sb.toString();
     }
 }

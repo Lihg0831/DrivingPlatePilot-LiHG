@@ -9,6 +9,7 @@ import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,7 +90,27 @@ public class WrongBookTool implements DrivingAgentTool {
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
                         (a, b) -> a, LinkedHashMap::new));
         int totalWrongTimes = items.stream().mapToInt(Item::wrongTimes).sum();
-        return new Result(subject, items.size(), totalWrongTimes, items, chapterCounts, typeCounts);
+        int stubbornQuestionCount = (int) items.stream()
+                .filter(item -> item.wrongTimes() >= 2)
+                .count();
+        Map<String, Integer> stubbornChapterCounts = items.stream()
+                .filter(item -> item.wrongTimes() >= 2)
+                .map(Item::chapter)
+                .map(com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer::normalize)
+                .filter(this::hasText)
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.summingInt(item -> 1)))
+                .entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
+                        (a, b) -> a, LinkedHashMap::new));
+        LocalDateTime latestWrongAt = items.stream()
+                .map(Item::lastWrongAt)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+        return new Result(subject, items.size(), totalWrongTimes, items, chapterCounts, typeCounts,
+                stubbornQuestionCount, stubbornChapterCounts, latestWrongAt);
     }
 
     private Item toItem(BizWrongBook row, BizQuestion question, Integer requestedSubject) {
@@ -137,12 +158,34 @@ public class WrongBookTool implements DrivingAgentTool {
             int totalWrongTimes,
             List<Item> items,
             Map<String, Integer> chapterCounts,
-            Map<String, Integer> typeCounts
+            Map<String, Integer> typeCounts,
+            int stubbornQuestionCount,
+            Map<String, Integer> stubbornChapterCounts,
+            LocalDateTime latestWrongAt
     ) {
         public Result {
             items = List.copyOf(items == null ? List.of() : items);
-            chapterCounts = Map.copyOf(chapterCounts == null ? Map.of() : chapterCounts);
-            typeCounts = Map.copyOf(typeCounts == null ? Map.of() : typeCounts);
+            chapterCounts = chapterCounts == null || chapterCounts.isEmpty()
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(chapterCounts));
+            typeCounts = typeCounts == null || typeCounts.isEmpty()
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(typeCounts));
+            stubbornChapterCounts = stubbornChapterCounts == null || stubbornChapterCounts.isEmpty()
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(stubbornChapterCounts));
+        }
+
+        /** 兼容构造器（Task 2 之前的所有调用方）：不包含顽固错题与最近错题时间扩展字段。 */
+        public Result(
+                Integer subject,
+                int questionCount,
+                int totalWrongTimes,
+                List<Item> items,
+                Map<String, Integer> chapterCounts,
+                Map<String, Integer> typeCounts) {
+            this(subject, questionCount, totalWrongTimes, items, chapterCounts, typeCounts,
+                    0, Map.of(), null);
         }
     }
 

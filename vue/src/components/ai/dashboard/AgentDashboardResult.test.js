@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import AgentDashboardResult from './AgentDashboardResult.vue'
 import agentDashboardResultSource from './AgentDashboardResult.vue?raw'
@@ -222,5 +223,105 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     expect(wrapper.get('[data-testid="dashboard-metric-strip"]').text()).toContain('在编教练')
     expect(wrapper.get('[data-testid="dashboard-ai-streaming"]').text()).toContain('正在生成驾校运营概览')
     expect(wrapper.get('[data-testid="dashboard-ai-streaming"]').text()).toContain('近期运营建议')
+  })
+
+  it('renders ScoreTrendChart for line-trend series and safely navigates quickActions & highlight actionRoute without crashing when router is absent', async () => {
+    const v2Result = {
+      subject: 1,
+      windowDays: 30,
+      delivery: '## 学情诊断与现状定位\n\n成绩稳步提升。',
+      dashboard: {
+        statusBadge: { level: 'ATTENTION', label: '查漏补缺', headline: '每日 50 题稳步提分' },
+        metricCards: [
+          { key: 'readiness', label: '备考就绪度', value: '查漏补缺', tone: 'warning' },
+          { key: 'average_score', label: '模拟平均分', value: '86', unit: '分', tone: 'warning' },
+          { key: 'pass_rate', label: '模拟通过率', value: '66.7', unit: '%', tone: 'warning' },
+          { key: 'wrong_count', label: '积压错题', value: '12', unit: '题', tone: 'warning' },
+          { key: 'daily_plan', label: '今日计划', value: '50', unit: '题', tone: 'info' },
+        ],
+        chartSeries: [
+          {
+            type: 'line-trend',
+            title: '近期模拟成绩走势',
+            referenceValue: 90,
+            referenceLabel: '及格线 90 分',
+            items: [
+              { label: '12-08', value: 80, unit: '分', tone: 'warning' },
+              { label: '12-12', value: 88, unit: '分', tone: 'warning' },
+              { label: '12-16', value: 94, unit: '分', tone: 'good' },
+            ],
+          },
+        ],
+        highlights: [
+          {
+            title: '交通标志',
+            level: 'HIGH',
+            reason: '错题 6 题',
+            action: '专项复练',
+            actionRoute: { path: '/app/wrong-book', query: { subject: '1', chapter: '交通标志' }, label: '去练该章错题' },
+          },
+        ],
+        plainActions: ['今日先刷 15 道错题'],
+        quickActions: [
+          { path: '/app/mock-exam', query: { subject: '1', mode: 'wrong-book' }, label: '开始错题巩固' },
+          { path: '/app/mock-exam', query: { subject: '1', mode: 'simulation' }, label: '开始全真模拟' },
+          { path: '/app/users', query: {}, label: '越权入口应丢弃' },
+        ],
+      },
+    }
+
+    // 1. Standalone mount WITHOUT router: emits navigate and does not throw
+    const noRouterWrapper = mount(AgentDashboardResult, {
+      props: { roleCode: 'STUDENT', result: v2Result },
+      global: { stubs },
+    })
+    expect(noRouterWrapper.get('[data-testid="dashboard-trend-chart"]').exists()).toBe(true)
+    expect(noRouterWrapper.findAll('[id]')).toHaveLength(0)
+
+    const quickBtns = noRouterWrapper.findAll('[data-testid="dashboard-quick-action"]')
+    expect(quickBtns).toHaveLength(2)
+    expect(noRouterWrapper.text()).not.toContain('越权入口应丢弃')
+
+    await quickBtns[0].trigger('click')
+    expect(noRouterWrapper.emitted('navigate')[0][0]).toEqual({
+      path: '/app/mock-exam',
+      query: { mode: 'wrong-book', subject: '1' },
+      label: '开始错题巩固',
+    })
+
+    // 2. Mount WITH router plugin: pushes route on quick action and highlight route click
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/app/wrong-book', component: { template: '<div />' } },
+        { path: '/app/mock-exam', component: { template: '<div />' } },
+      ],
+    })
+    const pushSpy = vi.spyOn(router, 'push')
+
+    const routedWrapper = mount(AgentDashboardResult, {
+      props: { roleCode: 'STUDENT', result: v2Result },
+      global: { stubs, plugins: [router] },
+    })
+
+    await routedWrapper.get('[data-testid="highlight-action-route"]').trigger('click')
+    expect(pushSpy).toHaveBeenCalledWith({
+      path: '/app/wrong-book',
+      query: { chapter: '交通标志', subject: '1' },
+    })
+
+    await routedWrapper.findAll('[data-testid="dashboard-quick-action"]')[1].trigger('click')
+    expect(pushSpy).toHaveBeenCalledWith({
+      path: '/app/mock-exam',
+      query: { mode: 'simulation', subject: '1' },
+    })
+
+    // 3. Hides quickActions while streamingAdvice is true
+    const streamingWrapper = mount(AgentDashboardResult, {
+      props: { roleCode: 'STUDENT', result: v2Result, streamingAdvice: true },
+      global: { stubs },
+    })
+    expect(streamingWrapper.find('[data-testid="dashboard-quick-actions"]').exists()).toBe(false)
   })
 })

@@ -3,12 +3,14 @@ package com.jiakao.ydt.agent.graph.l2;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryEvent;
 import com.jiakao.ydt.agent.graph.model.AgentTrajectoryRecorder;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
+import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
 import com.jiakao.ydt.agent.role.model.RoleAgentType;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
+import com.jiakao.ydt.agent.student.StudentDiagnosticSummary;
 import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingKnowledgeTool;
@@ -26,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +61,12 @@ public class ConditionalKnowledgeSearchNode {
 
     private static final int DEFAULT_TOP_K = 3;
     private static final int MAX_QUERY_TERMS = 3;
+    private static final int MAX_V2_QUERY_TERMS = 4;
+    private static final int MAX_GOAL_KEYWORDS = 2;
     private static final int MAX_QUERY_CHARS = 120;
+
+    private static final Set<String> GENERIC_META_KEYWORDS = Set.of(
+            "科目一", "科目四", "科目1", "科目4", "理论", "考点", "题库", "教材", "知识点", "规则");
 
     private static final List<String> DRIVING_KNOWLEDGE_KEYWORDS = List.of(
             "标志", "标线", "信号", "交规", "法规", "安全法", "高速", "灯光", "夜间",
@@ -120,11 +128,29 @@ public class ConditionalKnowledgeSearchNode {
             DrivingAgentTool knowledgeTool,
             RagContextAssembler ragContextAssembler,
             AgentTrajectoryRecorder recorder) {
+        return evaluateForStudentTool(user, subject, periodDays, topK, goal, null, null, facts,
+                knowledgeTool, ragContextAssembler, recorder);
+    }
+
+    public Result evaluateForStudentTool(
+            SecurityUser user,
+            int subject,
+            int periodDays,
+            int topK,
+            String goal,
+            StudentPreferences prefs,
+            StudentDiagnosticSummary diagnostic,
+            DeterministicFactSnapshot.StudentFactsSnapshot facts,
+            DrivingAgentTool knowledgeTool,
+            RagContextAssembler ragContextAssembler,
+            AgentTrajectoryRecorder recorder) {
         Objects.requireNonNull(user, "user");
         int normalizedSubject = (subject == 4) ? 4 : 1;
         int normalizedTopK = (topK < 1 || topK > 10) ? DEFAULT_TOP_K : topK;
 
-        String query = deriveStudentQuery(facts, goal);
+        String query = (prefs == null && diagnostic == null)
+                ? deriveStudentQuery(facts, goal)
+                : deriveStudentQuery(facts, goal, prefs, diagnostic);
         if (query == null || query.isBlank()) {
             String reason = "无薄弱章节/题型且未指定具体交规知识点，跳过知识检索";
             recordSkippedSpan(recorder, reason);
@@ -271,6 +297,153 @@ public class ConditionalKnowledgeSearchNode {
             return boundQuery(RoleAgentSensitiveDataPolicy.redactModelText(goal).trim());
         }
         return "";
+    }
+
+    public String deriveStudentQuery(
+            DeterministicFactSnapshot.StudentFactsSnapshot facts,
+            String goal,
+            StudentPreferences prefs) {
+        return deriveStudentQuery(facts, goal, prefs, null);
+    }
+
+    public String deriveStudentQuery(
+            DeterministicFactSnapshot.StudentFactsSnapshot facts,
+            String goal,
+            StudentPreferences prefs,
+            StudentDiagnosticSummary diagnostic) {
+        boolean hasOverlap = diagnostic != null && !diagnostic.highRiskOverlapChapters().isEmpty();
+        boolean hasGoalKeyword = containsDrivingKnowledgeKeyword(goal);
+        if (prefs == null && !hasOverlap && !hasGoalKeyword) {
+            return deriveStudentQuery(facts, goal);
+        }
+
+        LinkedHashSet<String> terms = new LinkedHashSet<>();
+
+        // 1. Specific driving knowledge keywords extracted from redacted goal (up to 2)
+        List<String> goalKeywords = extractGoalKnowledgeKeywords(goal);
+        for (String kw : goalKeywords) {
+            addTermBounded(terms, kw, MAX_V2_QUERY_TERMS);
+        }
+
+        // 2. TRICKY_RULES preference boost when goal had no specific driving knowledge keyword
+        boolean trickyFocus = prefs != null
+                && prefs.focusAreas().stream().anyMatch(StudentPreferences.FOCUS_TRICKY_RULES::equalsIgnoreCase);
+        if (trickyFocus && goalKeywords.isEmpty()) {
+            boolean hasAnyWeakData = hasOverlap || hasWeakChaptersOrTypes(facts);
+            addTermBounded(terms, "易错交规", MAX_V2_QUERY_TERMS);
+            addTermBounded(terms, "扣分", MAX_V2_QUERY_TERMS);
+            if (!hasAnyWeakData) {
+                addTermBounded(terms, "标志", MAX_V2_QUERY_TERMS);
+            }
+        }
+
+        // 3. High-risk overlap chapters (both high-wrong and user-marked/favorited)
+        if (hasOverlap) {
+            for (String chapter : diagnostic.highRiskOverlapChapters()) {
+                addTermBounded(terms, chapter, MAX_V2_QUERY_TERMS);
+            }
+        }
+
+        // 4. Wrong-book chapters -> exam weak chapters -> weak question types
+        if (facts != null) {
+            WrongBookTool.Result wrongBook = facts.wrongBook();
+            if (wrongBook != null) {
+                for (String chapter : wrongBook.chapterCounts().keySet()) {
+                    addTermBounded(terms, chapter, MAX_V2_QUERY_TERMS);
+                }
+            }
+            MockExamStatsTool.Stats stats = facts.examStats();
+            if (stats != null) {
+                for (String chapter : stats.weakChapters()) {
+                    addTermBounded(terms, chapter, MAX_V2_QUERY_TERMS);
+                }
+            }
+            if (wrongBook != null) {
+                for (String type : wrongBook.typeCounts().keySet()) {
+                    addTermBounded(terms, type, MAX_V2_QUERY_TERMS);
+                }
+            }
+            if (stats != null) {
+                for (String type : stats.weakQuestionTypes()) {
+                    addTermBounded(terms, type, MAX_V2_QUERY_TERMS);
+                }
+            }
+        }
+
+        // 5. Generic meta keywords as fallback only (no specific keywords, no TRICKY_RULES boost, no weak/overlap data)
+        if (terms.isEmpty()) {
+            for (String meta : extractGenericMetaKeywords(goal)) {
+                addTermBounded(terms, meta, MAX_V2_QUERY_TERMS);
+            }
+        }
+
+        if (terms.isEmpty()) {
+            return "";
+        }
+        return boundQuery(String.join("、", terms));
+    }
+
+    private static List<String> extractGoalKnowledgeKeywords(String goal) {
+        return extractGoalKeywords(goal, false);
+    }
+
+    private static List<String> extractGenericMetaKeywords(String goal) {
+        return extractGoalKeywords(goal, true);
+    }
+
+    private static List<String> extractGoalKeywords(String goal, boolean genericOnly) {
+        if (goal == null || goal.isBlank()) {
+            return List.of();
+        }
+        String redacted = RoleAgentSensitiveDataPolicy.redactModelText(goal).replace(" ", "");
+        if (redacted.isBlank()) {
+            return List.of();
+        }
+        record KeywordMatch(String keyword, int position) {
+        }
+        List<KeywordMatch> matches = new ArrayList<>();
+        for (String keyword : DRIVING_KNOWLEDGE_KEYWORDS) {
+            boolean isGeneric = GENERIC_META_KEYWORDS.contains(keyword);
+            if (isGeneric != genericOnly) {
+                continue;
+            }
+            int pos = redacted.indexOf(keyword);
+            if (pos >= 0) {
+                matches.add(new KeywordMatch(keyword, pos));
+            }
+        }
+        if (matches.isEmpty()) {
+            return List.of();
+        }
+        matches.sort(Comparator.comparingInt(KeywordMatch::position)
+                .thenComparing(Comparator.comparingInt((KeywordMatch m) -> m.keyword().length()).reversed()));
+        LinkedHashSet<String> selected = new LinkedHashSet<>();
+        for (KeywordMatch match : matches) {
+            selected.add(match.keyword());
+            if (selected.size() >= MAX_GOAL_KEYWORDS) {
+                break;
+            }
+        }
+        return List.copyOf(selected);
+    }
+
+    private static boolean hasWeakChaptersOrTypes(DeterministicFactSnapshot.StudentFactsSnapshot facts) {
+        if (facts == null) {
+            return false;
+        }
+        WrongBookTool.Result wb = facts.wrongBook();
+        if (wb != null && (!wb.chapterCounts().isEmpty() || !wb.typeCounts().isEmpty())) {
+            return true;
+        }
+        MockExamStatsTool.Stats stats = facts.examStats();
+        return stats != null && (!stats.weakChapters().isEmpty() || !stats.weakQuestionTypes().isEmpty());
+    }
+
+    private static void addTermBounded(Set<String> target, String candidate, int maxTerms) {
+        if (target.size() >= maxTerms || candidate == null || candidate.isBlank()) {
+            return;
+        }
+        target.add(candidate.trim());
     }
 
     private int resolveCoachSubject(String focus, RoleAgentFactBundle bundle) {

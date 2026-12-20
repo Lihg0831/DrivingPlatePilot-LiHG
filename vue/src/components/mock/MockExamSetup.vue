@@ -96,16 +96,19 @@ const localStartQuestionNo = ref(props.startQuestionNo)
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
 
 watch(() => props.subject, (value) => { if (value) localSubject.value = value })
-watch(() => props.mode, (value) => {
-  if (!value) return
-  localMode.value = localWrongBook.value && value === 'SIMULATION' ? 'RANDOM' : value
-})
-watch(() => props.wrongBook, (value) => {
-  localWrongBook.value = Boolean(value)
-  if (localWrongBook.value && localMode.value === 'SIMULATION') {
-    localMode.value = 'RANDOM'
-  }
-})
+watch(
+  [() => props.wrongBook, () => props.mode],
+  ([nextWrongBook, nextMode], [prevWrongBook, prevMode]) => {
+    if (nextWrongBook !== prevWrongBook) {
+      localWrongBook.value = Boolean(nextWrongBook)
+    }
+    if (nextMode && nextMode !== prevMode) {
+      localMode.value = localWrongBook.value && nextMode === 'SIMULATION' ? 'RANDOM' : nextMode
+    } else if (localWrongBook.value && localMode.value === 'SIMULATION') {
+      localMode.value = 'RANDOM'
+    }
+  },
+)
 watch(() => props.questionCount, (value) => { if (value) localQuestionCount.value = value })
 watch(() => props.startQuestionNo, (value) => { if (value) localStartQuestionNo.value = value })
 

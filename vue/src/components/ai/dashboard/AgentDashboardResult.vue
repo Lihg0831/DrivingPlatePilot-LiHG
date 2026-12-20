@@ -60,6 +60,13 @@
           :title="series.title"
           :items="series.items"
         />
+        <ScoreTrendChart
+          v-else-if="series.type === 'line-trend'"
+          :title="series.title"
+          :items="series.items"
+          :reference-value="series.referenceValue"
+          :reference-label="series.referenceLabel"
+        />
         <SimpleBarChart
           v-else
           :title="series.title"
@@ -67,6 +74,28 @@
         />
       </template>
     </template>
+
+    <section
+      v-if="!streamingAdvice && quickActions.length"
+      data-testid="dashboard-quick-actions"
+      class="quick-actions-bar"
+      aria-label="快捷练习入口"
+    >
+      <span class="quick-actions-label">立即去练</span>
+      <div class="quick-actions-list">
+        <button
+          v-for="(action, index) in quickActions"
+          :key="`quick-action-${action.path}-${index}`"
+          type="button"
+          data-testid="dashboard-quick-action"
+          class="quick-action-btn"
+          :class="{ 'quick-action-btn--primary': index === 0 }"
+          @click="navigateToRoute(action)"
+        >
+          {{ action.label || '前往练习' }}
+        </button>
+      </div>
+    </section>
 
     <HighlightActionList
       v-if="!streamingAdvice"
@@ -76,6 +105,7 @@
       :actions-title="actionsTitle"
       :delivery="deliveryText"
       :delivery-title="deliveryTitle"
+      @navigate="navigateToRoute"
     />
 
     <template v-else>
@@ -83,6 +113,7 @@
         v-if="dashboard.highlights.length"
         :highlights="dashboard.highlights"
         :highlights-title="highlightsTitle"
+        @navigate="navigateToRoute"
       />
       <section
         data-testid="dashboard-ai-streaming"
@@ -109,14 +140,16 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, getCurrentInstance, inject } from 'vue'
+import { routerKey, useRouter } from 'vue-router'
 
 import HighlightActionList from './HighlightActionList.vue'
 import MetricCardStrip from './MetricCardStrip.vue'
 import RiskSegmentBar from './RiskSegmentBar.vue'
+import ScoreTrendChart from './ScoreTrendChart.vue'
 import SimpleBarChart from './SimpleBarChart.vue'
 import StatusBannerCard from './StatusBannerCard.vue'
-import { toAgentDashboardView } from './dashboardFallback'
+import { normalizeActionRoute, toAgentDashboardView } from './dashboardFallback'
 
 const ROLE_COPY = {
   STUDENT: {
@@ -150,6 +183,25 @@ const props = defineProps({
   streamingAdvice: { type: Boolean, default: false },
   progressLabel: { type: String, default: '' },
 })
+
+const emit = defineEmits(['navigate'])
+
+function resolveOptionalRouter() {
+  try {
+    const injected = routerKey ? inject(routerKey, null) : null
+    if (injected) return injected
+    const mockedGlobal = getCurrentInstance()?.proxy?.$router
+    if (mockedGlobal) return mockedGlobal
+    if (typeof useRouter === 'function' && !String(useRouter).includes('inject(')) {
+      return useRouter() || null
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+const router = resolveOptionalRouter()
 
 const rawResult = computed(() => (
   props.result && typeof props.result === 'object' && !Array.isArray(props.result) ? props.result : {}
@@ -190,6 +242,21 @@ const isStudent = computed(() => normalizedRole.value === 'STUDENT')
 const isCoach = computed(() => normalizedRole.value === 'COACH')
 
 const dashboard = computed(() => toAgentDashboardView(rawResult.value, normalizedRole.value))
+
+const quickActions = computed(() => (
+  Array.isArray(dashboard.value.quickActions)
+    ? dashboard.value.quickActions.map((item) => normalizeActionRoute(item)).filter(Boolean)
+    : []
+))
+
+function navigateToRoute(route) {
+  const safe = normalizeActionRoute(route)
+  if (!safe) return
+  emit('navigate', safe)
+  if (router && typeof router.push === 'function') {
+    router.push({ path: safe.path, query: safe.query })
+  }
+}
 
 const deliveryText = computed(() => (
   typeof effectivePayload.value.delivery === 'string' ? effectivePayload.value.delivery : ''
@@ -276,6 +343,68 @@ function formatDateTime(value) {
   display: grid;
   gap: 14px;
   min-width: 0;
+}
+
+.quick-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+}
+
+.quick-actions-label {
+  color: var(--ws-ink-secondary, #52525b);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.quick-actions-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-action-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--ws-border, #e4e4e7);
+  border-radius: 8px;
+  background: var(--ws-surface, #ffffff);
+  color: var(--ws-ink, #09090b);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.quick-action-btn:hover {
+  border-color: var(--ws-primary, #2563eb);
+  background: var(--ws-primary-soft, #eff6ff);
+  color: var(--ws-primary, #2563eb);
+}
+
+.quick-action-btn--primary {
+  border-color: var(--ws-primary, #2563eb);
+  background: var(--ws-primary, #2563eb);
+  color: #ffffff;
+}
+
+.quick-action-btn--primary:hover {
+  background: color-mix(in srgb, var(--ws-primary, #2563eb) 88%, #000000);
+  color: #ffffff;
+}
+
+.quick-action-btn:focus-visible {
+  outline: 2px solid var(--ws-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .ai-streaming-card {

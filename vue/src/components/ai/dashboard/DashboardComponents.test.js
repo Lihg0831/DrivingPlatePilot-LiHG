@@ -11,7 +11,12 @@ import SimpleBarChart from './SimpleBarChart.vue'
 import simpleBarChartSource from './SimpleBarChart.vue?raw'
 import StatusBannerCard from './StatusBannerCard.vue'
 import statusBannerCardSource from './StatusBannerCard.vue?raw'
-import { resolveRoleDashboard, resolveStudentDashboard, toAgentDashboardView } from './dashboardFallback'
+import {
+  normalizeActionRoute,
+  resolveRoleDashboard,
+  resolveStudentDashboard,
+  toAgentDashboardView,
+} from './dashboardFallback'
 import dashboardFallbackSource from './dashboardFallback.js?raw'
 
 const FORBIDDEN_JARGON = [
@@ -165,6 +170,38 @@ describe('MetricCardStrip.vue', () => {
   it('renders nothing when cards array is empty', () => {
     const wrapper = mount(MetricCardStrip, { props: { cards: [] } })
     expect(wrapper.find('[data-testid="dashboard-metric-strip"]').exists()).toBe(false)
+  })
+
+  it('supports 5-card student v2 desktop layout cleanly while preserving <= 4 card columns', () => {
+    const fiveWrapper = mount(MetricCardStrip, {
+      props: {
+        cards: [
+          { key: 'readiness', label: '备考就绪度', value: '查漏补缺', tone: 'warning' },
+          { key: 'average_score', label: '模拟平均分', value: '84', unit: '分', tone: 'warning' },
+          { key: 'pass_rate', label: '模拟通过率', value: '50', unit: '%', tone: 'danger' },
+          { key: 'wrong_count', label: '积压错题', value: '23', unit: '题', tone: 'danger' },
+          { key: 'daily_plan', label: '今日计划', value: '50', unit: '题', tone: 'info' },
+        ],
+      },
+    })
+    const strip = fiveWrapper.get('[data-testid="dashboard-metric-strip"]')
+    expect(strip.findAll('[data-testid="dashboard-metric-card"]')).toHaveLength(5)
+    expect(strip.attributes('style')).toContain('--metric-cols: 5')
+    expect(strip.classes()).toContain('metric-strip--five')
+
+    const fourWrapper = mount(MetricCardStrip, {
+      props: {
+        cards: [
+          { key: 'a', label: 'A', value: '1' },
+          { key: 'b', label: 'B', value: '2' },
+          { key: 'c', label: 'C', value: '3' },
+          { key: 'd', label: 'D', value: '4' },
+        ],
+      },
+    })
+    const fourStrip = fourWrapper.get('[data-testid="dashboard-metric-strip"]')
+    expect(fourStrip.attributes('style')).toContain('--metric-cols: 4')
+    expect(fourStrip.classes()).not.toContain('metric-strip--five')
   })
 })
 
@@ -335,6 +372,67 @@ describe('HighlightActionList.vue', () => {
       props: { delivery: '详细说明正文', defaultDeliveryOpen: true },
     })
     expect(openWrapper.get('[data-testid="dashboard-full-report"]').attributes('open')).toBeDefined()
+  })
+
+  it('renders allowlisted highlight actionRoute button, emits navigate, and strips disallowed routes', async () => {
+    const wrapper = mount(HighlightActionList, {
+      props: {
+        highlights: [
+          {
+            title: '交通标志',
+            level: 'HIGH',
+            reason: '错题 8 题',
+            action: '优先复练',
+            actionRoute: {
+              path: '/app/wrong-book',
+              query: { subject: '1', chapter: '交通标志', evil: 'drop-me' },
+              label: '去练该章错题',
+            },
+          },
+          {
+            title: '安全行车',
+            level: 'MEDIUM',
+            reason: '错题 4 题',
+            actionRoute: {
+              path: '/app/mock-exam',
+              query: { subject: '1', mode: 'wrong-book' },
+            },
+          },
+          {
+            title: '非法路径测试',
+            level: 'LOW',
+            reason: '不应显示按钮',
+            actionRoute: {
+              path: '/app/users',
+              query: {},
+              label: '越权菜单',
+            },
+          },
+          {
+            title: '脚本注入测试',
+            level: 'LOW',
+            reason: '不应显示按钮',
+            actionRoute: {
+              path: 'javascript:alert(1)',
+              label: '恶意链接',
+            },
+          },
+        ],
+      },
+    })
+
+    const buttons = wrapper.findAll('[data-testid="highlight-action-route"]')
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].text()).toBe('去练该章错题')
+    expect(buttons[1].text()).toBe('去练习')
+
+    await buttons[0].trigger('click')
+    expect(wrapper.emitted('navigate')).toHaveLength(1)
+    expect(wrapper.emitted('navigate')[0][0]).toEqual({
+      path: '/app/wrong-book',
+      query: { chapter: '交通标志', subject: '1' },
+      label: '去练该章错题',
+    })
   })
 })
 
@@ -572,5 +670,97 @@ describe('dashboardFallback.js (AC-04-12)', () => {
     }, 'STUDENT')
     expect(emptyResultNoDataStudent.statusBadge.level).toBe('NO_DATA')
     expect(emptyResultNoDataStudent.statusBadge.headline).toBe('近7天暂无模拟考试记录')
+    expect(emptyResultNoDataStudent.quickActions).toEqual([])
+  })
+
+  it('normalizeActionRoute enforces path & query key allowlists and rejects unsafe routes', () => {
+    expect(
+      normalizeActionRoute({
+        path: '/app/wrong-book',
+        query: { subject: '1', chapter: '交通标志', injected: 'x', empty: '   ' },
+        label: '去练该章错题',
+      }),
+    ).toEqual({
+      path: '/app/wrong-book',
+      query: { chapter: '交通标志', subject: '1' },
+      label: '去练该章错题',
+    })
+
+    // Non-primitive query values (objects, arrays, booleans, NaN) must be dropped
+    expect(
+      normalizeActionRoute({
+        path: '/app/wrong-book',
+        query: { subject: 4, chapter: { nested: 'bad' }, mode: ['arr'] },
+        label: '仅保留基本类型参数',
+      }),
+    ).toEqual({
+      path: '/app/wrong-book',
+      query: { subject: '4' },
+      label: '仅保留基本类型参数',
+    })
+
+    expect(normalizeActionRoute({ path: '/app/users', query: {}, label: '用户管理' })).toBeNull()
+    expect(normalizeActionRoute({ path: 'javascript:alert(1)', label: 'XSS' })).toBeNull()
+    expect(normalizeActionRoute({ path: 'https://evil.example/app/mock-exam', label: '外链' })).toBeNull()
+    expect(normalizeActionRoute(null)).toBeNull()
+  })
+
+  it('preserves line-trend reference props, sanitized highlight actionRoute, and deduplicated quickActions (max 3)', () => {
+    const view = resolveStudentDashboard({
+      dashboard: {
+        statusBadge: { level: 'ATTENTION', label: '冲刺查漏', headline: '距考 7 天' },
+        metricCards: [{ key: 'daily_plan', label: '今日计划', value: '50', unit: '题', tone: 'info' }],
+        chartSeries: [
+          {
+            type: 'line-trend',
+            title: '近期模拟成绩走势',
+            referenceValue: 90,
+            referenceLabel: '及格线 90 分',
+            items: [
+              { label: '12-10', value: 84, unit: '分', tone: 'warning' },
+              { label: '12-12', value: 92, unit: '分', tone: 'good' },
+            ],
+          },
+        ],
+        highlights: [
+          {
+            title: '交通标志',
+            level: 'HIGH',
+            reason: '错题 8 题',
+            action: '先刷错题',
+            actionRoute: { path: '/app/wrong-book', query: { subject: '1', chapter: '交通标志', bad: '1' }, label: '去练该章错题' },
+          },
+          {
+            title: '越权测试',
+            level: 'LOW',
+            reason: '丢弃非法路由',
+            actionRoute: { path: '/app/users', query: {}, label: '越权' },
+          },
+        ],
+        plainActions: ['今日练 50 题'],
+        quickActions: [
+          { path: '/app/mock-exam', query: { subject: '1', mode: 'wrong-book' }, label: '开始错题巩固' },
+          { path: '/app/mock-exam', query: { mode: 'wrong-book', subject: '1' }, label: '重复去重' },
+          { path: '/app/users', query: {}, label: '越权拦截' },
+          { path: '/app/mock-exam', query: { subject: '1', mode: 'simulation' }, label: '开始全真模拟' },
+          { path: '/app/exam-reg', query: {}, label: '查看考场报考' },
+          { path: '/app/appointments', query: {}, label: '超出3项截断' },
+        ],
+      },
+    })
+
+    expect(view.chartSeries[0].referenceValue).toBe(90)
+    expect(view.chartSeries[0].referenceLabel).toBe('及格线 90 分')
+    expect(view.highlights[0].actionRoute).toEqual({
+      path: '/app/wrong-book',
+      query: { chapter: '交通标志', subject: '1' },
+      label: '去练该章错题',
+    })
+    expect(view.highlights[1].actionRoute).toBeUndefined()
+    expect(view.quickActions).toEqual([
+      { path: '/app/mock-exam', query: { mode: 'wrong-book', subject: '1' }, label: '开始错题巩固' },
+      { path: '/app/mock-exam', query: { mode: 'simulation', subject: '1' }, label: '开始全真模拟' },
+      { path: '/app/exam-reg', query: {}, label: '查看考场报考' },
+    ])
   })
 })

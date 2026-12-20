@@ -3,6 +3,7 @@
     v-if="normalizedCards.length"
     data-testid="dashboard-metric-strip"
     class="metric-strip"
+    :class="{ 'metric-strip--five': normalizedCards.length === 5 }"
     :style="{ '--metric-cols': desktopColumns }"
     aria-label="核心业务指标"
   >
@@ -90,6 +91,7 @@ const desktopColumns = computed(() => {
   const count = normalizedCards.value.length
   if (count <= 2) return 2
   if (count === 3) return 3
+  if (count === 5) return 5
   return 4
 })
 </script>
@@ -199,8 +201,15 @@ const desktopColumns = computed(() => {
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 1079px) {
+  .metric-strip--five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
-  .metric-strip {
+  .metric-strip,
+  .metric-strip--five {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
@@ -215,7 +224,8 @@ const desktopColumns = computed(() => {
 }
 
 @media (max-width: 460px) {
-  .metric-strip {
+  .metric-strip,
+  .metric-strip--five {
     grid-template-columns: minmax(0, 1fr);
   }
 }

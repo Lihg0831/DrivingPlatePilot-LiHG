@@ -135,6 +135,7 @@ ai:
       stream-progress-enabled: ${AI_AGENT_STREAM_PROGRESS_ENABLED:true}
       structured-author-enabled: ${AI_AGENT_STRUCTURED_AUTHOR_ENABLED:true}
       tool-distillation-enabled: ${AI_AGENT_TOOL_DISTILLATION_ENABLED:true}
+      student-report-version: ${AI_AGENT_STUDENT_REPORT_VERSION:v2}
       model-tiering:
         enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:false}
         router-models:

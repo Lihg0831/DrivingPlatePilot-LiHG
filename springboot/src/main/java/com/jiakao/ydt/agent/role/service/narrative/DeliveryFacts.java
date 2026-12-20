@@ -76,6 +76,7 @@ final class DeliveryFacts {
             "第\\s*\\d+(?:\\.\\d+)?\\s*[条款项章节]");
     private static final Pattern ANALYSIS_WINDOW = Pattern.compile(
             "(?:近|最近|过去)\\s*(\\d{1,4})\\s*[天日]");
+    private static final Pattern RANGE_HYPHEN = Pattern.compile("(?<=\\d)-(?=\\d)");
 
     private static final String NAME_MEASURE_WORDS = "次人题分条项名位个天月年周节门张份";
     private static final String NAME_LABEL_DELIMITERS = "（(：:";
@@ -89,6 +90,7 @@ final class DeliveryFacts {
     private final Map<String, Pattern> unknownNamePatterns;
     private final Set<String> allNumbers;
     private final Set<String> cohortNumbers;
+    private final Set<String> planBudgetNumbers;
     private final Set<String> knownNames;
     private final List<RoleAgentNarrativeVerifier.FactPair> factPairs;
 
@@ -97,6 +99,7 @@ final class DeliveryFacts {
                           Map<String, Pattern> unknownNamePatterns,
                           Set<String> allNumbers,
                           Set<String> cohortNumbers,
+                          Set<String> planBudgetNumbers,
                           Set<String> knownNames,
                           List<RoleAgentNarrativeVerifier.FactPair> factPairs) {
         this.numbersByName = numbersByName;
@@ -104,6 +107,7 @@ final class DeliveryFacts {
         this.unknownNamePatterns = unknownNamePatterns;
         this.allNumbers = allNumbers;
         this.cohortNumbers = cohortNumbers;
+        this.planBudgetNumbers = planBudgetNumbers == null ? Set.of() : Set.copyOf(planBudgetNumbers);
         this.knownNames = knownNames;
         this.factPairs = factPairs == null ? List.of() : List.copyOf(factPairs);
     }
@@ -112,6 +116,14 @@ final class DeliveryFacts {
                             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
                             Set<String> cohortNumbers,
                             List<RoleAgentNarrativeVerifier.FactPair> factPairs) {
+        return of(rows, knowledgeEvidence, cohortNumbers, factPairs, Set.of());
+    }
+
+    static DeliveryFacts of(List<FactLevelClaimRule.FactRow> rows,
+                            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+                            Set<String> cohortNumbers,
+                            List<RoleAgentNarrativeVerifier.FactPair> factPairs,
+                            Set<String> planBudgetNumbers) {
         Map<String, Set<String>> numbersByName = new LinkedHashMap<>();
         Map<String, Set<String>> identitiesByName = new LinkedHashMap<>();
         Map<String, Integer> suffixLengths = new LinkedHashMap<>();
@@ -139,7 +151,8 @@ final class DeliveryFacts {
         }
         return new DeliveryFacts(numbersByName, identitiesByName,
                 unknownNamePatterns(suffixLengths), allNumbers,
-                cohortNumbers == null ? Set.of() : Set.copyOf(cohortNumbers), knownNames, factPairs);
+                cohortNumbers == null ? Set.of() : Set.copyOf(cohortNumbers),
+                normalizeNumberSet(planBudgetNumbers), knownNames, factPairs);
     }
 
     List<RoleAgentNarrativeVerifier.FactPair> factPairs() {
@@ -176,6 +189,10 @@ final class DeliveryFacts {
 
     Set<String> cohortNumbers() {
         return cohortNumbers;
+    }
+
+    Set<String> planBudgetNumbers() {
+        return planBudgetNumbers;
     }
 
     boolean isAmbiguous(String name) {
@@ -219,6 +236,7 @@ final class DeliveryFacts {
         masked = ISO_TIME_TOKEN.matcher(masked).replaceAll(" ");
         masked = CLAUSE_REFERENCE.matcher(masked).replaceAll(" ");
         masked = maskAnalysisWindows(masked, analysisPeriodDays);
+        masked = RANGE_HYPHEN.matcher(masked).replaceAll(" ");
         Matcher matcher = NUMBER.matcher(masked);
         while (matcher.find()) {
             numbers.add(numberKey(matcher.group()));
@@ -368,6 +386,23 @@ final class DeliveryFacts {
             }
         }
         return patterns;
+    }
+
+    private static Set<String> normalizeNumberSet(Set<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String token : raw) {
+            if (token == null || token.isBlank()) {
+                continue;
+            }
+            String key = numberKey(token);
+            if (!key.isEmpty()) {
+                normalized.add(key);
+            }
+        }
+        return normalized.isEmpty() ? Set.of() : Set.copyOf(normalized);
     }
 
     private static Set<String> numbersOf(FactLevelClaimRule.FactRow row) {

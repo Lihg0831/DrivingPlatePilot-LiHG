@@ -83,6 +83,23 @@
         </Button>
       </div>
 
+      <div
+        v-if="query.chapter"
+        data-testid="wrong-book-chapter-chip"
+        class="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+      >
+        <span>章节筛选：{{ query.chapter }}</span>
+        <button
+          type="button"
+          data-testid="wrong-book-clear-chapter"
+          class="inline-flex size-4 items-center justify-center rounded-full hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="清除章节筛选"
+          @click="clearChapterFilter"
+        >
+          <X class="size-3" aria-hidden="true" />
+        </button>
+      </div>
+
       <template #actions>
         <span class="text-xs text-muted-foreground tabular-nums">
           共 {{ table.total }} 道错题
@@ -305,8 +322,8 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle,
   BookOpen,
@@ -316,6 +333,7 @@ import {
   ChevronRight,
   GraduationCap,
   Trash2,
+  X,
 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { wrongBookDelete, wrongBookPage } from '@/api/biz'
@@ -342,14 +360,35 @@ const SUBJECT_FILTERS = [
   { value: 4, label: '科目四', testId: 'wrong-book-subject-4' },
 ]
 
+const route = useRoute()
 const router = useRouter()
+
+function parseQuerySubject(raw) {
+  const num = Number(raw)
+  return num === 1 || num === 4 ? num : null
+}
+
+function parseQueryChapter(raw) {
+  if (Array.isArray(raw)) return typeof raw[0] === 'string' ? raw[0].trim() : ''
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+function isCurrentWrongBookRoute() {
+  const path = typeof route?.path === 'string' ? route.path.trim() : ''
+  return !path || path === '/app/wrong-book'
+}
 
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
 const removingIds = reactive(new Set())
 const expandedIds = reactive(new Set())
-const query = reactive({ current: 1, size: 10, subject: null })
+const query = reactive({
+  current: 1,
+  size: 10,
+  subject: parseQuerySubject(route?.query?.subject),
+  chapter: parseQueryChapter(route?.query?.chapter),
+})
 const table = reactive({ records: [], total: 0 })
 
 const confirmOpen = ref(false)
@@ -357,7 +396,53 @@ const pendingDeleteRow = ref(null)
 
 let latestLoadId = 0
 let hasLoadedOnce = false
+let active = true
 let disposed = false
+
+function syncFiltersFromRoute() {
+  const parsedSubject = parseQuerySubject(route?.query?.subject)
+  const parsedChapter = parseQueryChapter(route?.query?.chapter)
+  if (parsedSubject === query.subject && parsedChapter === query.chapter) {
+    return false
+  }
+  query.subject = parsedSubject
+  query.chapter = parsedChapter
+  query.current = 1
+  return true
+}
+
+function syncRouteQuery() {
+  if (!router || typeof router.replace !== 'function' || !isCurrentWrongBookRoute()) return
+  const currentQuery = route?.query && typeof route.query === 'object' ? route.query : {}
+  const nextQuery = { ...currentQuery }
+  if (query.subject == null) {
+    delete nextQuery.subject
+  } else {
+    nextQuery.subject = String(query.subject)
+  }
+  if (query.chapter) {
+    nextQuery.chapter = query.chapter
+  } else {
+    delete nextQuery.chapter
+  }
+  const currentKeys = Object.keys(currentQuery)
+  const nextKeys = Object.keys(nextQuery)
+  const unchanged = currentKeys.length === nextKeys.length
+    && nextKeys.every((key) => String(currentQuery[key] ?? '') === String(nextQuery[key] ?? ''))
+  if (!unchanged) {
+    void router.replace({ query: nextQuery })
+  }
+}
+
+watch(
+  () => [route?.path, route?.query?.subject, route?.query?.chapter],
+  () => {
+    if (!active || disposed || !isCurrentWrongBookRoute()) return
+    if (syncFiltersFromRoute()) {
+      void load()
+    }
+  },
+)
 
 const frequentWrongCount = computed(
   () => table.records.filter((row) => Number(row?.wrong?.wrongTimes) >= 2).length,
@@ -438,6 +523,15 @@ async function confirmRemove() {
 function selectSubject(subject) {
   query.subject = subject
   query.current = 1
+  syncRouteQuery()
+  void load()
+}
+
+function clearChapterFilter() {
+  if (!query.chapter) return
+  query.chapter = ''
+  query.current = 1
+  syncRouteQuery()
   void load()
 }
 
@@ -463,6 +557,7 @@ async function load({ background = false } = {}) {
   try {
     const params = { current: query.current, size: query.size }
     if (query.subject != null) params.subject = query.subject
+    if (query.chapter) params.chapter = query.chapter
     const res = await wrongBookPage(params)
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
@@ -517,12 +612,19 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  if (!disposed && hasLoadedOnce && !error.value) {
+  active = true
+  if (disposed) return
+  if (isCurrentWrongBookRoute() && syncFiltersFromRoute()) {
+    void load()
+    return
+  }
+  if (hasLoadedOnce && !error.value) {
     void load({ background: true })
   }
 })
 
 onDeactivated(() => {
+  active = false
   handleConfirmOpenChange(false)
 })
 

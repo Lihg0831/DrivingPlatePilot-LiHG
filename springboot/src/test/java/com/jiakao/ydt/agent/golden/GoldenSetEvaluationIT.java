@@ -196,7 +196,7 @@ class GoldenSetEvaluationIT {
         String effectiveMode = liveMode ? "live" : "fixture";
         FixtureRuntime runtime = liveMode
                 ? buildLiveRuntime(dataset, apiKey, goldenJdbcUrl, l2Mode)
-                : buildFixtureRuntime(l2Mode);
+                : buildFixtureRuntime(l2Mode, dataset.datasetVersion());
         List<GoldenRunOutcome> outcomes = new ArrayList<>();
         Map<String, BusinessDashboardView> dashboardsByCaseId = new ConcurrentHashMap<>();
         Map<String, Object> resourceMetrics;
@@ -733,7 +733,7 @@ class GoldenSetEvaluationIT {
                 actor.enabled());
     }
 
-    private FixtureRuntime buildFixtureRuntime(boolean l2Mode) {
+    private FixtureRuntime buildFixtureRuntime(boolean l2Mode, String datasetVersion) {
         AiAgentProperties properties = new AiAgentProperties();
         properties.setEnabled(true);
         properties.getRoleAgents().setEnabled(true);
@@ -742,6 +742,8 @@ class GoldenSetEvaluationIT {
         properties.getRoleAgents().setAdminEnabled(true);
         properties.getGraph().setSyncMaxExecutionMillis(40_000L);
         properties.getGraph().setAsyncMaxExecutionMillis(120_000L);
+        properties.getGraph().setStudentReportVersion(
+                "v1".equalsIgnoreCase(datasetVersion) ? "v1" : "v2");
         properties.getGraph().getExecutor().setWorkers(4);
         properties.getGraph().getExecutor().setQueueCapacity(8);
         if (l2Mode) {
@@ -933,7 +935,9 @@ class GoldenSetEvaluationIT {
                         "ai.agent.graph.deterministic-facts-enabled=" + l2Mode,
                         "ai.agent.graph.deterministic-facts-concurrency=2",
                         "ai.agent.graph.structured-author-enabled=" + l2Mode,
-                        "ai.agent.graph.tool-distillation-enabled=" + l2Mode)
+                        "ai.agent.graph.tool-distillation-enabled=" + l2Mode,
+                        "ai.agent.graph.student-report-version="
+                                + ("v1".equalsIgnoreCase(dataset.datasetVersion()) ? "v1" : "v2"))
                 .run();
         try {
             DataSource ds = context.getBean(DataSource.class);

@@ -11,6 +11,7 @@ import com.jiakao.ydt.mapper.BizMockExamMapper;
 import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -72,13 +73,23 @@ public class MockExamStatsTool implements DrivingAgentTool {
                     List.of(), List.of(), List.of());
         }
 
-        List<Integer> scores = exams.stream()
+        List<BizMockExam> scoredExams = exams.stream()
+                .filter(exam -> exam.getScore() != null)
+                .toList();
+        List<Integer> scores = scoredExams.stream()
                 .map(BizMockExam::getScore)
-                .filter(Objects::nonNull)
                 .toList();
         double averageScore = scores.stream().mapToInt(Integer::intValue).average().orElse(0.0);
         Integer latestScore = scores.isEmpty() ? null : scores.get(scores.size() - 1);
         double passRate = scores.isEmpty() ? 0.0 : scores.stream().filter(score -> score >= 90).count() * 100.0 / scores.size();
+
+        Integer highestScore = scores.isEmpty() ? null
+                : scores.stream().mapToInt(Integer::intValue).max().getAsInt();
+        Integer lowestScore = scores.isEmpty() ? null
+                : scores.stream().mapToInt(Integer::intValue).min().getAsInt();
+        int recentPassStreak = computeRecentPassStreak(scores);
+        Integer averageSecondsPerQuestion = computeAverageSecondsPerQuestion(exams);
+        Integer fullExamAverageDurationSec = computeFullExamAverageDurationSec(exams);
 
         Map<Long, Integer> wrongFrequency = new LinkedHashMap<>();
         for (BizMockExam exam : exams) {
@@ -117,8 +128,64 @@ public class MockExamStatsTool implements DrivingAgentTool {
                 .toList();
 
         int from = Math.max(0, scores.size() - MAX_RECENT_SCORES);
+        int fromPoints = Math.max(0, scoredExams.size() - MAX_RECENT_SCORES);
+        List<ExamPoint> recentExamPoints = scoredExams.subList(fromPoints, scoredExams.size()).stream()
+                .map(exam -> new ExamPoint(
+                        exam.getCreateTime() == null ? null : exam.getCreateTime().toLocalDate(),
+                        exam.getScore(),
+                        exam.getTotalCount(),
+                        exam.getDurationSec()))
+                .toList();
         return new Stats(subject, exams.size(), averageScore, latestScore, passRate,
-                scores.subList(from, scores.size()), trend(scores), wrongIds, weakChapters, weakTypes);
+                scores.subList(from, scores.size()), trend(scores), wrongIds, weakChapters, weakTypes,
+                averageSecondsPerQuestion, fullExamAverageDurationSec, highestScore, lowestScore,
+                recentPassStreak, recentExamPoints);
+    }
+
+    private int computeRecentPassStreak(List<Integer> scores) {
+        int streak = 0;
+        for (int i = scores.size() - 1; i >= 0; i--) {
+            if (scores.get(i) >= 90) {
+                streak++;
+            } else {
+                break;
+            }
+        }
+        return streak;
+    }
+
+    private Integer computeAverageSecondsPerQuestion(List<BizMockExam> exams) {
+        long sumDurationSec = 0L;
+        long sumTotalCount = 0L;
+        for (BizMockExam exam : exams) {
+            Integer durationSec = exam.getDurationSec();
+            Integer totalCount = exam.getTotalCount();
+            if (durationSec != null && durationSec > 0 && totalCount != null && totalCount > 0) {
+                sumDurationSec += durationSec;
+                sumTotalCount += totalCount;
+            }
+        }
+        if (sumTotalCount == 0L) {
+            return null;
+        }
+        return Math.toIntExact(Math.round((double) sumDurationSec / sumTotalCount));
+    }
+
+    private Integer computeFullExamAverageDurationSec(List<BizMockExam> exams) {
+        long sumDurationSec = 0L;
+        int validCount = 0;
+        for (BizMockExam exam : exams) {
+            Integer durationSec = exam.getDurationSec();
+            Integer totalCount = exam.getTotalCount();
+            if (totalCount != null && totalCount >= 50 && durationSec != null && durationSec > 0) {
+                sumDurationSec += durationSec;
+                validCount++;
+            }
+        }
+        if (validCount == 0) {
+            return null;
+        }
+        return Math.toIntExact(Math.round((double) sumDurationSec / validCount));
     }
 
     private Integer requireSubject(DrivingAgentToolContext context) {
@@ -194,6 +261,14 @@ public class MockExamStatsTool implements DrivingAgentTool {
         return value != null && !value.isBlank();
     }
 
+    public record ExamPoint(
+            LocalDate date,
+            int score,
+            Integer totalCount,
+            Integer durationSec
+    ) {
+    }
+
     public record Stats(
             Integer subject,
             int examCount,
@@ -204,13 +279,37 @@ public class MockExamStatsTool implements DrivingAgentTool {
             String trend,
             List<Long> wrongQuestionIds,
             List<String> weakChapters,
-            List<String> weakQuestionTypes
+            List<String> weakQuestionTypes,
+            Integer averageSecondsPerQuestion,
+            Integer fullExamAverageDurationSec,
+            Integer highestScore,
+            Integer lowestScore,
+            int recentPassStreak,
+            List<ExamPoint> recentExamPoints
     ) {
         public Stats {
             recentScores = List.copyOf(recentScores == null ? List.of() : recentScores);
             wrongQuestionIds = List.copyOf(wrongQuestionIds == null ? List.of() : wrongQuestionIds);
             weakChapters = List.copyOf(weakChapters == null ? List.of() : weakChapters);
             weakQuestionTypes = List.copyOf(weakQuestionTypes == null ? List.of() : weakQuestionTypes);
+            recentExamPoints = List.copyOf(recentExamPoints == null ? List.of() : recentExamPoints);
+        }
+
+        /** 兼容构造器（Task 2 之前的所有调用方）：不包含做题节奏与分数极值/连过扩展字段。 */
+        public Stats(
+                Integer subject,
+                int examCount,
+                double averageScore,
+                Integer latestScore,
+                double passRate,
+                List<Integer> recentScores,
+                String trend,
+                List<Long> wrongQuestionIds,
+                List<String> weakChapters,
+                List<String> weakQuestionTypes) {
+            this(subject, examCount, averageScore, latestScore, passRate, recentScores, trend,
+                    wrongQuestionIds, weakChapters, weakQuestionTypes,
+                    null, null, null, null, 0, List.of());
         }
 
         public boolean hasHistory() {

@@ -88,6 +88,180 @@
       </div>
     </form>
 
+    <div class="prefs-shell mt-3.5 rounded-lg border border-border bg-muted/30">
+      <button
+        type="button"
+        data-testid="student-preferences-toggle"
+        class="prefs-toggle flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left"
+        :aria-expanded="String(prefsOpen)"
+        aria-controls="student-preferences-panel"
+        @click="prefsOpen = !prefsOpen"
+      >
+        <span class="flex min-w-0 flex-wrap items-center gap-2">
+          <SlidersHorizontal class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="text-xs font-semibold text-foreground">个性化备考设置</span>
+          <span class="prefs-summary-chip">{{ preferencesSubtitle }}</span>
+        </span>
+        <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          <span>{{ prefsOpen ? '收起' : '展开' }}</span>
+          <ChevronUp v-if="prefsOpen" class="size-3.5" aria-hidden="true" />
+          <ChevronDown v-else class="size-3.5" aria-hidden="true" />
+        </span>
+      </button>
+
+      <div
+        v-if="prefsOpen"
+        id="student-preferences-panel"
+        data-testid="student-preferences-panel"
+        class="prefs-body space-y-3.5 border-t border-border px-3.5 py-3.5"
+      >
+        <div class="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <Label for="student-pref-exam-date" class="text-xs font-medium text-muted-foreground">
+                目标考试日期
+              </Label>
+              <span class="text-[11px] text-muted-foreground">留空自动读取报考日期</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                id="student-pref-exam-date"
+                data-testid="pref-exam-date-input"
+                type="date"
+                :value="preferences.targetExamDate"
+                :min="todayStr"
+                :max="maxExamDateStr"
+                :disabled="entrancesLocked"
+                class="prefs-date-input h-8 rounded-md border border-border bg-card px-2.5 text-xs text-foreground"
+                @input="onExamDateInput"
+              />
+              <Button
+                v-for="preset in COUNTDOWN_PRESETS"
+                :key="preset.days"
+                type="button"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                :variant="isCountdownPresetActive(preset.days) ? 'default' : 'outline'"
+                :aria-pressed="isCountdownPresetActive(preset.days)"
+                :data-testid="`pref-countdown-${preset.days}`"
+                :disabled="entrancesLocked"
+                @click="applyCountdownPreset(preset.days)"
+              >
+                {{ preset.label }}
+              </Button>
+              <Button
+                v-if="preferences.targetExamDate"
+                type="button"
+                size="sm"
+                variant="ghost"
+                class="h-7 px-2 text-xs text-muted-foreground"
+                data-testid="pref-exam-date-clear"
+                :disabled="entrancesLocked"
+                @click="clearExamDate"
+              >
+                清除日期
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label class="text-xs font-medium text-muted-foreground">每日学习时长</Label>
+            <div role="group" aria-label="每日学习时长" class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="minutes in DAILY_MINUTES_OPTIONS"
+                :key="minutes"
+                type="button"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                :variant="preferences.dailyMinutes === minutes ? 'default' : 'outline'"
+                :aria-pressed="preferences.dailyMinutes === minutes"
+                :data-testid="`pref-minutes-${minutes}`"
+                :disabled="entrancesLocked"
+                @click="selectDailyMinutes(minutes)"
+              >
+                {{ minutes }}分钟
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label class="text-xs font-medium text-muted-foreground">备考节奏</Label>
+            <div role="group" aria-label="备考节奏" class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="option in STUDY_PACE_CHOICES"
+                :key="option.testId"
+                type="button"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                :variant="preferences.studyPace === option.value ? 'default' : 'outline'"
+                :aria-pressed="preferences.studyPace === option.value"
+                :data-testid="option.testId"
+                :disabled="entrancesLocked"
+                @click="selectStudyPace(option.value)"
+              >
+                {{ option.label }}
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label class="text-xs font-medium text-muted-foreground">报告风格</Label>
+            <div role="group" aria-label="报告风格" class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="option in REPORT_STYLE_OPTIONS"
+                :key="option.value"
+                type="button"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                :variant="preferences.reportStyle === option.value ? 'default' : 'outline'"
+                :aria-pressed="preferences.reportStyle === option.value"
+                :data-testid="`pref-style-${option.value}`"
+                :disabled="entrancesLocked"
+                @click="selectReportStyle(option.value)"
+              >
+                {{ option.label }}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-end justify-between gap-3 pt-1">
+          <div class="space-y-1.5">
+            <Label class="text-xs font-medium text-muted-foreground">关注侧重（可多选）</Label>
+            <div role="group" aria-label="关注侧重" class="flex flex-wrap gap-1.5">
+              <Button
+                v-for="option in FOCUS_AREA_OPTIONS"
+                :key="option.value"
+                type="button"
+                size="sm"
+                class="h-7 px-2.5 text-xs"
+                :variant="preferences.focusAreas.includes(option.value) ? 'default' : 'outline'"
+                :aria-pressed="preferences.focusAreas.includes(option.value)"
+                :data-testid="`pref-focus-${option.value}`"
+                :disabled="entrancesLocked"
+                @click="toggleFocusArea(option.value)"
+              >
+                {{ option.label }}
+              </Button>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2.5 text-xs text-muted-foreground"
+            data-testid="student-preferences-reset"
+            :disabled="entrancesLocked"
+            @click="handleResetPreferences"
+          >
+            <RotateCcw class="size-3" aria-hidden="true" />
+            <span>恢复默认</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+
     <WsErrorBanner
       v-if="errorMessage && mainState !== 'failed'"
       class="mt-4"
@@ -219,7 +393,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { Loader2, RefreshCw, Sparkles } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Loader2, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
@@ -236,9 +410,113 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { WsEmptyState, WsErrorBanner } from '@/components/workspace'
+import {
+  COUNTDOWN_PRESETS,
+  DAILY_MINUTES_OPTIONS,
+  FOCUS_AREA_OPTIONS,
+  REPORT_STYLE_OPTIONS,
+  STUDY_PACE_OPTIONS,
+  buildPreferencesPayload,
+  computeMaxExamDate,
+  computePresetExamDate,
+  formatLocalDate,
+  formatPlanBudgetSubtitle,
+  formatStudentPreferencesSubtitle,
+  loadStudentPreferences,
+  resetStudentPreferences,
+  saveStudentPreferences,
+} from '@/features/agent/studentPreferences'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
+import { useUserStore } from '@/stores/user'
 
 const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
+const STUDY_PACE_CHOICES = [
+  { value: '', label: '自动', testId: 'pref-pace-AUTO' },
+  ...STUDY_PACE_OPTIONS.map((item) => ({ ...item, testId: `pref-pace-${item.value}` })),
+]
+
+const userStore = useUserStore()
+const userPrefsKey = computed(() => {
+  const user = userStore.user
+  return user?.id ?? user?.userId ?? user?.username ?? ''
+})
+
+function getTodayStr() {
+  return formatLocalDate()
+}
+
+const todayStr = computed(() => getTodayStr())
+const maxExamDateStr = computed(() => computeMaxExamDate(todayStr.value))
+const prefsOpen = ref(false)
+const preferences = reactive(loadStudentPreferences(userPrefsKey.value, getTodayStr()))
+
+function assignPreferences(next) {
+  preferences.targetExamDate = next.targetExamDate
+  preferences.dailyMinutes = next.dailyMinutes
+  preferences.studyPace = next.studyPace
+  preferences.focusAreas = [...next.focusAreas]
+  preferences.reportStyle = next.reportStyle
+}
+
+function persistPreferences() {
+  const saved = saveStudentPreferences(userPrefsKey.value, preferences, getTodayStr())
+  assignPreferences(saved)
+}
+
+watch(userPrefsKey, (nextKey) => {
+  assignPreferences(loadStudentPreferences(nextKey, getTodayStr()))
+})
+
+function isCountdownPresetActive(days) {
+  return Boolean(preferences.targetExamDate) && preferences.targetExamDate === computePresetExamDate(days, getTodayStr())
+}
+
+function onExamDateInput(event) {
+  const raw = String(event?.target?.value || '').trim()
+  preferences.targetExamDate = raw
+  persistPreferences()
+}
+
+function applyCountdownPreset(days) {
+  preferences.targetExamDate = computePresetExamDate(days, getTodayStr())
+  persistPreferences()
+}
+
+function clearExamDate() {
+  preferences.targetExamDate = ''
+  persistPreferences()
+}
+
+function selectDailyMinutes(minutes) {
+  preferences.dailyMinutes = minutes
+  persistPreferences()
+}
+
+function selectStudyPace(pace) {
+  preferences.studyPace = pace
+  persistPreferences()
+}
+
+function toggleFocusArea(area) {
+  const idx = preferences.focusAreas.indexOf(area)
+  if (idx >= 0) {
+    preferences.focusAreas.splice(idx, 1)
+  } else {
+    preferences.focusAreas.push(area)
+  }
+  persistPreferences()
+}
+
+function selectReportStyle(style) {
+  preferences.reportStyle = style
+  persistPreferences()
+}
+
+function handleResetPreferences() {
+  assignPreferences(resetStudentPreferences(userPrefsKey.value))
+}
+
+const preferencesSubtitle = computed(() => formatStudentPreferencesSubtitle(preferences, getTodayStr()))
 
 const form = reactive({
   subject: 1,
@@ -316,7 +594,15 @@ const studentSubtitle = computed(() => {
   const subjectLabel = subjectNum === 4 ? '科目四' : '科目一'
   const days = Number(result.value?.windowDays ?? form.windowDays)
   const windowText = Number.isFinite(days) && days > 0 ? `近 ${days} 天` : '近期'
-  return `${subjectLabel} · ${windowText}学习概览`
+  let prefSummary = ''
+  if (mainState.value === 'loading') {
+    prefSummary = preferencesSubtitle.value
+  } else if (result.value?.planBudget) {
+    prefSummary = formatPlanBudgetSubtitle(result.value.planBudget)
+  }
+  return prefSummary
+    ? `${subjectLabel} · ${windowText}学习概览 · ${prefSummary}`
+    : `${subjectLabel} · ${windowText}学习概览`
 })
 
 const referenceSources = computed(() => {
@@ -339,14 +625,19 @@ const referenceSources = computed(() => {
   return list
 })
 
-/** 学生请求的公开字段集固定为四项：身份、工具与重试字段一律由服务端推导。 */
+/** 学生请求的公开字段集固定为四项基础字段及可选结构化偏好：身份、工具与重试字段一律由服务端推导。 */
 function buildPayload() {
-  return {
+  const payload = {
     subject: form.subject,
     windowDays: form.windowDays,
     goal: form.goal.trim() || '提升理论考试通过率',
     topK: 3,
   }
+  const prefsPayload = buildPreferencesPayload(preferences, getTodayStr())
+  if (prefsPayload) {
+    payload.preferences = prefsPayload
+  }
+  return payload
 }
 
 async function generateAsync() {
@@ -396,6 +687,34 @@ onMounted(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+}
+
+.prefs-toggle {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  font: inherit;
+}
+
+.prefs-toggle:focus-visible {
+  outline: 2px solid var(--ws-primary, var(--primary));
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.prefs-summary-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ws-surface, var(--card));
+  border: 1px solid var(--ws-border, var(--border));
+  color: var(--ws-ink-secondary, var(--muted-foreground));
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.prefs-date-input:focus-visible {
+  outline: 2px solid var(--ws-primary, var(--primary));
+  outline-offset: 1px;
 }
 
 /* 两栏版式：默认单栏；只有 ≥1200px 才让历史进侧栏，窄屏上它仍然只是主列下方的一段。 */

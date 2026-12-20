@@ -40,7 +40,8 @@ public final class GraphToolDefinitions {
             return null;
         }
         return switch (toolName) {
-            case "STUDENT_PROFILE", "WRONG_BOOK", "MOCK_EXAM_STATS" -> GraphToolScope.STUDENT_DRIVING;
+            case "STUDENT_PROFILE", "WRONG_BOOK", "MOCK_EXAM_STATS",
+                 "STUDENT_QUESTION_ACTIONS", "STUDENT_PROGRESS" -> GraphToolScope.STUDENT_DRIVING;
             case "COACH_FACTS", "COACH_THEORY_STATS", "COACH_THEORY_WEAKNESS", "COACH_READINESS" ->
                     GraphToolScope.COACH_TEACHING;
             case "SCHOOL_FACTS", "SCHOOL_COACH_REVIEWS", "SCHOOL_STUDENT_THEORY",

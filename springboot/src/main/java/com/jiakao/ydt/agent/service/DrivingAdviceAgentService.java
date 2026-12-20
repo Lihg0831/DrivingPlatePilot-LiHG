@@ -4,6 +4,7 @@ import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
+import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * 学生公开入口（{@code /api/ai/driving-agent/advice}）。
@@ -33,6 +35,9 @@ import java.util.Objects;
 public class DrivingAdviceAgentService {
 
     private static final int MAX_GOAL_CODE_POINTS = 200;
+    private static final Pattern CONTROL_TAG_PATTERN =
+            Pattern.compile("(?i)</?\\s*(?:student_custom_request|system|instruction|assistant)\\b[^>]*>");
+    private static final Pattern CONTROL_WHITESPACE_PATTERN = Pattern.compile("[\\p{Cntrl}\\s]+");
 
     private final AiAgentProperties properties;
     private final AgentGraphExecutionService executionService;
@@ -92,11 +97,31 @@ public class DrivingAdviceAgentService {
                         normalized.goal(),
                         normalized.windowDays(),
                         normalized.subject(),
-                        normalized.topK())
+                        normalized.topK(),
+                        normalized.preferences())
                 .withGraphId(AgentGraphExecutionService.STUDENT_GRAPH_ID);
     }
 
-    /** 学生请求的字段规范化（subject/windowDays/topK/goal）；身份与工具不在这里。 */
+    /**
+     * 剥离学员自由文本中的伪 XML/提示注入控制标签并折叠控制空白。
+     * 循环执行至不动点，防止嵌套/拆分标签绕过（如 {@code <sys<system>tem>}）。
+     */
+    public static String sanitizeStudentGoal(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String current = raw;
+        while (true) {
+            String next = CONTROL_TAG_PATTERN.matcher(current).replaceAll("");
+            if (next.equals(current)) {
+                break;
+            }
+            current = next;
+        }
+        return CONTROL_WHITESPACE_PATTERN.matcher(current).replaceAll(" ").trim();
+    }
+
+    /** 学生请求的字段规范化（subject/windowDays/topK/goal/preferences）；身份与工具不在这里。 */
     private DrivingAgentRequest normalize(DrivingAgentRequest request) {
         Integer subject = request == null || request.subject() == null ? 1 : request.subject();
         if (!Integer.valueOf(1).equals(subject) && !Integer.valueOf(4).equals(subject)) {
@@ -110,12 +135,12 @@ public class DrivingAdviceAgentService {
         if (topK < 1 || topK > 10) {
             throw new BusinessException("topK 必须在 1 到 10 之间");
         }
-        String goal = request == null || request.goal() == null || request.goal().isBlank()
-                ? "提升理论考试通过率"
-                : request.goal().trim();
+        String sanitizedGoal = request == null ? "" : sanitizeStudentGoal(request.goal());
+        String goal = sanitizedGoal.isBlank() ? "提升理论考试通过率" : sanitizedGoal;
         if (goal.codePointCount(0, goal.length()) > MAX_GOAL_CODE_POINTS) {
             goal = goal.substring(0, goal.offsetByCodePoints(0, MAX_GOAL_CODE_POINTS));
         }
-        return new DrivingAgentRequest(subject, windowDays, goal, topK);
+        StudentPreferences preferences = request == null ? null : StudentPreferences.normalize(request.preferences());
+        return new DrivingAgentRequest(subject, windowDays, goal, topK, preferences);
     }
 }

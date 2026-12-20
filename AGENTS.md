@@ -17,6 +17,7 @@
    - 阶段 5：`docs/superpowers/evidence/2026-12-13-stage5-verification.md`（已签字 **GO** 合并，含 `AC-05-01`~`AC-05-10`、Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 依赖矩阵、Workaround 实证处置、`-Xmx448m` JAR/黄金集回归、L1 并行图评估 `DEFER_TO_STAGE_6` 与 `pre-saa-upgrade` 回滚演练）
    - 阶段 6：`docs/superpowers/evidence/2026-12-14-stage6-verification.md`（已全量验收合并，含 `AC-06-01`~`AC-06-10`、双层契约统一、6 个核心巨型类拆分、14 个同形工具去重、前端共享骨架与路由/标签单一真相、`T6-9` 债务清理与 `-Xmx448m` 黄金集回归）
    - 五角色实测缺陷修复（P0/P1/P2）：`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`（已全量验收合并，覆盖 17 项缺陷 `DEF-01`–`DEF-17` 及体验打磨）
+   - 学员端 Agent v2（全量学车画像与个性化预算）：`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`（已全量验收合并，覆盖 `AC-STU-01`–`AC-STU-07`）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -24,7 +25,7 @@
    - 阶段 3 参考基线：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（观测账本、黄金评测集 `v1`、管理员纯 SVG/CSS 可视化诊断台、非管理员隐藏技术块）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-19 刷新）
+## 当前状态（2026-12-20 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
@@ -38,6 +39,7 @@
   - `post-saa-upgrade`（阶段 5 `chore/saa-1.1.2-upgrade` 合并前先端锚点）
   - `post-stage-5`（阶段 5 `chore/saa-1.1.2-upgrade` `--no-ff` 合并至 `main` 锚点）
   - `post-stage-6`（阶段 6 `refactor/contracts-and-structure` `--no-ff` 合并至 `main` 锚点）
+  - `post-student-agent-v2`（学员端 Agent v2 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main` 锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
@@ -66,6 +68,10 @@
   - **P1**：打通门户报名（`POST /api/student/enroll`）事务内同步写入 `biz_enrollment`（`DEF-03`）与 `/app/exam-reg` 标记「考试通过（`PASSED`）」自动单调推进 `sys_student.learning_stage`（`DEF-04`）；`GlobalExceptionHandler` 处理 `405`；补齐驾校编辑/启停、账号启停、学员阶段调整、级联驾校/教练下拉选择、驾校端隐藏越权角色筛选项与教练端学员抽屉调阶段（`DEF-05`/`DEF-11` 等）。
   - **P2**：统一状态码中文映射与 `NonAdminNarrativeSanitizer` 非管理员 AI 报告去技术化（`DEF-06`/`SCHOOL-UX-02`/`COACH-UX-03`）、`GLOBAL` ENV 模型回退显式标识与连通性测试（`DEF-07`）、错题巩固全链路（默认题量=错题数、隐藏模考模式、错题本直达，`DEF-08`/`STUDENT-UX-01`）、本地矢量考场示意图替代失效外链（`DEF-10`）、跨账号官方信息缓存清理（`DEF-17`）、登录注册与移动端导航/表单/日期禁选/服务端检索体验打磨（`DEF-09`/`DEF-12`–`DEF-16`）。
   - **全量回归门禁**：后端 **1416** tests（0F/0E/15 外部环境跳过）+ `mvn package` 成功；前端 **75 文件 / 1029** tests + `npm run build`（4821 模块）全绿。
+- **学员端 Agent v2（全量学车画像、个性化预算与可视化直达闭环，2026-12-20）已全部完成并随 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main`（锚点 `post-student-agent-v2`）且推送 `origin`**（规格 `docs/superpowers/specs/2026-12-19-student-agent-portrait-personalization-design.md`，验收证据 `docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`）：
+  - **后端交付**：`StudentPreferences` 个性化偏好与 `ai.agent.graph.student-report-version` 开关（Java 默认 `v1`、生产默认 `v2`，支持一键回退）、5 支路 `Semaphore(<= 2)` 全量画像并发取证（扩充 `MockExamStatsTool`/`WrongBookTool`/`StudentProfileTool`，新增 `StudentQuestionActionTool`/`StudentProgressContextTool`）、确定性诊断与预算引擎（`StudentDiagnosticEngine`/`StudentPlanBudgetCalculator`）、分节双域防幻觉校验与 `StudentAuthorPromptV2`、升级条件 RAG、`BusinessDashboardAssembler.assembleStudentV2`（5 卡 + 90 分参考线趋势图 + 白名单路由直达）与 `WrongBookController` 章节筛选；零数据库表结构变更。
+  - **前端交付**：零新增依赖纯 SVG `ScoreTrendChart.vue`、用户隔离 `localStorage` 偏好模块 `studentPreferences.js`、`DrivingAgentPanel.vue` 可折叠个性化备考设置与 `planBudget` 副标题稳定渲染、以及 `WrongBook.vue`/`MockExam.vue`/`MockExamSetup.vue` 的 `<KeepAlive>` 路由隔离与 `wrong-book ↔ simulation` 切换闭环。
+  - **全量回归门禁**：冻结资产零改动；`-Xmx448m` 冻结黄金集 `v1`（`l2`/`supervisor`，`c=1`/`c=4`）4 轮 **104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；后端 **1458/1459** 通过（唯一 1 项为 `main` 既有 `RoleAgentIndexMigrationTest` README 文案断言，随独立小分支修复）+ `mvn package` 成功；前端 **78 文件 / 1055** tests + `npm run build`（4824 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 

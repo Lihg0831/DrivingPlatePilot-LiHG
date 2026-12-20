@@ -1,18 +1,20 @@
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WrongBook from './WrongBook.vue'
 
 const { api, message, routerMock } = vi.hoisted(() => ({
   api: { wrongBookPage: vi.fn(), wrongBookDelete: vi.fn() },
   message: { success: vi.fn(), error: vi.fn() },
-  routerMock: { push: vi.fn() },
+  routerMock: { push: vi.fn(), replace: vi.fn() },
 }))
+const routeMock = reactive({ path: '/app/wrong-book', query: {} })
 
 vi.mock('@/api/biz', () => api)
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal()),
+  useRoute: () => routeMock,
   useRouter: () => routerMock,
 }))
 
@@ -31,6 +33,9 @@ function bodyWrapper() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  routeMock.path = '/app/wrong-book'
+  routeMock.query = {}
+  routerMock.replace.mockReset()
   api.wrongBookPage.mockReset().mockResolvedValue({ records: [], total: 0 })
   api.wrongBookDelete.mockReset().mockResolvedValue({})
 })
@@ -305,6 +310,144 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
     })
     await flushPromises()
     expect(hostWrapper.text()).toContain('新增错题')
+  })
+
+  it('auto-applies route.query.subject & chapter on load, shows removable chapter chip, and reacts to route query updates', async () => {
+    routeMock.query = { subject: '1', chapter: '交通标志' }
+    api.wrongBookPage.mockResolvedValue({ records: [SAMPLE_ITEM], total: 1 })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 1,
+      chapter: '交通标志',
+    })
+    const chip = wrapper.get('[data-testid="wrong-book-chapter-chip"]')
+    expect(chip.text()).toContain('章节筛选：交通标志')
+
+    // Clicking clear button clears chapter filter, updates route query, and reloads
+    api.wrongBookPage.mockClear()
+    await wrapper.get('[data-testid="wrong-book-clear-chapter"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="wrong-book-chapter-chip"]').exists()).toBe(false)
+    expect(routerMock.replace).toHaveBeenCalledWith({ query: { subject: '1' } })
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 1,
+    })
+
+    // Navigating from Agent dashboard to another chapter updates filter reactively
+    api.wrongBookPage.mockClear()
+    routeMock.query = { subject: '4', chapter: '安全文明驾驶' }
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="wrong-book-chapter-chip"]').text()).toContain('章节筛选：安全文明驾驶')
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 4,
+      chapter: '安全文明驾驶',
+    })
+  })
+
+  it('ignores route query changes while KeepAlive-deactivated on another route, and syncs cleanly once on reactivation', async () => {
+    routeMock.path = '/app/wrong-book'
+    routeMock.query = { subject: '1', chapter: '交通标志' }
+    api.wrongBookPage.mockResolvedValue({ records: [SAMPLE_ITEM], total: 1 })
+
+    const activeView = ref('wrong-book')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'wrong-book'
+                ? h(WrongBook, { key: 'wrong-book' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    expect(api.wrongBookPage).toHaveBeenCalledTimes(1)
+
+    // Deactivate WrongBook and navigate to another route whose query also uses `subject`
+    activeView.value = 'other'
+    await nextTick()
+    api.wrongBookPage.mockClear()
+
+    routeMock.path = '/app/mock-exam'
+    routeMock.query = { subject: '4', mode: 'simulation' }
+    await nextTick()
+    await flushPromises()
+
+    expect(api.wrongBookPage).not.toHaveBeenCalled()
+
+    // Navigate back to WrongBook with a new chapter filter: triggers exactly one load
+    routeMock.path = '/app/wrong-book'
+    routeMock.query = { subject: '4', chapter: '灯光使用' }
+    activeView.value = 'wrong-book'
+    await nextTick()
+    await flushPromises()
+
+    expect(api.wrongBookPage).toHaveBeenCalledTimes(1)
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      subject: 4,
+      chapter: '灯光使用',
+    })
+    expect(hostWrapper.get('[data-testid="wrong-book-chapter-chip"]').text()).toContain('章节筛选：灯光使用')
+  })
+
+  it('keeps subject=null without snapping back when switching to 全部 then clearing chapter filter', async () => {
+    routeMock.path = '/app/wrong-book'
+    routeMock.query = { subject: '1', chapter: '交通标志' }
+    routerMock.replace.mockImplementation(({ query: nextQuery }) => {
+      routeMock.query = { ...nextQuery }
+    })
+    api.wrongBookPage.mockResolvedValue({ records: [SAMPLE_ITEM], total: 1 })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    api.wrongBookPage.mockClear()
+
+    // Switch subject from 科目一 -> 全部
+    await wrapper.get('[data-testid="wrong-book-subject-ALL"]').trigger('click')
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.vm.query.subject).toBeNull()
+    expect(routeMock.query).toEqual({ chapter: '交通标志' })
+    expect(api.wrongBookPage).toHaveBeenCalledTimes(1)
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+      chapter: '交通标志',
+    })
+
+    // Now clear the chapter chip: subject must stay null and no duplicate fetch occurs
+    api.wrongBookPage.mockClear()
+    await wrapper.get('[data-testid="wrong-book-clear-chapter"]').trigger('click')
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.vm.query.subject).toBeNull()
+    expect(wrapper.vm.query.chapter).toBe('')
+    expect(routeMock.query).toEqual({})
+    expect(api.wrongBookPage).toHaveBeenCalledTimes(1)
+    expect(api.wrongBookPage).toHaveBeenCalledWith({
+      current: 1,
+      size: 10,
+    })
   })
 })
 

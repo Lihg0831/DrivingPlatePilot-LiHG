@@ -26,9 +26,15 @@ import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.ai.AiRoleContextService;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.mapper.BizAppointmentMapper;
+import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
+import com.jiakao.ydt.mapper.BizExamVenueMapper;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
+import com.jiakao.ydt.mapper.BizQuestionActionMapper;
+import com.jiakao.ydt.mapper.BizTrainingMapper;
 import com.jiakao.ydt.mapper.BizWrongBookMapper;
 import com.jiakao.ydt.mapper.RoleAgentFactMapper;
+import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.rag.service.RagSearchService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.QuestionQueryService;
@@ -639,6 +645,36 @@ class PlaceholderGraphAcceptanceTest {
         @Bean
         AiRoleContextService aiRoleContextService() {
             return mock(AiRoleContextService.class);
+        }
+
+        @Bean
+        BizQuestionActionMapper bizQuestionActionMapper() {
+            return mock(BizQuestionActionMapper.class);
+        }
+
+        @Bean
+        SysStudentMapper sysStudentMapper() {
+            return mock(SysStudentMapper.class);
+        }
+
+        @Bean
+        BizExamRegistrationMapper bizExamRegistrationMapper() {
+            return mock(BizExamRegistrationMapper.class);
+        }
+
+        @Bean
+        BizExamVenueMapper bizExamVenueMapper() {
+            return mock(BizExamVenueMapper.class);
+        }
+
+        @Bean
+        BizAppointmentMapper bizAppointmentMapper() {
+            return mock(BizAppointmentMapper.class);
+        }
+
+        @Bean
+        BizTrainingMapper bizTrainingMapper() {
+            return mock(BizTrainingMapper.class);
         }
     }
 

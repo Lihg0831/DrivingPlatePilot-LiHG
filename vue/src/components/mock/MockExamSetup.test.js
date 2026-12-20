@@ -59,4 +59,25 @@ describe('MockExamSetup', () => {
     expect(source).toContain('value="SIMULATION"')
     expect(source).toContain('var(--exam-')
   })
+
+  it('preserves SIMULATION when wrongBook turns false and mode becomes SIMULATION in the same tick', async () => {
+    const wrapper = mount(MockExamSetup, {
+      props: { subject: 1, mode: 'RANDOM', wrongBook: true, questionCount: 10 },
+      global: { stubs },
+    })
+
+    await wrapper.setProps({ wrongBook: false, mode: 'SIMULATION' })
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('start')).toEqual([[
+      { subject: 1, mode: 'SIMULATION', questionCount: 100, startQuestionNo: 1 },
+    ]])
+
+    await wrapper.setProps({ wrongBook: true, mode: 'SIMULATION' })
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('start')[1]).toEqual([
+      { subject: 1, mode: 'RANDOM', questionCount: 10, startQuestionNo: 1, wrongBook: true },
+    ])
+  })
 })
