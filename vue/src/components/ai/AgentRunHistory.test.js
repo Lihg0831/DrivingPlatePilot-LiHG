@@ -569,5 +569,29 @@ describe('AgentRunHistory 版式与分页', () => {
     expect(historySource).toMatch(/\.run-history--compact\s+\.run-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
     expect(historySource).toMatch(/\.history-pagination\s*\{[^}]*flex-wrap:\s*wrap;/)
     expect(historySource).toContain(':pager-count="5"')
+    expect(historySource).toMatch(/--el-pagination-button-width-small:\s*24px;/)
+    expect(historySource).toMatch(/\.el-pager\)\s*\{[^}]*flex-wrap:\s*wrap;/)
+  })
+
+  it('highlights activeRunId passed from host and clears display when deleting that active run in a fresh drawer mount', async () => {
+    api.aiAgentRuns
+      .mockResolvedValueOnce({ items: [RUNNING_ROW], total: 1, page: 1, pageSize: 8 })
+      .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 8 })
+    api.deleteAgentRun.mockResolvedValueOnce(null)
+    messageBox.confirm.mockResolvedValueOnce('confirm')
+
+    const wrapper = mount(AgentRunHistory, {
+      props: { agentType: 'ADMIN_GOVERNANCE', compact: true, activeRunId: 91 },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-run-id="91"]').classes()).toContain('selected')
+
+    await wrapper.get('[data-testid="agent-run-delete"]').trigger('click')
+    await flushPromises()
+
+    expect(api.deleteAgentRun).toHaveBeenCalledWith(91)
+    expect(wrapper.emitted('select-run')).toEqual([[null]])
+    expect(wrapper.emitted('select')).toEqual([[null]])
   })
 })

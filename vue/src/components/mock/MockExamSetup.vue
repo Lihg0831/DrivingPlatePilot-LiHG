@@ -59,32 +59,32 @@
       <el-form-item label="题量">
         <div class="question-count-row">
           <el-input-number
-            v-model="localQuestionCount"
+            v-model="displayedQuestionCount"
             :min="localWrongBook ? 1 : 5"
             :max="100"
             :disabled="localMode === 'SIMULATION'"
             aria-label="题量"
           />
           <div
-            v-if="localMode !== 'SIMULATION'"
+            v-if="visibleCountPresets.length"
             class="count-presets"
             role="group"
             aria-label="常用题量快捷选择"
           >
             <button
-              v-for="preset in QUESTION_COUNT_PRESETS"
-              :key="preset"
+              v-for="preset in visibleCountPresets"
+              :key="preset.value"
               type="button"
               data-testid="question-count-preset"
               class="preset-chip"
-              :class="{ 'is-active': localQuestionCount === preset }"
-              :aria-pressed="localQuestionCount === preset"
-              @click="localQuestionCount = preset"
+              :class="{ 'is-active': localQuestionCount === preset.value }"
+              :aria-pressed="localQuestionCount === preset.value"
+              @click="localQuestionCount = preset.value"
             >
-              {{ preset }} 题
+              {{ preset.label }}
             </button>
           </div>
-          <span v-else class="field-hint">实战模拟题量固定（{{ localSubject === 4 ? 50 : 100 }} 题）</span>
+          <span v-else-if="localMode === 'SIMULATION'" class="field-hint">实战模拟题量固定（{{ fixedSimulationCount }} 题）</span>
         </div>
       </el-form-item>
       <el-alert v-if="error" class="field-wide" :title="error" type="error" show-icon role="alert" />
@@ -116,6 +116,28 @@ const localMode = ref(localWrongBook.value && props.mode === 'SIMULATION' ? 'RAN
 const localQuestionCount = ref(props.questionCount)
 const localStartQuestionNo = ref(props.startQuestionNo)
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
+const fixedSimulationCount = computed(() => (localSubject.value === 4 ? 50 : 100))
+const displayedQuestionCount = computed({
+  get: () => (localMode.value === 'SIMULATION' ? fixedSimulationCount.value : localQuestionCount.value),
+  set: (value) => {
+    if (localMode.value !== 'SIMULATION') {
+      localQuestionCount.value = value
+    }
+  },
+})
+const visibleCountPresets = computed(() => {
+  if (localMode.value === 'SIMULATION') return []
+  const wrongPool = Number(props.wrongCount)
+  if (localWrongBook.value && Number.isFinite(wrongPool) && wrongPool > 0) {
+    const cappedPool = Math.min(100, Math.floor(wrongPool))
+    const presets = QUESTION_COUNT_PRESETS
+      .filter((count) => count < cappedPool)
+      .map((count) => ({ value: count, label: `${count} 题` }))
+    presets.push({ value: cappedPool, label: `全部 ${cappedPool} 题` })
+    return presets
+  }
+  return QUESTION_COUNT_PRESETS.map((count) => ({ value: count, label: `${count} 题` }))
+})
 
 watch(() => props.subject, (value) => { if (value) localSubject.value = value })
 watch(
@@ -330,6 +352,10 @@ h2 {
   background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
   color: var(--exam-primary, var(--hp-green, #0e6b4b));
   font-weight: 600;
+}
+
+.question-count-row .field-hint {
+  margin-left: 0;
 }
 
 .field-hint--block {

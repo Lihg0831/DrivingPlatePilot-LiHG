@@ -83,12 +83,12 @@
           >
             <span class="ai-role">{{ message.role === 'user' ? '我' : 'AI' }}</span>
             <div
-              v-if="message.role === 'assistant' && message.content"
+              v-if="message.role === 'assistant' && message.content?.trim()"
               class="ai-text ai-markdown"
               v-html="renderAssistantMarkdown(message.content)"
             />
             <div v-else class="ai-text">
-              {{ message.content || (message.streamState === 'streaming' ? '正在思考...' : '') }}
+              {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
             </div>
             <el-button
               v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
@@ -481,6 +481,7 @@ function handleKeydown(event) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   width: min(94%, 920px);
   margin-bottom: 12px;
   padding: 12px 16px;
@@ -505,6 +506,8 @@ function handleKeydown(event) {
 }
 
 .ai-text {
+  min-width: 0;
+  max-width: 100%;
   color: #111827;
   font-size: 14px;
   line-height: 1.68;
@@ -596,7 +599,9 @@ function handleKeydown(event) {
 }
 
 .ai-markdown :deep(table) {
-  width: 100%;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   margin: 6px 0 8px;
   border-collapse: collapse;
   font-size: 13px;

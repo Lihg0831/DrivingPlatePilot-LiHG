@@ -63,13 +63,13 @@ const stubs = {
     props: ['modelValue'],
   },
   RoleAgentResult: {
-    template: `<div data-result :data-role-code="roleCode" :data-run-id="runId">
+    template: `<div data-result :data-role-code="roleCode" :data-run-id="runId" :data-active-view="activeView">
       <div data-tab-actions><slot name="tab-actions" /></div>
       <button data-testid="stub-switch-diagnostics" type="button" @click="$emit('view-change', 'diagnostics')">诊断</button>
       <button data-testid="stub-switch-report" type="button" @click="$emit('view-change', 'report')">概览</button>
       {{ result?.summary }}
     </div>`,
-    props: ['result', 'roleCode', 'runId'],
+    props: ['result', 'roleCode', 'runId', 'activeView'],
     emits: ['view-change'],
   },
   ElDrawer: {
@@ -82,8 +82,8 @@ const stubs = {
     props: ['runId'],
   },
   AgentRunHistory: {
-    template: '<div data-history-agent>{{ agentType }}<i data-history-refresh>{{ refreshKey }}</i><button data-history-select @click="$emit(\'select-run\', 404); $emit(\'select\', { resultState: \'ANALYZED\', summary: \'历史结果\' })">恢复</button><button data-history-select-failed @click="$emit(\'select-failed\', { runId: 505, status: \'FAILED\', errorMessage: \'历史运行失败\' })">失败历史</button></div>',
-    props: ['agentType', 'refreshKey', 'identity'],
+    template: '<div data-history-agent :data-active-run-id="activeRunId ?? \'\'">{{ agentType }}<i data-history-refresh>{{ refreshKey }}</i><button data-history-select @click="$emit(\'select-run\', 404); $emit(\'select\', { resultState: \'ANALYZED\', summary: \'历史结果\' })">恢复</button><button data-history-clear @click="$emit(\'select-run\', null); $emit(\'select\', null)">清空</button><button data-history-select-failed @click="$emit(\'select-failed\', { runId: 505, status: \'FAILED\', errorMessage: \'历史运行失败\' })">失败历史</button></div>',
+    props: ['agentType', 'refreshKey', 'identity', 'compact', 'activeRunId'],
   },
 }
 
@@ -721,5 +721,60 @@ describe('RoleAgentWorkspace graph entrances', () => {
     expect(wrapper.get('[data-testid="role-agent-failed"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="admin-failed-diagnostics"]').attributes('data-run-id')).toBe('505')
     expect(layout.classes()).not.toContain('workspace-layout--diagnostics-wide')
+  })
+
+  it('Review Focus #5: closes drawer, passes activeRunId, and syncs activeView back to report on drawer delete, new analysis submit, and role switch', async () => {
+    mocks.store.user = { id: 10, nickname: '管理员', roleCode: 'ADMIN' }
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 951, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 951,
+      status: 'SUCCEEDED',
+      result: { resultState: 'ANALYZED', summary: '管理员首轮概览' },
+    })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    await wrapper.get('[data-testid="stub-switch-diagnostics"]').trigger('click')
+    expect(wrapper.get('[data-result]').attributes('data-active-view')).toBe('diagnostics')
+
+    // Open drawer: activeRunId is forwarded; deleting active history run resets activeView to report
+    await wrapper.get('[data-testid="admin-diagnostics-history-toggle"]').trigger('click')
+    const drawer = wrapper.get('[data-testid="admin-history-drawer"]')
+    expect(drawer.get('[data-history-agent]').attributes('data-active-run-id')).toBe('951')
+
+    await drawer.get('[data-history-clear]').trigger('click')
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(false)
+    expect(wrapper.get('[data-result]').attributes('data-active-view')).toBe('report')
+
+    // Re-enter diagnostics + open drawer, then submit a new analysis -> closes drawer & resets view
+    await wrapper.get('[data-testid="stub-switch-diagnostics"]').trigger('click')
+    await wrapper.get('[data-testid="admin-diagnostics-history-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(true)
+
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 952, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({ id: 952, status: 'RUNNING' })
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="role-agent-layout"]').classes()).not.toContain('workspace-layout--diagnostics-wide')
+
+    // Finish run 952, switch back to diagnostics + open drawer, then switch role -> resets view & closes drawer
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 952,
+      status: 'SUCCEEDED',
+      result: { resultState: 'ANALYZED', summary: '管理员二轮概览' },
+    })
+    await advancePoll()
+    expect(wrapper.get('[data-result]').attributes('data-active-view')).toBe('report')
+    await wrapper.get('[data-testid="stub-switch-diagnostics"]').trigger('click')
+    await wrapper.get('[data-testid="admin-diagnostics-history-toggle"]').trigger('click')
+
+    mocks.store.user = { id: 8, nickname: '教练', roleCode: 'COACH' }
+    await flush()
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="role-agent-layout"]').classes()).not.toContain('workspace-layout--diagnostics-wide')
   })
 })

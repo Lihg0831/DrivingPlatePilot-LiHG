@@ -10,7 +10,11 @@ const stubs = {
   'el-option': { template: '<option><slot /></option>' },
   'el-radio-group': { template: '<div><slot /></div>' },
   'el-radio-button': { template: '<button type="button"><slot /></button>' },
-  'el-input-number': { template: '<input type="number" />' },
+  'el-input-number': {
+    props: ['modelValue', 'disabled', 'min', 'max'],
+    emits: ['update:modelValue'],
+    template: '<input type="number" :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
+  },
   'el-alert': { template: '<div role="alert"><slot /></div>' },
   'el-button': { template: '<button type="submit"><slot /></button>' },
 }
@@ -99,5 +103,34 @@ describe('MockExamSetup', () => {
 
     const source = readFileSync('src/components/mock/MockExamSetup.vue', 'utf8')
     expect(source).toMatch(/\.setup-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  })
+
+  it('adapts question-count presets to wrongCount in wrong-book mode and displays fixed count when switching to SIMULATION', async () => {
+    const wrongWrapper = mount(MockExamSetup, {
+      props: { subject: 1, mode: 'RANDOM', wrongBook: true, wrongCount: 15, questionCount: 15 },
+      global: { stubs },
+    })
+
+    expect(
+      wrongWrapper.findAll('[data-testid="question-count-preset"]').map((btn) => btn.text().trim()),
+    ).toEqual(['10 题', '全部 15 题'])
+
+    await wrongWrapper.setProps({ wrongCount: 4, questionCount: 4 })
+    expect(
+      wrongWrapper.findAll('[data-testid="question-count-preset"]').map((btn) => btn.text().trim()),
+    ).toEqual(['全部 4 题'])
+
+    // Switching from RANDOM (20) -> SIMULATION shows fixed 100 in input-number, and switching back restores 20
+    const simWrapper = mount(MockExamSetup, {
+      props: { subject: 1, mode: 'RANDOM', questionCount: 20 },
+      global: { stubs },
+    })
+    expect(simWrapper.get('input[type="number"]').element.value).toBe('20')
+
+    await simWrapper.setProps({ mode: 'SIMULATION' })
+    expect(simWrapper.get('input[type="number"]').element.value).toBe('100')
+
+    await simWrapper.setProps({ mode: 'RANDOM' })
+    expect(simWrapper.get('input[type="number"]').element.value).toBe('20')
   })
 })

@@ -565,4 +565,22 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
     await wrapper.get('[data-testid="admin-tab-report"]').trigger('click')
     expect(wrapper.emitted('view-change')?.at(-1)).toEqual(['report'])
   })
+
+  it('syncs activeTab when parent updates the controlled activeView prop', async () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        roleCode: 'ADMIN',
+        runId: 777,
+        activeView: 'diagnostics',
+        result: { resultState: 'ANALYZED', summary: '管理员概览', orchestration: ORCHESTRATION },
+      },
+      global: { stubs },
+    })
+
+    expect(wrapper.find('[data-testid="admin-run-diagnostics-stub"]').exists()).toBe(true)
+
+    await wrapper.setProps({ activeView: 'report' })
+    expect(wrapper.find('[data-testid="admin-run-diagnostics-stub"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="admin-tab-report"]').attributes('aria-selected')).toBe('true')
+  })
 })

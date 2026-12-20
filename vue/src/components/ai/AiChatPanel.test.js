@@ -290,4 +290,25 @@ describe('AiChatPanel', () => {
     expect(shell.classes()).not.toContain('is-sidebar-collapsed')
     expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
   })
+
+  it('keeps showing 正在思考... on whitespace-only streaming chunks and constrains Markdown tables with horizontal scroll', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      {
+        id: 'a-ws',
+        role: 'assistant',
+        content: ' \n  ',
+        streamState: 'streaming',
+        sources: [],
+      },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('article.ai-bubble.assistant .ai-text').text()).toBe('正在思考...')
+
+    const source = readFileSync('src/components/ai/AiChatPanel.vue', 'utf8')
+    expect(source).toMatch(/\.ai-text\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/)
+    expect(source).toMatch(/\.ai-markdown\s+:deep\(table\)\s*\{[^}]*overflow-x:\s*auto;/)
+  })
 })

@@ -33,7 +33,7 @@
       <el-empty v-if="!loading && !runs.length" description="暂无历史任务" :image-size="58" />
       <div v-for="run in runs" v-else :key="run.id" class="run-row">
         <button
-          :class="['run-item', `run-item--${statusType(run.status)}`, { selected: selectedRunId === run.id }]"
+          :class="['run-item', `run-item--${statusType(run.status)}`, { selected: isRunSelected(run.id) }]"
           type="button"
           :data-run-id="run.id"
           @click="selectRun(run)"
@@ -145,6 +145,8 @@ const props = defineProps({
   identity: { type: String, default: '' },
   /** 紧凑单列模式（用于窄侧栏与管理员诊断抽屉，避免两列网格与分页条横向挤压）。 */
   compact: { type: Boolean, default: false },
+  /** 宿主当前展示的运行 ID（用于抽屉重新挂载时同步高亮与删除当前展示任务）。 */
+  activeRunId: { type: [Number, String], default: null },
 })
 
 const emit = defineEmits(['select', 'select-failed', 'select-run', 'retry'])
@@ -181,6 +183,13 @@ watch(
   () => props.identity,
   () => resetSelection(),
 )
+
+function isRunSelected(runId) {
+  if (selectedRunId.value != null) {
+    return String(selectedRunId.value) === String(runId)
+  }
+  return props.activeRunId != null && String(props.activeRunId) === String(runId)
+}
 
 function resetSelection() {
   selectedRunId.value = null
@@ -303,7 +312,9 @@ async function handleDelete(run) {
       return
     }
     await deleteAgentRun(run.id)
-    if (selectedRunId.value === run.id) {
+    const deletedDisplayed = selectedRunId.value === run.id
+      || (props.activeRunId != null && String(props.activeRunId) === String(run.id))
+    if (deletedDisplayed) {
       resetSelection()
       emit('select-run', null)
       emit('select', null)
@@ -550,9 +561,20 @@ function relativeTime(value) {
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
-  --el-pagination-button-width: 26px;
-  --el-pagination-button-height: 26px;
+  --el-pagination-button-width-small: 24px;
+  --el-pagination-button-height-small: 24px;
   --el-pagination-font-size-small: 12px;
+}
+
+.history-pagination :deep(.el-pager) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.run-history--compact :deep(.el-pagination.is-background .el-pager li),
+.run-history--compact :deep(.el-pagination.is-background .btn-prev),
+.run-history--compact :deep(.el-pagination.is-background .btn-next) {
+  margin: 0 2px;
 }
 
 .page-size-select {

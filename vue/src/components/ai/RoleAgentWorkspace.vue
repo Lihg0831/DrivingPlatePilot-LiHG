@@ -120,6 +120,7 @@
           :result="result"
           :role-code="roleCode"
           :run-id="displayRunId"
+          :active-view="activeResultView"
           @view-change="handleResultViewChange"
         >
           <template #tab-actions>
@@ -172,6 +173,7 @@
           :agent-type="workspace.agentType"
           :refresh-key="historyRefresh"
           :identity="identityKey"
+          :active-run-id="displayRunId"
           @select="restoreResult"
           @select-run="selectHistoryRun"
           @select-failed="showHistoryFailure"
@@ -193,6 +195,7 @@
         :agent-type="workspace.agentType"
         :refresh-key="historyRefresh"
         :identity="identityKey"
+        :active-run-id="displayRunId"
         @select="restoreResult"
         @select-run="selectHistoryRun"
         @select-failed="showHistoryFailure"
@@ -347,6 +350,13 @@ function handleResultViewChange(nextView) {
     historyDrawerOpen.value = false
   }
 }
+
+watch(mainState, (nextState) => {
+  if (nextState !== 'result') {
+    activeResultView.value = 'report'
+    historyDrawerOpen.value = false
+  }
+})
 
 /**
  * 身份变化（含首次挂载）后的动作：

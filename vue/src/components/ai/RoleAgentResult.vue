@@ -60,13 +60,24 @@ const props = defineProps({
   result: { type: Object, default: () => ({}) },
   roleCode: { type: String, default: '' },
   runId: { type: [Number, String], default: null },
+  /** 受控视图态（可选）：由宿主在重置/清空/恢复会话时同步回 'report'，避免父子视图失步。 */
+  activeView: { type: String, default: '' },
 })
 
 const emit = defineEmits(['view-change'])
 
 const normalizedRole = computed(() => String(props.roleCode || '').trim().toUpperCase())
 const isAdmin = computed(() => normalizedRole.value === 'ADMIN')
-const activeTab = ref('report')
+const activeTab = ref(props.activeView === 'diagnostics' && isAdmin.value ? 'diagnostics' : 'report')
+
+watch(
+  () => props.activeView,
+  (nextView) => {
+    if (nextView === 'report' || nextView === 'diagnostics') {
+      activeTab.value = nextView === 'diagnostics' && isAdmin.value ? 'diagnostics' : 'report'
+    }
+  },
+)
 
 watch(activeTab, (nextTab) => {
   emit('view-change', nextTab)
