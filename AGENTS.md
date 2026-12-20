@@ -71,7 +71,7 @@
 - **学员端 Agent v2（全量学车画像、个性化预算与可视化直达闭环，2026-12-20）已全部完成并随 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main`（锚点 `post-student-agent-v2`）且推送 `origin`**（规格 `docs/superpowers/specs/2026-12-19-student-agent-portrait-personalization-design.md`，验收证据 `docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`）：
   - **后端交付**：`StudentPreferences` 个性化偏好与 `ai.agent.graph.student-report-version` 开关（Java 默认 `v1`、生产默认 `v2`，支持一键回退）、5 支路 `Semaphore(<= 2)` 全量画像并发取证（扩充 `MockExamStatsTool`/`WrongBookTool`/`StudentProfileTool`，新增 `StudentQuestionActionTool`/`StudentProgressContextTool`）、确定性诊断与预算引擎（`StudentDiagnosticEngine`/`StudentPlanBudgetCalculator`）、分节双域防幻觉校验与 `StudentAuthorPromptV2`、升级条件 RAG、`BusinessDashboardAssembler.assembleStudentV2`（5 卡 + 90 分参考线趋势图 + 白名单路由直达）与 `WrongBookController` 章节筛选；零数据库表结构变更。
   - **前端交付**：零新增依赖纯 SVG `ScoreTrendChart.vue`、用户隔离 `localStorage` 偏好模块 `studentPreferences.js`、`DrivingAgentPanel.vue` 可折叠个性化备考设置与 `planBudget` 副标题稳定渲染、以及 `WrongBook.vue`/`MockExam.vue`/`MockExamSetup.vue` 的 `<KeepAlive>` 路由隔离与 `wrong-book ↔ simulation` 切换闭环。
-  - **全量回归门禁**：冻结资产零改动；`-Xmx448m` 冻结黄金集 `v1`（`l2`/`supervisor`，`c=1`/`c=4`）4 轮 **104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；后端 **1458/1459** 通过（唯一 1 项为 `main` 既有 `RoleAgentIndexMigrationTest` README 文案断言，随独立小分支修复）+ `mvn package` 成功；前端 **78 文件 / 1055** tests + `npm run build`（4824 模块）全绿。
+  - **全量回归门禁**：冻结资产零改动；`-Xmx448m` 冻结黄金集 `v1`（`l2`/`supervisor`，`c=1`/`c=4`）4 轮 **104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；后端 **1459** tests（0F/0E/15 外部环境跳过，含 `fix/role-agent-migration-readme-test` 对齐新版 Flyway `README.md` 迁移说明）+ `mvn package` 成功；前端 **78 文件 / 1055** tests + `npm run build`（4824 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 
