@@ -19,3 +19,11 @@ export function registerSchool(data) {
 export function fetchMe() {
   return request.get('/auth/me')
 }
+
+export function updateMyProfile(data) {
+  return request.put('/auth/me', data)
+}
+
+export function changeMyPassword(data) {
+  return request.put('/auth/password', data)
+}

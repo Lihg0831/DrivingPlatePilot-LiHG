@@ -40,6 +40,12 @@ const stubs = {
   ElTooltip: { template: '<div><slot /></div>' },
   ElIcon: { template: '<span><slot /></span>' },
   RouterView: true,
+  UserProfileDialog: {
+    name: 'UserProfileDialog',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div data-stub-profile-dialog :data-open="String(open)" />',
+  },
 }
 
 let mobileViewport
@@ -532,5 +538,18 @@ describe('MainLayout mobile navigation', () => {
     await vi.advanceTimersByTimeAsync(520)
     await nextTick()
     expect(root.attributes('data-portal-reveal')).toBeUndefined()
+  })
+
+  it('AC-PF-01: opens UserProfileDialog when clicking the bottom-left workspace user card', async () => {
+    mobileViewport = false
+    const layoutWrapper = mountLayout()
+    const userCard = layoutWrapper.get('[data-testid="workspace-user-card"]')
+    expect(userCard.element.tagName).toBe('BUTTON')
+    expect(layoutWrapper.findComponent({ name: 'UserProfileDialog' }).props('open')).toBe(false)
+
+    await userCard.trigger('click')
+    await nextTick()
+
+    expect(layoutWrapper.findComponent({ name: 'UserProfileDialog' }).props('open')).toBe(true)
   })
 })
