@@ -269,11 +269,18 @@ async function handleDelete(id) {
 async function handleSend() {
   const content = input.value.trim()
   if (!content || sending.value) return
+  const beforeCount = messages.value.length
+  const startedConversationId = activeConversationId.value
+  const startedIdentity = `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}`
+  input.value = ''
   try {
     await sendStream(content)
-    input.value = ''
   } catch {
-    // Keep the input available for retry.
+    const sameIdentity = `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}` === startedIdentity
+    const sameConversation = startedConversationId == null || activeConversationId.value === startedConversationId
+    if (sameIdentity && sameConversation && !input.value && messages.value.length <= beforeCount) {
+      input.value = content
+    }
   }
 }
 

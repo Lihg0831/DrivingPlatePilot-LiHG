@@ -393,4 +393,35 @@ describe('AiChatPanel', () => {
     expect(api.aiChatStream.mock.calls[0][0].message).toBe('科目一怎么备考？')
     expect(authWrapper.get('textarea').element.value).toBe('')
   })
+
+  it('clears the input immediately once sending starts and restores the draft only if sending fails before any output', async () => {
+    let resolveStream
+    api.aiChatStream.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveStream = resolve
+    }))
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    const textarea = wrapper.get('textarea')
+
+    await textarea.setValue('马上清空测试')
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    textarea.element.dispatchEvent(enterEvent)
+    await flushPromises()
+
+    expect(api.aiChatStream).toHaveBeenCalledTimes(1)
+    expect(textarea.element.value).toBe('')
+
+    resolveStream({ reply: '完成回答', model: 'qwen-plus', sources: [] })
+    await flushPromises()
+    expect(textarea.element.value).toBe('')
+
+    api.aiChatStream.mockRejectedValueOnce(new Error('网络中断'))
+    await textarea.setValue('失败保留草稿')
+    const failEnter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    textarea.element.dispatchEvent(failEnter)
+    await flushPromises()
+
+    expect(textarea.element.value).toBe('失败保留草稿')
+  })
 })
