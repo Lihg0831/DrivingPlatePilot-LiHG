@@ -63,8 +63,19 @@ const stubs = {
     props: ['modelValue'],
   },
   RoleAgentResult: {
-    template: '<div data-result :data-role-code="roleCode" :data-run-id="runId">{{ result?.summary }}</div>',
+    template: `<div data-result :data-role-code="roleCode" :data-run-id="runId">
+      <div data-tab-actions><slot name="tab-actions" /></div>
+      <button data-testid="stub-switch-diagnostics" type="button" @click="$emit('view-change', 'diagnostics')">诊断</button>
+      <button data-testid="stub-switch-report" type="button" @click="$emit('view-change', 'report')">概览</button>
+      {{ result?.summary }}
+    </div>`,
     props: ['result', 'roleCode', 'runId'],
+    emits: ['view-change'],
+  },
+  ElDrawer: {
+    template: '<div v-if="modelValue" data-testid="admin-history-drawer"><slot /></div>',
+    props: ['modelValue', 'title', 'size'],
+    emits: ['update:modelValue'],
   },
   AdminRunDiagnostics: {
     template: '<div data-testid="admin-failed-diagnostics" :data-run-id="runId" />',
@@ -668,5 +679,47 @@ describe('RoleAgentWorkspace graph entrances', () => {
     expect(main.find('[data-testid="role-agent-failed"]').exists()).toBe(true)
     expect(main.get('[data-testid="role-agent-failed"]').text()).toContain('模型服务暂时不可用')
     expect(main.find('[data-result]').exists()).toBe(false)
+  })
+
+  it('AC-UI-06: switches ADMIN diagnostics view to full-width layout with history drawer and resets cleanly on new run or failed selection', async () => {
+    mocks.store.user = { id: 10, nickname: '管理员', roleCode: 'ADMIN' }
+    mocks.roleAgentAnalysisAsync.mockResolvedValueOnce({ runId: 950, status: 'RUNNING' })
+    mocks.aiAgentRun.mockResolvedValueOnce({
+      id: 950,
+      status: 'SUCCEEDED',
+      result: { resultState: 'ANALYZED', summary: '管理员概览' },
+    })
+
+    const wrapper = mount(RoleAgentWorkspace, { global: { stubs } })
+    await settle()
+    await wrapper.get('[data-testid="run-role-analysis-async"]').trigger('click')
+    await flush()
+
+    const layout = wrapper.get('[data-testid="role-agent-layout"]')
+    expect(layout.classes()).not.toContain('workspace-layout--diagnostics-wide')
+    expect(wrapper.find('[data-testid="role-agent-side"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="admin-diagnostics-history-toggle"]').exists()).toBe(false)
+
+    // Switch to diagnostics tab -> full-width layout + drawer button
+    await wrapper.get('[data-testid="stub-switch-diagnostics"]').trigger('click')
+    expect(layout.classes()).toContain('workspace-layout--diagnostics-wide')
+    expect(wrapper.find('[data-testid="role-agent-side"]').exists()).toBe(false)
+
+    const toggleBtn = wrapper.get('[data-testid="admin-diagnostics-history-toggle"]')
+    await toggleBtn.trigger('click')
+    const drawer = wrapper.get('[data-testid="admin-history-drawer"]')
+
+    // Selecting a history run inside the drawer updates result and auto-closes the drawer
+    await drawer.get('[data-history-select]').trigger('click')
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(false)
+    expect(wrapper.get('[data-result]').attributes('data-run-id')).toBe('404')
+
+    // Reopen drawer and select a FAILED history run -> closes drawer and displays failed panel with diagnostics
+    await wrapper.get('[data-testid="admin-diagnostics-history-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="admin-history-drawer"] [data-history-select-failed]').trigger('click')
+    expect(wrapper.find('[data-testid="admin-history-drawer"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="role-agent-failed"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="admin-failed-diagnostics"]').attributes('data-run-id')).toBe('505')
+    expect(layout.classes()).not.toContain('workspace-layout--diagnostics-wide')
   })
 })

@@ -478,4 +478,19 @@ describe('Admin pure SVG/CSS diagnostics components (FR-03-08, AC-03-10)', () =>
     expect(loadErrorBanner.text()).not.toContain('redis://')
     expect(loadErrorBanner.text()).not.toContain('ops@example.com')
   })
+
+  it('AC-UI-06: constrains grid columns and child cards with min-width: 0 so wide flow SVGs never blow out parent layouts', () => {
+    expect(adminRunDiagnosticsSource).toMatch(/\.admin-run-diagnostics\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);[^}]*min-width:\s*0;/)
+    expect(adminRunDiagnosticsSource).toMatch(/\.diag-card\s*\{[^}]*min-width:\s*0;/)
+    expect(spanWaterfallSource).toMatch(/\.diag-card\s*\{[^}]*min-width:\s*0;/)
+    expect(tokenBreakdownSource).toMatch(/\.diag-card\s*\{[^}]*min-width:\s*0;/)
+    expect(simplifiedFlowGraphSource).toMatch(/\.diag-card\s*\{[^}]*min-width:\s*0;/)
+    expect(simplifiedFlowGraphSource).toMatch(/\.flow-svg-scroll\s*\{[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/)
+
+    const graph = mount(SimplifiedFlowGraph, {
+      props: { spans: FULL_OBSERVABILITY.spans },
+    })
+    const svgStyle = graph.get('.flow-svg').attributes('style') || ''
+    expect(svgStyle).toContain('px')
+  })
 })

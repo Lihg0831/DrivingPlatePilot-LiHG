@@ -71,7 +71,10 @@
       U1：主列改为显式状态分支（loading / result / failed / idle），失败且无 payload 时在主列展示
       失败原因、下一步建议与就近重试按钮，不再出现主列空白。
     -->
-    <div data-testid="role-agent-layout" class="workspace-layout">
+    <div
+      data-testid="role-agent-layout"
+      :class="['workspace-layout', { 'workspace-layout--diagnostics-wide': isDiagnosticsWide }]"
+    >
       <div data-testid="role-agent-main" class="workspace-layout-main">
         <div
           v-if="mainState === 'loading'"
@@ -117,7 +120,21 @@
           :result="result"
           :role-code="roleCode"
           :run-id="displayRunId"
-        />
+          @view-change="handleResultViewChange"
+        >
+          <template #tab-actions>
+            <el-button
+              v-if="isDiagnosticsWide"
+              data-testid="admin-diagnostics-history-toggle"
+              class="diagnostics-history-btn"
+              size="small"
+              @click="historyDrawerOpen = true"
+            >
+              <History class="history-btn-icon" aria-hidden="true" />
+              <span>切换历史任务</span>
+            </el-button>
+          </template>
+        </RoleAgentResult>
 
         <section
           v-else-if="mainState === 'failed'"
@@ -150,7 +167,7 @@
           <p>选择任务类型与分析周期后，点击「开始分析」即可查看经营与教学概览。</p>
         </section>
       </div>
-      <aside data-testid="role-agent-side" class="workspace-layout-side">
+      <aside v-if="!isDiagnosticsWide" data-testid="role-agent-side" class="workspace-layout-side">
         <AgentRunHistory
           :agent-type="workspace.agentType"
           :refresh-key="historyRefresh"
@@ -162,6 +179,26 @@
         />
       </aside>
     </div>
+
+    <el-drawer
+      v-if="roleCode === 'ADMIN'"
+      v-model="historyDrawerOpen"
+      title="历史任务"
+      size="min(92vw, 380px)"
+      class="admin-history-drawer"
+    >
+      <AgentRunHistory
+        v-if="historyDrawerOpen"
+        :compact="true"
+        :agent-type="workspace.agentType"
+        :refresh-key="historyRefresh"
+        :identity="identityKey"
+        @select="restoreResult"
+        @select-run="selectHistoryRun"
+        @select-failed="showHistoryFailure"
+        @retry="submitAsync"
+      />
+    </el-drawer>
   </section>
 
   <section v-else class="role-agent-workspace-empty">
@@ -172,6 +209,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { History } from 'lucide-vue-next'
 
 import AdminRunDiagnostics from '@/components/ai/diagnostics/AdminRunDiagnostics.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
@@ -198,6 +236,8 @@ const historyFailure = ref('')
 const selectedResultRunId = ref(null)
 const selectedFailedRunId = ref(null)
 const historyRefresh = ref(0)
+const activeResultView = ref('report')
+const historyDrawerOpen = ref(false)
 
 const roleCode = computed(() => store.user?.roleCode || '')
 const workspace = computed(() => resolveWorkspace(roleCode.value))
@@ -297,6 +337,16 @@ const mainState = computed(() => {
   if (failureMessage.value) return 'failed'
   return 'idle'
 })
+const isDiagnosticsWide = computed(() => (
+  roleCode.value === 'ADMIN' && mainState.value === 'result' && activeResultView.value === 'diagnostics'
+))
+
+function handleResultViewChange(nextView) {
+  activeResultView.value = nextView === 'diagnostics' ? 'diagnostics' : 'report'
+  if (activeResultView.value !== 'diagnostics') {
+    historyDrawerOpen.value = false
+  }
+}
 
 /**
  * 身份变化（含首次挂载）后的动作：
@@ -319,6 +369,8 @@ watch(
       historyFailure.value = ''
       selectedResultRunId.value = null
       selectedFailedRunId.value = null
+      activeResultView.value = 'report'
+      historyDrawerOpen.value = false
       session.stop()
     }
     historyRefresh.value += 1
@@ -403,6 +455,8 @@ async function submitAsync() {
   historyFailure.value = ''
   selectedResultRunId.value = null
   selectedFailedRunId.value = null
+  activeResultView.value = 'report'
+  historyDrawerOpen.value = false
   runEpoch.value = identityEpoch.value
   try {
     await session.submitAsync(buildPayload())
@@ -416,7 +470,11 @@ function restoreResult(historyPayload) {
   if (session.isActive.value) return
   historyFailure.value = ''
   selectedFailedRunId.value = null
-  if (!historyPayload) selectedResultRunId.value = null
+  historyDrawerOpen.value = false
+  if (!historyPayload) {
+    selectedResultRunId.value = null
+    activeResultView.value = 'report'
+  }
   historyResult.value = historyPayload || null
 }
 
@@ -432,6 +490,8 @@ function showHistoryFailure(detail) {
   shownResult.value = null
   selectedResultRunId.value = null
   selectedFailedRunId.value = detail?.runId ?? null
+  activeResultView.value = 'report'
+  historyDrawerOpen.value = false
   historyFailure.value = detail?.errorMessage || '历史任务执行失败'
 }
 </script>
@@ -565,6 +625,10 @@ function showHistoryFailure(detail) {
     align-items: start;
   }
 
+  .workspace-layout.workspace-layout--diagnostics-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* 侧栏吸附：长报告滚动时历史仍在视野内。 */
   .workspace-layout-side {
     position: sticky;
@@ -579,6 +643,19 @@ function showHistoryFailure(detail) {
   .workspace-layout-side :deep(.run-list) {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.diagnostics-history-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-btn-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  flex-shrink: 0;
 }
 
 .workspace-layout-main,

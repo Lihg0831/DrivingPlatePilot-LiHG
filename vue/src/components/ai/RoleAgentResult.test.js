@@ -543,4 +543,26 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
     expect(roleAgentResultSource).toContain('AgentDashboardResult')
     expect(roleAgentResultSource).toContain('AdminRunDiagnostics')
   })
+
+  it('AC-UI-06: emits view-change when ADMIN switches result tabs and renders tab-actions slot', async () => {
+    const wrapper = mount(RoleAgentResult, {
+      props: {
+        roleCode: 'ADMIN',
+        runId: 777,
+        result: { resultState: 'ANALYZED', summary: '管理员概览', orchestration: ORCHESTRATION },
+      },
+      slots: {
+        'tab-actions': '<button data-testid="slot-history-btn" type="button">历史任务</button>',
+      },
+      global: { stubs },
+    })
+
+    expect(wrapper.get('[data-testid="slot-history-btn"]').text()).toBe('历史任务')
+
+    await wrapper.get('[data-testid="admin-tab-diagnostics"]').trigger('click')
+    expect(wrapper.emitted('view-change')?.at(-1)).toEqual(['diagnostics'])
+
+    await wrapper.get('[data-testid="admin-tab-report"]').trigger('click')
+    expect(wrapper.emitted('view-change')?.at(-1)).toEqual(['report'])
+  })
 })

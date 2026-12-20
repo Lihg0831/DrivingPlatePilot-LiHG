@@ -132,6 +132,9 @@ const rows = computed(() => {
 
 <style scoped>
 .diag-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 14px 16px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;
@@ -170,6 +173,8 @@ const rows = computed(() => {
 
 .waterfall-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
 }
 
@@ -177,6 +182,7 @@ const rows = computed(() => {
   display: grid;
   grid-template-columns: minmax(130px, 180px) minmax(0, 1fr) auto;
   align-items: center;
+  min-width: 0;
   gap: 12px;
   padding: 7px 10px;
   border: 1px solid var(--ws-border, #e4e4e7);

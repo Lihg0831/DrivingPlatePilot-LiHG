@@ -550,4 +550,24 @@ describe('AgentRunHistory 版式与分页', () => {
     expect(historySource).not.toMatch(/\.run-item\.selected\s*\{[^}]*border-color:/)
     expect(historySource).toMatch(/\.run-item\.selected\s*\{[^}]*(box-shadow|outline):/)
   })
+
+  it('AC-UI-06: supports compact single-column mode and wraps narrow pagination without left overflow', async () => {
+    api.aiAgentRuns.mockResolvedValue({
+      items: [RUNNING_ROW],
+      total: 61,
+      page: 1,
+      pageSize: 8,
+    })
+
+    const wrapper = mount(AgentRunHistory, {
+      props: { agentType: 'ADMIN_GOVERNANCE', compact: true },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('.run-history').classes()).toContain('run-history--compact')
+    expect(historySource).toMatch(/\.run-history\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/)
+    expect(historySource).toMatch(/\.run-history--compact\s+\.run-list\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/)
+    expect(historySource).toMatch(/\.history-pagination\s*\{[^}]*flex-wrap:\s*wrap;/)
+    expect(historySource).toContain(':pager-count="5"')
+  })
 })

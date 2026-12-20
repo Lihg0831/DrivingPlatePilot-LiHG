@@ -11,6 +11,7 @@
     <div v-if="flowNodes.length" class="flow-svg-scroll">
       <svg
         class="flow-svg"
+        :style="{ width: `${svgWidth}px`, minWidth: '100%' }"
         :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
         role="img"
         aria-label="Agent 运行节点流向图"
@@ -289,6 +290,9 @@ function toggleNode(nodeId) {
 
 <style scoped>
 .diag-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 14px 16px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;
@@ -325,13 +329,13 @@ function toggleNode(nodeId) {
 }
 
 .flow-svg-scroll {
+  max-width: 100%;
   overflow-x: auto;
   padding-bottom: 4px;
 }
 
 .flow-svg {
   display: block;
-  min-width: 100%;
   height: 86px;
 }
 

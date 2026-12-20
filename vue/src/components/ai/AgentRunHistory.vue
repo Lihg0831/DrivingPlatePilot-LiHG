@@ -1,5 +1,5 @@
 <template>
-  <section class="run-history" aria-labelledby="agent-history-title">
+  <section :class="['run-history', { 'run-history--compact': compact }]" aria-labelledby="agent-history-title">
     <div class="history-head">
       <div>
         <h3 id="agent-history-title">历史任务</h3>
@@ -91,6 +91,7 @@
         size="small"
         background
         layout="prev, pager, next"
+        :pager-count="5"
         :current-page="page"
         :page-size="pageSize"
         :total="total"
@@ -142,6 +143,8 @@ const props = defineProps({
    * 否则新身份的页面下会挂着旧身份的结论。默认空串表示调用方不区分身份。
    */
   identity: { type: String, default: '' },
+  /** 紧凑单列模式（用于窄侧栏与管理员诊断抽屉，避免两列网格与分页条横向挤压）。 */
+  compact: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['select', 'select-failed', 'select-run', 'retry'])
@@ -388,11 +391,17 @@ function relativeTime(value) {
 
 <style scoped>
 .run-history {
+  min-width: 0;
+  overflow: hidden;
   margin-top: 0;
   padding: 14px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;
   background: var(--ws-surface-muted, #f4f4f5);
+}
+
+.run-history--compact .run-list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .history-head {
@@ -529,14 +538,26 @@ function relativeTime(value) {
 
 .history-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   margin-top: 10px;
 }
 
+.history-pagination :deep(.el-pagination) {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  --el-pagination-button-width: 26px;
+  --el-pagination-button-height: 26px;
+  --el-pagination-font-size-small: 12px;
+}
+
 .page-size-select {
-  width: 116px;
+  width: 96px;
+  flex-shrink: 0;
 }
 
 .history-alert {
