@@ -92,7 +92,17 @@ public class RoleAgentNarrativeVerifier {
             RoleAgentFactBundle trustedRoleData,
             KnowledgeEvidence knowledgeEvidence,
             Integer analysisPeriodDays) {
-        return deliveryViolation(text, trustedRoleData, knowledgeEvidence, analysisPeriodDays).isEmpty();
+        return isSafeDelivery(text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, Set.of());
+    }
+
+    public boolean isSafeDelivery(
+            String text,
+            RoleAgentFactBundle trustedRoleData,
+            KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> planBudgetNumbers) {
+        return deliveryViolation(
+                text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, planBudgetNumbers).isEmpty();
     }
 
     public String factPairViolation(String text, List<FactPair> pairs, int lineNumber) {
@@ -115,8 +125,17 @@ public class RoleAgentNarrativeVerifier {
             RoleAgentFactBundle trustedRoleData,
             KnowledgeEvidence knowledgeEvidence,
             Integer analysisPeriodDays) {
+        return deliveryViolation(text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, Set.of());
+    }
+
+    public String deliveryViolation(
+            String text,
+            RoleAgentFactBundle trustedRoleData,
+            KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> planBudgetNumbers) {
         return narrativeVerifier.deliveryViolation(
-                text, trustedRoleData, knowledgeEvidence, analysisPeriodDays);
+                text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, planBudgetNumbers);
     }
 
     public Set<String> deliveryStatusTokens(RoleAgentFactBundle trustedRoleData) {

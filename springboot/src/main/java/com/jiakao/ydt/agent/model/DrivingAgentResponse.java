@@ -1,7 +1,9 @@
 package com.jiakao.ydt.agent.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
+import com.jiakao.ydt.agent.student.StudentPlanBudget;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.dto.AiSource;
@@ -56,6 +58,12 @@ public class DrivingAgentResponse {
     private AgentOrchestration orchestration;
     /** SPEC-04 FR-04-10 / AC-04-12：面向业务的通俗化看板视图（可选加性字段，旧历史行反序列化为 null）。 */
     private BusinessDashboardView dashboard;
+    /** 学员端报告契约版本（v1 / v2；旧历史行反序列化为 null）。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String contractVersion;
+    /** 服务端确定性测算的量化备考计划预算（可选加性字段，旧历史行反序列化为 null）。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private StudentPlanBudget planBudget;
 
     public DrivingAgentResponse(
             Integer subject,
@@ -162,6 +170,22 @@ public class DrivingAgentResponse {
     public DrivingAgentResponse attachDashboard(BusinessDashboardView dashboard) {
         if (dashboard != null) {
             this.dashboard = dashboard;
+        }
+        return this;
+    }
+
+    /** 挂上报告契约版本（{@code v1} / {@code v2}）；空白或 {@code null} 不覆盖已有值。 */
+    public DrivingAgentResponse attachContractVersion(String contractVersion) {
+        if (contractVersion != null && !contractVersion.isBlank()) {
+            this.contractVersion = contractVersion.trim();
+        }
+        return this;
+    }
+
+    /** 挂上服务端确定性量化计划预算摘要；{@code null} 不清空已有值。 */
+    public DrivingAgentResponse attachPlanBudget(StudentPlanBudget planBudget) {
+        if (planBudget != null) {
+            this.planBudget = planBudget;
         }
         return this;
     }

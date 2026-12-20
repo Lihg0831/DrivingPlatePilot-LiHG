@@ -51,6 +51,15 @@ public final class NarrativeVerifier {
             RoleAgentFactBundle trustedRoleData,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
             Integer analysisPeriodDays) {
+        return deliveryViolation(text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, Set.of());
+    }
+
+    public String deliveryViolation(
+            String text,
+            RoleAgentFactBundle trustedRoleData,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> planBudgetNumbers) {
         if (text == null || text.isBlank()) {
             return "交付物为空";
         }
@@ -59,7 +68,8 @@ public final class NarrativeVerifier {
                 trustedRoleData == null ? List.of() : factLevelClaimRule.factRows(trustedRoleData),
                 knowledgeEvidence,
                 factLevelClaimRule.cohortNumbers(trustedRoleData),
-                FactPairRule.extractFactPairs(trustedRoleData));
+                FactPairRule.extractFactPairs(trustedRoleData),
+                planBudgetNumbers);
         Set<String> statusTokens = factLevelClaimRule.deliveryStatusTokens(trustedRoleData);
 
         String[] lines = redacted.split("\r?\n", -1);
@@ -91,6 +101,15 @@ public final class NarrativeVerifier {
             RoleAgentFactBundle trustedRoleData,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
             Integer analysisPeriodDays) {
+        return evaluateAll(text, trustedRoleData, knowledgeEvidence, analysisPeriodDays, Set.of());
+    }
+
+    public List<RuleResult> evaluateAll(
+            String text,
+            RoleAgentFactBundle trustedRoleData,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> planBudgetNumbers) {
         if (text == null || text.isBlank()) {
             return List.of(RuleResult.fail("empty_delivery", "交付物为空", ""));
         }
@@ -99,7 +118,8 @@ public final class NarrativeVerifier {
                 trustedRoleData == null ? List.of() : factLevelClaimRule.factRows(trustedRoleData),
                 knowledgeEvidence,
                 factLevelClaimRule.cohortNumbers(trustedRoleData),
-                FactPairRule.extractFactPairs(trustedRoleData));
+                FactPairRule.extractFactPairs(trustedRoleData),
+                planBudgetNumbers);
         Set<String> statusTokens = factLevelClaimRule.deliveryStatusTokens(trustedRoleData);
 
         String[] lines = redacted.split("\r?\n", -1);

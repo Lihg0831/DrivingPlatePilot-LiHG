@@ -27,7 +27,8 @@ public final class NumberConsistencyRule implements NarrativeRule {
         for (String number : DeliveryFacts.numbersIn(cell, context.analysisPeriodDays())) {
             if (DeliveryFacts.EMPTY_RESULT_ZERO.equals(number)
                     || boundNumbers.contains(number)
-                    || context.facts().cohortNumbers().contains(number)) {
+                    || context.facts().cohortNumbers().contains(number)
+                    || context.facts().planBudgetNumbers().contains(number)) {
                 continue;
             }
             String fragment = DeliveryFacts.safeFragment(cell);

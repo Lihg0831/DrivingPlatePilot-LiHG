@@ -23,6 +23,7 @@ import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
 import com.jiakao.ydt.agent.graph.runtime.TracedChatModel;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
 import com.jiakao.ydt.agent.model.DrivingAgentResponse;
+import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.observability.DegradedReasonCodeMapper;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactCollector;
@@ -37,14 +38,21 @@ import com.jiakao.ydt.agent.role.service.RoleAgentNarrativeVerifier;
 import com.jiakao.ydt.agent.role.service.RoleAgentResultAssembler;
 import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
+import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
 import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.agent.sse.AgentRunSseEvent;
+import com.jiakao.ydt.agent.student.StudentDiagnosticEngine;
+import com.jiakao.ydt.agent.student.StudentDiagnosticSummary;
+import com.jiakao.ydt.agent.student.StudentPlanBudget;
+import com.jiakao.ydt.agent.student.StudentPlanBudgetCalculator;
 import com.jiakao.ydt.agent.tool.DrivingAgentTool;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolContext;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.DrivingKnowledgeTool;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
 import com.jiakao.ydt.agent.tool.StudentProfileTool;
+import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
+import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
@@ -62,12 +70,14 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * SPEC-04 FR-04-01 / FR-04-06 / FR-04-10 / T4-4 / T4-5：L2 确定性取证极速编排流水线。
@@ -103,9 +113,36 @@ public class L2GraphExecutionPipeline {
     private final RoleAgentNarrativeVerifier verifier;
     private final RoleAgentNarrativeTemplates templates;
     private final AgentRunEventHub eventHub;
+    private final StudentDiagnosticEngine diagnosticEngine;
+    private final StudentPlanBudgetCalculator budgetCalculator;
     private final StablePrefixPromptBuilder promptBuilder = new StablePrefixPromptBuilder();
 
     @Autowired
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            ObjectProvider<RagSearchService> ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            ObjectProvider<AgentRunEventHub> eventHub,
+            ObjectProvider<StudentDiagnosticEngine> diagnosticEngine,
+            ObjectProvider<StudentPlanBudgetCalculator> budgetCalculator) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler,
+                ragSearchService == null ? null : ragSearchService.getIfAvailable(),
+                verifier, templates,
+                eventHub == null ? null : eventHub.getIfAvailable(),
+                diagnosticEngine == null ? null : diagnosticEngine.getIfAvailable(),
+                budgetCalculator == null ? null : budgetCalculator.getIfAvailable());
+    }
+
     public L2GraphExecutionPipeline(
             AiAgentProperties properties,
             DeterministicFactCollector deterministicFactCollector,
@@ -124,7 +161,8 @@ public class L2GraphExecutionPipeline {
                 roleResultAssembler, ragContextAssembler,
                 ragSearchService == null ? null : ragSearchService.getIfAvailable(),
                 verifier, templates,
-                eventHub == null ? null : eventHub.getIfAvailable());
+                eventHub == null ? null : eventHub.getIfAvailable(),
+                null, null);
     }
 
     public L2GraphExecutionPipeline(
@@ -143,7 +181,7 @@ public class L2GraphExecutionPipeline {
                 toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
                 roleResultAssembler, ragContextAssembler,
                 ragSearchService == null ? null : ragSearchService.getIfAvailable(),
-                verifier, templates, null);
+                verifier, templates, null, null, null);
     }
 
     public L2GraphExecutionPipeline(
@@ -160,7 +198,8 @@ public class L2GraphExecutionPipeline {
             RoleAgentNarrativeTemplates templates) {
         this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
                 toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
-                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates, null);
+                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates,
+                null, null, null);
     }
 
     public L2GraphExecutionPipeline(
@@ -176,6 +215,27 @@ public class L2GraphExecutionPipeline {
             RoleAgentNarrativeVerifier verifier,
             RoleAgentNarrativeTemplates templates,
             AgentRunEventHub eventHub) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates,
+                eventHub, null, null);
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            RagSearchService ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            AgentRunEventHub eventHub,
+            StudentDiagnosticEngine diagnosticEngine,
+            StudentPlanBudgetCalculator budgetCalculator) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.deterministicFactCollector = Objects.requireNonNull(deterministicFactCollector, "deterministicFactCollector");
         this.conditionalKnowledgeSearchNode = Objects.requireNonNull(conditionalKnowledgeSearchNode, "conditionalKnowledgeSearchNode");
@@ -188,6 +248,8 @@ public class L2GraphExecutionPipeline {
         this.verifier = verifier == null ? new RoleAgentNarrativeVerifier() : verifier;
         this.templates = templates == null ? new RoleAgentNarrativeTemplates() : templates;
         this.eventHub = eventHub;
+        this.diagnosticEngine = diagnosticEngine == null ? new StudentDiagnosticEngine() : diagnosticEngine;
+        this.budgetCalculator = budgetCalculator == null ? new StudentPlanBudgetCalculator() : budgetCalculator;
     }
 
     public record L2Outcome(
@@ -216,6 +278,11 @@ public class L2GraphExecutionPipeline {
             LocalDateTime factCutoffAt,
             String contractVersion,
             List<String> sharedWritingContract) {
+        if (properties.getGraph() != null && properties.getGraph().isStudentV2Enabled()) {
+            return executeStudentV2(
+                    runId, user, request, studentScope, definition, drivingTools,
+                    runModel, recorder, deadlineNanos, factCutoffAt);
+        }
         int subject = request.subject() == null ? 1 : request.subject();
         int periodDays = request.periodDays() == null
                 ? AgentGraphExecutionService.DEFAULT_PERIOD_DAYS : request.periodDays();
@@ -321,6 +388,145 @@ public class L2GraphExecutionPipeline {
                 .attachRunId(runId)
                 .attachOrchestration(authorOutcome.graphResult().orchestration())
                 .attachDashboard(dashboard);
+
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), ragResult.degraded());
+        return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), factBundle,
+                response, null, reasonCode);
+    }
+
+    private L2Outcome executeStudentV2(
+            long runId,
+            SecurityUser user,
+            AgentGraphRequest request,
+            StudentAgentScopeResolver.StudentScope studentScope,
+            AgentGraphDefinition definition,
+            DrivingAgentToolRegistry drivingTools,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos,
+            LocalDateTime factCutoffAt) {
+        int subject = request.subject() == null ? 1 : request.subject();
+        int periodDays = request.periodDays() == null
+                ? AgentGraphExecutionService.DEFAULT_PERIOD_DAYS : request.periodDays();
+        int topK = request.topK() == null ? AgentGraphExecutionService.DEFAULT_TOP_K : request.topK();
+        String rawGoal = (request.input() == null || request.input().isBlank())
+                ? (request.goal() == null ? "" : request.goal()) : request.input();
+        String sanitizedGoal = RoleAgentSensitiveDataPolicy.redactModelText(
+                DrivingAdviceAgentService.sanitizeStudentGoal(rawGoal));
+        StudentPreferences prefs = request.studentPreferences();
+
+        DrivingAgentToolContext toolCtx = new DrivingAgentToolContext(
+                user, new DrivingAgentRequest(subject, periodDays, sanitizedGoal, topK, prefs), Map.of());
+
+        publishStage(runId, "STUDENT", definition.graphId(),
+                AgentRunSseEvent.STAGE_COLLECTING_FACTS, "deterministic_facts", null);
+        Duration remainingBeforeFacts = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        DeterministicFactSnapshot.StudentFactsSnapshot snapshot = deterministicFactCollector.collectStudentFacts(
+                studentScope, toolCtx, drivingTools, recorder, remainingBeforeFacts.toMillis(), factCutoffAt);
+
+        LocalDate today = factCutoffAt == null ? LocalDate.now() : factCutoffAt.toLocalDate();
+        StudentDiagnosticSummary diagnostic = diagnosticEngine.diagnose(subject, snapshot, prefs, today);
+        StudentPlanBudget budget = budgetCalculator.calculate(subject, snapshot, diagnostic, prefs);
+        RoleAgentFactBundle factBundle = buildStudentFactBundleV2(user, subject, snapshot, diagnostic);
+        AgentGraphDefinition.Expert finalAuthor = finalAuthorOf(definition);
+
+        // Empty-facts short-circuit: 0 LLM calls, yet emits deterministic v2 starter Markdown + starter planBudget
+        if (FactGate.hasNoUsableFacts(snapshot)) {
+            String noDataMarkdown = buildStudentV2NoDataMarkdown(
+                    subject, snapshot, diagnostic, budget, prefs, sanitizedGoal);
+            BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
+                    snapshot, subject, "", List.of());
+            AgentOrchestration orch = new AgentOrchestration(
+                    definition.graphId(), "STUDENT", 0, 0, 0L, 0L, 0L,
+                    finalAuthor.name(), "", snapshot.degraded(),
+                    snapshot.degraded() ? DeterministicFactCollector.PARTIAL_FACTS_CAVEAT : "");
+            AgentGraphResult graphResult = new AgentGraphResult(
+                    definition.graphId(),
+                    snapshot.degraded() ? AgentGraphResult.STATUS_DEGRADED : AgentGraphResult.STATUS_COMPLETED,
+                    noDataMarkdown, orch, recorder.events());
+            AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                    graphResult, AgentCompatibilityFormatter.Narrative.empty(), false, "");
+
+            DrivingAgentResponse response = new DrivingAgentResponse(
+                    subject,
+                    dashboard.statusBadge().headline(),
+                    snapshot.degraded(),
+                    true,
+                    snapshot.examStats(),
+                    snapshot.wrongBook(),
+                    List.of(),
+                    snapshot.steps(),
+                    0,
+                    ConditionalKnowledgeSearchNode.STATUS_SKIPPED_NOT_NEEDED);
+            response.attachDelivery(noDataMarkdown, dashboard.statusBadge().headline(), snapshot.degraded())
+                    .attachRunId(runId)
+                    .attachOrchestration(orch)
+                    .attachDashboard(dashboard)
+                    .attachContractVersion(StructuredAuthorContract.CONTRACT_V2)
+                    .attachPlanBudget(budget);
+            return new L2Outcome(graphResult, assembly, factBundle, response, null,
+                    snapshot.degraded() ? "PARTIAL_FACTS" : null);
+        }
+
+        // Instant deterministic KPI & chart preview over SSE (<100ms after SQL facts, before LLM call)
+        publishDashboardPreview(runId, "STUDENT", definition.graphId(),
+                businessDashboardAssembler.assembleStudent(snapshot, subject, "", List.of()));
+
+        // Joint Conditional RAG (0-1 call): combines goal keywords + preferences + high-risk overlap + weak chapters
+        DrivingAgentTool knowledgeTool = drivingTools.names().contains(DrivingKnowledgeTool.NAME)
+                ? drivingTools.require(DrivingKnowledgeTool.NAME) : null;
+        if (!conditionalKnowledgeSearchNode.deriveStudentQuery(snapshot, sanitizedGoal, prefs, diagnostic).isBlank()) {
+            publishStage(runId, "STUDENT", definition.graphId(),
+                    AgentRunSseEvent.STAGE_KNOWLEDGE_SEARCH, DrivingKnowledgeTool.NAME, null);
+        }
+        ConditionalKnowledgeSearchNode.Result ragResult = conditionalKnowledgeSearchNode.evaluateForStudentTool(
+                user, subject, periodDays, topK, sanitizedGoal, prefs, diagnostic, snapshot,
+                knowledgeTool, ragContextAssembler, recorder);
+        RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence = ragResult.snippets().isEmpty()
+                ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
+                : new RoleAgentNarrativeVerifier.KnowledgeEvidence(ragResult.snippets());
+
+        // V2 Distillation (portrait + diagnostic + plan budget + RAG + caveats)
+        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectStudentFacts(
+                snapshot, diagnostic, budget, prefs, ragResult);
+
+        boolean structuredMode = isStructuredAuthorEnabled()
+                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildStudentV2AuthorPrompt(
+                structuredMode, sanitizedGoal, prefs, factCutoffAt, distilled, ragResult);
+
+        AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
+                runId, definition, finalAuthor, "STUDENT", structuredMode,
+                StructuredAuthorContract.CONTRACT_V2, stablePrompt,
+                factBundle, knowledgeEvidence, periodDays,
+                diagnostic.diagnosticTimingNumbers(), budget.allowedBudgetNumbers(),
+                () -> buildStudentV2FallbackMarkdown(subject, snapshot, diagnostic, budget, prefs, sanitizedGoal),
+                runModel, recorder, deadlineNanos);
+
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
+                snapshot, subject, authorOutcome.headline(), authorOutcome.plainActions());
+
+        boolean anyDegraded = snapshot.degraded() || ragResult.degraded() || authorOutcome.degraded();
+        String advice = !authorOutcome.headline().isBlank()
+                ? authorOutcome.headline() : dashboard.statusBadge().headline();
+
+        DrivingAgentResponse response = new DrivingAgentResponse(
+                subject,
+                advice,
+                anyDegraded,
+                !snapshot.examStats().hasHistory(),
+                snapshot.examStats(),
+                snapshot.wrongBook(),
+                ragResult.sources(),
+                snapshot.steps(),
+                1,
+                ragResult.knowledgeStatus());
+        response.attachDelivery(authorOutcome.delivery(), advice, anyDegraded)
+                .attachRunId(runId)
+                .attachOrchestration(authorOutcome.graphResult().orchestration())
+                .attachDashboard(dashboard)
+                .attachContractVersion(StructuredAuthorContract.CONTRACT_V2)
+                .attachPlanBudget(budget);
 
         String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), ragResult.degraded());
         return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), factBundle,
@@ -474,6 +680,38 @@ public class L2GraphExecutionPipeline {
             TracedChatModel runModel,
             AgentTrajectoryRecorder recorder,
             long deadlineNanos) {
+        boolean structuredMode = isStructuredAuthorEnabled()
+                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildAuthorPrompt(
+                definition.graphId(), finalAuthor, structuredMode,
+                contractVersion, sharedWritingContract,
+                focusOrGoal, periodDescription, factCutoffAt, scopeNote,
+                distilled, ragResult);
+        return invokeAuthorWithPrompt(
+                runId, definition, finalAuthor, roleCode, structuredMode,
+                StructuredAuthorContract.CONTRACT_V1, stablePrompt,
+                factBundle, knowledgeEvidence, periodDays,
+                Set.of(), Set.of(),
+                fallbackMarkdownSupplier, runModel, recorder, deadlineNanos);
+    }
+
+    private AuthorOutcome invokeAuthorWithPrompt(
+            long runId,
+            AgentGraphDefinition definition,
+            AgentGraphDefinition.Expert finalAuthor,
+            String roleCode,
+            boolean structuredMode,
+            String authorContractVersion,
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            int periodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers,
+            java.util.function.Supplier<String> fallbackMarkdownSupplier,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos) {
         Duration remaining = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
         recorder.useRunContext(authorRunContextFor(definition, finalAuthor.name(), remaining));
         recorder.beginTurn(1);
@@ -483,15 +721,6 @@ public class L2GraphExecutionPipeline {
         AgentModelCallScope authorScope = new AgentModelCallScope(
                 definition.graphId(), roleCode, finalAuthor.name(),
                 AgentTrajectoryEvent.MODEL, recorder, guardrail);
-
-        boolean structuredMode = isStructuredAuthorEnabled()
-                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
-
-        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildAuthorPrompt(
-                definition.graphId(), finalAuthor, structuredMode,
-                contractVersion, sharedWritingContract,
-                focusOrGoal, periodDescription, factCutoffAt, scopeNote,
-                distilled, ragResult);
 
         String rawDraft = "";
         String failureKind = "";
@@ -529,18 +758,18 @@ public class L2GraphExecutionPipeline {
             AgentTrajectoryRecorder.SpanHandle verifySpan = recorder.beginSpan(
                     AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor.name(), "", "L2 事实门禁与渲染校验");
             try {
-                renderResult = verifyOutput(structuredMode, definition.graphId(), rawDraft,
-                        factBundle, knowledgeEvidence, periodDays);
+                renderResult = verifyOutput(structuredMode, definition.graphId(), authorContractVersion, rawDraft,
+                        factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
                 if (!renderResult.valid()) {
                     violation = renderResult.violationReason();
                     retried = true;
                     String retryRaw = retryAuthorOnce(
                             runModel, authorScope, stablePrompt, violation, rawDraft,
-                            factBundle, knowledgeEvidence, structuredMode);
+                            factBundle, knowledgeEvidence, structuredMode, planBudgetNumbers);
                     if (!retryRaw.isBlank()) {
                         StructuredAuthorRenderer.RenderResult retryResult = verifyOutput(
-                                structuredMode, definition.graphId(), retryRaw,
-                                factBundle, knowledgeEvidence, periodDays);
+                                structuredMode, definition.graphId(), authorContractVersion, retryRaw,
+                                factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
                         if (retryResult.valid()) {
                             renderResult = retryResult;
                             violation = "";
@@ -629,13 +858,17 @@ public class L2GraphExecutionPipeline {
     private StructuredAuthorRenderer.RenderResult verifyOutput(
             boolean structuredMode,
             String graphId,
+            String authorContractVersion,
             String rawOutput,
             RoleAgentFactBundle factBundle,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
-            int periodDays) {
+            int periodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
         if (structuredMode) {
             return structuredAuthorRenderer.renderAndVerify(
-                    graphId, rawOutput, factBundle, knowledgeEvidence, periodDays);
+                    graphId, authorContractVersion, rawOutput, factBundle, knowledgeEvidence,
+                    periodDays, diagnosticTimingNumbers, planBudgetNumbers);
         }
         // Direct Markdown rollback mode (§16.2)
         if (rawOutput == null || rawOutput.isBlank()) {
@@ -644,7 +877,13 @@ public class L2GraphExecutionPipeline {
         String cleaned = AgentGraphResultAssembler.normalizeDeliveryStructure(
                 RoleAgentSensitiveDataPolicy.readableTableNames(
                         RoleAgentSensitiveDataPolicy.redactModelText(rawOutput)));
-        String violation = verifier.deliveryViolation(cleaned, factBundle, knowledgeEvidence, periodDays);
+        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(authorContractVersion);
+        String violation = studentV2
+                ? verifyStudentV2DirectMarkdown(
+                        cleaned, factBundle, knowledgeEvidence, periodDays,
+                        diagnosticTimingNumbers, planBudgetNumbers)
+                : verifier.deliveryViolation(cleaned, factBundle, knowledgeEvidence, periodDays);
         if (!violation.isEmpty()) {
             return StructuredAuthorRenderer.RenderResult.failed(violation);
         }
@@ -658,6 +897,60 @@ public class L2GraphExecutionPipeline {
         return StructuredAuthorRenderer.RenderResult.ok(cleaned, "", List.of());
     }
 
+    private String verifyStudentV2DirectMarkdown(
+            String cleanedMarkdown,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            int periodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        Map<String, String> keyByTitle = new LinkedHashMap<>();
+        for (StructuredAuthorContract.SectionSpec spec : StructuredAuthorContract.sectionsFor(
+                StructuredAuthorContract.STUDENT_GRAPH_ID, StructuredAuthorContract.CONTRACT_V2)) {
+            keyByTitle.put(spec.title(), spec.key());
+        }
+        String currentKey = "";
+        StringBuilder currentSection = new StringBuilder();
+        for (String line : cleanedMarkdown.split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("## ")) {
+                if (currentSection.length() > 0) {
+                    String err = verifyDirectSection(currentKey, currentSection.toString(),
+                            factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
+                    if (!err.isEmpty()) {
+                        return err;
+                    }
+                    currentSection.setLength(0);
+                }
+                currentKey = keyByTitle.getOrDefault(trimmed.substring(3).strip(), "");
+            }
+            if (currentSection.length() > 0) {
+                currentSection.append('\n');
+            }
+            currentSection.append(line);
+        }
+        if (currentSection.length() > 0) {
+            return verifyDirectSection(currentKey, currentSection.toString(),
+                    factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
+        }
+        return "";
+    }
+
+    private String verifyDirectSection(
+            String sectionKey,
+            String sectionText,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            int periodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        Set<String> allowed = StructuredAuthorRenderer.allowedBudgetForStudentV2Section(
+                sectionKey, diagnosticTimingNumbers, planBudgetNumbers);
+        String violation = verifier.deliveryViolation(
+                sectionText, factBundle, knowledgeEvidence, periodDays, allowed);
+        return violation.isEmpty() ? "" : (sectionKey.isEmpty() ? violation : "[" + sectionKey + "] " + violation);
+    }
+
     private String retryAuthorOnce(
             TracedChatModel runModel,
             AgentModelCallScope scope,
@@ -666,7 +959,8 @@ public class L2GraphExecutionPipeline {
             String previousRaw,
             RoleAgentFactBundle factBundle,
             RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
-            boolean structuredMode) {
+            boolean structuredMode,
+            Set<String> planBudgetNumbers) {
         try {
             String factDigest = AgentGraphResultAssembler.factDigestBlock(
                     verifier.deliveryVocabulary(factBundle, knowledgeEvidence));
@@ -677,6 +971,11 @@ public class L2GraphExecutionPipeline {
                         .append("所有数字逐字照抄服务端事实并保持键值成对匹配，仅使用只读动作。\n");
             } else {
                 retryUser.append("请严格修正并输出完整 Markdown 报告，所有数字逐字照抄服务端事实，仅使用只读动作。\n");
+            }
+            if (planBudgetNumbers != null && !planBudgetNumbers.isEmpty()) {
+                retryUser.append("允许在规划与行动分节引用的计划预算数字（weakness_breakdown 节严禁引用）：")
+                        .append(String.join(", ", planBudgetNumbers))
+                        .append('\n');
             }
             if (!factDigest.isBlank()) {
                 retryUser.append('\n').append(factDigest).append('\n');
@@ -696,6 +995,64 @@ public class L2GraphExecutionPipeline {
             log.warn("l2_author_retry_failed errorType={}", ex.getClass().getSimpleName());
             return "";
         }
+    }
+
+    private StablePrefixPromptBuilder.StablePrefixPrompt buildStudentV2AuthorPrompt(
+            boolean structuredMode,
+            String sanitizedGoal,
+            StudentPreferences prefs,
+            LocalDateTime factCutoffAt,
+            ToolResultProjector.DistilledFacts distilled,
+            ConditionalKnowledgeSearchNode.Result ragResult) {
+        String roleDefinition = structuredMode
+                ? StudentAuthorPromptV2.systemPrompt()
+                : StudentAuthorPromptV2.systemPrompt()
+                + "\n\n直接输出 Markdown 报告时，请严格按顺序包含以下 6 个二级标题章节："
+                + "## 学情诊断与现状定位、## 针对你的备考要求、## 薄弱环节深度拆解、"
+                + "## 分阶段量化备考排期、## 专项练习与防丢分技巧、## 下一步行动。";
+        String jsonSchema = structuredMode
+                ? StructuredAuthorContract.jsonSchemaInstruction(
+                        StructuredAuthorContract.STUDENT_GRAPH_ID, StructuredAuthorContract.CONTRACT_V2)
+                : "";
+        Map<String, Object> factsMap = new LinkedHashMap<>();
+        factsMap.put("distilledFacts", distilled.promptText());
+
+        String ragText = ragResult == null || !ragResult.triggered() || ragResult.snippets().isEmpty()
+                ? ""
+                : String.join("\n", ragResult.snippets());
+        String alertNote = distilled.caveats().isEmpty() ? "" : String.join("；", distilled.caveats());
+
+        return promptBuilder.build(new StablePrefixPromptBuilder.BuildRequest(
+                StudentAuthorPromptV2.CONTRACT_VERSION,
+                roleDefinition,
+                StudentAuthorPromptV2.writingContract(),
+                jsonSchema,
+                formatStudentCustomRequest(sanitizedGoal, prefs),
+                "本次分析范围内",
+                factCutoffAt == null ? "" : factCutoffAt.toString(),
+                "仅限当前登录学员本人的只读练习、错题、收藏标记、报考与练车记录",
+                factsMap,
+                ragText,
+                alertNote));
+    }
+
+    private static String formatStudentCustomRequest(String sanitizedGoal, StudentPreferences prefs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<student_custom_request>\n");
+        String safeGoal = DrivingAdviceAgentService.sanitizeStudentGoal(sanitizedGoal);
+        if (!safeGoal.isBlank()) {
+            sb.append("学员备考目标：").append(safeGoal).append('\n');
+        } else {
+            sb.append("学员备考目标：提升理论考试通过率\n");
+        }
+        if (prefs != null && !prefs.isEmpty()) {
+            String prefSummary = prefs.toChineseSummary();
+            if (!prefSummary.isBlank()) {
+                sb.append("结构化偏好：").append(prefSummary).append('\n');
+            }
+        }
+        sb.append("</student_custom_request>");
+        return sb.toString();
     }
 
     private StablePrefixPromptBuilder.StablePrefixPrompt buildAuthorPrompt(
@@ -784,6 +1141,86 @@ public class L2GraphExecutionPipeline {
         return new RoleAgentFactBundle(
                 RoleAgentAnalysisType.STUDENT_RISK_REVIEW,
                 List.of(), List.of(), aggregates, theoryRows, List.of(), snapshot.caveats(), asOf);
+    }
+
+    /**
+     * 学员端 v2 事实包：保留 {@code wrong_book_chapter_count} 作为唯一含 {@code chapter} 的聚合类别，
+     * 新增画像标量指标一律使用非 {@code chapter} 类别，严防污染 {@code FactPairRule} 章节键值绑定。
+     */
+    private RoleAgentFactBundle buildStudentFactBundleV2(
+            SecurityUser user,
+            int subject,
+            DeterministicFactSnapshot.StudentFactsSnapshot snapshot,
+            StudentDiagnosticSummary diagnostic) {
+        RoleAgentFactBundle base = buildStudentFactBundle(user, subject, snapshot);
+        LocalDateTime asOf = snapshot.factCutoffAt();
+        MockExamStatsTool.Stats stats = snapshot.examStats();
+        WrongBookTool.Result wrongBook = snapshot.wrongBook();
+        StudentQuestionActionTool.Result actions = snapshot.questionActions();
+        StudentProgressContextTool.Result progress = snapshot.progressContext();
+
+        List<RoleAgentFactRows.AggregateRow> aggregates = new ArrayList<>(base.aggregates());
+        if (wrongBook != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "stubborn_wrong_count", "COUNT", wrongBook.stubbornQuestionCount(), asOf));
+            wrongBook.stubbornChapterCounts().forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    aggregates.add(new RoleAgentFactRows.AggregateRow("stubborn_topic_count", k, v, asOf));
+                }
+            });
+        }
+        if (stats.highestScore() != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow("highest_score", "SCORE", stats.highestScore(), asOf));
+        }
+        if (stats.lowestScore() != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow("lowest_score", "SCORE", stats.lowestScore(), asOf));
+        }
+        if (stats.recentPassStreak() > 0) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "recent_pass_streak", "COUNT", stats.recentPassStreak(), asOf));
+        }
+        if (diagnostic.averageSecondsPerQuestion() != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "average_seconds_per_question", "SECONDS", diagnostic.averageSecondsPerQuestion(), asOf));
+        }
+        if (diagnostic.fullExamAverageDurationMinutes() != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "full_exam_avg_duration_minutes", "MINUTES",
+                    diagnostic.fullExamAverageDurationMinutes(), asOf));
+        }
+        if (actions != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow("favorite_count", "COUNT", actions.favoriteCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("marked_count", "COUNT", actions.markedCount(), asOf));
+        }
+        if (progress != null) {
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "upcoming_appointment_count", "COUNT", progress.upcomingAppointmentCount(), asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "recent_training_count", "COUNT", progress.recentTrainingCount(), asOf));
+            if (progress.recentTrainingHours() != null
+                    && progress.recentTrainingHours().compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal norm = progress.recentTrainingHours().stripTrailingZeros();
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "recent_training_hours", norm.toPlainString(), progress.recentTrainingCount(), asOf));
+            }
+            aggregates.add(new RoleAgentFactRows.AggregateRow(
+                    "past_rejected_registration_count",
+                    progress.pastRejectedRegistrationCount() > 0 ? "REJECTED" : "NONE",
+                    progress.pastRejectedRegistrationCount(), asOf));
+            if (!progress.upcomingExamStatus().isBlank()) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "upcoming_exam_registration", progress.upcomingExamStatus(), 1, asOf));
+            }
+        }
+        return new RoleAgentFactBundle(
+                base.analysisType(),
+                base.studentRisks(),
+                base.coachLoads(),
+                aggregates,
+                base.theoryPractice(),
+                base.coachReviews(),
+                base.caveats(),
+                asOf);
     }
 
     private static RoleAgentFactRows.TheoryPracticeRow studentTheoryRow(
@@ -905,6 +1342,183 @@ public class L2GraphExecutionPipeline {
                 BigDecimal.valueOf(stats.averageScore()).stripTrailingZeros().toPlainString(),
                 BigDecimal.valueOf(stats.passRate()).stripTrailingZeros().toPlainString(),
                 types, chapters, chapters, chapters, types).trim();
+    }
+
+    private static String buildStudentV2NoDataMarkdown(
+            int subject,
+            DeterministicFactSnapshot.StudentFactsSnapshot snapshot,
+            StudentDiagnosticSummary diagnostic,
+            StudentPlanBudget budget,
+            StudentPreferences prefs,
+            String sanitizedGoal) {
+        String subjectLabel = subject == 4 ? "科目四" : "科目一";
+        String countdownDesc = budget.daysToExam() == null
+                ? "当前暂未设定具体考期，建议按稳步三阶段推进"
+                : "当前距目标考期还有" + budget.daysToExam() + "天，属于" + diagnostic.timePressure().label() + "节奏";
+        String prefDesc = (prefs == null || prefs.isEmpty())
+                ? "默认按每日" + budget.dailyMinutes() + "分钟的" + budget.paceChineseLabel() + "节奏规划"
+                : prefs.toChineseSummary();
+        String goalDesc = (sanitizedGoal == null || sanitizedGoal.isBlank())
+                ? "提升理论考试通过率" : sanitizedGoal;
+
+        StringBuilder stagesMd = new StringBuilder();
+        for (StudentPlanBudget.PlanStage stage : budget.stages()) {
+            stagesMd.append("- **").append(stage.phaseLabel()).append("**：")
+                    .append(stage.focus()).append("；过关标准：").append(stage.milestone()).append("。\n");
+        }
+
+        return """
+                ## 学情诊断与现状定位
+
+                当前%s暂无模拟考试与错题本记录，处于%s阶段。%s。建议先完成一次全真模拟测试，建立个人章节与题型基线后再精准提分。
+
+                ## 针对你的备考要求
+
+                - 你的备考目标为「%s」，个性化设置：%s。
+                - 结合每日%d分钟的可投入时长，系统已为你测算起步练习量，帮助你零压力快速进入状态。本助手仅生成只读备考计划，不代为执行任何写操作。
+
+                ## 薄弱环节深度拆解
+
+                当前错题本与模拟考试尚无历史错题分布记录，暂未识别出高频出错章节与顽固错题。完成首次全真模拟或顺序刷题后，系统将自动归类你的薄弱章节与题型。
+
+                ## 分阶段量化备考排期
+
+                每日学习时长%d分钟，建议每日完成%d道专项练习题，每周安排%d次全真模拟，以%d分及格线为基础、%d分稳妥线为目标：
+                %s
+                ## 专项练习与防丢分技巧
+
+                - 动作：按章节顺序完成%s基础考点练习，并将易混题加入重点标记；目标：快速熟悉常见交规与标志含义；完成标准：完成首次整套模拟并核对全部错题。
+                - 动作：答题时控制审题节奏，重点区分易混关键字；目标：避免前期养成抢答粗心习惯；完成标准：模拟交卷后逐条记录错因。
+
+                ## 下一步行动
+
+                1. 前往模拟考试完成一次%s全真模拟，建立个人初始成绩与薄弱章节基线。
+                2. 按每日%d分钟、每日%d题的起步节奏持续复习，及时核对练习中出现的错题。
+                3. 每周坚持%d次全真模拟并观察分数走势，稳步向%d分及格线与%d分稳妥线迈进。
+                """.formatted(
+                subjectLabel,
+                diagnostic.readinessLevel().label(),
+                countdownDesc,
+                goalDesc,
+                prefDesc,
+                budget.dailyMinutes(),
+                budget.dailyMinutes(),
+                budget.dailyTotalQuestions(),
+                budget.mockExamsPerWeek(),
+                budget.targetPassScore(),
+                budget.targetSafeScore(),
+                stagesMd.toString().trim(),
+                subjectLabel,
+                subjectLabel,
+                budget.dailyMinutes(),
+                budget.dailyTotalQuestions(),
+                budget.mockExamsPerWeek(),
+                budget.targetPassScore(),
+                budget.targetSafeScore()).trim();
+    }
+
+    private static String buildStudentV2FallbackMarkdown(
+            int subject,
+            DeterministicFactSnapshot.StudentFactsSnapshot snapshot,
+            StudentDiagnosticSummary diagnostic,
+            StudentPlanBudget budget,
+            StudentPreferences prefs,
+            String sanitizedGoal) {
+        MockExamStatsTool.Stats stats = snapshot.examStats();
+        WrongBookTool.Result wrongBook = snapshot.wrongBook();
+        String subjectLabel = subject == 4 ? "科目四" : "科目一";
+        String avgScore = BigDecimal.valueOf(stats.averageScore()).stripTrailingZeros().toPlainString();
+        String passRate = BigDecimal.valueOf(stats.passRate()).stripTrailingZeros().toPlainString();
+        String chapters = wrongBook != null && !wrongBook.chapterCounts().isEmpty()
+                ? String.join("、", wrongBook.chapterCounts().keySet())
+                : (stats.weakChapters().isEmpty() ? "基础交规章节" : String.join("、", stats.weakChapters()));
+        String types = wrongBook != null && !wrongBook.typeCounts().isEmpty()
+                ? String.join("、", wrongBook.typeCounts().keySet())
+                : (stats.weakQuestionTypes().isEmpty() ? "常见题型" : String.join("、", stats.weakQuestionTypes()));
+        String countdownClause = budget.daysToExam() == null
+                ? "暂未设定固定考期"
+                : "距目标考期" + budget.daysToExam() + "天";
+        String paceClause = diagnostic.averageSecondsPerQuestion() == null
+                ? diagnostic.paceDiagnosis().label()
+                : "平均每题耗时" + diagnostic.averageSecondsPerQuestion() + "秒（" + diagnostic.paceDiagnosis().label() + "）";
+        String prefDesc = (prefs == null || prefs.isEmpty())
+                ? "每日" + budget.dailyMinutes() + "分钟、" + budget.paceChineseLabel() + "节奏"
+                : prefs.toChineseSummary();
+        String goalDesc = (sanitizedGoal == null || sanitizedGoal.isBlank())
+                ? "提升理论考试通过率" : sanitizedGoal;
+
+        StringBuilder weaknessDetail = new StringBuilder();
+        if (wrongBook != null && !wrongBook.chapterCounts().isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            wrongBook.chapterCounts().forEach((ch, cnt) -> parts.add(ch + cnt + "题"));
+            weaknessDetail.append("- 薄弱章节错题分布：").append(String.join("，", parts)).append("。\n");
+        } else {
+            weaknessDetail.append("- 薄弱章节集中在").append(chapters).append("，建议优先复练巩固。\n");
+        }
+        if (wrongBook != null && !wrongBook.typeCounts().isEmpty()) {
+            List<String> typeParts = new ArrayList<>();
+            wrongBook.typeCounts().forEach((t, cnt) -> typeParts.add(t + cnt + "题"));
+            weaknessDetail.append("- 错题题型分布：").append(String.join("，", typeParts)).append("。\n");
+        } else {
+            weaknessDetail.append("- 薄弱题型集中在").append(types).append("。\n");
+        }
+        if (wrongBook != null && wrongBook.stubbornQuestionCount() > 0) {
+            weaknessDetail.append("- 顽固错题共").append(wrongBook.stubbornQuestionCount())
+                    .append("题（反复出错需优先清零）。\n");
+        }
+        if (!diagnostic.highRiskOverlapChapters().isEmpty()) {
+            weaknessDetail.append("- 高危交集章节（既高频出错又自标重点/收藏）：")
+                    .append(String.join("、", diagnostic.highRiskOverlapChapters())).append("。");
+        }
+
+        StringBuilder stagesMd = new StringBuilder();
+        for (StudentPlanBudget.PlanStage stage : budget.stages()) {
+            stagesMd.append("- **").append(stage.phaseLabel()).append("**：")
+                    .append(stage.focus()).append("；过关标准：").append(stage.milestone()).append("。\n");
+        }
+
+        return """
+                ## 学情诊断与现状定位
+
+                本次分析范围内%s累计模拟%d次，平均分%s分，通过率%s%%，备考就绪度为「%s」。答题节奏表现：%s；%s，需围绕核心薄弱点集中提分。
+
+                ## 针对你的备考要求
+
+                - 针对你的备考目标「%s」与偏好设置（%s），本次计划按每日%d分钟、%s节奏落实量化训练。
+                - 本助手仅提供只读学习诊断与备考排期，不执行任何写入或状态修改操作。
+
+                ## 薄弱环节深度拆解
+
+                %s
+
+                ## 分阶段量化备考排期
+
+                每日学习时长%d分钟，每日总题量%d题（其中错题复练%d题、专项练习%d题），每周全真模拟%d次，达标线为%d分及格、%d分稳妥：
+                %s
+
+                ## 专项练习与防丢分技巧
+
+                - 动作：优先复练%s相关错题与顽固错题；目标：打通高频失分章节；完成标准：同类型错题能够连续两次独立答对。
+                - 动作：针对%s题型结合自身节奏审题练习；目标：降低易混选项与审题失误；完成标准：完整模拟稳定达到%d分以上。
+
+                ## 下一步行动
+
+                1. 先核对%s薄弱章节的错题与顽固错题，按每日%d题错题复练配额逐批清理并记录错因。
+                2. 按每日%d分钟、每日%d题总题量开展%s专项复练，观察正确率变化。
+                3. 每周坚持%d次全真模拟并比对分数走势，持续复盘新增错题直至稳定达到%d分稳妥线。
+                """.formatted(
+                subjectLabel, stats.examCount(), avgScore, passRate,
+                diagnostic.readinessLevel().label(), paceClause, countdownClause,
+                goalDesc, prefDesc, budget.dailyMinutes(), budget.paceChineseLabel(),
+                weaknessDetail.toString().trim(),
+                budget.dailyMinutes(), budget.dailyTotalQuestions(),
+                budget.dailyWrongReviewQuota(), budget.dailyTargetedPracticeQuota(),
+                budget.mockExamsPerWeek(), budget.targetPassScore(), budget.targetSafeScore(),
+                stagesMd.toString().trim(),
+                chapters, types, budget.targetPassScore(),
+                chapters, budget.dailyWrongReviewQuota(),
+                budget.dailyMinutes(), budget.dailyTotalQuestions(), types,
+                budget.mockExamsPerWeek(), budget.targetSafeScore()).trim();
     }
 
     private String buildRoleFallbackMarkdown(
