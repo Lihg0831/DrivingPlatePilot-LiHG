@@ -58,7 +58,7 @@
     <Teleport v-if="focusedExam && canTeleport" to="body">
       <div ref="dialogRef" tabindex="-1" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
         <div data-testid="focused-exam-backdrop" class="focused-exam-backdrop" aria-hidden="true" @click="closeExam"></div>
-        <div class="focused-exam-panel" @click.stop>
+        <div :class="['focused-exam-panel', `focused-exam-panel--${panelPhase.toLowerCase()}`]" @click.stop>
           <header class="focused-exam-header">
             <div>
               <p class="eyebrow">专注答题模式</p>
@@ -75,6 +75,7 @@
             :focus-mode="true"
             :start-config="focusedExam.startConfig"
             @start="handlePanelStart"
+            @phase-change="handlePanelPhaseChange"
             @close="closeExam"
           />
         </div>
@@ -102,6 +103,7 @@ const examContentRef = ref(null)
 const dialogRef = ref(null)
 const panelRef = ref(null)
 const panelKey = ref(0)
+const panelPhase = ref('SETUP')
 let openerElement = null
 let inertTarget = null
 let originalInert = null
@@ -186,6 +188,7 @@ function replaceFocusedExam(nextExam, token) {
   const apply = (abandoned) => {
     if (abandoned === false || !isCurrentOperation(token)) return false
     panelStarted = false
+    panelPhase.value = 'SETUP'
     panelKey.value += 1
     focusedExam.value = nextExam
     return true
@@ -230,6 +233,7 @@ function closeExam() {
     const finish = (abandoned) => {
       if (abandoned === false || !isCurrentOperation(token)) return false
       focusedExam.value = null
+      panelPhase.value = 'SETUP'
       const opener = openerElement
       openerElement = null
       panelStarted = false
@@ -271,6 +275,9 @@ function requestPanelAbandon(token) {
     if (pendingAbandon?.promise === promise) pendingAbandon = null
     throw error
   })
+}
+function handlePanelPhaseChange(phase) {
+  panelPhase.value = phase === 'ACTIVE' || phase === 'RESULT' ? phase : 'SETUP'
 }
 function handlePanelStart(actualPayload = {}) {
   if (!focusedExam.value || panelStarted) return
@@ -663,14 +670,24 @@ button:focus-visible {
 
 .focused-exam-panel {
   position: relative;
-  inline-size: min(100%, 1080px);
+  inline-size: min(96vw, 1020px);
   max-block-size: min(94dvh, 900px);
   overflow: auto;
-  padding: 28px;
+  padding: 26px 28px;
   border: 1px solid #e2d9c8;
   border-radius: 22px;
   background: #fffdf9;
   box-shadow: 0 24px 64px rgba(20, 36, 30, 0.28);
+  transition: inline-size 220ms var(--hp-ease, ease);
+}
+
+.focused-exam-panel--setup {
+  inline-size: min(92vw, 540px);
+}
+
+.focused-exam-panel--active,
+.focused-exam-panel--result {
+  inline-size: min(96vw, 1020px);
 }
 
 .focused-exam-header {
@@ -741,6 +758,7 @@ button:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .exam-entry,
+  .focused-exam-panel,
   button {
     transition: none;
   }

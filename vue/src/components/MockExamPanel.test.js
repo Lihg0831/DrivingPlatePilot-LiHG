@@ -433,4 +433,20 @@ describe('MockExamPanel', () => {
 
     expect(mocks.messageError).not.toHaveBeenCalled()
   })
+
+  it('AC-UI-02: emits phase-change on mount and whenever state.phase transitions', async () => {
+    const session = createSession()
+    mocks.useMockExamSession.mockReturnValue(session)
+
+    const wrapper = mount(MockExamPanel, { props: { subject: 1 }, global: { stubs } })
+
+    expect(wrapper.emitted('phase-change')).toEqual([['SETUP']])
+
+    session.state.phase = 'ACTIVE'
+    await nextTick()
+    session.state.phase = 'RESULT'
+    await nextTick()
+
+    expect(wrapper.emitted('phase-change')).toEqual([['SETUP'], ['ACTIVE'], ['RESULT']])
+  })
 })

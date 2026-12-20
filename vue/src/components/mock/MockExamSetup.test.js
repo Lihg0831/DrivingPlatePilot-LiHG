@@ -80,4 +80,24 @@ describe('MockExamSetup', () => {
       { subject: 1, mode: 'RANDOM', questionCount: 10, startQuestionNo: 1, wrongBook: true },
     ])
   })
+
+  it('AC-UI-02: provides quick question-count presets in compact layout and hides presets in SIMULATION mode', async () => {
+    const wrapper = mount(MockExamSetup, {
+      props: { subject: 1, mode: 'RANDOM', questionCount: 10 },
+      global: { stubs },
+    })
+
+    const presets = wrapper.findAll('[data-testid="question-count-preset"]')
+    expect(presets.map((btn) => btn.text().trim())).toEqual(['10 题', '20 题', '50 题'])
+
+    await presets[1].trigger('click')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('start')[0][0]).toMatchObject({ subject: 1, mode: 'RANDOM', questionCount: 20 })
+
+    await wrapper.setProps({ mode: 'SIMULATION' })
+    expect(wrapper.findAll('[data-testid="question-count-preset"]')).toHaveLength(0)
+
+    const source = readFileSync('src/components/mock/MockExamSetup.vue', 'utf8')
+    expect(source).toMatch(/\.setup-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+  })
 })

@@ -39,7 +39,7 @@
 </template>
 
 <script setup>
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { isHandledApiError } from '@/api/request'
 import ExamResult from './mock/ExamResult.vue'
@@ -54,7 +54,7 @@ const props = defineProps({
   focusMode: { type: Boolean, default: false },
   startConfig: { type: Object, default: null },
 })
-const emit = defineEmits(['close', 'start'])
+const emit = defineEmits(['close', 'start', 'phase-change'])
 async function onSimulationFail({ progress }) {
   try {
     await ElMessageBox.confirm(
@@ -71,6 +71,13 @@ async function onSimulationFail({ progress }) {
 }
 const session = useMockExamSession({ guest: toRef(props, 'guest'), identityKey: toRef(props, 'identityKey'), subject: toRef(props, 'subject'), onSimulationFail })
 const { state } = session
+watch(
+  () => state.phase,
+  (phase) => {
+    emit('phase-change', phase || 'SETUP')
+  },
+  { immediate: true },
+)
 const starting = ref(false)
 const defaultQuestionCount = computed(() => state.mode === 'SIMULATION' ? (state.subject === 1 ? 100 : 50) : 10)
 const setupConfig = computed(() => ({
