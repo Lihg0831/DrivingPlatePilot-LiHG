@@ -22,21 +22,21 @@
             type="button"
             class="ws-brand-btn flex items-center gap-2.5 min-w-0 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-[var(--ws-surface-muted)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
             :class="effectiveCollapsed ? 'mx-auto justify-center px-1.5' : 'flex-1'"
-            aria-label="驾考一点通 · 返回门户首页"
+            aria-label="驾考直通车 · 返回门户首页"
             title="返回门户首页"
             @click="router.push('/')"
           >
             <span
-              class="ws-brand-mark size-8 shrink-0 rounded-lg grid place-items-center bg-[var(--ws-primary)] text-white shadow-[0_1px_2px_rgba(37,99,235,0.28),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              class="ws-brand-mark size-8 shrink-0 grid place-items-center"
               aria-hidden="true"
             >
-              <BrandMark :size="18" />
+              <BrandMark :size="30" />
             </span>
             <span
               v-if="!effectiveCollapsed"
-              class="ws-brand-text truncate text-[15px] font-semibold tracking-tight text-[var(--ws-ink)]"
+              class="ws-brand-text truncate text-[15px] font-bold tracking-tight text-[var(--ws-ink)]"
             >
-              驾考一点通
+              驾考直通车
             </span>
           </button>
 
@@ -204,18 +204,68 @@
 
               <Separator orientation="vertical" class="hidden md:block h-4 bg-[var(--ws-border)]" />
 
-              <nav aria-label="当前位置" class="ws-breadcrumb flex items-center gap-1.5 min-w-0 text-sm">
-                <span class="hidden sm:inline text-[var(--ws-ink-muted)] shrink-0">工作台</span>
+              <nav aria-label="当前位置" class="ws-breadcrumb flex items-center gap-1 min-w-0 text-sm">
+                <button
+                  type="button"
+                  data-testid="breadcrumb-home"
+                  class="hidden sm:inline-flex items-center rounded-md px-1.5 py-1 text-[var(--ws-ink-muted)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                  title="返回工作台首页"
+                  @click="navigateTo(workspaceHomePath)"
+                  @pointerenter="prewarmRoute(workspaceHomePath)"
+                >
+                  工作台
+                </button>
                 <template v-if="currentGroup">
                   <ChevronRight class="hidden sm:inline size-3.5 text-[var(--ws-ink-muted)] shrink-0" aria-hidden="true" />
-                  <span class="hidden sm:inline text-[var(--ws-ink-secondary)] truncate max-w-[120px]">{{ currentGroup }}</span>
+                  <DropdownMenu v-model:open="breadcrumbMenuOpen">
+                    <DropdownMenuTrigger as-child>
+                      <button
+                        type="button"
+                        data-testid="breadcrumb-group-trigger"
+                        class="hidden sm:inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] transition-colors cursor-pointer max-w-[144px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                        :title="`切换 ${currentGroup} 或其他工作台页面`"
+                      >
+                        <span class="truncate">{{ currentGroup }}</span>
+                        <ChevronDown class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" :side-offset="6" class="w-56 max-h-[70vh]">
+                      <template v-for="(group, gIdx) in orderedBreadcrumbGroups" :key="group.label">
+                        <DropdownMenuSeparator v-if="gIdx > 0" />
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel class="text-[11px] font-semibold text-[var(--ws-ink-muted)]">
+                            {{ group.label }}
+                          </DropdownMenuLabel>
+                          <DropdownMenuItem
+                            v-for="item in group.items"
+                            :key="item.path"
+                            data-testid="breadcrumb-group-item"
+                            :data-path="item.path"
+                            class="cursor-pointer justify-between"
+                            :class="active === item.path ? 'bg-[var(--ws-primary-soft)] text-[var(--ws-primary)] font-semibold' : ''"
+                            @select="navigateTo(item.path)"
+                            @pointerenter="prewarmRoute(item.path)"
+                          >
+                            <span class="inline-flex items-center gap-2 min-w-0">
+                              <component :is="item.icon" class="size-3.5 shrink-0" aria-hidden="true" />
+                              <span class="truncate">{{ item.title }}</span>
+                            </span>
+                            <Check v-if="active === item.path" class="size-3.5 shrink-0 text-[var(--ws-primary)]" aria-hidden="true" />
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </template>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </template>
                 <ChevronRight
                   v-if="currentTitle"
                   class="hidden sm:inline size-3.5 text-[var(--ws-ink-muted)] shrink-0"
                   aria-hidden="true"
                 />
-                <h1 class="ws-header-title truncate text-[15px] font-semibold tracking-tight text-[var(--ws-ink)]">
+                <h1
+                  aria-current="page"
+                  class="ws-header-title truncate text-[15px] font-semibold tracking-tight text-[var(--ws-ink)] pl-0.5"
+                >
                   {{ currentTitle || '工作台' }}
                 </h1>
               </nav>
@@ -369,6 +419,8 @@ import {
   Building2,
   CalendarClock,
   CarFront,
+  Check,
+  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Database,
@@ -395,6 +447,15 @@ import {
 } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import AlertCenterDrawer from '@/components/workspace/AlertCenterDrawer.vue'
@@ -481,6 +542,7 @@ const userSessionKey = computed(
 )
 
 const navOpen = ref(false)
+const breadcrumbMenuOpen = ref(false)
 const profileDialogOpen = ref(false)
 const alertDrawerOpen = ref(false)
 const navToggleRef = ref(null)
@@ -534,6 +596,13 @@ const currentChildRoute = computed(() => {
 })
 const currentTitle = computed(() => route.meta?.title || currentChildRoute.value?.meta?.title || '')
 const currentGroup = computed(() => route.meta?.group || currentChildRoute.value?.meta?.group || '')
+const workspaceHomePath = computed(() => visibleMenus.value[0]?.path || '/app/dashboard')
+const orderedBreadcrumbGroups = computed(() => {
+  const activeGroupLabel = currentGroup.value
+  const current = menuGroups.value.filter((group) => group.label === activeGroupLabel)
+  const others = menuGroups.value.filter((group) => group.label !== activeGroupLabel)
+  return [...current, ...others]
+})
 
 function focusControl(control) {
   const element = control.value?.$el || control.value
@@ -578,6 +647,7 @@ function syncMobileViewport(event) {
 }
 
 function navigateTo(targetPath) {
+  breadcrumbMenuOpen.value = false
   if (!targetPath) return
   if (route.path === targetPath) {
     closeNav({ restoreFocus: false })
@@ -678,6 +748,7 @@ watch(
 watch(
   () => route.fullPath,
   async () => {
+    breadcrumbMenuOpen.value = false
     closeNav({ restoreFocus: false })
     await nextTick()
     if (document.activeElement?.closest?.('[role="dialog"]')) return

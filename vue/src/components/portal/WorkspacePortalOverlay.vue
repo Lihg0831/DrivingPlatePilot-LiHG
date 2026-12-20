@@ -30,7 +30,7 @@
         </svg>
 
         <div class="portal-mark-badge">
-          <BrandMark :size="24" />
+          <BrandMark :size="26" variant="mono" />
         </div>
       </div>
 

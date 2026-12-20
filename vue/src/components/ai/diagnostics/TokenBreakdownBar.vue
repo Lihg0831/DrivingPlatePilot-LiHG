@@ -92,6 +92,9 @@ const segments = computed(() => {
 
 <style scoped>
 .diag-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 14px 16px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;

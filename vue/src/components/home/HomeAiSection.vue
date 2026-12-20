@@ -110,9 +110,9 @@ const emit = defineEmits(['register-student', 'register-coach', 'register-school
 <style scoped>
 .ai-pavilion {
   position: relative;
-  padding: clamp(28px, 4vw, 44px);
+  padding: clamp(20px, 2.8vw, 30px);
   border: 1px solid #263d34;
-  border-radius: 30px;
+  border-radius: 26px;
   background-color: var(--hp-asphalt, #14241e);
   background-image:
     radial-gradient(circle at 12% 0%, rgba(245, 176, 39, 0.2), transparent 40%),
@@ -182,18 +182,18 @@ h2 {
 .ai-role-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin-block: 26px 28px;
+  gap: 12px;
+  margin-block: 16px 18px;
 }
 
 .ai-role-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   min-inline-size: 0;
-  padding: 20px;
+  padding: 13px 15px;
   border: 1px solid rgba(255, 253, 249, 0.14);
-  border-radius: 20px;
+  border-radius: 16px;
   background: rgba(255, 253, 249, 0.06);
   transition: transform 240ms var(--hp-ease, ease), border-color 240ms var(--hp-ease, ease), background-color 240ms var(--hp-ease, ease);
 }
@@ -214,9 +214,9 @@ h2 {
 .ai-role-icon {
   display: inline-grid;
   place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  border-radius: 11px;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 9px;
   background: rgba(21, 143, 100, 0.28);
   color: #7ee3bd;
 }
@@ -251,9 +251,9 @@ h2 {
 }
 
 .ai-role-card h3 {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: #fffdf9;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -261,8 +261,8 @@ h2 {
   margin: 0;
   flex: 1;
   color: rgba(255, 253, 249, 0.76);
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 .ai-role-action {
@@ -270,9 +270,9 @@ h2 {
   align-items: center;
   gap: 6px;
   align-self: flex-start;
-  min-block-size: 34px;
-  margin-block-start: 4px;
-  padding: 0 12px;
+  min-block-size: 30px;
+  margin-block-start: 2px;
+  padding: 0 11px;
   border: 1px solid rgba(255, 253, 249, 0.22);
   border-radius: 999px;
   background: transparent;
@@ -318,9 +318,9 @@ h2 {
 }
 
 .ai-panel-stage {
-  padding: 18px;
+  padding: 14px 16px;
   border: 1px solid rgba(255, 253, 249, 0.18);
-  border-radius: 22px;
+  border-radius: 20px;
   background: var(--hp-surface, #fffdf9);
   color: var(--hp-ink, #17231e);
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.24);
@@ -384,7 +384,8 @@ h2 {
 }
 
 .ai-panel-stage :deep(.ai-prompt),
-.ai-panel-stage :deep(.ai-inline-prompts button) {
+.ai-panel-stage :deep(.ai-inline-prompts button),
+.ai-panel-stage :deep(.ai-sidebar-toggle) {
   border-color: var(--hp-border, #e2d9c8);
   border-radius: 10px;
   background: var(--hp-surface, #fffdf9);
@@ -393,10 +394,31 @@ h2 {
 }
 
 .ai-panel-stage :deep(.ai-prompt:hover),
-.ai-panel-stage :deep(.ai-inline-prompts button:hover) {
+.ai-panel-stage :deep(.ai-inline-prompts button:hover),
+.ai-panel-stage :deep(.ai-sidebar-toggle:hover) {
   border-color: var(--hp-green, #0e6b4b);
   background: var(--hp-green-tint, #eaf7f1);
   color: var(--hp-green, #0e6b4b);
+}
+
+.ai-panel-stage :deep(.ai-collapsed-new-btn) {
+  border-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-green, #0e6b4b);
+  color: #fffdf9;
+}
+
+.ai-panel-stage :deep(.ai-collapsed-new-btn:hover) {
+  border-color: var(--hp-green-vivid, #158f64);
+  background: var(--hp-green-vivid, #158f64);
+}
+
+.ai-panel-stage :deep(.ai-markdown strong) {
+  color: var(--hp-green, #0e6b4b);
+}
+
+.ai-panel-stage :deep(.ai-markdown blockquote) {
+  border-left-color: var(--hp-green, #0e6b4b);
+  background: var(--hp-surface-soft, #f5efe2);
 }
 
 .ai-panel-stage :deep(.ai-bubble) {

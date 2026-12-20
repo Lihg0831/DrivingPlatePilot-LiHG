@@ -69,78 +69,80 @@
       </div>
 
       <article class="reviews-panel">
-        <header>
-          <div class="panel-title">
-            <span class="panel-icon panel-icon--coral" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M9 11H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4m16-4h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4" /></svg>
-            </span>
-            <h3>近期评价</h3>
-          </div>
-          <button type="button" class="text-button" @click="retryReviews">刷新评价</button>
-        </header>
-        <StateBlock :loading="reviewLoading" :error="reviewError" :items="reviews" @retry="retryReviews">
-          <div
-            v-if="reviews.length"
-            class="review-list review-carousel"
-            data-testid="reviews-carousel"
-            tabindex="0"
-            role="region"
-            aria-label="近期评价"
-            :aria-roledescription="reviewPageCount > 1 ? '轮播' : undefined"
-            :data-active-index="activeReviewIndex"
-            :data-page-count="reviewPageCount"
-            @mouseenter="pauseReview('hover')"
-            @mouseleave="resumeReview('hover')"
-            @focusin="pauseReview('focus')"
-            @focusout="handleFocusOut"
-            @pointerdown="handlePointerDown"
-            @pointerup="handlePointerRelease"
-            @pointercancel="handlePointerRelease"
-            @touchstart.passive="pauseReview('touch')"
-            @touchend="resumeReview('touch')"
-            @touchcancel="resumeReview('touch')"
-            @keydown="handleCarouselKeydown"
-          >
-            <div class="review-pages">
-              <div
-                v-for="(page, pageIndex) in reviewPages"
-                :key="page.key"
-                class="review-page"
-                :data-testid="`review-page-${pageIndex}`"
-                role="group"
-                :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
-                :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-                :aria-label="`第 ${pageIndex + 1} 页评价，共 ${reviewPageCount} 页`"
-                v-show="activeReviewIndex === pageIndex"
-              >
-                <article
-                  v-for="reviewItem in page.items"
-                  :key="reviewItem.key"
-                  :data-testid="`review-slide-${reviewItem.index}`"
-                  class="review-item review-slide"
+        <div class="reviews-panel-inner">
+          <header>
+            <div class="panel-title">
+              <span class="panel-icon panel-icon--coral" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M9 11H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4m16-4h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4" /></svg>
+              </span>
+              <h3>近期评价</h3>
+            </div>
+            <button type="button" class="text-button" @click="retryReviews">刷新评价</button>
+          </header>
+          <StateBlock :loading="reviewLoading" :error="reviewError" :items="reviews" @retry="retryReviews">
+            <div
+              v-if="reviews.length"
+              class="review-list review-carousel"
+              data-testid="reviews-carousel"
+              tabindex="0"
+              role="region"
+              aria-label="近期评价"
+              :aria-roledescription="reviewPageCount > 1 ? '轮播' : undefined"
+              :data-active-index="activeReviewIndex"
+              :data-page-count="reviewPageCount"
+              @mouseenter="pauseReview('hover')"
+              @mouseleave="resumeReview('hover')"
+              @focusin="pauseReview('focus')"
+              @focusout="handleFocusOut"
+              @pointerdown="handlePointerDown"
+              @pointerup="handlePointerRelease"
+              @pointercancel="handlePointerRelease"
+              @touchstart.passive="pauseReview('touch')"
+              @touchend="resumeReview('touch')"
+              @touchcancel="resumeReview('touch')"
+              @keydown="handleCarouselKeydown"
+            >
+              <div class="review-pages">
+                <div
+                  v-for="(page, pageIndex) in reviewPages"
+                  :key="page.key"
+                  class="review-page"
+                  :data-testid="`review-page-${pageIndex}`"
+                  role="group"
                   :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
                   :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-                  :aria-label="`第 ${reviewItem.index + 1} 条评价，共 ${reviewCount} 条`"
+                  :aria-label="`第 ${pageIndex + 1} 页评价，共 ${reviewPageCount} 页`"
+                  v-show="activeReviewIndex === pageIndex"
                 >
-                  <div class="review-top">
-                    <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
-                    <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
-                    <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
-                    <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
-                    <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
-                  </div>
-                  <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
-                </article>
+                  <article
+                    v-for="reviewItem in page.items"
+                    :key="reviewItem.key"
+                    :data-testid="`review-slide-${reviewItem.index}`"
+                    class="review-item review-slide"
+                    :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
+                    :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
+                    :aria-label="`第 ${reviewItem.index + 1} 条评价，共 ${reviewCount} 条`"
+                  >
+                    <div class="review-top">
+                      <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
+                      <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
+                      <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                      <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                      <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
+                    </div>
+                    <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                  </article>
+                </div>
+              </div>
+              <div v-if="reviewPageCount > 1" class="review-controls">
+                <span class="review-page-indicator" aria-hidden="true">{{ activeReviewIndex + 1 }} / {{ reviewPageCount }}</span>
+                <button type="button" data-testid="review-prev" aria-label="上一页评价" @click="showPrevious">上一页</button>
+                <button type="button" data-testid="review-next" aria-label="下一页评价" @click="showNext">下一页</button>
               </div>
             </div>
-            <div v-if="reviewPageCount > 1" class="review-controls">
-              <span class="review-page-indicator" aria-hidden="true">{{ activeReviewIndex + 1 }} / {{ reviewPageCount }}</span>
-              <button type="button" data-testid="review-prev" aria-label="上一页评价" @click="showPrevious">上一页</button>
-              <button type="button" data-testid="review-next" aria-label="下一页评价" @click="showNext">下一页</button>
-            </div>
-          </div>
-        </StateBlock>
-        <p class="reviews-trust-note" aria-hidden="true">公开展示结业学员真实评分，鼠标悬停或键盘聚焦评价区时自动暂停轮播。</p>
+          </StateBlock>
+          <p class="reviews-trust-note" aria-hidden="true">公开展示结业学员真实评分，鼠标悬停或键盘聚焦评价区时自动暂停轮播。</p>
+        </div>
       </article>
     </div>
 
@@ -504,6 +506,20 @@ h2 {
   flex-direction: column;
 }
 
+.reviews-panel-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.reviews-panel :deep(.home-state-block) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .rank-panel header,
 .reviews-panel header {
   display: flex;
@@ -679,9 +695,9 @@ h2 {
   font-size: 12px;
 }
 
-/* Keep exact carousel contract assertions intact for SchoolDiscoverySection.test.js */
-.review-list { display: grid; gap: 12px; margin-top: 18px; }
-.review-carousel { display: grid; height: 420px; min-height: 420px; grid-template-rows: minmax(0, 1fr) auto; }
+/* Flex-fill review track: stretches cleanly to match left dual-ranking height without dead gap */
+.review-list { display: grid; gap: 12px; margin-top: 16px; }
+.review-carousel { display: grid; flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
 .review-pages { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline-end: 4px; }
 .review-page { display: grid; gap: 10px; }
 .review-slide { min-width: 0; }
@@ -754,11 +770,12 @@ h2 {
 .review-item p { margin: 8px 0 0; color: var(--hp-ink-secondary, #485850); line-height: 1.7; overflow-wrap: anywhere; }
 
 .reviews-trust-note {
-  margin: auto 0 0;
-  padding-block-start: 16px;
+  margin: 12px 0 0;
+  padding-block-start: 12px;
   border-top: 1px dashed #ebe3d3;
   color: var(--hp-ink-muted, #62716a);
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .state-error {
@@ -973,9 +990,30 @@ h2 {
   color: #62716a;
 }
 
+@media (min-width: 981px) {
+  .reviews-panel {
+    position: relative;
+    min-height: 480px;
+    padding: 0;
+  }
+
+  .reviews-panel-inner {
+    position: absolute;
+    inset: 0;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
 @media (max-width: 980px) {
   .discovery-layout {
     grid-template-columns: 1fr;
+  }
+
+  .review-carousel {
+    min-height: 420px;
+    max-height: 520px;
   }
 }
 

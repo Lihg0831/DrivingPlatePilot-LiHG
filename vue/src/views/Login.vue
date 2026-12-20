@@ -1,8 +1,11 @@
 <template>
   <div class="login-page">
     <el-card class="card">
-      <h2>驾考一点通</h2>
-      <p class="sub">驾考服务管理系统</p>
+      <div class="brand-lockup">
+        <BrandMark :size="44" />
+        <h2>驾考直通车</h2>
+        <p class="sub">驾考服务与智能备考平台</p>
+      </div>
       <el-form :model="form" :rules="rules" ref="formRef" label-width="0" @submit.prevent="onSubmit">
         <el-form-item prop="username">
           <el-input v-model="form.username" placeholder="请输入用户名" autocomplete="username" prefix-icon="User" />
@@ -31,6 +34,7 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import BrandMark from '@/components/BrandMark.vue'
 import { login } from '@/api/auth'
 import { isHandledApiError } from '@/api/request'
 import { useUserStore } from '@/stores/user'
@@ -79,22 +83,33 @@ async function onSubmit() {
   justify-content: center;
   padding: 16px;
   box-sizing: border-box;
-  background: linear-gradient(135deg, #1d2b3a 0%, #2c5282 100%);
+  background: linear-gradient(135deg, #10261f 0%, #164436 100%);
 }
 .card {
   width: min(100%, 420px);
-  padding: 12px 8px 8px;
+  padding: 16px 10px 10px;
+  border-radius: 16px;
+}
+.brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 22px;
 }
 h2 {
   text-align: center;
   margin: 0;
-  color: #303133;
+  color: #17231e;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
 }
 .sub {
   text-align: center;
-  color: #909399;
-  margin: 8px 0 24px;
-  font-size: 14px;
+  color: #62716a;
+  margin: 0;
+  font-size: 13px;
 }
 .links {
   display: flex;

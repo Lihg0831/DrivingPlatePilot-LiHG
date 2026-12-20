@@ -617,4 +617,53 @@ describe('ExamHub', () => {
     expect(document.body.querySelector('[data-real-panel]')?.getAttribute('data-subject')).toBe('1')
     expect(document.activeElement).toBe(focusedBeforeFailure)
   })
+
+  it('AC-UI-02: sizes the focused exam dialog compactly during SETUP, widens on ACTIVE/RESULT, and resets to SETUP on reopen', async () => {
+    const { readFileSync } = await import('node:fs')
+    const source = readFileSync('src/components/home/ExamHub.vue', 'utf8')
+    const wrapper = mountHub({
+      attachTo: document.body,
+      global: {
+        stubs: {
+          MockExamPanel: {
+            props: ['subject', 'startConfig'],
+            emits: ['start', 'close', 'phase-change'],
+            template: `<div data-real-panel>
+              <button data-testid="emit-active" type="button" @click="$emit('phase-change', 'ACTIVE')">进入答题</button>
+              <button data-testid="emit-result" type="button" @click="$emit('phase-change', 'RESULT')">交卷</button>
+            </div>`,
+            setup(_, { expose }) {
+              expose({ getPhase: () => 'SETUP', requestAbandon: vi.fn().mockResolvedValue(true) })
+            },
+          },
+        },
+      },
+    })
+    wrappers.push(wrapper)
+
+    await wrapper.vm.openPractice(1)
+    await nextTick()
+
+    const panelEl = document.body.querySelector('.focused-exam-panel')
+    expect(panelEl).not.toBeNull()
+    expect(panelEl.classList.contains('focused-exam-panel--setup')).toBe(true)
+
+    document.body.querySelector('[data-testid="emit-active"]').click()
+    await nextTick()
+    expect(panelEl.classList.contains('focused-exam-panel--active')).toBe(true)
+    expect(panelEl.classList.contains('focused-exam-panel--setup')).toBe(false)
+
+    document.body.querySelector('[data-testid="emit-result"]').click()
+    await nextTick()
+    expect(panelEl.classList.contains('focused-exam-panel--result')).toBe(true)
+
+    await wrapper.vm.closeExam()
+    await nextTick()
+    await wrapper.vm.openPractice(4)
+    await nextTick()
+
+    const reopenedPanel = document.body.querySelector('.focused-exam-panel')
+    expect(reopenedPanel.classList.contains('focused-exam-panel--setup')).toBe(true)
+    expect(source).toMatch(/\.focused-exam-panel--setup\s*\{[^}]*inline-size:\s*min\(92vw,\s*540px\)/)
+  })
 })

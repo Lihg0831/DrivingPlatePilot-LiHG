@@ -1,5 +1,5 @@
 <template>
-  <section class="run-history" aria-labelledby="agent-history-title">
+  <section :class="['run-history', { 'run-history--compact': compact }]" aria-labelledby="agent-history-title">
     <div class="history-head">
       <div>
         <h3 id="agent-history-title">历史任务</h3>
@@ -33,7 +33,7 @@
       <el-empty v-if="!loading && !runs.length" description="暂无历史任务" :image-size="58" />
       <div v-for="run in runs" v-else :key="run.id" class="run-row">
         <button
-          :class="['run-item', `run-item--${statusType(run.status)}`, { selected: selectedRunId === run.id }]"
+          :class="['run-item', `run-item--${statusType(run.status)}`, { selected: isRunSelected(run.id) }]"
           type="button"
           :data-run-id="run.id"
           @click="selectRun(run)"
@@ -91,6 +91,7 @@
         size="small"
         background
         layout="prev, pager, next"
+        :pager-count="5"
         :current-page="page"
         :page-size="pageSize"
         :total="total"
@@ -142,6 +143,10 @@ const props = defineProps({
    * 否则新身份的页面下会挂着旧身份的结论。默认空串表示调用方不区分身份。
    */
   identity: { type: String, default: '' },
+  /** 紧凑单列模式（用于窄侧栏与管理员诊断抽屉，避免两列网格与分页条横向挤压）。 */
+  compact: { type: Boolean, default: false },
+  /** 宿主当前展示的运行 ID（用于抽屉重新挂载时同步高亮与删除当前展示任务）。 */
+  activeRunId: { type: [Number, String], default: null },
 })
 
 const emit = defineEmits(['select', 'select-failed', 'select-run', 'retry'])
@@ -178,6 +183,13 @@ watch(
   () => props.identity,
   () => resetSelection(),
 )
+
+function isRunSelected(runId) {
+  if (selectedRunId.value != null) {
+    return String(selectedRunId.value) === String(runId)
+  }
+  return props.activeRunId != null && String(props.activeRunId) === String(runId)
+}
 
 function resetSelection() {
   selectedRunId.value = null
@@ -300,7 +312,9 @@ async function handleDelete(run) {
       return
     }
     await deleteAgentRun(run.id)
-    if (selectedRunId.value === run.id) {
+    const deletedDisplayed = selectedRunId.value === run.id
+      || (props.activeRunId != null && String(props.activeRunId) === String(run.id))
+    if (deletedDisplayed) {
       resetSelection()
       emit('select-run', null)
       emit('select', null)
@@ -388,11 +402,17 @@ function relativeTime(value) {
 
 <style scoped>
 .run-history {
+  min-width: 0;
+  overflow: hidden;
   margin-top: 0;
   padding: 14px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;
   background: var(--ws-surface-muted, #f4f4f5);
+}
+
+.run-history--compact .run-list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .history-head {
@@ -529,14 +549,37 @@ function relativeTime(value) {
 
 .history-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   margin-top: 10px;
 }
 
+.history-pagination :deep(.el-pagination) {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  --el-pagination-button-width-small: 24px;
+  --el-pagination-button-height-small: 24px;
+  --el-pagination-font-size-small: 12px;
+}
+
+.history-pagination :deep(.el-pager) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.run-history--compact :deep(.el-pagination.is-background .el-pager li),
+.run-history--compact :deep(.el-pagination.is-background .btn-prev),
+.run-history--compact :deep(.el-pagination.is-background .btn-next) {
+  margin: 0 2px;
+}
+
 .page-size-select {
-  width: 116px;
+  width: 96px;
+  flex-shrink: 0;
 }
 
 .history-alert {

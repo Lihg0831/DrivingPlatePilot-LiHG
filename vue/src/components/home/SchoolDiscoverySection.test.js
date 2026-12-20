@@ -181,24 +181,27 @@ describe('SchoolDiscoverySection', () => {
     expect(wrapper.find('.review-item').isVisible()).toBe(true)
   })
 
-  it('review carousel uses a stable readable track for variable content', () => {
+  it('review carousel uses a stable readable track that stretches without dead space (AC-UI-04)', () => {
     const wrapper = mountDiscovery({
       reviews: [
         { id: 1, reviewerLabel: '甲同学', content: '短评价' },
-        { id: 2, reviewerLabel: '乙同学', content: '一条较长的评价内容，应该在固定轨道内保持完整可读。' },
+        { id: 2, reviewerLabel: '乙同学', content: '一条较长的评价内容，应该在自适应轨道内保持完整可读。' },
       ],
     }, { attachTo: document.body })
 
     const source = readFileSync('src/components/home/SchoolDiscoverySection.vue', 'utf8')
 
-    expect(source).toContain('.review-carousel { display: grid; height: 420px;')
+    expect(wrapper.find('.reviews-panel-inner').exists()).toBe(true)
+    expect(source).toMatch(/\.review-carousel\s*\{[^}]*display:\s*grid;[^}]*flex:\s*1;[^}]*min-height:\s*0;/)
+    expect(source).not.toMatch(/\.review-carousel\s*\{[^}]*(?:^|[;\s])height:\s*420px;/)
     expect(source).toContain('.review-slide { min-width: 0; }')
+    expect(source).not.toMatch(/\.reviews-trust-note\s*\{[^}]*margin:\s*auto\s+0\s+0;/)
   })
 
-  it('keeps long review metadata and content inside the fixed carousel track', () => {
+  it('keeps long review metadata and content inside the bounded scrollable carousel track without inflating the grid row', () => {
     const longReviewer = '甲同学甲同学甲同学甲同学甲同学甲同学'
     const longMetadata = '驾校名称很长很长很长很长很长很长 · 教练名称很长很长很长很长很长很长'
-    const longContent = '这是一段很长的评价内容，用来确认窄屏下 reviewer、元数据和正文都能在固定高度的评价轨道内断行显示，而不会把页面横向撑开。'
+    const longContent = '这是一段很长的评价内容，用来确认窄屏下 reviewer、元数据和正文都能在受限高度的评价轨道内断行显示，而不会把页面横向或纵向撑开。'
     const wrapper = mountDiscovery({
       reviews: [{
         id: 1,
@@ -218,7 +221,7 @@ describe('SchoolDiscoverySection', () => {
     expect(slide.text()).toContain(longReviewer)
     expect(slide.text()).toContain(longMetadata)
     expect(slide.text()).toContain(longContent)
-    expect(source).toMatch(/\.review-carousel\s*\{[^}]*height:\s*420px;[^}]*min-height:\s*420px;/)
+    expect(source).toMatch(/@media\s*\(min-width:\s*981px\)[\s\S]*\.reviews-panel-inner\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/)
     expect(source).toMatch(/\.review-pages\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/)
     expect(source).toMatch(/\.review-top\s*>\s*\*\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/)
     expect(source).toMatch(/\.review-item p\s*\{[^}]*overflow-wrap:\s*anywhere;/)

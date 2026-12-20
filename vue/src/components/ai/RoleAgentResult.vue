@@ -1,34 +1,38 @@
 <template>
   <section class="role-agent-result" aria-live="polite">
-    <div
-      v-if="isAdmin"
-      role="tablist"
-      data-testid="role-agent-admin-tabs"
-      class="admin-result-tabs"
-      aria-label="管理员结果视图切换"
-    >
-      <button
-        type="button"
-        role="tab"
-        data-testid="admin-tab-report"
-        class="admin-tab-btn"
-        :class="{ 'is-active': activeTab === 'report' }"
-        :aria-selected="activeTab === 'report'"
-        @click="activeTab = 'report'"
+    <div v-if="isAdmin" class="admin-tabs-bar">
+      <div
+        role="tablist"
+        data-testid="role-agent-admin-tabs"
+        class="admin-result-tabs"
+        aria-label="管理员结果视图切换"
       >
-        平台经营概览
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-testid="admin-tab-diagnostics"
-        class="admin-tab-btn"
-        :class="{ 'is-active': activeTab === 'diagnostics' }"
-        :aria-selected="activeTab === 'diagnostics'"
-        @click="activeTab = 'diagnostics'"
-      >
-        运行诊断可视化
-      </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="admin-tab-report"
+          class="admin-tab-btn"
+          :class="{ 'is-active': activeTab === 'report' }"
+          :aria-selected="activeTab === 'report'"
+          @click="activeTab = 'report'"
+        >
+          平台经营概览
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-testid="admin-tab-diagnostics"
+          class="admin-tab-btn"
+          :class="{ 'is-active': activeTab === 'diagnostics' }"
+          :aria-selected="activeTab === 'diagnostics'"
+          @click="activeTab = 'diagnostics'"
+        >
+          运行诊断可视化
+        </button>
+      </div>
+      <div v-if="$slots['tab-actions']" class="admin-tab-actions">
+        <slot name="tab-actions" />
+      </div>
     </div>
 
     <AdminRunDiagnostics
@@ -56,11 +60,28 @@ const props = defineProps({
   result: { type: Object, default: () => ({}) },
   roleCode: { type: String, default: '' },
   runId: { type: [Number, String], default: null },
+  /** 受控视图态（可选）：由宿主在重置/清空/恢复会话时同步回 'report'，避免父子视图失步。 */
+  activeView: { type: String, default: '' },
 })
+
+const emit = defineEmits(['view-change'])
 
 const normalizedRole = computed(() => String(props.roleCode || '').trim().toUpperCase())
 const isAdmin = computed(() => normalizedRole.value === 'ADMIN')
-const activeTab = ref('report')
+const activeTab = ref(props.activeView === 'diagnostics' && isAdmin.value ? 'diagnostics' : 'report')
+
+watch(
+  () => props.activeView,
+  (nextView) => {
+    if (nextView === 'report' || nextView === 'diagnostics') {
+      activeTab.value = nextView === 'diagnostics' && isAdmin.value ? 'diagnostics' : 'report'
+    }
+  },
+)
+
+watch(activeTab, (nextTab) => {
+  emit('view-change', nextTab)
+})
 
 watch(
   () => props.roleCode,
@@ -81,16 +102,31 @@ const trajectory = computed(() => (Array.isArray(result.value.trajectory) ? resu
 <style scoped>
 .role-agent-result {
   min-width: 0;
+  max-width: 100%;
+}
+
+.admin-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin-bottom: 14px;
 }
 
 .admin-result-tabs {
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  margin-bottom: 14px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 10px;
   background: var(--ws-surface-muted, #f4f4f5);
+}
+
+.admin-tab-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .admin-tab-btn {

@@ -230,4 +230,85 @@ describe('AiChatPanel', () => {
     expect(assistantBubble.get('[data-testid="rag-unavailable-notice"]').text()).toBe('本次回答未引用题库证据')
     expect(assistantBubble.find('.ai-sources').exists()).toBe(false)
   })
+
+  it('AC-UI-03: renders assistant Markdown safely without exposing raw markers while keeping user messages plain text', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      { id: 'u1', role: 'user', content: '**用户原文不解析**' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '✅ **考前3天**\n- 全真模拟2-3次\n- 熟记个性化点位\n\n<script>alert(1)</script><img src=x onerror=alert(1)>**安全建议**',
+        sources: [],
+      },
+      {
+        id: 'a2',
+        role: 'assistant',
+        content: '',
+        streamState: 'streaming',
+        sources: [],
+      },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const userText = wrapper.get('article.ai-bubble.user .ai-text')
+    expect(userText.text()).toBe('**用户原文不解析**')
+    expect(userText.find('strong').exists()).toBe(false)
+
+    const assistantBubbles = wrapper.findAll('article.ai-bubble.assistant')
+    const firstAssistant = assistantBubbles[0].get('.ai-text')
+    expect(firstAssistant.classes()).toContain('ai-markdown')
+    expect(firstAssistant.findAll('strong').map((el) => el.text())).toEqual(['考前3天', '安全建议'])
+    expect(firstAssistant.findAll('ul li').map((el) => el.text())).toEqual(['全真模拟2-3次', '熟记个性化点位'])
+    expect(firstAssistant.text()).not.toContain('**')
+    expect(firstAssistant.html()).not.toContain('<script')
+    expect(firstAssistant.html()).not.toContain('onerror')
+
+    expect(assistantBubbles[1].get('.ai-text').text()).toBe('正在思考...')
+  })
+
+  it('AC-UI-03: allows collapsing and expanding the conversation sidebar on desktop to widen the chat area', async () => {
+    api.aiConversations.mockResolvedValue({ items: [{ id: 7, title: '科目二练车' }], total: 1 })
+    api.aiConversationMessages.mockResolvedValue({ items: [], hasMore: false, nextBeforeId: null })
+
+    const wrapper = mountPanel({ token: 'jwt-token', roleCode: 'STUDENT' })
+    await flushPromises()
+
+    const shell = wrapper.get('.ai-shell')
+    const toggleBtn = wrapper.get('[data-testid="toggle-conversation-sidebar"]')
+
+    expect(shell.classes()).not.toContain('is-sidebar-collapsed')
+    expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
+
+    await toggleBtn.trigger('click')
+    expect(shell.classes()).toContain('is-sidebar-collapsed')
+    expect(wrapper.find('.ai-conversation-column').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="collapsed-new-conversation"]').exists()).toBe(true)
+
+    await toggleBtn.trigger('click')
+    expect(shell.classes()).not.toContain('is-sidebar-collapsed')
+    expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
+  })
+
+  it('keeps showing 正在思考... on whitespace-only streaming chunks and constrains Markdown tables with horizontal scroll', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      {
+        id: 'a-ws',
+        role: 'assistant',
+        content: ' \n  ',
+        streamState: 'streaming',
+        sources: [],
+      },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('article.ai-bubble.assistant .ai-text').text()).toBe('正在思考...')
+
+    const source = readFileSync('src/components/ai/AiChatPanel.vue', 'utf8')
+    expect(source).toMatch(/\.ai-text\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/)
+    expect(source).toMatch(/\.ai-markdown\s+:deep\(table\)\s*\{[^}]*overflow-x:\s*auto;/)
+  })
 })

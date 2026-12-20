@@ -57,14 +57,35 @@
         <el-input-number v-model="localStartQuestionNo" :min="1" :max="9999" aria-label="起始题号" />
       </el-form-item>
       <el-form-item label="题量">
-        <el-input-number
-          v-model="localQuestionCount"
-          :min="localWrongBook ? 1 : 5"
-          :max="100"
-          :disabled="localMode === 'SIMULATION'"
-          aria-label="题量"
-        />
-        <span v-if="localMode === 'SIMULATION'" class="field-hint">实战模拟题量固定</span>
+        <div class="question-count-row">
+          <el-input-number
+            v-model="displayedQuestionCount"
+            :min="localWrongBook ? 1 : 5"
+            :max="100"
+            :disabled="localMode === 'SIMULATION'"
+            aria-label="题量"
+          />
+          <div
+            v-if="visibleCountPresets.length"
+            class="count-presets"
+            role="group"
+            aria-label="常用题量快捷选择"
+          >
+            <button
+              v-for="preset in visibleCountPresets"
+              :key="preset.value"
+              type="button"
+              data-testid="question-count-preset"
+              class="preset-chip"
+              :class="{ 'is-active': localQuestionCount === preset.value }"
+              :aria-pressed="localQuestionCount === preset.value"
+              @click="localQuestionCount = preset.value"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+          <span v-else-if="localMode === 'SIMULATION'" class="field-hint">实战模拟题量固定（{{ fixedSimulationCount }} 题）</span>
+        </div>
       </el-form-item>
       <el-alert v-if="error" class="field-wide" :title="error" type="error" show-icon role="alert" />
       <el-button class="field-wide submit-button" native-type="submit" type="primary" :loading="loading" :disabled="loading">{{ actionLabel }}</el-button>
@@ -88,12 +109,35 @@ const props = defineProps({
   error: { type: String, default: '' },
 })
 const emit = defineEmits(['start'])
+const QUESTION_COUNT_PRESETS = [10, 20, 50]
 const localSubject = ref(props.subject || 1)
 const localWrongBook = ref(Boolean(props.wrongBook))
 const localMode = ref(localWrongBook.value && props.mode === 'SIMULATION' ? 'RANDOM' : props.mode)
 const localQuestionCount = ref(props.questionCount)
 const localStartQuestionNo = ref(props.startQuestionNo)
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
+const fixedSimulationCount = computed(() => (localSubject.value === 4 ? 50 : 100))
+const displayedQuestionCount = computed({
+  get: () => (localMode.value === 'SIMULATION' ? fixedSimulationCount.value : localQuestionCount.value),
+  set: (value) => {
+    if (localMode.value !== 'SIMULATION') {
+      localQuestionCount.value = value
+    }
+  },
+})
+const visibleCountPresets = computed(() => {
+  if (localMode.value === 'SIMULATION') return []
+  const wrongPool = Number(props.wrongCount)
+  if (localWrongBook.value && Number.isFinite(wrongPool) && wrongPool > 0) {
+    const cappedPool = Math.min(100, Math.floor(wrongPool))
+    const presets = QUESTION_COUNT_PRESETS
+      .filter((count) => count < cappedPool)
+      .map((count) => ({ value: count, label: `${count} 题` }))
+    presets.push({ value: cappedPool, label: `全部 ${cappedPool} 题` })
+    return presets
+  }
+  return QUESTION_COUNT_PRESETS.map((count) => ({ value: count, label: `${count} 题` }))
+})
 
 watch(() => props.subject, (value) => { if (value) localSubject.value = value })
 watch(
@@ -153,8 +197,8 @@ h2 {
 
 .setup-form {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
   align-items: start;
 }
 
@@ -164,12 +208,62 @@ h2 {
 
 .setup-form :deep(.el-form-item__label) {
   color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
-  font-weight: 500;
+  font-weight: 600;
 }
 
-.setup-form :deep(.el-select),
-.setup-form :deep(.el-input-number) {
+.setup-form :deep(.el-select) {
   width: 100%;
+  max-width: 240px;
+}
+
+.setup-form :deep(.el-input-number) {
+  width: 168px;
+  max-width: 100%;
+}
+
+.question-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  width: 100%;
+}
+
+.count-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.preset-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 8px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.preset-chip:hover {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+}
+
+.preset-chip.is-active {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+}
+
+.preset-chip:focus-visible {
+  outline: 2px solid var(--exam-primary, var(--hp-green, #0e6b4b));
+  outline-offset: 2px;
 }
 
 .field-wide {
@@ -178,8 +272,10 @@ h2 {
 
 .submit-button {
   justify-self: start;
-  min-width: 128px;
-  border-radius: 8px;
+  min-width: 148px;
+  min-height: 40px;
+  margin-top: 4px;
+  border-radius: 10px;
   font-weight: 600;
 }
 
@@ -256,6 +352,10 @@ h2 {
   background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
   color: var(--exam-primary, var(--hp-green, #0e6b4b));
   font-weight: 600;
+}
+
+.question-count-row .field-hint {
+  margin-left: 0;
 }
 
 .field-hint--block {

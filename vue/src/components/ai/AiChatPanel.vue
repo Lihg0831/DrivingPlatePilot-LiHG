@@ -8,8 +8,8 @@
       <el-tag type="success" effect="light" class="ai-badge">{{ roleLabel }}模式</el-tag>
     </header>
 
-    <div :class="['ai-shell', { authenticated }]">
-      <aside v-if="authenticated" class="ai-conversation-column">
+    <div :class="['ai-shell', { authenticated, 'is-sidebar-collapsed': authenticated && sidebarCollapsed }]">
+      <aside v-if="authenticated && !sidebarCollapsed" class="ai-conversation-column">
         <AiConversationList
           :conversations="conversations"
           :active-id="activeConversationId"
@@ -20,7 +20,7 @@
         />
       </aside>
 
-      <aside v-else class="ai-prompt-column">
+      <aside v-else-if="!authenticated" class="ai-prompt-column">
         <div class="ai-side-title">常见咨询</div>
         <div class="ai-prompts">
           <button v-for="prompt in prompts" :key="prompt" class="ai-prompt" type="button" @click="input = prompt">
@@ -36,10 +36,35 @@
           <el-button type="primary" :icon="Plus" @click="handleCreate">新建对话</el-button>
         </div>
 
-        <div v-if="authenticated" class="ai-inline-prompts">
-          <button v-for="prompt in prompts" :key="prompt" type="button" @click="input = prompt">
-            {{ prompt }}
-          </button>
+        <div v-if="authenticated" class="ai-desktop-bar">
+          <div class="ai-sidebar-controls">
+            <button
+              type="button"
+              class="ai-sidebar-toggle"
+              data-testid="toggle-conversation-sidebar"
+              :aria-expanded="!sidebarCollapsed"
+              :title="sidebarCollapsed ? '展开对话记录' : '收起对话记录，扩宽对话区'"
+              @click="sidebarCollapsed = !sidebarCollapsed"
+            >
+              <PanelLeftOpen v-if="sidebarCollapsed" class="ai-toggle-icon" aria-hidden="true" />
+              <PanelLeftClose v-else class="ai-toggle-icon" aria-hidden="true" />
+              <span>{{ sidebarCollapsed ? '展开记录' : '收起记录' }}</span>
+            </button>
+            <button
+              v-if="sidebarCollapsed"
+              type="button"
+              class="ai-collapsed-new-btn"
+              data-testid="collapsed-new-conversation"
+              @click="handleCreate"
+            >
+              + 新建对话
+            </button>
+          </div>
+          <div class="ai-inline-prompts">
+            <button v-for="prompt in prompts" :key="prompt" type="button" @click="input = prompt">
+              {{ prompt }}
+            </button>
+          </div>
         </div>
 
         <el-alert v-if="errorMessage" :title="errorMessage" type="error" show-icon :closable="false" />
@@ -57,8 +82,13 @@
             :class="['ai-bubble', message.role]"
           >
             <span class="ai-role">{{ message.role === 'user' ? '我' : 'AI' }}</span>
-            <div class="ai-text">
-              {{ message.content || (message.streamState === 'streaming' ? '正在思考...' : '') }}
+            <div
+              v-if="message.role === 'assistant' && message.content?.trim()"
+              class="ai-text ai-markdown"
+              v-html="renderAssistantMarkdown(message.content)"
+            />
+            <div v-else class="ai-text">
+              {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
             </div>
             <el-button
               v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
@@ -128,8 +158,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Clock, Delete, Menu, Plus, Promotion } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 
 import AiConversationList from './AiConversationList.vue'
+import { renderSafeMarkdown } from '@/features/agent/safeMarkdown'
 import { useAiChatSession } from '@/features/ai/useAiChatSession'
 import { useUserStore } from '@/stores/user'
 
@@ -143,6 +175,7 @@ defineProps({
 const store = useUserStore()
 const input = ref('')
 const drawerVisible = ref(false)
+const sidebarCollapsed = ref(false)
 const messageViewport = ref(null)
 const authenticated = computed(() => Boolean(store.token))
 
@@ -225,6 +258,10 @@ async function handleSend() {
   }
 }
 
+function renderAssistantMarkdown(content) {
+  return renderSafeMarkdown(content)
+}
+
 function hasRagUnavailableNotice(message) {
   return message?.role === 'assistant'
     && Array.isArray(message.capabilities)
@@ -269,14 +306,18 @@ function handleKeydown(event) {
 
 .ai-shell {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ai-shell.is-sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .ai-conversation-column,
 .ai-prompt-column {
   min-width: 0;
-  height: 460px;
+  height: 632px;
   padding: 12px;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
@@ -341,8 +382,65 @@ function handleKeydown(event) {
   gap: 8px;
 }
 
+.ai-desktop-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ai-sidebar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ai-sidebar-toggle,
+.ai-collapsed-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid #dbe3ec;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.ai-sidebar-toggle:hover {
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
+.ai-collapsed-new-btn {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.ai-collapsed-new-btn:hover {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+}
+
+.ai-toggle-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
 .ai-inline-prompts {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
@@ -350,7 +448,7 @@ function handleKeydown(event) {
 
 .ai-inline-prompts button {
   flex: 0 0 auto;
-  max-width: 230px;
+  max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -359,8 +457,8 @@ function handleKeydown(event) {
 .ai-messages {
   display: flex;
   flex-direction: column;
-  height: 460px;
-  padding: 14px;
+  height: 520px;
+  padding: 16px;
   border: 1px solid #dbe3ec;
   border-radius: 8px;
   background: #f8fafc;
@@ -370,7 +468,7 @@ function handleKeydown(event) {
 }
 
 .authenticated .ai-messages {
-  height: 406px;
+  height: 500px;
 }
 
 .ai-earlier {
@@ -383,16 +481,20 @@ function handleKeydown(event) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(90%, 760px);
-  margin-bottom: 10px;
-  padding: 10px 12px;
+  min-width: 0;
+  width: min(94%, 920px);
+  margin-bottom: 12px;
+  padding: 12px 16px;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #fff;
 }
 
 .ai-bubble.user {
   align-self: flex-end;
+  width: fit-content;
+  max-width: min(82%, 680px);
+  min-width: 96px;
   border-color: #bfdbfe;
   background: #eff6ff;
 }
@@ -400,14 +502,126 @@ function handleKeydown(event) {
 .ai-role {
   color: #64748b;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .ai-text {
+  min-width: 0;
+  max-width: 100%;
   color: #111827;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.68;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.ai-text.ai-markdown {
+  white-space: normal;
+}
+
+.ai-markdown :deep(p) {
+  margin: 0 0 8px;
+}
+
+.ai-markdown :deep(p:last-child),
+.ai-markdown :deep(ul:last-child),
+.ai-markdown :deep(ol:last-child),
+.ai-markdown :deep(blockquote:last-child),
+.ai-markdown :deep(pre:last-child),
+.ai-markdown :deep(table:last-child) {
+  margin-bottom: 0;
+}
+
+.ai-markdown :deep(h1),
+.ai-markdown :deep(h2),
+.ai-markdown :deep(h3),
+.ai-markdown :deep(h4),
+.ai-markdown :deep(h5),
+.ai-markdown :deep(h6) {
+  margin: 12px 0 6px;
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.ai-markdown :deep(h1) { font-size: 16px; }
+.ai-markdown :deep(h2) { font-size: 15px; }
+.ai-markdown :deep(h3),
+.ai-markdown :deep(h4),
+.ai-markdown :deep(h5),
+.ai-markdown :deep(h6) { font-size: 14px; }
+
+.ai-markdown :deep(strong) {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.ai-markdown :deep(ul),
+.ai-markdown :deep(ol) {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.ai-markdown :deep(li) {
+  margin: 3px 0;
+  line-height: 1.65;
+}
+
+.ai-markdown :deep(blockquote) {
+  margin: 6px 0 8px;
+  padding: 6px 12px;
+  border-left: 3px solid #94a3b8;
+  border-radius: 0 6px 6px 0;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.ai-markdown :deep(code) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.ai-markdown :deep(pre) {
+  margin: 6px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  overflow-x: auto;
+}
+
+.ai-markdown :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.ai-markdown :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 6px 0 8px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ai-markdown :deep(th),
+.ai-markdown :deep(td) {
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.ai-markdown :deep(th) {
+  background: #f8fafc;
+  font-weight: 600;
+}
+
+.ai-markdown :deep(a) {
+  color: #0e6b4b;
+  text-decoration: underline;
 }
 
 .ai-retry {
@@ -478,9 +692,13 @@ function handleKeydown(event) {
     display: flex;
   }
 
+  .ai-sidebar-controls {
+    display: none;
+  }
+
   .ai-messages,
   .authenticated .ai-messages {
-    height: 360px;
+    height: 400px;
   }
 }
 

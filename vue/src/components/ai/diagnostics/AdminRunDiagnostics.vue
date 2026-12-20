@@ -220,11 +220,17 @@ function formatMs(value) {
 <style scoped>
 .admin-run-diagnostics {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 14px;
   margin-top: 12px;
 }
 
 .diag-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 14px 16px;
   border: 1px solid var(--ws-border, var(--ydt-border, #e4e4e7));
   border-radius: 12px;
