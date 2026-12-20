@@ -18,6 +18,7 @@
    - 阶段 6：`docs/superpowers/evidence/2026-12-14-stage6-verification.md`（已全量验收合并，含 `AC-06-01`~`AC-06-10`、双层契约统一、6 个核心巨型类拆分、14 个同形工具去重、前端共享骨架与路由/标签单一真相、`T6-9` 债务清理与 `-Xmx448m` 黄金集回归）
    - 五角色实测缺陷修复（P0/P1/P2）：`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`（已全量验收合并，覆盖 17 项缺陷 `DEF-01`–`DEF-17` 及体验打磨）
    - 学员端 Agent v2（全量学车画像与个性化预算）：`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`（已全量验收合并，覆盖 `AC-STU-01`–`AC-STU-07`）
+   - 驾校/教练 Agent v2、站内实时提醒中心、全角色零降级治理与个人资料编辑：`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`（已全量验收合并，覆盖 `AC-ZD-01`–`AC-ZD-03`、`AC-PF-01`–`AC-PF-02`、`AC-AL-01`–`AC-AL-02`、`AC-CO-01`、`AC-SC-01`、`AC-REG-01`）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -40,6 +41,7 @@
   - `post-stage-5`（阶段 5 `chore/saa-1.1.2-upgrade` `--no-ff` 合并至 `main` 锚点）
   - `post-stage-6`（阶段 6 `refactor/contracts-and-structure` `--no-ff` 合并至 `main` 锚点）
   - `post-student-agent-v2`（学员端 Agent v2 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main` 锚点）
+  - `post-role-agents-alerts-v2`（驾校/教练 Agent v2、方案 A 实时提醒中心、全角色零降级治理与个人资料编辑 4 包全量合并至 `main` 锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
@@ -72,6 +74,12 @@
   - **后端交付**：`StudentPreferences` 个性化偏好与 `ai.agent.graph.student-report-version` 开关（Java 默认 `v1`、生产默认 `v2`，支持一键回退）、5 支路 `Semaphore(<= 2)` 全量画像并发取证（扩充 `MockExamStatsTool`/`WrongBookTool`/`StudentProfileTool`，新增 `StudentQuestionActionTool`/`StudentProgressContextTool`）、确定性诊断与预算引擎（`StudentDiagnosticEngine`/`StudentPlanBudgetCalculator`）、分节双域防幻觉校验与 `StudentAuthorPromptV2`、升级条件 RAG、`BusinessDashboardAssembler.assembleStudentV2`（5 卡 + 90 分参考线趋势图 + 白名单路由直达）与 `WrongBookController` 章节筛选；零数据库表结构变更。
   - **前端交付**：零新增依赖纯 SVG `ScoreTrendChart.vue`、用户隔离 `localStorage` 偏好模块 `studentPreferences.js`、`DrivingAgentPanel.vue` 可折叠个性化备考设置与 `planBudget` 副标题稳定渲染、以及 `WrongBook.vue`/`MockExam.vue`/`MockExamSetup.vue` 的 `<KeepAlive>` 路由隔离与 `wrong-book ↔ simulation` 切换闭环。
   - **全量回归门禁**：冻结资产零改动；`-Xmx448m` 冻结黄金集 `v1`（`l2`/`supervisor`，`c=1`/`c=4`）4 轮 **104/104** 全过（零 OOM，真实模型状态 `"未执行"`）；后端 **1459** tests（0F/0E/15 外部环境跳过，含 `fix/role-agent-migration-readme-test` 对齐新版 Flyway `README.md` 迁移说明）+ `mvn package` 成功；前端 **78 文件 / 1055** tests + `npm run build`（4824 模块）全绿。
+- **驾校/教练 Agent v2、方案 A 站内实时提醒中心、全角色零降级体验治理与个人资料编辑（2026-12-20）已全部完成并按 4 个独立分支 `--no-ff` 合并至 `main`（锚点 `post-role-agents-alerts-v2`）且推送 `origin`**（规格 `docs/superpowers/specs/2026-12-20-role-agents-alerts-zero-degradation-profile-design.md`，验收证据 `docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`）：
+  - **包 1（零降级体验治理，`f24245a`）**：修复 `StatusClaimRule`/`DeliveryFacts`/`NumberConsistencyRule`/`FactPairRule`/`ToolResultProjector` 8 类误杀并保持防幻觉拦截；升级平衡花括号 JSON 提取、末节标点补齐与 `StructuredAuthorRenderer.renderAndVerifyPerSection` 章节级定点修复；解耦学员端可选 RAG 与全局 `degraded`；补全降级原因码中文标签；`NonAdminNarrativeSanitizer`/`AgentDashboardResult.vue`/`AgentRunHistory.vue` 彻底消除非管理员端 `[降级]`/黄色恐慌条/「基础报告」标签，同时完整保留 `biz_ai_agent_run` 与管理员诊断台遥测。
+  - **包 2（左下角个人资料与改密，`2de4b26`）**：`GET /api/auth/me` 加性返回脱敏身份证与四角色档案；`PUT /api/auth/me` 严格 `JsonNode` 角色白名单更新并驱逐公开缓存；`PUT /api/auth/password` 校验旧密、递增 `sys_user.token_version` 吊销旧设备并无感刷新当前会话 JWT；左下角 `.ws-user-card` 点击弹出双 Tab `<UserProfileDialog>`，保持 4 组菜单零改动。
+  - **包 3（实考 `FAILED` + 方案 A 实时提醒中心 + 教练端 Agent v2，`bd06490`）**：`V20261220`/`R20261220` 加性扩展 `biz_exam_registration.exam_score` 并新建 `biz_alert_notification`/`sys_alert_preference`（162 号令分科及格线强校验：科二 `80`、科一/三/四 `90`）；异步领域事件 + `AlertSseHub`（全局 `<=128`/单用户 `<=2`）+ 顶栏铃铛抽屉 `<AlertCenterDrawer>` + 一键提醒弹窗 `<RemindDialog>` + `auto_forward_enabled` 高危自动直发；教练端 Agent v2（`CoachStudentDetailCollector`/`CoachStudentMonitorEngine` 5 规则/分科模考与实考统计/5 卡 + 风险条 + 2 图 + `RemindTarget(STUDENT)` + 4 节报告，支持 `AI_AGENT_COACH_REPORT_VERSION=v1` 一键回退）。
+  - **包 4（驾校端 Agent v2，`ed5ddbb`）**：补全 `OPERATIONS_PULSE` 的 `SCHOOL_COACH_LOAD`；`SchoolCoachQualityCollector` 与 `SchoolCoachMonitorEngine` 6 规则覆盖教练评价星级/脱敏差评摘要、在训学员量（闲置/不足/过载）、近 14 天签到、停滞占比及多名学员同科复考统计；`SchoolAlertMonitorService` 接入实时事件与定时巡检钩子；驾校端 Agent v2 交付 5 卡 + 3 纯 SVG 图 + `RemindTarget(COACH)`「提醒教练整改」高亮卡 + 4 节报告（支持 `AI_AGENT_SCHOOL_REPORT_VERSION=v1` 一键回退）。
+  - **最终全量回归门禁**：冻结资产（`vue/package.json`/`agent-graphs.yml`/`golden/v1`）零改动；后端 **1485** tests（0F/0E/15 外部环境跳过）+ `mvn package`（JAR 含 14 `V*.sql` / 0 `R*.sql`）+ MySQL 8.0.46 隔离库正反向演练 & Flyway 14 版本全链 **9/9** 零漂移（本地 `jiakao_yidiantong` 已同步 `V20261220`）+ `-Xmx448m` 冻结黄金集 `v1`（`l2` c=4 & `supervisor` c=1）**104/104** 全绿（零 OOM，真实模型状态 `"未执行"`）；前端 **80 文件 / 1065** tests + `npm run build`（4831 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 
