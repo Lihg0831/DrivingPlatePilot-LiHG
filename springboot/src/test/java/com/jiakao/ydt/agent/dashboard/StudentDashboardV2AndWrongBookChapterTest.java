@@ -158,13 +158,13 @@ class StudentDashboardV2AndWrongBookChapterTest {
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull("/app/exam-reg", Map.of(), "报考")).isNotNull();
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull("/app/appointments", Map.of(), "预约")).isNotNull();
 
-        assertThat(BusinessDashboardView.ActionRoute.safeOrNull("/app/users", Map.of(), "用户")).isNull();
+        assertThat(BusinessDashboardView.ActionRoute.safeOrNull("/app/agent-models", Map.of(), "模型")).isNull();
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull("javascript:alert(1)", Map.of(), "危险")).isNull();
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull("https://example.com/app/wrong-book", Map.of(), "外链")).isNull();
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull("/app/wrong-book/../users", Map.of(), "遍历")).isNull();
         assertThat(BusinessDashboardView.ActionRoute.safeOrNull(null, Map.of(), "空")).isNull();
 
-        assertThatThrownBy(() -> new BusinessDashboardView.ActionRoute("/app/users", Map.of(), "越权"))
+        assertThatThrownBy(() -> new BusinessDashboardView.ActionRoute("/app/agent-models", Map.of(), "越权"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> valid.query().put("mode", "hacked"))
                 .isInstanceOf(UnsupportedOperationException.class);

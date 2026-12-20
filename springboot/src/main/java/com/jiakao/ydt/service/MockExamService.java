@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.alert.event.MockExamSubmittedEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.MockAnswerCheckRequest;
@@ -34,6 +35,7 @@ import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,6 +97,7 @@ public class MockExamService {
     private final BizMockExamSessionMapper sessionMapper;
     private final ObjectMapper objectMapper;
     private final BizQuestionActionMapper actionMapper;
+    private final ApplicationEventPublisher eventPublisher;
     private final GuestSessionStore guestSessionStore = new GuestSessionStore();
 
     public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
@@ -102,14 +105,23 @@ public class MockExamService {
                            SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
                            ObjectMapper objectMapper) {
         this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
-                sessionMapper, objectMapper, null);
+                sessionMapper, objectMapper, null, null);
+    }
+
+    public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
+                           BizWrongBookMapper wrongBookMapper, SysCoachMapper coachMapper,
+                           SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
+                           ObjectMapper objectMapper, BizQuestionActionMapper actionMapper) {
+        this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
+                sessionMapper, objectMapper, actionMapper, null);
     }
 
     @Autowired
     public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
                            BizWrongBookMapper wrongBookMapper, SysCoachMapper coachMapper,
                            SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
-                           ObjectMapper objectMapper, BizQuestionActionMapper actionMapper) {
+                           ObjectMapper objectMapper, BizQuestionActionMapper actionMapper,
+                           ApplicationEventPublisher eventPublisher) {
         this.questionQueryService = questionQueryService;
         this.mockExamMapper = mockExamMapper;
         this.wrongBookMapper = wrongBookMapper;
@@ -118,6 +130,7 @@ public class MockExamService {
         this.sessionMapper = sessionMapper;
         this.objectMapper = objectMapper;
         this.actionMapper = actionMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -434,6 +447,10 @@ public class MockExamService {
         }
         if (inserted != 1) {
             throw new BusinessException(400, PERSIST_FAILED_PREFIX + "考试记录保存失败");
+        }
+        if (eventPublisher != null && userId != null) {
+            eventPublisher.publishEvent(new MockExamSubmittedEvent(
+                    userId, req.getSubject(), exam.getScore(), now));
         }
         return exam;
     }

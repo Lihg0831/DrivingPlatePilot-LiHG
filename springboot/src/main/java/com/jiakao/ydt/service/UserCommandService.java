@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.alert.event.StudentCoachAssignedEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
@@ -12,8 +13,9 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,13 +26,35 @@ import java.util.Objects;
  * 用户管理写路径服务（SPEC-02B FR-2B-02）。
  */
 @Service
-@RequiredArgsConstructor
 public class UserCommandService {
 
     private final SysUserMapper userMapper;
     private final SysCoachMapper coachMapper;
     private final SysStudentMapper studentMapper;
     private final PasswordEncoder passwordEncoder;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    public UserCommandService(
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            PasswordEncoder passwordEncoder,
+            ApplicationEventPublisher eventPublisher) {
+        this.userMapper = userMapper;
+        this.coachMapper = coachMapper;
+        this.studentMapper = studentMapper;
+        this.passwordEncoder = passwordEncoder;
+        this.eventPublisher = eventPublisher;
+    }
+
+    public UserCommandService(
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            PasswordEncoder passwordEncoder) {
+        this(userMapper, coachMapper, studentMapper, passwordEncoder, null);
+    }
 
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(cacheNames = RedisCacheConfig.SCHOOLS_PUBLIC_DETAIL, allEntries = true)
@@ -90,6 +114,10 @@ public class UserCommandService {
         st.setCoachId(body.getCoachId());
         st.setIdCardNo(body.getIdCardNo());
         studentMapper.insert(st);
+        if (eventPublisher != null && body.getCoachId() != null) {
+            eventPublisher.publishEvent(new StudentCoachAssignedEvent(
+                    schoolId, body.getCoachId(), st.getId()));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

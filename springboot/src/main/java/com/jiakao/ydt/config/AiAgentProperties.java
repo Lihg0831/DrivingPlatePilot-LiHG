@@ -95,23 +95,47 @@ public class AiAgentProperties {
         private int parallelMaxConcurrency = MAX_STAGE4_CONCURRENCY;
         public static final String STUDENT_REPORT_V1 = "v1";
         public static final String STUDENT_REPORT_V2 = "v2";
+        public static final String REPORT_V1 = "v1";
+        public static final String REPORT_V2 = "v2";
 
         private boolean streamProgressEnabled = true;
         private boolean structuredAuthorEnabled = true;
         private boolean toolDistillationEnabled = true;
         private String studentReportVersion = STUDENT_REPORT_V1;
+        private String coachReportVersion = REPORT_V1;
+        private String schoolReportVersion = REPORT_V1;
         private ModelTiering modelTiering = new ModelTiering();
 
         public String effectiveStudentReportVersion() {
-            if (studentReportVersion == null || studentReportVersion.isBlank()) {
-                return STUDENT_REPORT_V1;
-            }
-            String normalized = studentReportVersion.trim().toLowerCase(Locale.ROOT);
-            return STUDENT_REPORT_V2.equals(normalized) ? STUDENT_REPORT_V2 : STUDENT_REPORT_V1;
+            return normalizeReportVersion(studentReportVersion);
         }
 
         public boolean isStudentV2Enabled() {
             return STUDENT_REPORT_V2.equals(effectiveStudentReportVersion());
+        }
+
+        public String effectiveCoachReportVersion() {
+            return normalizeReportVersion(coachReportVersion);
+        }
+
+        public boolean isCoachV2Enabled() {
+            return REPORT_V2.equals(effectiveCoachReportVersion());
+        }
+
+        public String effectiveSchoolReportVersion() {
+            return normalizeReportVersion(schoolReportVersion);
+        }
+
+        public boolean isSchoolV2Enabled() {
+            return REPORT_V2.equals(effectiveSchoolReportVersion());
+        }
+
+        private static String normalizeReportVersion(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return REPORT_V1;
+            }
+            String normalized = raw.trim().toLowerCase(Locale.ROOT);
+            return REPORT_V2.equals(normalized) ? REPORT_V2 : REPORT_V1;
         }
 
         public boolean isDeterministicFactsEnabledFor(String roleCode) {

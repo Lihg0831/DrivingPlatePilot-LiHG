@@ -403,7 +403,7 @@ describe('HighlightActionList.vue', () => {
             level: 'LOW',
             reason: '不应显示按钮',
             actionRoute: {
-              path: '/app/users',
+              path: '/app/agent-models',
               query: {},
               label: '越权菜单',
             },
@@ -699,7 +699,7 @@ describe('dashboardFallback.js (AC-04-12)', () => {
       label: '仅保留基本类型参数',
     })
 
-    expect(normalizeActionRoute({ path: '/app/users', query: {}, label: '用户管理' })).toBeNull()
+    expect(normalizeActionRoute({ path: '/app/agent-models', query: {}, label: '模型管理' })).toBeNull()
     expect(normalizeActionRoute({ path: 'javascript:alert(1)', label: 'XSS' })).toBeNull()
     expect(normalizeActionRoute({ path: 'https://evil.example/app/mock-exam', label: '外链' })).toBeNull()
     expect(normalizeActionRoute(null)).toBeNull()
@@ -734,14 +734,14 @@ describe('dashboardFallback.js (AC-04-12)', () => {
             title: '越权测试',
             level: 'LOW',
             reason: '丢弃非法路由',
-            actionRoute: { path: '/app/users', query: {}, label: '越权' },
+            actionRoute: { path: '/app/agent-models', query: {}, label: '越权' },
           },
         ],
         plainActions: ['今日练 50 题'],
         quickActions: [
           { path: '/app/mock-exam', query: { subject: '1', mode: 'wrong-book' }, label: '开始错题巩固' },
           { path: '/app/mock-exam', query: { mode: 'wrong-book', subject: '1' }, label: '重复去重' },
-          { path: '/app/users', query: {}, label: '越权拦截' },
+          { path: '/app/agent-models', query: {}, label: '越权拦截' },
           { path: '/app/mock-exam', query: { subject: '1', mode: 'simulation' }, label: '开始全真模拟' },
           { path: '/app/exam-reg', query: {}, label: '查看考场报考' },
           { path: '/app/appointments', query: {}, label: '超出3项截断' },

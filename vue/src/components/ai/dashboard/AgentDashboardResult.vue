@@ -106,6 +106,7 @@
       :delivery="deliveryText"
       :delivery-title="deliveryTitle"
       @navigate="navigateToRoute"
+      @remind="openRemindDialog"
     />
 
     <template v-else>
@@ -114,6 +115,7 @@
         :highlights="dashboard.highlights"
         :highlights-title="highlightsTitle"
         @navigate="navigateToRoute"
+        @remind="openRemindDialog"
       />
       <section
         data-testid="dashboard-ai-streaming"
@@ -136,13 +138,18 @@
     </template>
 
     <slot name="extra" />
+    <RemindDialog
+      v-model:open="remindDialogOpen"
+      :target="activeRemindTarget"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, inject } from 'vue'
+import { computed, getCurrentInstance, inject, ref } from 'vue'
 import { routerKey, useRouter } from 'vue-router'
 
+import RemindDialog from '@/components/workspace/RemindDialog.vue'
 import HighlightActionList from './HighlightActionList.vue'
 import MetricCardStrip from './MetricCardStrip.vue'
 import RiskSegmentBar from './RiskSegmentBar.vue'
@@ -184,7 +191,16 @@ const props = defineProps({
   progressLabel: { type: String, default: '' },
 })
 
-const emit = defineEmits(['navigate'])
+const emit = defineEmits(['navigate', 'remind'])
+const remindDialogOpen = ref(false)
+const activeRemindTarget = ref(null)
+
+function openRemindDialog(target) {
+  if (!target) return
+  activeRemindTarget.value = target
+  remindDialogOpen.value = true
+  emit('remind', target)
+}
 
 function resolveOptionalRouter() {
   try {

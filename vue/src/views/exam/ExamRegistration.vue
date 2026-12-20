@@ -263,7 +263,20 @@
           {{ row.examDate || '—' }}
         </TableCell>
         <TableCell>
-          <WsStatusBadge :value="row.status" kind="status" />
+          <div class="inline-flex items-center gap-1.5">
+            <WsStatusBadge
+              :value="row.status"
+              :label="row.status === 'FAILED' ? '考试未通过' : ''"
+              kind="status"
+            />
+            <span
+              v-if="row.examScore !== null && row.examScore !== undefined"
+              data-testid="exam-reg-score"
+              class="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground tabular-nums"
+            >
+              {{ row.examScore }} 分
+            </span>
+          </div>
         </TableCell>
         <TableCell v-if="store.isCoach" class="text-xs text-muted-foreground tabular-nums">
           {{ row.updateTime || '—' }}
@@ -313,6 +326,31 @@
               @click="setS(row, 'PASSED')"
             >
               考试通过
+            </Button>
+            <Button
+              v-if="isApprovedStatus(row)"
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs text-red-700 border-red-200 hover:bg-red-50 dark:text-red-300 dark:border-red-800 dark:hover:bg-red-950/40"
+              :data-testid="`fail-exam-status-${row.id}`"
+              :data-loading="String(Boolean(statusUpdating[row.id]))"
+              :disabled="Boolean(statusUpdating[row.id])"
+              @click="setS(row, 'FAILED')"
+            >
+              考试未通过
+            </Button>
+            <Button
+              v-if="isApprovedStatus(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              :data-testid="`score-exam-status-${row.id}`"
+              :disabled="Boolean(statusUpdating[row.id])"
+              @click="openResultDlg(row)"
+            >
+              录分
             </Button>
           </div>
         </TableCell>
@@ -484,6 +522,58 @@
         />
       </DialogContent>
     </Dialog>
+
+    <Dialog :open="resultDlg.open" @update:open="handleResultDlgOpen">
+      <DialogContent class="max-w-[92vw] sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>录入真实考试结果</DialogTitle>
+          <DialogDescription>
+            选择考试结果并可选填写实考分数（科目二 80 分及格，其余科目 90 分及格）。
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-4" @submit.prevent="submitResultDlg">
+          <div class="space-y-1.5">
+            <Label>考试结果</Label>
+            <div class="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                :variant="resultDlg.status === 'PASSED' ? 'default' : 'outline'"
+                data-testid="result-dlg-passed"
+                @click="resultDlg.status = 'PASSED'"
+              >
+                考试通过
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="resultDlg.status === 'FAILED' ? 'destructive' : 'outline'"
+                data-testid="result-dlg-failed"
+                @click="resultDlg.status = 'FAILED'"
+              >
+                考试未通过
+              </Button>
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <Label for="exam-result-score">实考成绩（0–100，可选）</Label>
+            <Input
+              id="exam-result-score"
+              v-model="resultDlg.score"
+              data-testid="result-dlg-score"
+              type="number"
+              min="0"
+              max="100"
+              placeholder="留空表示不录入具体分数"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="handleResultDlgOpen(false)">取消</Button>
+            <Button type="submit" data-testid="result-dlg-submit">确认保存</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -560,6 +650,7 @@ const COACH_STATUS_FILTERS = [
   { value: 'APPROVED', label: '已通过', testId: 'coach-status-APPROVED' },
   { value: 'REJECTED', label: '已拒绝', testId: 'coach-status-REJECTED' },
   { value: 'PASSED', label: '考试通过', testId: 'coach-status-PASSED' },
+  { value: 'FAILED', label: '考试未通过', testId: 'coach-status-FAILED' },
 ]
 
 const SUBJECT_OPTIONS = [
@@ -569,8 +660,8 @@ const SUBJECT_OPTIONS = [
   { value: 'SUBJECT4', label: '科目四' },
 ]
 
-const TERMINAL_STATUSES = new Set(['REJECTED', 'PASSED'])
-const AUDIT_CLOSED_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED'])
+const TERMINAL_STATUSES = new Set(['REJECTED', 'PASSED', 'FAILED'])
+const AUDIT_CLOSED_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED', 'FAILED'])
 
 function createEmptyForm() {
   return {
@@ -617,6 +708,7 @@ const lastRefreshAt = ref(null)
 const coachFilter = reactive({ status: '', studentName: '' })
 const form = reactive(createEmptyForm())
 const statusUpdating = reactive({})
+const resultDlg = reactive({ open: false, row: null, status: 'PASSED', score: '' })
 
 let refreshTimer = null
 let coachKeywordTimer = null
@@ -713,8 +805,41 @@ function canTransitionStatus(row, targetStatus) {
   const target = String(targetStatus || '').toUpperCase()
   if (!current) return true
   if (current === 'SUBMITTED') return target === 'APPROVED' || target === 'REJECTED'
-  if (current === 'APPROVED') return target === 'PASSED'
+  if (current === 'APPROVED') return target === 'PASSED' || target === 'FAILED'
   return false
+}
+
+function openResultDlg(row, initialStatus = 'PASSED') {
+  resultDlg.row = row
+  resultDlg.status = initialStatus
+  resultDlg.score = row?.examScore != null ? String(row.examScore) : ''
+  resultDlg.open = true
+}
+
+function handleResultDlgOpen(nextOpen) {
+  resultDlg.open = Boolean(nextOpen)
+  if (!resultDlg.open) {
+    resultDlg.row = null
+    resultDlg.score = ''
+  }
+}
+
+async function submitResultDlg() {
+  if (!resultDlg.row) return
+  const scoreRaw = String(resultDlg.score ?? '').trim()
+  let parsedScore
+  if (scoreRaw !== '') {
+    const n = Number(scoreRaw)
+    if (!Number.isInteger(n) || n < 0 || n > 100) {
+      ElMessage.warning('考试成绩需为 0 到 100 的整数')
+      return
+    }
+    parsedScore = n
+  }
+  const targetRow = resultDlg.row
+  const targetStatus = resultDlg.status
+  handleResultDlgOpen(false)
+  await setS(targetRow, targetStatus, parsedScore)
 }
 
 function applyCoachFilter() {
@@ -913,14 +1038,18 @@ async function save() {
   }
 }
 
-async function setS(row, status) {
+async function setS(row, status, examScore) {
   const recordId = row?.id
   if (recordId == null || !canTransitionStatus(row, status) || statusUpdating[recordId]) return
   const requestId = (statusRequestIds[recordId] || 0) + 1
   statusRequestIds[recordId] = requestId
   statusUpdating[recordId] = true
   try {
-    await examRegStatus(recordId, status)
+    if (examScore !== undefined && examScore !== null && examScore !== '') {
+      await examRegStatus(recordId, status, examScore)
+    } else {
+      await examRegStatus(recordId, status)
+    }
   } catch (e) {
     if (!disposed && requestId === statusRequestIds[recordId]) {
       delete statusUpdating[recordId]

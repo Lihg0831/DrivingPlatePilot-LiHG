@@ -226,6 +226,31 @@
                 <TooltipTrigger as-child>
                   <button
                     type="button"
+                    data-testid="workspace-alert-bell"
+                    class="relative inline-flex items-center justify-center size-8 rounded-lg border border-transparent text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] hover:border-[var(--ws-border)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                    :aria-label="unreadCount > 0 ? `实时预警与提醒，${unreadCount} 条未读` : '实时预警与提醒'"
+                    @click="openAlertDrawer"
+                  >
+                    <Bell class="size-4" aria-hidden="true" />
+                    <span
+                      v-if="unreadCount > 0"
+                      data-testid="workspace-alert-badge"
+                      class="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-bold leading-[16px] text-center text-white"
+                      :class="highUnreadCount > 0 ? 'bg-red-600' : 'bg-[var(--ws-primary)]'"
+                    >
+                      {{ unreadCount > 99 ? '99+' : unreadCount }}
+                    </span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {{ unreadCount > 0 ? `实时预警与提醒（${unreadCount} 条未读）` : '实时预警与提醒' }}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    type="button"
                     data-testid="ws-theme-toggle"
                     class="inline-flex items-center justify-center size-8 rounded-lg border border-transparent text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] hover:border-[var(--ws-border)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
                     :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
@@ -307,6 +332,7 @@
       </div>
     </TooltipProvider>
     <UserProfileDialog v-model:open="profileDialogOpen" />
+    <AlertCenterDrawer v-model:open="alertDrawerOpen" />
   </div>
 </template>
 
@@ -337,6 +363,7 @@ export const KEEP_ALIVE_VIEWS = [
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Bell,
   BookOpenCheck,
   BookX,
   Building2,
@@ -370,7 +397,9 @@ import BrandMark from '@/components/BrandMark.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import AlertCenterDrawer from '@/components/workspace/AlertCenterDrawer.vue'
 import UserProfileDialog from '@/components/workspace/UserProfileDialog.vue'
+import { useAlertCenter } from '@/features/alerts/useAlertCenter'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 import { useRoutePrewarm } from '@/features/workspace/useRoutePrewarm'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
@@ -437,6 +466,12 @@ const store = useUserStore()
 const { theme, isDark, toggleTheme, syncBodyPortal } = useWorkspaceTheme()
 const { prewarmRoleRoutes, prewarmRoute } = useRoutePrewarm()
 const { consumeRevealFlag } = useWorkspacePortal()
+const {
+  unreadCount,
+  highUnreadCount,
+  startAlertConnection,
+  stopAlertConnection,
+} = useAlertCenter()
 
 const user = computed(() => store.user)
 const userDisplayName = computed(() => user.value?.nickname || user.value?.username || '工作台成员')
@@ -447,6 +482,7 @@ const userSessionKey = computed(
 
 const navOpen = ref(false)
 const profileDialogOpen = ref(false)
+const alertDrawerOpen = ref(false)
 const navToggleRef = ref(null)
 const navCloseRef = ref(null)
 const mainRegionRef = ref(null)
@@ -590,6 +626,7 @@ onMounted(() => {
   syncBodyPortal(true)
   mobileQuery?.addEventListener('change', syncMobileViewport)
   prewarmRoleRoutes(store.user?.roleCode)
+  startAlertConnection()
 
   if (portalRevealing.value) {
     revealTimerId = globalThis.setTimeout(() => {
@@ -619,6 +656,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   syncBodyPortal(false)
   mobileQuery?.removeEventListener('change', syncMobileViewport)
+  stopAlertConnection()
   if (revealTimerId !== null) {
     globalThis.clearTimeout(revealTimerId)
     revealTimerId = null
@@ -653,6 +691,21 @@ watch(
     if (roleCode) prewarmRoleRoutes(roleCode)
   },
 )
+
+watch(
+  () => userSessionKey.value,
+  () => {
+    stopAlertConnection()
+    startAlertConnection()
+  },
+)
+
+function openAlertDrawer() {
+  if (isMobile.value && navOpen.value) {
+    closeNav({ restoreFocus: false })
+  }
+  alertDrawerOpen.value = true
+}
 
 function openProfileDialog() {
   if (isMobile.value && navOpen.value) {

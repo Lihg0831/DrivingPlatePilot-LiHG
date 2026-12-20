@@ -298,7 +298,7 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
         quickActions: [
           { path: '/app/mock-exam', query: { subject: '1', mode: 'wrong-book' }, label: '开始错题巩固' },
           { path: '/app/mock-exam', query: { subject: '1', mode: 'simulation' }, label: '开始全真模拟' },
-          { path: '/app/users', query: {}, label: '越权入口应丢弃' },
+          { path: '/app/agent-models', query: {}, label: '越权入口应丢弃' },
         ],
       },
     }
@@ -356,5 +356,61 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
       global: { stubs },
     })
     expect(streamingWrapper.find('[data-testid="dashboard-quick-actions"]').exists()).toBe(false)
+  })
+
+  it('renders one-click remind button on highlight cards with remindTarget and emits remind', async () => {
+    const coachResult = {
+      dashboard: {
+        statusBadge: { level: 'WARNING', label: '有 1 名学员需重点提醒', headline: '林明科目二复考受阻' },
+        metricCards: [{ key: 'student_total', label: '名下学员', value: '1', unit: '人', tone: 'info' }],
+        chartSeries: [],
+        highlights: [
+          {
+            title: '林明（科目二）',
+            level: 'HIGH',
+            levelLabel: '重点提醒',
+            reason: '科目二实考已累计 3 次且未通过 2 次',
+            action: '暂停盲目约考，一对一复盘失分点',
+            actionRoute: { path: '/app/exam-reg', query: {}, label: '查看考场报考' },
+            remindTarget: {
+              targetType: 'STUDENT',
+              targetId: 101,
+              targetName: '林明',
+              ruleCode: 'STUDENT_EXAM_REPEAT_FAIL',
+              defaultTitle: '关于科目二复考提醒',
+              defaultContent: '建议先暂停盲目约考并与教练复盘',
+            },
+          },
+        ],
+        plainActions: ['优先提醒林明复盘科目二失分点'],
+        quickActions: [{ path: '/app/my-students', query: {}, label: '我的学员' }],
+      },
+    }
+
+    const wrapper = mount(AgentDashboardResult, {
+      props: { roleCode: 'COACH', result: coachResult },
+      global: {
+        stubs: {
+          ...stubs,
+          RemindDialog: {
+            name: 'RemindDialog',
+            props: ['open', 'target'],
+            template: '<div data-stub-remind-dialog :data-open="String(open)" :data-target="target?.targetName || \'\'" />',
+          },
+        },
+      },
+    })
+
+    const remindBtn = wrapper.get('[data-testid="highlight-remind-btn"]')
+    expect(remindBtn.text()).toBe('发送提醒')
+    await remindBtn.trigger('click')
+
+    expect(wrapper.emitted('remind')[0][0]).toMatchObject({
+      targetType: 'STUDENT',
+      targetId: 101,
+      targetName: '林明',
+    })
+    expect(wrapper.get('[data-stub-remind-dialog]').attributes('data-open')).toBe('true')
+    expect(wrapper.get('[data-stub-remind-dialog]').attributes('data-target')).toBe('林明')
   })
 })

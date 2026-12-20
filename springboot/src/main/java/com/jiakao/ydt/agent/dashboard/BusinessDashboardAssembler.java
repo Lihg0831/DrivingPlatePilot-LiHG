@@ -3,6 +3,8 @@ package com.jiakao.ydt.agent.dashboard;
 import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.assembly.FactGate;
 import com.jiakao.ydt.agent.assembly.RolePresentationProfile;
+import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
+import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
 import com.jiakao.ydt.agent.graph.l2.DeterministicFactSnapshot;
 import com.jiakao.ydt.agent.model.StudentPreferences;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
@@ -739,6 +741,216 @@ public class BusinessDashboardAssembler {
         return new BusinessDashboardView(
                 badge, cards, charts, highlights,
                 resolvePlainActions(verifiedPlainActions, fallbackActions));
+    }
+
+    /**
+     * 教练端 Agent v2 确定性全景看板装配器（100% 服务端事实数值 + 一键提醒目标）。
+     */
+    public BusinessDashboardView assembleCoachV2(
+            CoachStudentDetailFacts.Snapshot snapshot,
+            CoachStudentMonitorEngine.MonitorReport report,
+            RoleAgentAnalysisType analysisType,
+            String verifiedHeadline,
+            List<String> verifiedPlainActions) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(report, "report");
+
+        if (snapshot.isEmpty() || report.totalStudents() == 0) {
+            BusinessDashboardView.StatusBadge emptyBadge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_NO_DATA,
+                    "暂无名下学员",
+                    pickHeadline(verifiedHeadline, "当前尚未分配名下学员，待驾校绑定学员后即可自动开展学情监测与带教诊断"));
+            List<BusinessDashboardView.MetricCard> emptyCards = List.of(
+                    new BusinessDashboardView.MetricCard("student_total", "名下学员", "0", "人",
+                            BusinessDashboardView.TONE_NEUTRAL, "暂无在册学员"),
+                    new BusinessDashboardView.MetricCard("unqualified_total", "待提醒学员", "0", "人",
+                            BusinessDashboardView.TONE_GOOD, "暂无预警对象"));
+            List<BusinessDashboardView.ActionRoute> emptyQuick = List.of(
+                    BusinessDashboardView.ActionRoute.safeOrNull("/app/my-students", Map.of(), "查看我的学员"));
+            return new BusinessDashboardView(
+                    emptyBadge, emptyCards, List.of(), List.of(),
+                    resolvePlainActions(verifiedPlainActions, List.of("核对驾校学员分配情况，完成绑定后再次发起学情分析")),
+                    emptyQuick);
+        }
+
+        int total = report.totalStudents();
+        int unqualified = report.unqualifiedCount();
+        int highCount = report.highCount();
+        int mediumCount = report.mediumCount();
+        int normalCount = report.normalCount();
+
+        // 1. 5 deterministic KPI metric cards
+        List<BusinessDashboardView.MetricCard> cards = new ArrayList<>(5);
+        cards.add(new BusinessDashboardView.MetricCard(
+                "student_total", "名下学员", String.valueOf(total), "人",
+                BusinessDashboardView.TONE_INFO, "当前归属名下在册学员"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "unqualified_total", "待提醒学员", String.valueOf(unqualified), "人",
+                highCount > 0 ? BusinessDashboardView.TONE_DANGER
+                        : (mediumCount > 0 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_GOOD),
+                highCount > 0 ? "高危 " + highCount + " 人、需留意 " + mediumCount + " 人"
+                        : (mediumCount > 0 ? "需留意 " + mediumCount + " 人" : "全部学员状态正常")));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "mock_unqualified", "模考未达标", String.valueOf(report.mockUnqualifiedCount()), "人",
+                report.mockUnqualifiedCount() > 0 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_GOOD,
+                "科目一/四理论均分或最近分未稳达 90 分"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "repeat_exam_blocked", "实考复考受阻", String.valueOf(report.repeatExamBlockedCount()), "人",
+                report.repeatExamBlockedCount() > 0 ? BusinessDashboardView.TONE_DANGER : BusinessDashboardView.TONE_GOOD,
+                "同科实考累计 ≥3 次或未通过 ≥2 次"));
+        cards.add(new BusinessDashboardView.MetricCard(
+                "stalled_students", "长期停滞", String.valueOf(report.stalledCount()), "人",
+                report.stalledCount() > 0 ? BusinessDashboardView.TONE_WARNING : BusinessDashboardView.TONE_GOOD,
+                "超过 14 天无模考、预约或培训记录"));
+
+        // 2. Charts (pure SVG/CSS)
+        List<BusinessDashboardView.ChartSeries> charts = new ArrayList<>(3);
+        charts.add(new BusinessDashboardView.ChartSeries(
+                BusinessDashboardView.CHART_RISK_SEGMENT,
+                "名下学员达标分布",
+                List.of(
+                        new BusinessDashboardView.ChartItem("高危待提醒", highCount, "人",
+                                ratio(highCount, total), BusinessDashboardView.TONE_DANGER),
+                        new BusinessDashboardView.ChartItem("需留意", mediumCount, "人",
+                                ratio(mediumCount, total), BusinessDashboardView.TONE_WARNING),
+                        new BusinessDashboardView.ChartItem("进展良好", normalCount, "人",
+                                ratio(normalCount, total), BusinessDashboardView.TONE_GOOD))));
+
+        List<BusinessDashboardView.ChartItem> stageItems = new ArrayList<>();
+        int maxStage = report.stageDistribution().values().stream().mapToInt(Integer::intValue).max().orElse(1);
+        for (int s = 1; s <= 5; s++) {
+            int cnt = report.stageDistribution().getOrDefault(s, 0);
+            if (cnt > 0) {
+                stageItems.add(new BusinessDashboardView.ChartItem(
+                        CoachStudentDetailFacts.stageChineseLabel(s), cnt, "人",
+                        ratio(cnt, Math.max(1, maxStage)),
+                        s == 5 ? BusinessDashboardView.TONE_GOOD : BusinessDashboardView.TONE_INFO));
+            }
+        }
+        if (!stageItems.isEmpty()) {
+            charts.add(new BusinessDashboardView.ChartSeries(
+                    BusinessDashboardView.CHART_HORIZONTAL_BAR, "学员当前训练阶段分布", stageItems));
+        }
+
+        List<CoachStudentMonitorEngine.StudentFinding> focusStudents = report.findings().stream()
+                .filter(f -> f.student().totalWrongQuestions() > 0 || f.student().worstRepeatAttempts() > 0)
+                .sorted(Comparator.comparingInt((CoachStudentMonitorEngine.StudentFinding f) ->
+                        f.student().worstRepeatAttempts() * 10 + f.student().totalWrongQuestions()).reversed())
+                .limit(MAX_CHART_ITEMS)
+                .toList();
+        if (!focusStudents.isEmpty()) {
+            boolean useRepeatChart = focusStudents.stream().anyMatch(f -> f.student().worstRepeatAttempts() >= 2);
+            if (useRepeatChart) {
+                List<CoachStudentMonitorEngine.StudentFinding> repeatRows = focusStudents.stream()
+                        .filter(f -> f.student().worstRepeatAttempts() > 0)
+                        .limit(MAX_CHART_ITEMS)
+                        .toList();
+                int maxAttempts = Math.max(1, repeatRows.stream()
+                        .mapToInt(f -> f.student().worstRepeatAttempts()).max().orElse(1));
+                List<BusinessDashboardView.ChartItem> items = new ArrayList<>();
+                for (CoachStudentMonitorEngine.StudentFinding f : repeatRows) {
+                    int att = f.student().worstRepeatAttempts();
+                    items.add(new BusinessDashboardView.ChartItem(
+                            f.student().displayName(), att, "次",
+                            ratio(att, maxAttempts),
+                            att >= 3 ? BusinessDashboardView.TONE_DANGER : BusinessDashboardView.TONE_WARNING));
+                }
+                charts.add(new BusinessDashboardView.ChartSeries(
+                        BusinessDashboardView.CHART_HORIZONTAL_BAR, "实考未通过科目累计参考次数", items));
+            } else {
+                int maxWrong = Math.max(1, focusStudents.stream()
+                        .mapToInt(f -> f.student().totalWrongQuestions()).max().orElse(1));
+                List<BusinessDashboardView.ChartItem> items = new ArrayList<>();
+                for (CoachStudentMonitorEngine.StudentFinding f : focusStudents) {
+                    int wc = f.student().totalWrongQuestions();
+                    items.add(new BusinessDashboardView.ChartItem(
+                            f.student().displayName(), wc, "题",
+                            ratio(wc, maxWrong),
+                            wc >= 15 ? BusinessDashboardView.TONE_DANGER : BusinessDashboardView.TONE_WARNING));
+                }
+                charts.add(new BusinessDashboardView.ChartSeries(
+                        BusinessDashboardView.CHART_HORIZONTAL_BAR, "学员积压错题排行", items));
+            }
+        }
+
+        // 3. Highlight cards (unqualified students first, each with one-click RemindTarget)
+        List<BusinessDashboardView.HighlightItem> highlights = new ArrayList<>();
+        for (CoachStudentMonitorEngine.StudentFinding f : report.findings()) {
+            if (highlights.size() >= MAX_HIGHLIGHTS) {
+                break;
+            }
+            CoachStudentDetailFacts.StudentPortrait p = f.student();
+            String level = f.highestSeverity();
+            String levelLabel = highlightLabel(level, "重点提醒", "需留意", "进展良好");
+            boolean examIssue = CoachStudentMonitorEngine.RULE_EXAM_REPEAT_FAIL.equals(f.primaryRuleCode())
+                    || CoachStudentMonitorEngine.RULE_REAL_EXAM_FAIL_ONCE.equals(f.primaryRuleCode())
+                    || CoachStudentMonitorEngine.RULE_PRE_EXAM_RISK.equals(f.primaryRuleCode());
+            BusinessDashboardView.ActionRoute actionRoute = examIssue
+                    ? BusinessDashboardView.ActionRoute.safeOrNull("/app/exam-reg", Map.of(), "查看考场报考")
+                    : BusinessDashboardView.ActionRoute.safeOrNull("/app/my-students", Map.of(), "查看学员档案");
+            BusinessDashboardView.RemindTarget remindTarget = f.isUnqualified()
+                    ? BusinessDashboardView.RemindTarget.safeOrNull(
+                            "STUDENT", p.studentId(), p.displayName(),
+                            f.primaryRuleCode(), f.defaultReminderTitle(), f.defaultReminderContent())
+                    : null;
+            highlights.add(new BusinessDashboardView.HighlightItem(
+                    p.displayName() + "（" + p.stageLabel() + "）",
+                    level,
+                    levelLabel,
+                    f.combinedReason(),
+                    f.recommendedAction(),
+                    actionRoute,
+                    remindTarget));
+        }
+
+        // 4. Status badge
+        BusinessDashboardView.StatusBadge badge;
+        if (highCount > 0) {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_WARNING,
+                    "有 " + highCount + " 名学员需重点提醒",
+                    pickHeadline(verifiedHeadline,
+                            "名下 " + total + " 名学员中发现 " + highCount + " 名高风险学员（共 " + unqualified
+                                    + " 名待跟进），建议优先复盘并发送练习提醒"));
+        } else if (mediumCount > 0) {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_ATTENTION,
+                    "有 " + mediumCount + " 名学员需留意",
+                    pickHeadline(verifiedHeadline,
+                            "名下 " + total + " 名学员整体可控，其中 " + mediumCount + " 名需加强模拟巩固或恢复练车节奏"));
+        } else {
+            badge = new BusinessDashboardView.StatusBadge(
+                    BusinessDashboardView.LEVEL_GOOD,
+                    "名下学员进展良好",
+                    pickHeadline(verifiedHeadline,
+                            "名下 " + total + " 名学员模拟成绩、真实考试与训练进度整体平稳，保持常规带教节奏即可"));
+        }
+
+        // 5. Quick actions & plain actions
+        List<BusinessDashboardView.ActionRoute> quickActions = List.of(
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/my-students", Map.of(), "我的学员"),
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/exam-reg", Map.of(), "考场报考"),
+                BusinessDashboardView.ActionRoute.safeOrNull("/app/mock-records", Map.of(), "考试记录"));
+
+        List<String> fallbackActions = new ArrayList<>();
+        if (!report.findings().isEmpty() && report.findings().get(0).isUnqualified()) {
+            CoachStudentMonitorEngine.StudentFinding top = report.findings().get(0);
+            fallbackActions.add("优先跟进「" + top.student().displayName() + "」：" + top.recommendedAction());
+        }
+        if (report.repeatExamBlockedCount() > 0) {
+            fallbackActions.add("对 " + report.repeatExamBlockedCount() + " 名实考复考受阻学员逐一复盘失分环节后再约补考");
+        }
+        if (report.mockUnqualifiedCount() > 0) {
+            fallbackActions.add("督促 " + report.mockUnqualifiedCount() + " 名理论未达标学员先清错题本再完成全真模拟");
+        }
+        if (fallbackActions.isEmpty()) {
+            fallbackActions.add("按常规周期持续观察名下学员模考分数、约练出勤与报考状态变化");
+        }
+
+        return new BusinessDashboardView(
+                badge, cards, charts, highlights,
+                resolvePlainActions(verifiedPlainActions, fallbackActions),
+                quickActions);
     }
 
     private BusinessDashboardView assembleSchool(

@@ -33,9 +33,16 @@ public final class StructuredAuthorContract {
             new SectionSpec("targeted_drills", "专项练习与防丢分技巧"),
             new SectionSpec("next_actions", "下一步行动"));
 
+    private static final List<SectionSpec> COACH_V2_SECTIONS = List.of(
+            new SectionSpec("roster_overview", "名下学员整体画像"),
+            new SectionSpec("unqualified_students", "不合格与高风险学员诊断"),
+            new SectionSpec("targeted_guidance", "理论与实操分类带教方案"),
+            new SectionSpec("next_actions", "下一步跟进与提醒计划"));
+
     private static final Map<String, List<SectionSpec>> SECTIONS_BY_GRAPH;
     private static final Map<String, String> SCHEMA_INSTRUCTIONS;
     private static final String STUDENT_V2_SCHEMA_INSTRUCTION;
+    private static final String COACH_V2_SCHEMA_INSTRUCTION;
 
     static {
         Map<String, List<SectionSpec>> map = new LinkedHashMap<>();
@@ -71,6 +78,7 @@ public final class StructuredAuthorContract {
         }
         SCHEMA_INSTRUCTIONS = Collections.unmodifiableMap(schemas);
         STUDENT_V2_SCHEMA_INSTRUCTION = buildStudentV2SchemaInstruction(STUDENT_V2_SECTIONS);
+        COACH_V2_SCHEMA_INSTRUCTION = buildSchemaInstruction(COACH_V2_SECTIONS);
     }
 
     private StructuredAuthorContract() {
@@ -88,8 +96,13 @@ public final class StructuredAuthorContract {
     }
 
     public static List<SectionSpec> sectionsFor(String graphId, String version) {
-        if (STUDENT_GRAPH_ID.equals(graphId) && isV2(version)) {
-            return STUDENT_V2_SECTIONS;
+        if (isV2(version)) {
+            if (STUDENT_GRAPH_ID.equals(graphId)) {
+                return STUDENT_V2_SECTIONS;
+            }
+            if (COACH_GRAPH_ID.equals(graphId)) {
+                return COACH_V2_SECTIONS;
+            }
         }
         return sectionsFor(graphId);
     }
@@ -110,8 +123,13 @@ public final class StructuredAuthorContract {
      * 其余图与版本统一委托 v1。
      */
     public static String jsonSchemaInstruction(String graphId, String version) {
-        if (STUDENT_GRAPH_ID.equals(graphId) && isV2(version)) {
-            return STUDENT_V2_SCHEMA_INSTRUCTION;
+        if (isV2(version)) {
+            if (STUDENT_GRAPH_ID.equals(graphId)) {
+                return STUDENT_V2_SCHEMA_INSTRUCTION;
+            }
+            if (COACH_GRAPH_ID.equals(graphId)) {
+                return COACH_V2_SCHEMA_INSTRUCTION;
+            }
         }
         return jsonSchemaInstruction(graphId);
     }

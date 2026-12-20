@@ -20,6 +20,7 @@ public class BizExamRegistration {
     private String examSubject;
     private LocalDate examDate;
     private String status;
+    private Integer examScore;
     private String remark;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

@@ -28,6 +28,17 @@ vi.mock('@/stores/user', () => ({
   useUserStore: () => mocks.store,
 }))
 
+vi.mock('@/api/alerts', () => ({
+  alertsPage: vi.fn().mockResolvedValue({ records: [], total: 0 }),
+  alertsUnreadCount: vi.fn().mockResolvedValue({ unreadCount: 0, highUnreadCount: 0 }),
+  alertMarkRead: vi.fn().mockResolvedValue(null),
+  alertMarkAllRead: vi.fn().mockResolvedValue(null),
+  alertSendRemind: vi.fn().mockResolvedValue({}),
+  alertGetPreferences: vi.fn().mockResolvedValue({ autoForwardEnabled: 0, cooldownHours: 24 }),
+  alertUpdatePreferences: vi.fn().mockResolvedValue({ autoForwardEnabled: 0, cooldownHours: 24 }),
+  streamAlerts: vi.fn(() => new Promise(() => {})),
+}))
+
 const stubs = {
   ElContainer: { template: '<div><slot /></div>' },
   ElAside: { template: '<aside><slot /></aside>' },
@@ -45,6 +56,12 @@ const stubs = {
     props: ['open'],
     emits: ['update:open'],
     template: '<div data-stub-profile-dialog :data-open="String(open)" />',
+  },
+  AlertCenterDrawer: {
+    name: 'AlertCenterDrawer',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div data-stub-alert-drawer :data-open="String(open)" />',
   },
 }
 
@@ -551,5 +568,17 @@ describe('MainLayout mobile navigation', () => {
     await nextTick()
 
     expect(layoutWrapper.findComponent({ name: 'UserProfileDialog' }).props('open')).toBe(true)
+  })
+
+  it('opens AlertCenterDrawer when clicking the header alert bell', async () => {
+    mobileViewport = false
+    const layoutWrapper = mountLayout()
+    const bell = layoutWrapper.get('[data-testid="workspace-alert-bell"]')
+    expect(layoutWrapper.findComponent({ name: 'AlertCenterDrawer' }).props('open')).toBe(false)
+
+    await bell.trigger('click')
+    await nextTick()
+
+    expect(layoutWrapper.findComponent({ name: 'AlertCenterDrawer' }).props('open')).toBe(true)
   })
 })

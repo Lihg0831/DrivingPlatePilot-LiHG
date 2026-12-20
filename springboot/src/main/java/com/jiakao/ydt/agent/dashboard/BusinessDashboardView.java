@@ -64,9 +64,11 @@ public record BusinessDashboardView(
     private static final Set<String> VALID_HIGHLIGHT_LEVELS = Set.of(
             HIGHLIGHT_HIGH, HIGHLIGHT_MEDIUM, HIGHLIGHT_LOW);
     private static final Set<String> ALLOWED_ACTION_PATHS = Set.of(
-            "/app/wrong-book", "/app/mock-exam", "/app/mock-records", "/app/exam-reg", "/app/appointments");
+            "/app/wrong-book", "/app/mock-exam", "/app/mock-records", "/app/exam-reg", "/app/appointments",
+            "/app/my-students", "/app/trainings", "/app/users", "/app/enrollments", "/app/dashboard");
     private static final Set<String> ALLOWED_ACTION_QUERY_KEYS = Set.of(
-            "subject", "chapter", "mode");
+            "subject", "chapter", "mode", "status", "keyword");
+    private static final Set<String> VALID_REMIND_TARGET_TYPES = Set.of("STUDENT", "COACH");
 
     public BusinessDashboardView {
         statusBadge = statusBadge == null
@@ -165,13 +167,54 @@ public record BusinessDashboardView(
         }
     }
 
+    public record RemindTarget(
+            String targetType,
+            Long targetId,
+            String targetName,
+            String ruleCode,
+            String defaultTitle,
+            String defaultContent) {
+        public RemindTarget {
+            String normalizedType = targetType == null ? "" : targetType.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_REMIND_TARGET_TYPES.contains(normalizedType)) {
+                throw new IllegalArgumentException("Disallowed RemindTarget targetType: " + sanitize(normalizedType, 16));
+            }
+            if (targetId == null || targetId <= 0) {
+                throw new IllegalArgumentException("RemindTarget targetId must be positive");
+            }
+            targetType = normalizedType;
+            targetName = sanitize(targetName, 64);
+            ruleCode = sanitize(ruleCode, 64);
+            defaultTitle = sanitize(defaultTitle, 128);
+            defaultContent = sanitize(defaultContent, 512);
+        }
+
+        public static RemindTarget safeOrNull(
+                String targetType,
+                Long targetId,
+                String targetName,
+                String ruleCode,
+                String defaultTitle,
+                String defaultContent) {
+            if (targetType == null || targetId == null || targetId <= 0) {
+                return null;
+            }
+            String normalizedType = targetType.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_REMIND_TARGET_TYPES.contains(normalizedType)) {
+                return null;
+            }
+            return new RemindTarget(normalizedType, targetId, targetName, ruleCode, defaultTitle, defaultContent);
+        }
+    }
+
     public record HighlightItem(
             String title,
             String level,
             String levelLabel,
             String reason,
             String action,
-            @JsonInclude(JsonInclude.Include.NON_NULL) ActionRoute actionRoute) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) ActionRoute actionRoute,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RemindTarget remindTarget) {
         public HighlightItem {
             title = sanitize(title, 64);
             String normalizedLevel = level == null ? "" : level.trim().toUpperCase(Locale.ROOT);
@@ -181,9 +224,15 @@ public record BusinessDashboardView(
             action = sanitize(action, 120);
         }
 
-        /** 兼容构造器（v1 历史与既有调用方）：不含直达只读路由。 */
+        /** 兼容构造器（v1 历史与既有调用方）：不含直达只读路由与提醒目标。 */
         public HighlightItem(String title, String level, String levelLabel, String reason, String action) {
-            this(title, level, levelLabel, reason, action, null);
+            this(title, level, levelLabel, reason, action, null, null);
+        }
+
+        /** 兼容构造器（学员端 v2）：含直达只读路由、不含提醒目标。 */
+        public HighlightItem(
+                String title, String level, String levelLabel, String reason, String action, ActionRoute actionRoute) {
+            this(title, level, levelLabel, reason, action, actionRoute, null);
         }
     }
 
