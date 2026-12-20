@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
@@ -43,8 +44,6 @@ const storeState = vi.hoisted(() => ({
 }))
 const store = reactive(storeState)
 
-enableAutoUnmount(afterEach)
-
 vi.mock('@/api/biz', () => api)
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('vue-router', () => ({
@@ -53,11 +52,13 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@/router', () => ({ defaultWorkspacePath: () => '/app/appointments' }))
 
+afterEach(() => {
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+})
+
 describe('HomePage orchestration', () => {
-  afterEach(() => {
-    document.body.innerHTML = ''
-    vi.unstubAllGlobals()
-  })
+  enableAutoUnmount(afterEach)
 
   beforeEach(() => {
     Object.assign(store, { token: '', user: null, isStudent: false })
@@ -903,5 +904,12 @@ describe('HomePage orchestration', () => {
       wrapper.unmount()
       document.body.querySelectorAll('.focused-exam').forEach((node) => node.remove())
     }
+  })
+
+  it('clears transform to none after scroll-reveal finishes so homepage bands never trap fixed modals', () => {
+    const source = readFileSync('src/views/HomePage.vue', 'utf8')
+
+    expect(source).toMatch(/\.home-page\.motion-ready\s+\[data-reveal\]\.is-revealed\s*\{[^}]*transform:\s*none;/)
+    expect(source).not.toMatch(/\.home-page\.motion-ready\s+\[data-reveal\]\.is-revealed\s*\{[^}]*transform:\s*translateY\(0\)/)
   })
 })

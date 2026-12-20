@@ -28,14 +28,20 @@ const panelStubs = {
   ElTag: { template: '<span><slot /></span>' },
   ElAlert: { template: '<div class="el-alert">{{ title }}</div>', props: ['title'] },
   ElEmpty: { template: '<div class="el-empty">{{ description }}</div>', props: ['description'] },
-  ElDrawer: { template: '<div><slot /></div>', props: ['modelValue'] },
+  ElDrawer: {
+    template: '<div><slot /></div>',
+    props: {
+      modelValue: Boolean,
+      appendToBody: Boolean,
+    },
+  },
   ElButton: {
     template: '<button type="button" :disabled="disabled" @click="$emit(\'click\', $event)"><slot /></button>',
     props: ['disabled', 'loading', 'type', 'text', 'icon'],
     emits: ['click'],
   },
   ElInput: {
-    template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    template: '<textarea :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" @keydown="$emit(\'keydown\', $event)" />',
     props: ['modelValue', 'type', 'autosize', 'placeholder'],
     emits: ['update:modelValue', 'keydown'],
   },
@@ -310,5 +316,81 @@ describe('AiChatPanel', () => {
     const source = readFileSync('src/components/ai/AiChatPanel.vue', 'utf8')
     expect(source).toMatch(/\.ai-text\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/)
     expect(source).toMatch(/\.ai-markdown\s+:deep\(table\)\s*\{[^}]*overflow-x:\s*auto;/)
+  })
+
+  it('teleports the mobile conversation history drawer to document body', async () => {
+    const wrapper = mountPanel({ token: 'jwt-token', roleCode: 'STUDENT' })
+    await flushPromises()
+
+    const drawer = wrapper.findComponent(panelStubs.ElDrawer)
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.props('appendToBody')).toBe(true)
+  })
+
+  it('sends on Enter, preserves newline on Shift+Enter, and ignores IME composing Enter', async () => {
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      const response = {
+        turnId: payload.turnId,
+        reply: '已收到问题。',
+        model: 'qwen-plus',
+        sources: [],
+      }
+      onEvent({ event: 'complete', data: response })
+      return response
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+    const textarea = wrapper.get('textarea')
+
+    await textarea.setValue('第一行')
+    const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, cancelable: true })
+    textarea.element.dispatchEvent(shiftEnter)
+    await flushPromises()
+    expect(shiftEnter.defaultPrevented).toBe(false)
+    expect(api.aiChatStream).not.toHaveBeenCalled()
+
+    const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, cancelable: true })
+    textarea.element.dispatchEvent(composingEnter)
+    await flushPromises()
+    expect(composingEnter.defaultPrevented).toBe(false)
+    expect(api.aiChatStream).not.toHaveBeenCalled()
+
+    const plainEnter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    textarea.element.dispatchEvent(plainEnter)
+    await flushPromises()
+    expect(plainEnter.defaultPrevented).toBe(true)
+    expect(api.aiChatStream).toHaveBeenCalledTimes(1)
+    expect(api.aiChatStream.mock.calls[0][0].message).toBe('第一行')
+  })
+
+  it('sends immediately when clicking a recommended prompt chip for both guest and authenticated users', async () => {
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      const response = {
+        turnId: payload.turnId,
+        reply: '科目一建议按章节刷题。',
+        model: 'qwen-plus',
+        sources: [],
+      }
+      onEvent({ event: 'complete', data: response })
+      return response
+    })
+
+    const guestWrapper = mountPanel()
+    await flushPromises()
+    await guestWrapper.get('.ai-prompt').trigger('click')
+    await flushPromises()
+    expect(api.aiChatStream).toHaveBeenCalledTimes(1)
+    expect(api.aiChatStream.mock.calls[0][0].message).toBe('科目一怎么备考？')
+    expect(guestWrapper.get('textarea').element.value).toBe('')
+
+    api.aiChatStream.mockClear()
+    const authWrapper = mountPanel({ token: 'jwt-token', roleCode: 'STUDENT' })
+    await flushPromises()
+    await authWrapper.get('.ai-inline-prompts button').trigger('click')
+    await flushPromises()
+    expect(api.aiChatStream).toHaveBeenCalledTimes(1)
+    expect(api.aiChatStream.mock.calls[0][0].message).toBe('科目一怎么备考？')
+    expect(authWrapper.get('textarea').element.value).toBe('')
   })
 })

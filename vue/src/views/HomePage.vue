@@ -982,7 +982,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 .home-page.motion-ready [data-reveal].is-revealed {
   opacity: 1;
-  transform: translateY(0);
+  transform: none;
 }
 
 .site-footer {

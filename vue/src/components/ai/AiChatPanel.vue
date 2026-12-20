@@ -23,7 +23,14 @@
       <aside v-else-if="!authenticated" class="ai-prompt-column">
         <div class="ai-side-title">常见咨询</div>
         <div class="ai-prompts">
-          <button v-for="prompt in prompts" :key="prompt" class="ai-prompt" type="button" @click="input = prompt">
+          <button
+            v-for="prompt in prompts"
+            :key="prompt"
+            class="ai-prompt"
+            type="button"
+            :disabled="sending"
+            @click="handlePromptClick(prompt)"
+          >
             {{ prompt }}
           </button>
         </div>
@@ -61,7 +68,13 @@
             </button>
           </div>
           <div class="ai-inline-prompts">
-            <button v-for="prompt in prompts" :key="prompt" type="button" @click="input = prompt">
+            <button
+              v-for="prompt in prompts"
+              :key="prompt"
+              type="button"
+              :disabled="sending"
+              @click="handlePromptClick(prompt)"
+            >
               {{ prompt }}
             </button>
           </div>
@@ -126,7 +139,7 @@
             v-model="input"
             type="textarea"
             :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="例如：科目二练车如何安排更高效？"
+            placeholder="例如：科目二练车如何安排更高效？（Enter 发送，Shift+Enter 换行）"
             @keydown="handleKeydown"
           />
           <div class="ai-actions">
@@ -141,7 +154,13 @@
       </main>
     </div>
 
-    <el-drawer v-model="drawerVisible" title="对话记录" size="min(86vw, 340px)" class="ai-history-drawer">
+    <el-drawer
+      v-model="drawerVisible"
+      title="对话记录"
+      size="min(86vw, 340px)"
+      class="ai-history-drawer"
+      append-to-body
+    >
       <AiConversationList
         :conversations="conversations"
         :active-id="activeConversationId"
@@ -258,6 +277,13 @@ async function handleSend() {
   }
 }
 
+async function handlePromptClick(prompt) {
+  const content = String(prompt || '').trim()
+  if (!content || sending.value) return
+  input.value = content
+  await handleSend()
+}
+
 function renderAssistantMarkdown(content) {
   return renderSafeMarkdown(content)
 }
@@ -269,7 +295,8 @@ function hasRagUnavailableNotice(message) {
 }
 
 function handleKeydown(event) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
     event.preventDefault()
     handleSend()
   }
@@ -360,6 +387,12 @@ function handleKeydown(event) {
 .ai-inline-prompts button:hover {
   border-color: #60a5fa;
   color: #1d4ed8;
+}
+
+.ai-prompt:disabled,
+.ai-inline-prompts button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .ai-note {
