@@ -439,8 +439,8 @@ public class L2GraphExecutionPipeline {
         if (FactGate.hasNoUsableFacts(snapshot)) {
             String noDataMarkdown = buildStudentV2NoDataMarkdown(
                     subject, snapshot, diagnostic, budget, prefs, sanitizedGoal);
-            BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
-                    snapshot, subject, "", List.of());
+            BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudentV2(
+                    snapshot, diagnostic, budget, prefs, subject, "", List.of());
             AgentOrchestration orch = new AgentOrchestration(
                     definition.graphId(), "STUDENT", 0, 0, 0L, 0L, 0L,
                     finalAuthor.name(), "", snapshot.degraded(),
@@ -475,7 +475,8 @@ public class L2GraphExecutionPipeline {
 
         // Instant deterministic KPI & chart preview over SSE (<100ms after SQL facts, before LLM call)
         publishDashboardPreview(runId, "STUDENT", definition.graphId(),
-                businessDashboardAssembler.assembleStudent(snapshot, subject, "", List.of()));
+                businessDashboardAssembler.assembleStudentV2(
+                        snapshot, diagnostic, budget, prefs, subject, "", List.of()));
 
         // Joint Conditional RAG (0-1 call): combines goal keywords + preferences + high-risk overlap + weak chapters
         DrivingAgentTool knowledgeTool = drivingTools.names().contains(DrivingKnowledgeTool.NAME)
@@ -508,8 +509,8 @@ public class L2GraphExecutionPipeline {
                 () -> buildStudentV2FallbackMarkdown(subject, snapshot, diagnostic, budget, prefs, sanitizedGoal),
                 runModel, recorder, deadlineNanos);
 
-        BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudent(
-                snapshot, subject, authorOutcome.headline(), authorOutcome.plainActions());
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudentV2(
+                snapshot, diagnostic, budget, prefs, subject, authorOutcome.headline(), authorOutcome.plainActions());
 
         boolean anyDegraded = snapshot.degraded() || ragResult.degraded() || authorOutcome.degraded();
         String advice = !authorOutcome.headline().isBlank()
