@@ -98,6 +98,7 @@ import java.util.Set;
 public class L2GraphExecutionPipeline {
 
     private static final String LEGACY_NO_JSON_LINE = "不要输出 JSON，直接用 Markdown 输出。";
+    private static final int MAX_GOAL_CODE_POINTS = 200;
     private static final List<String> FACT_NAME_PREFIXES =
             List.of("学员", "教练", "老师", "家长", "校长", "驾校");
 
@@ -411,8 +412,12 @@ public class L2GraphExecutionPipeline {
         int topK = request.topK() == null ? AgentGraphExecutionService.DEFAULT_TOP_K : request.topK();
         String rawGoal = (request.input() == null || request.input().isBlank())
                 ? (request.goal() == null ? "" : request.goal()) : request.input();
-        String sanitizedGoal = RoleAgentSensitiveDataPolicy.redactModelText(
-                DrivingAdviceAgentService.sanitizeStudentGoal(rawGoal));
+        String cleanedGoal = RoleAgentSensitiveDataPolicy.readableTableNames(
+                RoleAgentSensitiveDataPolicy.redactModelText(
+                        DrivingAdviceAgentService.sanitizeStudentGoal(rawGoal)));
+        String sanitizedGoal = cleanedGoal.codePointCount(0, cleanedGoal.length()) > MAX_GOAL_CODE_POINTS
+                ? cleanedGoal.substring(0, cleanedGoal.offsetByCodePoints(0, MAX_GOAL_CODE_POINTS))
+                : cleanedGoal;
         StudentPreferences prefs = request.studentPreferences();
 
         DrivingAgentToolContext toolCtx = new DrivingAgentToolContext(
@@ -973,7 +978,7 @@ public class L2GraphExecutionPipeline {
                 retryUser.append("请严格修正并输出完整 Markdown 报告，所有数字逐字照抄服务端事实，仅使用只读动作。\n");
             }
             if (planBudgetNumbers != null && !planBudgetNumbers.isEmpty()) {
-                retryUser.append("允许在规划与行动分节引用的计划预算数字（weakness_breakdown 节严禁引用）：")
+                retryUser.append("允许在规划与行动分节引用的计划预算数字（weakness_breakdown 节严禁引用；diagnosis_overview 节仅可引用数据库事实与诊断时效数字，严禁混入每日题量配额）：")
                         .append(String.join(", ", planBudgetNumbers))
                         .append('\n');
             }

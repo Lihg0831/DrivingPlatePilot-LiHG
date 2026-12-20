@@ -319,13 +319,13 @@ public class ConditionalKnowledgeSearchNode {
 
         LinkedHashSet<String> terms = new LinkedHashSet<>();
 
-        // 1. Driving knowledge keywords extracted from redacted goal (up to 2)
+        // 1. Specific driving knowledge keywords extracted from redacted goal (up to 2)
         List<String> goalKeywords = extractGoalKnowledgeKeywords(goal);
         for (String kw : goalKeywords) {
             addTermBounded(terms, kw, MAX_V2_QUERY_TERMS);
         }
 
-        // 2. TRICKY_RULES preference boost when goal had no driving knowledge keyword
+        // 2. TRICKY_RULES preference boost when goal had no specific driving knowledge keyword
         boolean trickyFocus = prefs != null
                 && prefs.focusAreas().stream().anyMatch(StudentPreferences.FOCUS_TRICKY_RULES::equalsIgnoreCase);
         if (trickyFocus && goalKeywords.isEmpty()) {
@@ -370,6 +370,13 @@ public class ConditionalKnowledgeSearchNode {
             }
         }
 
+        // 5. Generic meta keywords as fallback only (no specific keywords, no TRICKY_RULES boost, no weak/overlap data)
+        if (terms.isEmpty()) {
+            for (String meta : extractGenericMetaKeywords(goal)) {
+                addTermBounded(terms, meta, MAX_V2_QUERY_TERMS);
+            }
+        }
+
         if (terms.isEmpty()) {
             return "";
         }
@@ -377,6 +384,14 @@ public class ConditionalKnowledgeSearchNode {
     }
 
     private static List<String> extractGoalKnowledgeKeywords(String goal) {
+        return extractGoalKeywords(goal, false);
+    }
+
+    private static List<String> extractGenericMetaKeywords(String goal) {
+        return extractGoalKeywords(goal, true);
+    }
+
+    private static List<String> extractGoalKeywords(String goal, boolean genericOnly) {
         if (goal == null || goal.isBlank()) {
             return List.of();
         }
@@ -384,20 +399,23 @@ public class ConditionalKnowledgeSearchNode {
         if (redacted.isBlank()) {
             return List.of();
         }
-        record KeywordMatch(String keyword, int position, boolean generic) {
+        record KeywordMatch(String keyword, int position) {
         }
         List<KeywordMatch> matches = new ArrayList<>();
         for (String keyword : DRIVING_KNOWLEDGE_KEYWORDS) {
+            boolean isGeneric = GENERIC_META_KEYWORDS.contains(keyword);
+            if (isGeneric != genericOnly) {
+                continue;
+            }
             int pos = redacted.indexOf(keyword);
             if (pos >= 0) {
-                matches.add(new KeywordMatch(keyword, pos, GENERIC_META_KEYWORDS.contains(keyword)));
+                matches.add(new KeywordMatch(keyword, pos));
             }
         }
         if (matches.isEmpty()) {
             return List.of();
         }
-        matches.sort(Comparator.comparing(KeywordMatch::generic)
-                .thenComparingInt(KeywordMatch::position)
+        matches.sort(Comparator.comparingInt(KeywordMatch::position)
                 .thenComparing(Comparator.comparingInt((KeywordMatch m) -> m.keyword().length()).reversed()));
         LinkedHashSet<String> selected = new LinkedHashSet<>();
         for (KeywordMatch match : matches) {

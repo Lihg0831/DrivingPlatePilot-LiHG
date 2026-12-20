@@ -53,6 +53,7 @@ public final class RoleAgentSensitiveDataPolicy {
      * 但"表名怎么读"必须只有一种说法 —— 否则两处会慢慢漂移成两种文案。</p>
      */
     public static String readableTableNames(String text) {
-        return text == null ? "" : text.replaceAll("`?\\b(?:biz|sys)_[a-z0-9_]+\\b`?", "系统数据表");
+        return text == null ? "" : text.replaceAll(
+                "`?(?<![A-Za-z0-9_])(?:biz|sys)_[a-z0-9_]+(?![A-Za-z0-9_])`?", "系统数据表");
     }
 }

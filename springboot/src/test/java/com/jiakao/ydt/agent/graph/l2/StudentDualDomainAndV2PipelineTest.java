@@ -328,6 +328,7 @@ class StudentDualDomainAndV2PipelineTest {
                 .doesNotContain("不要输出 JSON");
         assertThat(StudentAuthorPromptV2.writingContract())
                 .isNotEmpty()
+                .anyMatch(line -> line.contains("涉及顽固错题"))
                 .noneMatch(line -> line.contains("不要输出 JSON"));
     }
 
@@ -356,6 +357,36 @@ class StudentDualDomainAndV2PipelineTest {
         String trickyQuery = node.deriveStudentQuery(snapshot, "制定学习计划", trickyOnly, diagnostic);
         assertThat(trickyQuery).contains("易错交规").contains("高速公路");
         assertThat(trickyQuery.split("、").length).isLessThanOrEqualTo(4);
+
+        // Generic meta keyword ("科目一") does NOT suppress TRICKY_RULES boost
+        String metaWithTrickyQuery = node.deriveStudentQuery(snapshot, "科目一考前冲刺", trickyOnly, diagnostic);
+        assertThat(metaWithTrickyQuery)
+                .contains("易错交规", "扣分")
+                .doesNotContain("科目一");
+        assertThat(metaWithTrickyQuery.split("、").length).isLessThanOrEqualTo(4);
+
+        // Generic meta keyword ("科目一") does NOT waste a slot when a specific topic keyword ("扣分") exists
+        String metaWithSpecificQuery = node.deriveStudentQuery(snapshot, "科目一扣分题", trickyOnly, diagnostic);
+        assertThat(metaWithSpecificQuery)
+                .contains("扣分")
+                .doesNotContain("科目一");
+        assertThat(metaWithSpecificQuery.split("、").length).isLessThanOrEqualTo(4);
+
+        // Generic meta keyword ("科目一") IS used as fallback only when no specific keyword, no TRICKY_RULES boost, and no weak/overlap data
+        DeterministicFactSnapshot.StudentFactsSnapshot emptySnap = new DeterministicFactSnapshot.StudentFactsSnapshot(
+                new StudentProfileTool.Result(true, "科目一新学员", "学员新人", 1, false, null, "", ""),
+                new MockExamStatsTool.Stats(1, 0, 0.0, null, 0.0, List.of(), "数据不足",
+                        List.of(), List.of(), List.of()),
+                new WrongBookTool.Result(1, 0, 0, List.of(), Map.of(), Map.of()),
+                List.of(), List.of(), false, true, AS_OF, 1);
+        StudentPreferences noTrickyPrefs = new StudentPreferences(
+                null, 30, StudentPreferences.STUDY_PACE_BALANCED,
+                List.of(StudentPreferences.FOCUS_MOCK_SCORE), StudentPreferences.REPORT_STYLE_CONCISE);
+        assertThat(node.deriveStudentQuery(emptySnap, "科目一考前冲刺", noTrickyPrefs, null))
+                .isEqualTo("科目一");
+        assertThat(node.deriveStudentQuery(emptySnap, "科目一考前冲刺", trickyOnly, null))
+                .contains("易错交规", "扣分", "标志")
+                .doesNotContain("科目一");
 
         // Legacy compatibility: prefs == null, no highRiskOverlap, no driving keyword in goal
         String legacyQuery = node.deriveStudentQuery(snapshot, "帮我制定复习计划");
@@ -498,9 +529,9 @@ class StudentDualDomainAndV2PipelineTest {
         assertThat(countOccurrences(firstUserPrompt, "<student_custom_request>")).isEqualTo(1);
         assertThat(countOccurrences(firstUserPrompt, "</student_custom_request>")).isEqualTo(1);
 
-        // Retry prompt should cite the violation and allowed budget numbers
+        // Retry prompt should cite the violation, allowed budget numbers, and section restrictions
         String retryPrompt = userText(model.calls().get(1));
-        assertThat(retryPrompt).contains("55");
+        assertThat(retryPrompt).contains("55").contains("weakness_breakdown").contains("diagnosis_overview");
     }
 
     @Test
@@ -524,7 +555,7 @@ class StudentDualDomainAndV2PipelineTest {
 
         AgentGraphExecutionService.Execution exec = service.executeSync(
                 studentUser(1002L),
-                AgentGraphRequest.forStudent("STUDY_PLAN", "新手入门备考", 30, 1, 3, prefs));
+                AgentGraphRequest.forStudent("STUDY_PLAN", "参考biz_mock_exam新手入门备考", 30, 1, 3, prefs));
 
         assertThat(neverCalled.calls()).isEmpty();
         assertThat(exec.graphResult().orchestration().llmCallCount()).isZero();
@@ -535,7 +566,8 @@ class StudentDualDomainAndV2PipelineTest {
         assertThat(resp.getPlanBudget().dailyTotalQuestions()).isPositive();
         assertThat(ChapterSanitizer.isCompleteReport(resp.getDelivery())).isTrue();
         assertThat(resp.getDelivery())
-                .doesNotContain("数据不足", "缺失项", "biz_", "sys_", "student_driving_graph");
+                .contains("系统数据表")
+                .doesNotContain("数据不足", "缺失项", "biz_mock_exam", "biz_", "sys_", "student_driving_graph");
         assertHeadingOrder(resp.getDelivery(),
                 "## 学情诊断与现状定位",
                 "## 针对你的备考要求",
@@ -563,7 +595,7 @@ class StudentDualDomainAndV2PipelineTest {
 
         AgentGraphExecutionService.Execution exec = service.executeSync(
                 studentUser(1001L),
-                AgentGraphRequest.forStudent("STUDY_PLAN", "考前冲刺", 30, 1, 3,
+                AgentGraphRequest.forStudent("STUDY_PLAN", "考前冲刺查看biz_mock_exam记录", 30, 1, 3,
                         new StudentPreferences(LocalDate.now().plusDays(7), 30, "SPRINT",
                                 List.of("WRONG_BOOK"), "CONCISE")));
 
@@ -575,7 +607,8 @@ class StudentDualDomainAndV2PipelineTest {
         assertThat(resp.getDelivery()).contains(AgentGraphResult.DEGRADE_LABEL);
         assertThat(ChapterSanitizer.isCompleteReport(resp.getDelivery())).isTrue();
         assertThat(resp.getDelivery())
-                .doesNotContain("数据不足", "缺失项", "biz_", "sys_", "student_driving_graph");
+                .contains("系统数据表")
+                .doesNotContain("数据不足", "缺失项", "biz_mock_exam", "biz_", "sys_", "student_driving_graph");
         assertHeadingOrder(resp.getDelivery(),
                 "## 学情诊断与现状定位",
                 "## 针对你的备考要求",
