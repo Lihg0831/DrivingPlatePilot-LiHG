@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="home-state-block">
     <div v-if="loading" class="state-skeleton">
       <span></span><span></span><span></span><p>正在加载...</p>
     </div>
