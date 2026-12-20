@@ -581,4 +581,60 @@ describe('MainLayout mobile navigation', () => {
 
     expect(layoutWrapper.findComponent({ name: 'AlertCenterDrawer' }).props('open')).toBe(true)
   })
+
+  it('AC-UI-05: navigates to the current role default home when clicking breadcrumb 工作台 and marks current page aria-current', async () => {
+    mobileViewport = false
+    mocks.store.user = { id: 1, nickname: '测试学员', roleCode: 'STUDENT' }
+    mocks.route.path = '/app/wrong-book'
+    mocks.route.fullPath = '/app/wrong-book'
+    mocks.route.meta = { title: '错题本', group: '考试与题库' }
+
+    const layoutWrapper = mountLayout()
+    const homeBtn = layoutWrapper.get('[data-testid="breadcrumb-home"]')
+    expect(homeBtn.element.tagName).toBe('BUTTON')
+    expect(layoutWrapper.get('.ws-header-title').attributes('aria-current')).toBe('page')
+
+    await homeBtn.trigger('click')
+    expect(mocks.router.push).toHaveBeenCalledWith('/app/my-driving')
+
+    layoutWrapper.unmount()
+    mocks.router.push.mockReset()
+    mocks.store.user = { id: 9, nickname: '管理员', roleCode: 'ADMIN' }
+    mocks.route.path = '/app/users'
+    mocks.route.fullPath = '/app/users'
+    mocks.route.meta = { title: '账号管理', group: '平台与治理' }
+
+    const adminWrapper = mountLayout()
+    await adminWrapper.get('[data-testid="breadcrumb-home"]').trigger('click')
+    expect(mocks.router.push).toHaveBeenCalledWith('/app/dashboard')
+  })
+
+  it('AC-UI-05: opens role-scoped navigation menu from breadcrumb group button and jumps to selected route', async () => {
+    mobileViewport = false
+    mocks.store.user = { id: 1, nickname: '测试学员', roleCode: 'STUDENT' }
+    mocks.route.path = '/app/my-driving'
+    mocks.route.fullPath = '/app/my-driving'
+    mocks.route.meta = { title: '我的学车', group: '概览与智能' }
+
+    const layoutWrapper = mountLayout()
+    const groupTrigger = layoutWrapper.get('[data-testid="breadcrumb-group-trigger"]')
+    expect(groupTrigger.text()).toContain('概览与智能')
+
+    await groupTrigger.trigger('keydown', { key: 'Enter' })
+    await nextTick()
+    await nextTick()
+
+    const menuItems = Array.from(document.body.querySelectorAll('[data-testid="breadcrumb-group-item"]'))
+    expect(menuItems.length).toBeGreaterThan(1)
+    const menuTexts = menuItems.map((el) => el.textContent.trim())
+    expect(menuTexts).toContain('我的学车')
+    expect(menuTexts).toContain('模拟考试')
+    expect(menuTexts).not.toContain('驾校管理')
+    expect(menuTexts).not.toContain('Agent 模型配置')
+
+    const mockExamItem = menuItems.find((el) => el.textContent.includes('模拟考试'))
+    mockExamItem.click()
+    await nextTick()
+    expect(mocks.router.push).toHaveBeenCalledWith('/app/mock-exam')
+  })
 })
