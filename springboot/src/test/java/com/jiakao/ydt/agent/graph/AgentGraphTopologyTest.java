@@ -22,9 +22,15 @@ import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.ai.AiRoleContextService;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.mapper.BizAppointmentMapper;
+import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
+import com.jiakao.ydt.mapper.BizExamVenueMapper;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
+import com.jiakao.ydt.mapper.BizQuestionActionMapper;
+import com.jiakao.ydt.mapper.BizTrainingMapper;
 import com.jiakao.ydt.mapper.BizWrongBookMapper;
 import com.jiakao.ydt.mapper.RoleAgentFactMapper;
+import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.rag.service.RagSearchService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.QuestionQueryService;
@@ -158,8 +164,16 @@ class AgentGraphTopologyTest {
         graphContext(new ClassPathResource(PRODUCTION_YAML), mock(ChatModel.class)).run(context -> {
             assertThat(startupFailure(context)).isNull();
 
-            // 真实 Spring 装配：4 个学生工具 + 14 个目录驱动角色工具 = 18 个注册名。
-            assertThat(context.getBean(DrivingAgentToolRegistry.class).names()).hasSize(4);
+            // 真实 Spring 装配：6 个学生只读工具（含全量画像扩展 2 项）+ 14 个目录驱动角色工具 = 20 个注册名。
+            assertThat(context.getBean(DrivingAgentToolRegistry.class).names())
+                    .hasSize(6)
+                    .containsExactlyInAnyOrder(
+                            "STUDENT_PROFILE",
+                            "MOCK_EXAM_STATS",
+                            "WRONG_BOOK",
+                            "KNOWLEDGE_SEARCH",
+                            "STUDENT_QUESTION_ACTIONS",
+                            "STUDENT_PROGRESS");
             assertThat(context.getBean(RoleAgentToolRegistry.class).names())
                     .hasSize(14)
                     .containsExactlyInAnyOrderElementsOf(RoleToolCatalog.names());
@@ -423,6 +437,36 @@ class AgentGraphTopologyTest {
         @Bean
         AiRoleContextService aiRoleContextService() {
             return mock(AiRoleContextService.class);
+        }
+
+        @Bean
+        BizQuestionActionMapper bizQuestionActionMapper() {
+            return mock(BizQuestionActionMapper.class);
+        }
+
+        @Bean
+        SysStudentMapper sysStudentMapper() {
+            return mock(SysStudentMapper.class);
+        }
+
+        @Bean
+        BizExamRegistrationMapper bizExamRegistrationMapper() {
+            return mock(BizExamRegistrationMapper.class);
+        }
+
+        @Bean
+        BizExamVenueMapper bizExamVenueMapper() {
+            return mock(BizExamVenueMapper.class);
+        }
+
+        @Bean
+        BizAppointmentMapper bizAppointmentMapper() {
+            return mock(BizAppointmentMapper.class);
+        }
+
+        @Bean
+        BizTrainingMapper bizTrainingMapper() {
+            return mock(BizTrainingMapper.class);
         }
     }
 
