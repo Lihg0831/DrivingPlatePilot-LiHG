@@ -28,6 +28,7 @@ public final class NumberConsistencyRule implements NarrativeRule {
             if (DeliveryFacts.EMPTY_RESULT_ZERO.equals(number)
                     || boundNumbers.contains(number)
                     || context.facts().cohortNumbers().contains(number)
+                    || context.facts().knowledgeNumbers().contains(number)
                     || context.facts().planBudgetNumbers().contains(number)) {
                 continue;
             }

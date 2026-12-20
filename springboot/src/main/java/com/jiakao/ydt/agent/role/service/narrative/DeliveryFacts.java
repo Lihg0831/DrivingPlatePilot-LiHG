@@ -45,11 +45,20 @@ final class DeliveryFacts {
             "风险", "高风险", "中风险", "低风险", "优先", "关注", "弱", "弱分数",
             "低分", "错题", "未通过", "缺失", "不足", "异常", "停滞", "未绑定");
 
+    private static final Set<String> EXTRA_BUSINESS_COMPOUNDS = Set.of(
+            "备考", "基础", "目标", "目前", "提分", "冲刺", "复习", "巩固", "刷题", "模拟",
+            "要求", "进度", "习惯", "错题", "成绩", "考期", "节奏", "训练", "实操", "理论",
+            "阶段", "档案", "本人", "自身", "日常", "整体", "重点", "薄弱", "名下", "在训",
+            "结业", "复考", "挂科", "评价", "反馈", "带教", "排期", "表现", "水平", "人数",
+            "比例", "名单", "群体", "能力", "心态", "时间", "计划", "方案", "练习", "学习",
+            "通过", "未过", "达标", "停滞", "预警", "提醒");
+
     private static final Set<String> NAME_COMPOUND_WORDS = buildNameCompoundWords();
 
     private static Set<String> buildNameCompoundWords() {
         Set<String> compounds = new HashSet<>(SAFE_WORDS);
         compounds.addAll(RISK_WORDS);
+        compounds.addAll(EXTRA_BUSINESS_COMPOUNDS);
         return Set.copyOf(compounds);
     }
 
@@ -74,6 +83,15 @@ final class DeliveryFacts {
             "T\\s*\\d{1,2}\\s*:\\s*\\d{2}(?:\\s*:\\s*\\d{2})?(?:\\.\\d+)?");
     private static final Pattern CLAUSE_REFERENCE = Pattern.compile(
             "第\\s*\\d+(?:\\.\\d+)?\\s*[条款项章节]");
+    private static final Pattern SHORT_MONTH_DAY = Pattern.compile(
+            "(?<!\\d)(?:0?[1-9]|1[0-2])\\s*月\\s*(?:0?[1-9]|[12]\\d|3[01])\\s*日?"
+                    + "|(?<!\\d)(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\\d|3[01])(?!\\d)");
+    private static final Pattern ORDINAL_UNIT = Pattern.compile(
+            "第\\s*\\d{1,2}\\s*[阶段步天次轮遍套组]");
+    private static final Pattern CONSECUTIVE_SMALL = Pattern.compile(
+            "连续\\s*[1-5]\\s*[次天遍轮]");
+    private static final Pattern STUBBORN_THRESHOLD = Pattern.compile(
+            "错\\s*2\\s*次(?:及以上|以上)?");
     private static final Pattern ANALYSIS_WINDOW = Pattern.compile(
             "(?:近|最近|过去)\\s*(\\d{1,4})\\s*[天日]");
     private static final Pattern RANGE_HYPHEN = Pattern.compile("(?<=\\d)-(?=\\d)");
@@ -90,6 +108,7 @@ final class DeliveryFacts {
     private final Map<String, Pattern> unknownNamePatterns;
     private final Set<String> allNumbers;
     private final Set<String> cohortNumbers;
+    private final Set<String> knowledgeNumbers;
     private final Set<String> planBudgetNumbers;
     private final Set<String> knownNames;
     private final List<RoleAgentNarrativeVerifier.FactPair> factPairs;
@@ -99,6 +118,7 @@ final class DeliveryFacts {
                           Map<String, Pattern> unknownNamePatterns,
                           Set<String> allNumbers,
                           Set<String> cohortNumbers,
+                          Set<String> knowledgeNumbers,
                           Set<String> planBudgetNumbers,
                           Set<String> knownNames,
                           List<RoleAgentNarrativeVerifier.FactPair> factPairs) {
@@ -107,6 +127,7 @@ final class DeliveryFacts {
         this.unknownNamePatterns = unknownNamePatterns;
         this.allNumbers = allNumbers;
         this.cohortNumbers = cohortNumbers;
+        this.knowledgeNumbers = knowledgeNumbers == null ? Set.of() : Set.copyOf(knowledgeNumbers);
         this.planBudgetNumbers = planBudgetNumbers == null ? Set.of() : Set.copyOf(planBudgetNumbers);
         this.knownNames = knownNames;
         this.factPairs = factPairs == null ? List.of() : List.copyOf(factPairs);
@@ -144,14 +165,18 @@ final class DeliveryFacts {
                             : "id:" + row.stableId());
             suffixLengths.merge(name, suffixLengthOf(row.displayName()), Math::max);
         }
+        Set<String> knowledgeNumbers = new LinkedHashSet<>();
         if (knowledgeEvidence != null) {
             for (String citation : knowledgeEvidence.citations()) {
-                allNumbers.addAll(numbersIn(citation == null ? "" : citation, null));
+                Set<String> extracted = numbersIn(citation == null ? "" : citation, null);
+                allNumbers.addAll(extracted);
+                knowledgeNumbers.addAll(extracted);
             }
         }
         return new DeliveryFacts(numbersByName, identitiesByName,
                 unknownNamePatterns(suffixLengths), allNumbers,
                 cohortNumbers == null ? Set.of() : Set.copyOf(cohortNumbers),
+                knowledgeNumbers,
                 normalizeNumberSet(planBudgetNumbers), knownNames, factPairs);
     }
 
@@ -189,6 +214,10 @@ final class DeliveryFacts {
 
     Set<String> cohortNumbers() {
         return cohortNumbers;
+    }
+
+    Set<String> knowledgeNumbers() {
+        return knowledgeNumbers;
     }
 
     Set<String> planBudgetNumbers() {
@@ -235,6 +264,10 @@ final class DeliveryFacts {
         masked = DATE_TIME_SUFFIX.matcher(masked).replaceAll(" ");
         masked = ISO_TIME_TOKEN.matcher(masked).replaceAll(" ");
         masked = CLAUSE_REFERENCE.matcher(masked).replaceAll(" ");
+        masked = SHORT_MONTH_DAY.matcher(masked).replaceAll(" ");
+        masked = ORDINAL_UNIT.matcher(masked).replaceAll(" ");
+        masked = CONSECUTIVE_SMALL.matcher(masked).replaceAll(" ");
+        masked = STUBBORN_THRESHOLD.matcher(masked).replaceAll(" ");
         masked = maskAnalysisWindows(masked, analysisPeriodDays);
         masked = RANGE_HYPHEN.matcher(masked).replaceAll(" ");
         Matcher matcher = NUMBER.matcher(masked);
