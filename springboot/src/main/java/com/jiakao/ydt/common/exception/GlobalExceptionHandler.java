@@ -64,7 +64,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     @ResponseStatus(HttpStatus.OK)
     public R<Void> handleMessageNotReadable(HttpMessageNotReadableException e) {
-        log.warn("请求体解析失败: {}", e.getMostSpecificCause().getMessage());
+        log.warn("请求体解析失败: cause={}", e.getMostSpecificCause().getClass().getSimpleName());
         return R.fail(ResultCode.BAD_REQUEST.getCode(), "请求参数格式错误");
     }
 
