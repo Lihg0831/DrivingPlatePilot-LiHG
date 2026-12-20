@@ -4,11 +4,11 @@
 
     <header :class="['site-header', { 'is-scrolled': scrolled }]">
       <div class="header-inner">
-        <button class="brand" type="button" aria-label="返回首页" @click="scrollTo('top')">
-          <span class="brand-mark"><BrandMark :size="19" /></span>
+        <button class="brand" type="button" aria-label="驾考直通车 · 返回首页" @click="scrollTo('top')">
+          <span class="brand-mark"><BrandMark :size="36" /></span>
           <span class="brand-copy">
-            <span class="brand-name">驾考一点通</span>
-            <span class="brand-tag" aria-hidden="true">AI 驾培</span>
+            <span class="brand-name">驾考直通车</span>
+            <span class="brand-sub" aria-hidden="true">科一至科四 · 一站拿证</span>
           </span>
         </button>
 
@@ -181,8 +181,8 @@
 
     <footer class="site-footer">
       <div class="footer-brand">
-        <span class="footer-mark" aria-hidden="true"><BrandMark :size="16" /></span>
-        <span class="footer-title">驾考一点通</span>
+        <span class="footer-mark" aria-hidden="true"><BrandMark :size="24" /></span>
+        <span class="footer-title">驾考直通车</span>
       </div>
       <div class="footer-links">
         <button type="button" class="footer-link" @click="scrollTo('exam')">模拟考试</button>
@@ -737,40 +737,37 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 .brand-mark {
   display: grid;
   place-items: center;
-  inline-size: 34px;
-  block-size: 34px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, var(--hp-green-vivid), var(--hp-green));
-  color: #fff;
-  box-shadow: 0 6px 14px rgba(14, 107, 75, 0.24);
-  transition: transform 220ms var(--hp-ease);
+  inline-size: 36px;
+  block-size: 36px;
+  filter: drop-shadow(0 4px 10px rgba(14, 107, 75, 0.22));
+  transition: transform 220ms var(--hp-ease), filter 220ms var(--hp-ease);
 }
 
 .brand:hover .brand-mark {
-  transform: translateY(-1px) rotate(-3deg);
+  transform: translateY(-1px) scale(1.03);
+  filter: drop-shadow(0 6px 14px rgba(14, 107, 75, 0.3));
 }
 
 .brand-copy {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.15;
 }
 
 .brand-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  color: var(--hp-ink);
 }
 
-.brand-tag {
-  padding: 2px 7px;
-  border: 1px solid var(--hp-amber-line);
-  border-radius: 999px;
-  background: var(--hp-amber-tint);
-  color: var(--hp-amber-text);
+.brand-sub {
+  color: var(--hp-green);
   font-size: 11px;
-  font-weight: 800;
-  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .site-nav {
@@ -1013,11 +1010,8 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 .footer-mark {
   display: grid;
   place-items: center;
-  inline-size: 26px;
-  block-size: 26px;
-  border-radius: 8px;
-  background: var(--hp-green);
-  color: #fff;
+  inline-size: 24px;
+  block-size: 24px;
 }
 
 .footer-links {
@@ -1080,7 +1074,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
     border-radius: 14px;
   }
 
-  .brand-tag,
+  .brand-sub,
   .identity {
     display: none;
   }

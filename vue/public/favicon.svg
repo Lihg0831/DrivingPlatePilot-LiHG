@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="favicon-express-shield" x1="7" y1="4" x2="33" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#158f64" />
+      <stop offset="100%" stop-color="#0b553b" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M7.5 8C7.5 5.79 9.29 4 11.5 4H28.5C30.71 4 32.5 5.79 32.5 8V20.8C32.5 28.4 26.6 33.5 20.9 35.9C20.32 36.15 19.68 36.15 19.1 35.9C13.4 33.5 7.5 28.4 7.5 20.8V8Z"
+    fill="url(#favicon-express-shield)"
+  />
+  <path
+    d="M9.5 8.5C9.5 7.12 10.62 6 12 6H28C29.38 6 30.5 7.12 30.5 8.5V20.5C30.5 27.1 25.4 31.6 20 33.8C14.6 31.6 9.5 27.1 9.5 20.5V8.5Z"
+    stroke="rgba(255,253,249,0.24)"
+    stroke-width="1"
+  />
+  <path d="M12.6 29.2L17.2 17H18.9L15.9 29.2H12.6Z" fill="#FFFDF9" />
+  <path d="M27.4 29.2L22.8 17H21.1L24.1 29.2H27.4Z" fill="#FFFDF9" />
+  <rect x="19.15" y="23.8" width="1.7" height="4.8" rx="0.85" fill="#F5B027" />
+  <rect x="19.3" y="18.6" width="1.4" height="3.3" rx="0.7" fill="#F5B027" />
+  <path d="M14.3 15.2L20 9.4L25.7 15.2L23.5 17.2L20 13.5L16.5 17.2L14.3 15.2Z" fill="#F5B027" />
+</svg>

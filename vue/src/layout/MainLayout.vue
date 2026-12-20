@@ -22,21 +22,21 @@
             type="button"
             class="ws-brand-btn flex items-center gap-2.5 min-w-0 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-[var(--ws-surface-muted)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
             :class="effectiveCollapsed ? 'mx-auto justify-center px-1.5' : 'flex-1'"
-            aria-label="驾考一点通 · 返回门户首页"
+            aria-label="驾考直通车 · 返回门户首页"
             title="返回门户首页"
             @click="router.push('/')"
           >
             <span
-              class="ws-brand-mark size-8 shrink-0 rounded-lg grid place-items-center bg-[var(--ws-primary)] text-white shadow-[0_1px_2px_rgba(37,99,235,0.28),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              class="ws-brand-mark size-8 shrink-0 grid place-items-center"
               aria-hidden="true"
             >
-              <BrandMark :size="18" />
+              <BrandMark :size="30" />
             </span>
             <span
               v-if="!effectiveCollapsed"
-              class="ws-brand-text truncate text-[15px] font-semibold tracking-tight text-[var(--ws-ink)]"
+              class="ws-brand-text truncate text-[15px] font-bold tracking-tight text-[var(--ws-ink)]"
             >
-              驾考一点通
+              驾考直通车
             </span>
           </button>
 
