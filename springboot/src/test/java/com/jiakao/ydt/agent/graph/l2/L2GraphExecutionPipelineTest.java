@@ -232,6 +232,27 @@ class L2GraphExecutionPipelineTest {
     }
 
     @Test
+    void adminRoleStillMarksDegradedWhenEvenOneSectionRequiresFallbackPatch() {
+        String oneBadAdmin = validAdminJson().replace(
+                "中风险：待处理12条，需关注流转进度。",
+                "中风险：虚构999条平台故障，需关注流转进度。");
+        String retryStillBad = """
+                {"sections":[{"key":"risk_levels","title":"风险分级","markdown":"仍虚构888条异常。"}]}
+                """;
+        ScriptedChatModel model = new ScriptedChatModel(List.of(oneBadAdmin, retryStillBad));
+        AgentGraphExecutionService service = buildService(model);
+
+        AgentGraphExecutionService.Execution exec = service.executeSync(
+                user(9001L, "ADMIN", null),
+                AgentGraphRequest.forRole("admin_governance_graph", "ADMIN_GOVERNANCE", "PLATFORM_PULSE", "平台治理", 30));
+
+        assertThat(model.calls()).hasSize(2);
+        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_DEGRADED);
+        assertThat(exec.degraded()).isTrue();
+        assertThat(exec.roleResponse().degraded()).isTrue();
+    }
+
+    @Test
     void structuredAuthorDisabledRollsBackToDirectMarkdownMode() {
         properties.getGraph().setStructuredAuthorEnabled(false);
 

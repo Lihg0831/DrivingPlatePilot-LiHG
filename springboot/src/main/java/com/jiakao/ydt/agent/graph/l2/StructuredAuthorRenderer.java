@@ -3,6 +3,7 @@ package com.jiakao.ydt.agent.graph.l2;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.agent.assembly.ChapterSanitizer;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -76,6 +78,36 @@ public class StructuredAuthorRenderer {
 
         public static RenderResult ok(String markdown, String headline, List<String> plainActions) {
             return new RenderResult(true, markdown, headline, plainActions, "");
+        }
+    }
+
+    /**
+     * 章节级定点校验结果（ZD-07）：将通过与未通过章节拆分，支撑单节精准重写与定点修补。
+     */
+    public record PerSectionRenderResult(
+            boolean structuralOk,
+            String structuralError,
+            Map<String, String> validSections,
+            Map<String, String> failedViolations,
+            String headline,
+            List<String> plainActions) {
+
+        public PerSectionRenderResult {
+            structuralError = structuralError == null ? "" : structuralError;
+            validSections = Collections.unmodifiableMap(new LinkedHashMap<>(
+                    validSections == null ? Map.of() : validSections));
+            failedViolations = Collections.unmodifiableMap(new LinkedHashMap<>(
+                    failedViolations == null ? Map.of() : failedViolations));
+            headline = headline == null ? "" : headline;
+            plainActions = plainActions == null ? List.of() : List.copyOf(plainActions);
+        }
+
+        public boolean allValid() {
+            return structuralOk && failedViolations.isEmpty() && !validSections.isEmpty();
+        }
+
+        public static PerSectionRenderResult structuralFailed(String error) {
+            return new PerSectionRenderResult(false, error, Map.of(), Map.of(), "", List.of());
         }
     }
 
@@ -175,9 +207,10 @@ public class StructuredAuthorRenderer {
             rendered.append(bodyByKey.get(spec.key()));
         }
 
-        String normalizedMarkdown = AgentGraphResultAssembler.normalizeDeliveryStructure(
-                RoleAgentSensitiveDataPolicy.readableTableNames(
-                        RoleAgentSensitiveDataPolicy.redactModelText(rendered.toString())));
+        String normalizedMarkdown = repairStudentTrailingPunctuation(graphId,
+                AgentGraphResultAssembler.normalizeDeliveryStructure(
+                        RoleAgentSensitiveDataPolicy.readableTableNames(
+                                RoleAgentSensitiveDataPolicy.redactModelText(rendered.toString()))));
 
         RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
@@ -227,7 +260,7 @@ public class StructuredAuthorRenderer {
             return RenderResult.failed("渲染后的交付物不构成完整报告");
         }
         if (StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
-                && !AgentGraphResultAssembler.isCompleteReport(normalizedMarkdown)) {
+                && !ChapterSanitizer.isCompleteStructuredReport(normalizedMarkdown)) {
             return RenderResult.failed("学员交付物未满足完整性门禁（篇幅不足或末节未完整收尾）");
         }
 
@@ -241,6 +274,268 @@ public class StructuredAuthorRenderer {
                 dashboardAllowedNumbers);
 
         return RenderResult.ok(normalizedMarkdown, safeHeadline, safePlainActions);
+    }
+
+    /**
+     * 章节级解析与逐节校验（ZD-07）：逐节拆分通过/失败集合，允许调用方仅重写或定点修补失败章节。
+     */
+    public PerSectionRenderResult renderAndVerifyPerSection(
+            String graphId,
+            String contractVersion,
+            String rawOutput,
+            RoleAgentFactBundle trustedFacts,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        String effectiveVersion = (contractVersion == null || contractVersion.isBlank())
+                ? StructuredAuthorContract.CONTRACT_V1
+                : contractVersion.trim();
+        List<StructuredAuthorContract.SectionSpec> contract =
+                StructuredAuthorContract.sectionsFor(graphId, effectiveVersion);
+        if (contract.isEmpty()) {
+            return PerSectionRenderResult.structuralFailed("不支持的图结构化输出契约: " + graphId);
+        }
+        if (rawOutput == null || rawOutput.isBlank()) {
+            return PerSectionRenderResult.structuralFailed("结构化输出为空");
+        }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(unwrapJsonEnvelope(rawOutput));
+        } catch (JsonProcessingException ex) {
+            return PerSectionRenderResult.structuralFailed("结构化输出不是合法 JSON");
+        }
+        if (root == null || !root.isObject()) {
+            return PerSectionRenderResult.structuralFailed("结构化输出顶层必须是 JSON 对象");
+        }
+        JsonNode sectionsNode = root.get("sections");
+        if (sectionsNode == null || !sectionsNode.isArray() || sectionsNode.isEmpty()) {
+            return PerSectionRenderResult.structuralFailed("结构化输出缺少非空 sections 数组");
+        }
+
+        Map<String, StructuredAuthorContract.SectionSpec> allowedByKey = new LinkedHashMap<>();
+        for (StructuredAuthorContract.SectionSpec spec : contract) {
+            allowedByKey.put(spec.key(), spec);
+        }
+
+        Map<String, String> parsedBodies = new LinkedHashMap<>();
+        for (int i = 0; i < sectionsNode.size(); i++) {
+            JsonNode item = sectionsNode.get(i);
+            if (item == null || !item.isObject()) {
+                continue;
+            }
+            String key = textField(item, "key").trim();
+            if (key.isEmpty() || !allowedByKey.containsKey(key) || parsedBodies.containsKey(key)) {
+                continue;
+            }
+            String body = cleanSectionMarkdown(textField(item, "markdown"));
+            if (!body.isBlank()) {
+                parsedBodies.put(key, body);
+            }
+        }
+        if (parsedBodies.isEmpty()) {
+            return PerSectionRenderResult.structuralFailed("结构化输出未包含任何有效契约章节");
+        }
+
+        RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
+                knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
+        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
+        Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
+        List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
+
+        Map<String, String> validSections = new LinkedHashMap<>();
+        Map<String, String> failedViolations = new LinkedHashMap<>();
+        for (StructuredAuthorContract.SectionSpec spec : contract) {
+            String body = parsedBodies.get(spec.key());
+            if (body == null || body.isBlank()) {
+                failedViolations.put(spec.key(), "缺少必需章节或章节内容为空: " + spec.key());
+                continue;
+            }
+            String sectionViolation = verifySingleSection(
+                    spec, body, studentV2, trustedFacts, effectiveKnowledge,
+                    analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
+            if (sectionViolation.isEmpty()) {
+                validSections.put(spec.key(), body);
+            } else {
+                failedViolations.put(spec.key(), sectionViolation);
+            }
+        }
+
+        Set<String> dashboardAllowedNumbers = studentV2 ? safeBudgetNumbers : Set.of();
+        String safeHeadline = verifyDashboardText(
+                textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                dashboardAllowedNumbers);
+        List<String> safePlainActions = verifyPlainActions(
+                root.get("plainActions"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                dashboardAllowedNumbers);
+
+        return new PerSectionRenderResult(
+                true, "", validSections, failedViolations, safeHeadline, safePlainActions);
+    }
+
+    /**
+     * 校验针对失败章节子集的单次精准重写 JSON，仅返回其中通过事实门禁的目标章节。
+     */
+    public Map<String, String> verifyPartialRetrySections(
+            String graphId,
+            String contractVersion,
+            String rawRetryOutput,
+            Set<String> targetKeys,
+            RoleAgentFactBundle trustedFacts,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Integer analysisPeriodDays,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        if (rawRetryOutput == null || rawRetryOutput.isBlank() || targetKeys == null || targetKeys.isEmpty()) {
+            return Map.of();
+        }
+        String effectiveVersion = (contractVersion == null || contractVersion.isBlank())
+                ? StructuredAuthorContract.CONTRACT_V1
+                : contractVersion.trim();
+        List<StructuredAuthorContract.SectionSpec> contract =
+                StructuredAuthorContract.sectionsFor(graphId, effectiveVersion);
+        Map<String, StructuredAuthorContract.SectionSpec> specByKey = new LinkedHashMap<>();
+        for (StructuredAuthorContract.SectionSpec spec : contract) {
+            specByKey.put(spec.key(), spec);
+        }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(unwrapJsonEnvelope(rawRetryOutput));
+        } catch (JsonProcessingException ex) {
+            return Map.of();
+        }
+        if (root == null || !root.isObject()) {
+            return Map.of();
+        }
+        JsonNode sectionsNode = root.get("sections");
+        if (sectionsNode == null || !sectionsNode.isArray()) {
+            return Map.of();
+        }
+        RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
+                knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
+        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
+        Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
+        List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
+
+        Map<String, String> repaired = new LinkedHashMap<>();
+        for (JsonNode item : sectionsNode) {
+            if (item == null || !item.isObject()) {
+                continue;
+            }
+            String key = textField(item, "key").trim();
+            if (!targetKeys.contains(key) || repaired.containsKey(key)) {
+                continue;
+            }
+            StructuredAuthorContract.SectionSpec spec = specByKey.get(key);
+            if (spec == null) {
+                continue;
+            }
+            String body = cleanSectionMarkdown(textField(item, "markdown"));
+            if (body.isBlank()) {
+                continue;
+            }
+            String violation = verifySingleSection(
+                    spec, body, studentV2, trustedFacts, effectiveKnowledge,
+                    analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
+            if (violation.isEmpty()) {
+                repaired.put(key, body);
+            }
+        }
+        return repaired;
+    }
+
+    /**
+     * 按契约唯一权威顺序装配已过检（或经定点修补）的完整章节集合为规范 Markdown。
+     */
+    public RenderResult assembleVerifiedSections(
+            String graphId,
+            String contractVersion,
+            Map<String, String> sectionBodies,
+            String safeHeadline,
+            List<String> safePlainActions) {
+        String effectiveVersion = (contractVersion == null || contractVersion.isBlank())
+                ? StructuredAuthorContract.CONTRACT_V1
+                : contractVersion.trim();
+        List<StructuredAuthorContract.SectionSpec> contract =
+                StructuredAuthorContract.sectionsFor(graphId, effectiveVersion);
+        if (contract.isEmpty() || sectionBodies == null) {
+            return RenderResult.failed("章节集合为空");
+        }
+        StringBuilder rendered = new StringBuilder();
+        for (int i = 0; i < contract.size(); i++) {
+            StructuredAuthorContract.SectionSpec spec = contract.get(i);
+            String body = sectionBodies.get(spec.key());
+            if (body == null || body.isBlank()) {
+                return RenderResult.failed("缺少必需章节: " + spec.key());
+            }
+            if (i > 0) {
+                rendered.append("\n\n");
+            }
+            rendered.append("## ").append(spec.title()).append("\n\n");
+            rendered.append(body.trim());
+        }
+        String normalizedMarkdown = repairStudentTrailingPunctuation(graphId,
+                AgentGraphResultAssembler.normalizeDeliveryStructure(
+                        RoleAgentSensitiveDataPolicy.readableTableNames(
+                                RoleAgentSensitiveDataPolicy.redactModelText(rendered.toString()))));
+        if (AgentGraphResultAssembler.isFencedBareList(normalizedMarkdown)) {
+            return RenderResult.failed("渲染后的交付物不构成完整报告");
+        }
+        if (StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && !ChapterSanitizer.isCompleteStructuredReport(normalizedMarkdown)) {
+            return RenderResult.failed("学员交付物未满足完整性门禁（篇幅不足或末节未完整收尾）");
+        }
+        return RenderResult.ok(normalizedMarkdown, safeHeadline, safePlainActions);
+    }
+
+    private String verifySingleSection(
+            StructuredAuthorContract.SectionSpec spec,
+            String body,
+            boolean studentV2,
+            RoleAgentFactBundle trustedFacts,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge,
+            Integer analysisPeriodDays,
+            Set<String> safeTimingNumbers,
+            Set<String> safeBudgetNumbers,
+            List<RoleAgentNarrativeVerifier.FactPair> pairs) {
+        String sectionMarkdown = AgentGraphResultAssembler.normalizeDeliveryStructure(
+                RoleAgentSensitiveDataPolicy.readableTableNames(
+                        RoleAgentSensitiveDataPolicy.redactModelText(
+                                "## " + spec.title() + "\n\n" + body)));
+        Set<String> allowedBudget = studentV2
+                ? allowedBudgetForStudentV2Section(spec.key(), safeTimingNumbers, safeBudgetNumbers)
+                : Set.of();
+        String violation = verifier.deliveryViolation(
+                sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, allowedBudget);
+        if (!violation.isEmpty()) {
+            return "[" + spec.key() + "] " + violation;
+        }
+        if (pairs != null && !pairs.isEmpty()) {
+            String[] lines = sectionMarkdown.split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                String pairViolation = verifier.factPairViolation(lines[i], pairs, i + 1);
+                if (!pairViolation.isEmpty()) {
+                    return "[" + spec.key() + "] " + pairViolation;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String repairStudentTrailingPunctuation(String graphId, String markdown) {
+        if (markdown == null || markdown.isBlank()
+                || !StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)) {
+            return markdown == null ? "" : markdown;
+        }
+        String trimmed = markdown.stripTrailing();
+        if (trimmed.endsWith("```") || ChapterSanitizer.endsWithSentenceFinalPunctuation(trimmed)) {
+            return trimmed;
+        }
+        return trimmed + "。";
     }
 
     static Set<String> allowedBudgetForStudentV2Section(
@@ -348,6 +643,41 @@ public class StructuredAuthorRenderer {
             int lastFence = trimmed.lastIndexOf("```");
             if (firstNewline > 0 && lastFence > firstNewline) {
                 return trimmed.substring(firstNewline + 1, lastFence).strip();
+            }
+        }
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            return trimmed;
+        }
+        // Resilient extraction: pull outermost balanced JSON object even when surrounded by prose or fences
+        int start = trimmed.indexOf('{');
+        if (start >= 0) {
+            int depth = 0;
+            boolean inString = false;
+            boolean escaped = false;
+            for (int i = start; i < trimmed.length(); i++) {
+                char ch = trimmed.charAt(i);
+                if (escaped) {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\' && inString) {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"') {
+                    inString = !inString;
+                    continue;
+                }
+                if (!inString) {
+                    if (ch == '{') {
+                        depth++;
+                    } else if (ch == '}') {
+                        depth--;
+                        if (depth == 0) {
+                            return trimmed.substring(start, i + 1).strip();
+                        }
+                    }
+                }
             }
         }
         return trimmed;

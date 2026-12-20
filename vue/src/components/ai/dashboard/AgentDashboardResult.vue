@@ -7,7 +7,7 @@
     <StatusBannerCard
       :badge="dashboard.statusBadge"
       :subtitle="resolvedSubtitle"
-      :degraded="isDegraded"
+      :degraded="showDegradedBanner"
     />
 
     <HighlightActionList
@@ -27,7 +27,7 @@
     <StatusBannerCard
       :badge="dashboard.statusBadge"
       :subtitle="resolvedSubtitle"
-      :degraded="isDegraded"
+      :degraded="showDegradedBanner"
     />
 
     <template v-if="isCoach">
@@ -258,9 +258,11 @@ function navigateToRoute(route) {
   }
 }
 
-const deliveryText = computed(() => (
-  typeof effectivePayload.value.delivery === 'string' ? effectivePayload.value.delivery : ''
-))
+const deliveryText = computed(() => {
+  const raw = typeof effectivePayload.value.delivery === 'string' ? effectivePayload.value.delivery : ''
+  if (!raw || normalizedRole.value === 'ADMIN') return raw
+  return raw.replace(/^[ \t]*\[降级\][^\r\n]*(?:\r?\n)*/gm, '').trimStart()
+})
 
 const isNoData = computed(() => (
   effectivePayload.value.resultState === 'NO_DATA'
@@ -280,6 +282,8 @@ const isDegraded = computed(() => (
   || effectivePayload.value.resultState === 'PARTIAL'
   || effectivePayload.value.status === 'DEGRADED'
 ))
+
+const showDegradedBanner = computed(() => normalizedRole.value === 'ADMIN' && isDegraded.value)
 
 const riskSegmentSeries = computed(() => (
   (dashboard.value.chartSeries || []).filter((series) => series.type === 'risk-segment')

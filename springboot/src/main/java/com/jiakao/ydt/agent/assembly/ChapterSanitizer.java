@@ -22,6 +22,7 @@ public final class ChapterSanitizer {
 
     public static final int FENCED_LIST_MAX_CHARS = 200;
     public static final int NON_DELIVERY_REPLY_MAX_CODE_POINTS = 200;
+    public static final int STRUCTURED_CONCISE_MIN_CODE_POINTS = 120;
     public static final int META_REQUEST_MAX_CHARS = 400;
 
     public static final String STUDENT_FINAL_SECTION_TITLE = RolePresentationProfile.STUDENT_FINAL_SECTION_TITLE;
@@ -143,8 +144,16 @@ public final class ChapterSanitizer {
     }
 
     public static boolean isCompleteReport(String delivery) {
+        return isCompleteReportWithMinLength(delivery, NON_DELIVERY_REPLY_MAX_CODE_POINTS);
+    }
+
+    public static boolean isCompleteStructuredReport(String delivery) {
+        return isCompleteReportWithMinLength(delivery, STRUCTURED_CONCISE_MIN_CODE_POINTS);
+    }
+
+    private static boolean isCompleteReportWithMinLength(String delivery, int minCodePoints) {
         String text = normalizeDeliveryStructure(delivery).strip();
-        if (text.codePointCount(0, text.length()) <= NON_DELIVERY_REPLY_MAX_CODE_POINTS) {
+        if (text.codePointCount(0, text.length()) <= minCodePoints) {
             return false;
         }
         int lastSectionAt = lastSectionHeadingIndex(text);

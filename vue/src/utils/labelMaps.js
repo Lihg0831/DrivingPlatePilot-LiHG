@@ -212,6 +212,12 @@ const DEGRADED_REASON_LABELS = {
   PARSE_ERROR: '模型输出解析失败',
   TOOL_ERROR: '数据查询工具异常',
   PARTIAL: '部分数据暂不可用',
+  RAG_UNAVAILABLE: '知识库暂不可用',
+  PARTIAL_FACTS: '部分事实缺失',
+  NO_DELIVERY: '未生成有效交付物',
+  SCOPE_UNAVAILABLE: '身份范围不可用',
+  INVALID_REQUEST: '请求参数无效',
+  AGENT_FAILURE: '执行失败',
 }
 
 // 图节点 / 角色卡标识符字典（U5：覆盖 agent-graphs.yml 全部 4 个调度器、15 个专家与 4 个终稿节点）。

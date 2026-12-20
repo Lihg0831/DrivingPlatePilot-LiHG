@@ -98,4 +98,78 @@ class NarrativeRulesTest {
         assertThat(rule.verifiedOrFallback("当前范围有9条记录", allowed, "兜底摘要"))
                 .isEqualTo("兜底摘要");
     }
+
+    @Test
+    void zeroDegradationRuleFixesEliminateFalsePositivesWhilePreservingAntiHallucination() {
+        RoleAgentFactBundle studentFacts = new RoleAgentFactBundle(
+                RoleAgentAnalysisType.STUDENT_RISK_REVIEW,
+                List.of(),
+                List.of(),
+                List.of(
+                        new RoleAgentFactRows.AggregateRow("wrong_book_question_count", "SUBJECT", 14, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("wrong_book_topic_groups", "COUNT", 2, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("wrong_book_chapter_count", "高速公路", 10, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("wrong_book_chapter_count", "交通标志", 4, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("stubborn_wrong_count", "COUNT", 6, AS_OF)),
+                List.of(
+                        new RoleAgentFactRows.TheoryPracticeRow(
+                                1L, "本人", 1, 5, new BigDecimal("84"), 86,
+                                new BigDecimal("40"), 18, 14, List.of(10, 4), AS_OF, AS_OF),
+                        new RoleAgentFactRows.TheoryPracticeRow(
+                                1L, "学员小明", 1, 5, new BigDecimal("84"), 86,
+                                new BigDecimal("40"), 18, 14, List.of(10, 4), AS_OF, AS_OF)),
+                List.of(), List.of(), AS_OF);
+
+        RoleAgentNarrativeVerifier.KnowledgeEvidence rag = new RoleAgentNarrativeVerifier.KnowledgeEvidence(
+                List.of("高速公路最高车速不得超过120公里/小时，违规一次记6分。"));
+        NarrativeVerifier verifier = new NarrativeVerifier();
+
+        // 1. RAG numbers alongside bound name ("本人") MUST pass, while fabricated 888 still rejected
+        assertThat(verifier.deliveryViolation(
+                "本人需重点复盘高速公路限速120公里/小时与记6分规则。", studentFacts, rag, 365))
+                .as("同段含本人与RAG真实交规数字必须放行")
+                .isEmpty();
+        assertThat(verifier.deliveryViolation(
+                "本人需重点复盘高速公路888分规则。", studentFacts, rag, 365))
+                .as("同段编造数字仍必须拦截")
+                .contains("数字 888");
+
+        // 2. Everyday Chinese prose for status words passes; true unsupported status assertions still rejected
+        assertThat(verifier.deliveryViolation(
+                "保持正常复习节奏，已完成5次模拟考试，避免考试失败，当前模拟平均分84分。",
+                studentFacts, rag, 365))
+                .as("日常复习建议中的正常/已完成/避免失败必须放行")
+                .isEmpty();
+
+        // 3. Structural ordinals, short dates, and stubborn threshold phrasing masked cleanly
+        assertThat(verifier.deliveryViolation(
+                "第1阶段重点攻克错2次以上的顽固错题，建议12月25日前连续2次模拟稳定巩固，近30天保持刷题习惯。",
+                studentFacts, rag, 365, Set.of("30")))
+                .as("结构序数、短月日、错2次及以上与诊断窗口30天必须放行")
+                .isEmpty();
+
+        // 4. Business compounds with 2-char suffix after "学员" pass, while real unknown name still rejected
+        assertThat(verifier.deliveryViolation(
+                "本方案适合学员备考，帮助学员提分，满足学员要求，利于学员冲刺。",
+                studentFacts, rag, 365))
+                .as("学员备考/学员提分/学员要求/学员冲刺不是虚构姓名")
+                .isEmpty();
+        assertThat(verifier.deliveryViolation(
+                "学员王五 模拟平均分84分。",
+                studentFacts, rag, 365))
+                .as("真正的事实外人名仍必须拦截")
+                .contains("姓名 学员王五");
+
+        // 5. FactPair allows chapter-count-of-chapters ("薄弱章节共 2 个") & stubborn separation, rejects swapped count
+        assertThat(verifier.deliveryViolation(
+                "当前薄弱章节共 2 个，高速公路涉及顽固错题 4 题，交通标志 4 题。",
+                studentFacts, rag, 365))
+                .as("章节个数计数与顽固错题隔开表述必须放行")
+                .isEmpty();
+        assertThat(verifier.deliveryViolation(
+                "高速公路 4 题，交通标志 10 题。",
+                studentFacts, rag, 365))
+                .as("真实的章节错题键值对篡改仍必须拦截")
+                .contains("键值对(高速公路=4)");
+    }
 }

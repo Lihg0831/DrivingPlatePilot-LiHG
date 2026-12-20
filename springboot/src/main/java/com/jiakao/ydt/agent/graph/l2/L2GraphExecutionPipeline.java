@@ -74,10 +74,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * SPEC-04 FR-04-01 / FR-04-06 / FR-04-10 / T4-4 / T4-5：L2 确定性取证极速编排流水线。
@@ -99,6 +102,8 @@ public class L2GraphExecutionPipeline {
 
     private static final String LEGACY_NO_JSON_LINE = "不要输出 JSON，直接用 Markdown 输出。";
     private static final int MAX_GOAL_CODE_POINTS = 200;
+    private static final Set<String> STUDENT_V2_DOMAIN_CONSTANTS = Set.of("90", "95", "100", "45", "2");
+    private static final Pattern PLAIN_GOAL_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final List<String> FACT_NAME_PREFIXES =
             List.of("学员", "教练", "老师", "家长", "校长", "驾校");
 
@@ -501,18 +506,22 @@ public class L2GraphExecutionPipeline {
         StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildStudentV2AuthorPrompt(
                 structuredMode, sanitizedGoal, prefs, factCutoffAt, distilled, ragResult);
 
+        Set<String> diagnosisAllowedNumbers = buildStudentV2DiagnosisNumbers(diagnostic, snapshot);
+        Set<String> effectiveBudgetNumbers = buildStudentV2BudgetNumbers(budget, sanitizedGoal);
+
         AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
                 runId, definition, finalAuthor, "STUDENT", structuredMode,
                 StructuredAuthorContract.CONTRACT_V2, stablePrompt,
                 factBundle, knowledgeEvidence, periodDays,
-                diagnostic.diagnosticTimingNumbers(), budget.allowedBudgetNumbers(),
+                diagnosisAllowedNumbers, effectiveBudgetNumbers,
                 () -> buildStudentV2FallbackMarkdown(subject, snapshot, diagnostic, budget, prefs, sanitizedGoal),
                 runModel, recorder, deadlineNanos);
 
         BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudentV2(
                 snapshot, diagnostic, budget, prefs, subject, authorOutcome.headline(), authorOutcome.plainActions());
 
-        boolean anyDegraded = snapshot.degraded() || ragResult.degraded() || authorOutcome.degraded();
+        // ZD-01: Optional RAG unavailability must NOT mark an otherwise healthy v2 student report degraded
+        boolean anyDegraded = snapshot.degraded() || authorOutcome.degraded();
         String advice = !authorOutcome.headline().isBlank()
                 ? authorOutcome.headline() : dashboard.statusBadge().headline();
 
@@ -534,7 +543,7 @@ public class L2GraphExecutionPipeline {
                 .attachContractVersion(StructuredAuthorContract.CONTRACT_V2)
                 .attachPlanBudget(budget);
 
-        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), ragResult.degraded());
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), false);
         return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), factBundle,
                 response, null, reasonCode);
     }
@@ -757,6 +766,7 @@ public class L2GraphExecutionPipeline {
         boolean retried = false;
         StructuredAuthorRenderer.RenderResult renderResult = null;
         String violation = "";
+        String verifySpanSummary = "L2 校验通过";
 
         if (failureKind.isEmpty()) {
             publishStage(runId, roleCode, definition.graphId(),
@@ -764,30 +774,155 @@ public class L2GraphExecutionPipeline {
             AgentTrajectoryRecorder.SpanHandle verifySpan = recorder.beginSpan(
                     AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor.name(), "", "L2 事实门禁与渲染校验");
             try {
-                renderResult = verifyOutput(structuredMode, definition.graphId(), authorContractVersion, rawDraft,
-                        factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
-                if (!renderResult.valid()) {
-                    violation = renderResult.violationReason();
-                    retried = true;
-                    String retryRaw = retryAuthorOnce(
-                            runModel, authorScope, stablePrompt, violation, rawDraft,
-                            factBundle, knowledgeEvidence, structuredMode, planBudgetNumbers);
-                    if (!retryRaw.isBlank()) {
-                        StructuredAuthorRenderer.RenderResult retryResult = verifyOutput(
-                                structuredMode, definition.graphId(), authorContractVersion, retryRaw,
-                                factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
-                        if (retryResult.valid()) {
-                            renderResult = retryResult;
-                            violation = "";
+                if (structuredMode) {
+                    StructuredAuthorRenderer.PerSectionRenderResult firstPass =
+                            structuredAuthorRenderer.renderAndVerifyPerSection(
+                                    definition.graphId(), authorContractVersion, rawDraft,
+                                    factBundle, knowledgeEvidence, periodDays,
+                                    diagnosticTimingNumbers, planBudgetNumbers);
+                    Map<String, String> mergedValid = new LinkedHashMap<>(firstPass.validSections());
+                    Map<String, String> remainingFailures = new LinkedHashMap<>(firstPass.failedViolations());
+                    String safeHeadline = firstPass.headline();
+                    List<String> safePlainActions = firstPass.plainActions();
+                    String structuralErr = firstPass.structuralError();
+
+                    if (firstPass.allValid()) {
+                        renderResult = structuredAuthorRenderer.assembleVerifiedSections(
+                                definition.graphId(), authorContractVersion, mergedValid,
+                                safeHeadline, safePlainActions);
+                        if (!renderResult.valid()) {
+                            violation = renderResult.violationReason();
+                        }
+                    }
+
+                    if (renderResult == null || !renderResult.valid()) {
+                        retried = true;
+                        if (firstPass.structuralOk() && !mergedValid.isEmpty() && !remainingFailures.isEmpty()) {
+                            String partialRetryRaw = retryFailedSectionsOnce(
+                                    runModel, authorScope, stablePrompt,
+                                    definition.graphId(), authorContractVersion,
+                                    remainingFailures, factBundle, knowledgeEvidence,
+                                    diagnosticTimingNumbers, planBudgetNumbers);
+                            Map<String, String> repaired = structuredAuthorRenderer.verifyPartialRetrySections(
+                                    definition.graphId(), authorContractVersion, partialRetryRaw,
+                                    remainingFailures.keySet(), factBundle, knowledgeEvidence,
+                                    periodDays, diagnosticTimingNumbers, planBudgetNumbers);
+                            repaired.forEach((k, v) -> {
+                                mergedValid.put(k, v);
+                                remainingFailures.remove(k);
+                            });
                         } else {
-                            violation = retryResult.violationReason();
+                            String firstViolation = !violation.isBlank()
+                                    ? violation
+                                    : (!structuralErr.isBlank()
+                                    ? structuralErr
+                                    : String.join("; ", remainingFailures.values()));
+                            String retryRaw = retryAuthorOnce(
+                                    runModel, authorScope, stablePrompt, firstViolation, rawDraft,
+                                    factBundle, knowledgeEvidence, true, planBudgetNumbers);
+                            if (!retryRaw.isBlank()) {
+                                StructuredAuthorRenderer.PerSectionRenderResult retryPass =
+                                        structuredAuthorRenderer.renderAndVerifyPerSection(
+                                                definition.graphId(), authorContractVersion, retryRaw,
+                                                factBundle, knowledgeEvidence, periodDays,
+                                                diagnosticTimingNumbers, planBudgetNumbers);
+                                if (retryPass.structuralOk()) {
+                                    mergedValid.clear();
+                                    mergedValid.putAll(retryPass.validSections());
+                                    remainingFailures.clear();
+                                    remainingFailures.putAll(retryPass.failedViolations());
+                                    safeHeadline = retryPass.headline();
+                                    safePlainActions = retryPass.plainActions();
+                                    structuralErr = "";
+                                } else {
+                                    structuralErr = retryPass.structuralError();
+                                }
+                            }
+                        }
+
+                        List<StructuredAuthorContract.SectionSpec> contract =
+                                StructuredAuthorContract.sectionsFor(definition.graphId(), authorContractVersion);
+                        List<String> missingKeys = new ArrayList<>();
+                        for (StructuredAuthorContract.SectionSpec spec : contract) {
+                            if (!mergedValid.containsKey(spec.key())) {
+                                missingKeys.add(spec.key());
+                            }
+                        }
+
+                        if (missingKeys.isEmpty()) {
+                            renderResult = structuredAuthorRenderer.assembleVerifiedSections(
+                                    definition.graphId(), authorContractVersion, mergedValid,
+                                    safeHeadline, safePlainActions);
+                            violation = renderResult.valid() ? "" : renderResult.violationReason();
+                        } else if (!"ADMIN".equalsIgnoreCase(roleCode)
+                                && !mergedValid.isEmpty()
+                                && missingKeys.size() <= contract.size() / 2) {
+                            // Tier 2 (ZD-07): non-admin minority section failure -> surgical deterministic patch
+                            Map<String, String> fallbackSections = splitMarkdownIntoSections(
+                                    definition.graphId(), authorContractVersion, fallbackMarkdownSupplier.get());
+                            boolean allPatched = true;
+                            for (String missingKey : missingKeys) {
+                                String fallbackSec = fallbackSections.get(missingKey);
+                                if (fallbackSec == null || fallbackSec.isBlank()) {
+                                    allPatched = false;
+                                    break;
+                                }
+                                mergedValid.put(missingKey, fallbackSec);
+                            }
+                            if (allPatched) {
+                                renderResult = structuredAuthorRenderer.assembleVerifiedSections(
+                                        definition.graphId(), authorContractVersion, mergedValid,
+                                        safeHeadline, safePlainActions);
+                                if (renderResult.valid()) {
+                                    violation = "";
+                                    verifySpanSummary = "L2 校验通过（section_patched="
+                                            + String.join(",", missingKeys) + "）";
+                                } else {
+                                    violation = renderResult.violationReason();
+                                }
+                            } else {
+                                violation = !structuralErr.isBlank()
+                                        ? structuralErr
+                                        : String.join("; ", remainingFailures.values());
+                                renderResult = StructuredAuthorRenderer.RenderResult.failed(violation);
+                            }
+                        } else {
+                            // Tier 3 (ZD-07/ZD-08): 0 valid, majority failed, or ADMIN strict policy -> DEGRADED
+                            violation = !structuralErr.isBlank()
+                                    ? structuralErr
+                                    : (!remainingFailures.isEmpty()
+                                    ? String.join("; ", remainingFailures.values())
+                                    : "结构化交付物校验未通过");
+                            renderResult = StructuredAuthorRenderer.RenderResult.failed(violation);
+                        }
+                    }
+                } else {
+                    renderResult = verifyOutput(false, definition.graphId(), authorContractVersion, rawDraft,
+                            factBundle, knowledgeEvidence, periodDays, diagnosticTimingNumbers, planBudgetNumbers);
+                    if (!renderResult.valid()) {
+                        violation = renderResult.violationReason();
+                        retried = true;
+                        String retryRaw = retryAuthorOnce(
+                                runModel, authorScope, stablePrompt, violation, rawDraft,
+                                factBundle, knowledgeEvidence, false, planBudgetNumbers);
+                        if (!retryRaw.isBlank()) {
+                            StructuredAuthorRenderer.RenderResult retryResult = verifyOutput(
+                                    false, definition.graphId(), authorContractVersion, retryRaw,
+                                    factBundle, knowledgeEvidence, periodDays,
+                                    diagnosticTimingNumbers, planBudgetNumbers);
+                            if (retryResult.valid()) {
+                                renderResult = retryResult;
+                                violation = "";
+                            } else {
+                                violation = retryResult.violationReason();
+                            }
                         }
                     }
                 }
                 recorder.endSpan(verifySpan,
                         violation.isEmpty() ? AgentTrajectoryEvent.SPAN_SUCCEEDED : AgentTrajectoryEvent.SPAN_FAILED,
                         violation.isEmpty() ? "" : "VALIDATION",
-                        violation.isEmpty() ? "L2 校验通过" : "L2 校验未通过，触发降级");
+                        violation.isEmpty() ? verifySpanSummary : "L2 校验未通过，触发降级");
             } catch (RuntimeException ex) {
                 ClassifiedFailure classified = FailureClassifier.classify(ex);
                 recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_FAILED,
@@ -1003,6 +1138,113 @@ public class L2GraphExecutionPipeline {
         }
     }
 
+    private String retryFailedSectionsOnce(
+            TracedChatModel runModel,
+            AgentModelCallScope scope,
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt,
+            String graphId,
+            String contractVersion,
+            Map<String, String> failedViolations,
+            RoleAgentFactBundle factBundle,
+            RoleAgentNarrativeVerifier.KnowledgeEvidence knowledgeEvidence,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        try {
+            Map<String, String> titleByKey = new LinkedHashMap<>();
+            for (StructuredAuthorContract.SectionSpec spec : StructuredAuthorContract.sectionsFor(graphId, contractVersion)) {
+                titleByKey.put(spec.key(), spec.title());
+            }
+            String factDigest = AgentGraphResultAssembler.factDigestBlock(
+                    verifier.deliveryVocabulary(factBundle, knowledgeEvidence));
+            StringBuilder retryUser = new StringBuilder();
+            retryUser.append("仅有以下少数章节未通过服务端校验，请**仅重写这些失败章节**（无需重复已通过的其它章节）：\n");
+            failedViolations.forEach((key, reason) -> retryUser
+                    .append("- key=`").append(key).append("`（标题：")
+                    .append(titleByKey.getOrDefault(key, key)).append("）：").append(reason).append('\n'));
+            retryUser.append("请仅输出合法 JSON：{\"sections\": [{\"key\": \"...\", \"title\": \"...\", \"markdown\": \"...\"}]}，")
+                    .append("所有数字逐字照抄服务端事实并保持键值成对匹配，仅使用只读动作。\n");
+            if (diagnosticTimingNumbers != null && !diagnosticTimingNumbers.isEmpty()) {
+                retryUser.append("诊断节（diagnosis_overview）允许引用的时效与考纲数字：")
+                        .append(String.join(", ", diagnosticTimingNumbers)).append('\n');
+            }
+            if (planBudgetNumbers != null && !planBudgetNumbers.isEmpty()) {
+                retryUser.append("规划与行动节允许引用的计划预算数字（weakness_breakdown 节严禁引用）：")
+                        .append(String.join(", ", planBudgetNumbers)).append('\n');
+            }
+            if (!factDigest.isBlank()) {
+                retryUser.append('\n').append(factDigest).append('\n');
+            }
+
+            List<Message> messages = List.of(
+                    new SystemMessage(stablePrompt.staticSystemPrefix()),
+                    new UserMessage(stablePrompt.dynamicUserSuffix()),
+                    new UserMessage(retryUser.toString()));
+            ChatResponse retryResp = runModel.call(new Prompt(messages), scope);
+            return extractText(retryResp);
+        } catch (RuntimeException ex) {
+            log.warn("l2_author_partial_retry_failed errorType={}", ex.getClass().getSimpleName());
+            return "";
+        }
+    }
+
+    private static Map<String, String> splitMarkdownIntoSections(
+            String graphId, String contractVersion, String markdown) {
+        Map<String, String> sections = new LinkedHashMap<>();
+        if (markdown == null || markdown.isBlank()) {
+            return sections;
+        }
+        Map<String, String> keyByTitle = new LinkedHashMap<>();
+        for (StructuredAuthorContract.SectionSpec spec : StructuredAuthorContract.sectionsFor(graphId, contractVersion)) {
+            keyByTitle.put(spec.title(), spec.key());
+        }
+        String currentKey = "";
+        StringBuilder body = new StringBuilder();
+        for (String line : markdown.replace("\r\n", "\n").split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("## ")) {
+                if (!currentKey.isEmpty() && !body.toString().isBlank()) {
+                    sections.put(currentKey, body.toString().trim());
+                }
+                currentKey = keyByTitle.getOrDefault(trimmed.substring(3).strip(), "");
+                body.setLength(0);
+                continue;
+            }
+            if (!currentKey.isEmpty()) {
+                if (body.length() > 0) {
+                    body.append('\n');
+                }
+                body.append(line);
+            }
+        }
+        if (!currentKey.isEmpty() && !body.toString().isBlank()) {
+            sections.put(currentKey, body.toString().trim());
+        }
+        return sections;
+    }
+
+    private static Set<String> buildStudentV2DiagnosisNumbers(
+            StudentDiagnosticSummary diagnostic,
+            DeterministicFactSnapshot.StudentFactsSnapshot snapshot) {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>(diagnostic.diagnosticTimingNumbers());
+        allowed.addAll(STUDENT_V2_DOMAIN_CONSTANTS);
+        if (snapshot != null && snapshot.progressContext() != null) {
+            allowed.add("30");
+        }
+        return Set.copyOf(allowed);
+    }
+
+    private static Set<String> buildStudentV2BudgetNumbers(StudentPlanBudget budget, String sanitizedGoal) {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>(budget.allowedBudgetNumbers());
+        allowed.addAll(STUDENT_V2_DOMAIN_CONSTANTS);
+        if (sanitizedGoal != null && !sanitizedGoal.isBlank()) {
+            Matcher m = PLAIN_GOAL_NUMBER.matcher(sanitizedGoal);
+            while (m.find()) {
+                allowed.add(m.group());
+            }
+        }
+        return Set.copyOf(allowed);
+    }
+
     private StablePrefixPromptBuilder.StablePrefixPrompt buildStudentV2AuthorPrompt(
             boolean structuredMode,
             String sanitizedGoal,
@@ -1169,6 +1411,10 @@ public class L2GraphExecutionPipeline {
         if (wrongBook != null) {
             aggregates.add(new RoleAgentFactRows.AggregateRow(
                     "stubborn_wrong_count", "COUNT", wrongBook.stubbornQuestionCount(), asOf));
+            if (!wrongBook.chapterCounts().isEmpty()) {
+                aggregates.add(new RoleAgentFactRows.AggregateRow(
+                        "wrong_book_topic_groups", "COUNT", wrongBook.chapterCounts().size(), asOf));
+            }
             wrongBook.stubbornChapterCounts().forEach((k, v) -> {
                 if (k != null && !k.isBlank() && v != null) {
                     aggregates.add(new RoleAgentFactRows.AggregateRow("stubborn_topic_count", k, v, asOf));

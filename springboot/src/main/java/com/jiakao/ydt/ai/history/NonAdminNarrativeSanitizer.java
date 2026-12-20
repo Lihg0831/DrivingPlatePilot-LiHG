@@ -18,16 +18,15 @@ import java.util.regex.Pattern;
  */
 final class NonAdminNarrativeSanitizer {
 
-    private static final String PLAIN_DEGRADED_NOTE = "提示：系统结合当前业务数据为您整理了以下参考说明。";
     private static final String PLAIN_EMPTY_NOTE = "当前暂无完整解读，以下为您提供基于实时数据整理的基础概览。";
 
-    private static final Pattern GUARDRAIL_EARLY_EXIT = Pattern.compile(
-            "\\[降级\\]\\s*本次运行提前结束（[^）\\r\\n]*）：[^\\r\\n]*");
-    private static final Pattern GUARDRAIL_FACT_CONSTRAINT = Pattern.compile(
-            "\\[降级\\]\\s*交付物未通过事实约束(?:（[^）\\r\\n]*）)?[，,]?[^\\r\\n]*");
-    private static final Pattern GUARDRAIL_NO_DELIVERY = Pattern.compile(
-            "\\[降级\\]\\s*本次运行未产出交付物[^\\r\\n]*");
-    private static final Pattern LEADING_DEGRADE_TAG = Pattern.compile("(?m)^\\s*\\[降级\\]\\s*");
+    /**
+     * 匹配任意以 {@code [降级]} 开头的整行（含模型异常、护栏触发、预算不足、事实约束等兜底前缀行）
+     * 及其紧随的空行，确保非管理员交付物直接从首个正式业务标题/段落起笔，绝不暴露降级痕迹。
+     */
+    private static final Pattern DEGRADE_PREFIX_LINE = Pattern.compile(
+            "(?m)^[ \\t]*\\[降级\\][^\\r\\n]*(?:\\r?\\n)*");
+    private static final Pattern INLINE_DEGRADE_TAG = Pattern.compile("\\[降级\\]\\s*");
 
     private static final Map<Pattern, String> IDENTIFIER_REPLACEMENTS = buildIdentifierReplacements();
 
@@ -41,10 +40,13 @@ final class NonAdminNarrativeSanitizer {
             return raw;
         }
         String text = raw;
-        text = GUARDRAIL_EARLY_EXIT.matcher(text).replaceAll(PLAIN_DEGRADED_NOTE);
-        text = GUARDRAIL_FACT_CONSTRAINT.matcher(text).replaceAll(PLAIN_DEGRADED_NOTE);
-        text = GUARDRAIL_NO_DELIVERY.matcher(text).replaceAll(PLAIN_EMPTY_NOTE);
-        text = LEADING_DEGRADE_TAG.matcher(text).replaceAll("提示：");
+        boolean hadDegradeTag = text.contains("[降级]");
+        text = DEGRADE_PREFIX_LINE.matcher(text).replaceAll("");
+        text = INLINE_DEGRADE_TAG.matcher(text).replaceAll("");
+        text = text.stripLeading();
+        if (hadDegradeTag && text.isBlank()) {
+            return PLAIN_EMPTY_NOTE;
+        }
 
         for (Map.Entry<Pattern, String> entry : IDENTIFIER_REPLACEMENTS.entrySet()) {
             text = entry.getKey().matcher(text).replaceAll(entry.getValue());

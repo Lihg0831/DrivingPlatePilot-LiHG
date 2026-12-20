@@ -279,6 +279,84 @@ class StructuredAuthorRendererTest {
                 .contains("plainActions");
     }
 
+    @Test
+    void extractsBalancedJsonWithProseAndAutoRepairsMissingTrailingPunctuation() {
+        RoleAgentFactBundle studentFacts = new RoleAgentFactBundle(
+                RoleAgentAnalysisType.STUDENT_RISK_REVIEW,
+                List.of(),
+                List.of(),
+                List.of(
+                        new RoleAgentFactRows.AggregateRow("wrong_book_question_count", "SUBJECT", 14, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("wrong_book_chapter_count", "高速公路", 10, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("wrong_book_chapter_count", "交通标志", 4, AS_OF)),
+                List.of(new RoleAgentFactRows.TheoryPracticeRow(
+                        1L, "本人", 1, 5, new BigDecimal("84.0"), 86,
+                        new BigDecimal("40.0"), 18, 14, List.of(10, 4), AS_OF, AS_OF)),
+                List.of(), List.of(), AS_OF);
+
+        // Prose before & after JSON + missing trailing '。' on last section
+        String proseWrapped = "好的，以下是为您生成的结构化报告：\n```json\n"
+                + """
+                {
+                  "headline": "本次模拟平均分84分，优先复练高速公路10道错题",
+                  "plainActions": ["先复练高速公路10道错题"],
+                  "sections": [
+                    {"key": "daily_volume", "title": "每日题量", "markdown": "模拟考试共5次，平均分84分，最近一次86分，错题本累计14题。"},
+                    {"key": "review_frequency", "title": "复习频次", "markdown": "保持中档复习节奏，分批复练并持续观察成绩趋势。"},
+                    {"key": "wrong_type_dist", "title": "错题类型分布", "markdown": "按错题本分类逐项复练高频错题。"},
+                    {"key": "weak_chapter_dist", "title": "薄弱章节分布", "markdown": "高速公路10题，交通标志4题，高速公路错题最多。"},
+                    {"key": "targeted_practice", "title": "针对性练习动作", "markdown": "动作：复练高速公路错题；目标：攻克高频失分点；完成标准：同类型题能连续两次做对。"},
+                    {"key": "daily_advice", "title": "每日练习建议", "markdown": "第一阶段：复练高速公路错题。\\n第二阶段：复习交通标志要点。\\n第三阶段：核对复练记录并观察模拟成绩变化。"},
+                    {"key": "next_actions", "title": "下一步行动", "markdown": "1. 核对高速公路10道错题并记录错因。\\n2. 复练交通标志4道错题并观察正确率变化"}
+                  ]
+                }
+                """
+                + "```\n祝您顺利通过！";
+
+        StructuredAuthorRenderer.RenderResult res = renderer.renderAndVerify(
+                "student_driving_graph", proseWrapped, studentFacts,
+                RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, 30);
+        assertThat(res.valid()).as("violation=%s", res.violationReason()).isTrue();
+        assertThat(res.markdown()).endsWith("。");
+    }
+
+    @Test
+    void renderAndVerifyPerSectionSeparatesValidAndInvalidSectionsForSurgicalRepair() {
+        RoleAgentFactBundle facts = new RoleAgentFactBundle(
+                RoleAgentAnalysisType.PLATFORM_PULSE,
+                List.of(), List.of(),
+                List.of(
+                        new RoleAgentFactRows.AggregateRow("training_subject", "SUBJECT2", 20L, AS_OF),
+                        new RoleAgentFactRows.AggregateRow("training_subject", "SUBJECT3", 9L, AS_OF)),
+                List.of(), List.of(), List.of(), AS_OF);
+
+        String oneSectionBadJson = """
+                {
+                  "headline": "科目二20次、科目三9次",
+                  "plainActions": ["复核科目二20次培训记录"],
+                  "sections": [
+                    {"key": "governance_conclusion", "title": "治理结论", "markdown": "科目二 20 次培训，科目三 9 次培训。"},
+                    {"key": "risk_levels", "title": "风险分级", "markdown": "存在999条虚构异常。"},
+                    {"key": "evidence_sources", "title": "证据来源", "markdown": "来自培训科目聚合统计。"},
+                    {"key": "recommended_handling", "title": "建议处置", "markdown": "人工复核记录。"},
+                    {"key": "data_coverage", "title": "数据覆盖范围", "markdown": "覆盖聚合统计。"},
+                    {"key": "ai_orchestration_notes", "title": "AI 治理检查中与本次编排自身相关的观察", "markdown": "只读观察。"}
+                  ]
+                }
+                """;
+
+        StructuredAuthorRenderer.PerSectionRenderResult perSection = renderer.renderAndVerifyPerSection(
+                "admin_governance_graph", StructuredAuthorContract.CONTRACT_V1,
+                oneSectionBadJson, facts, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY,
+                30, java.util.Set.of(), java.util.Set.of());
+        assertThat(perSection.structuralOk()).isTrue();
+        assertThat(perSection.validSections().keySet()).containsExactlyInAnyOrder(
+                "governance_conclusion", "evidence_sources", "recommended_handling",
+                "data_coverage", "ai_orchestration_notes");
+        assertThat(perSection.failedViolations()).containsOnlyKeys("risk_levels");
+        assertThat(perSection.failedViolations().get("risk_levels")).contains("999");
+    }
+
     private static void assertHeadingOrder(String markdown, String... headings) {
         int prevIdx = -1;
         for (String heading : headings) {
