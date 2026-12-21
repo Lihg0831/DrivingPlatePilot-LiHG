@@ -10,8 +10,10 @@ import com.jiakao.ydt.agent.modelconfig.dto.SaveAgentModelConfigRequest;
 import com.jiakao.ydt.agent.modelconfig.dto.ScopeConfigView;
 import com.jiakao.ydt.agent.modelconfig.dto.TestAgentModelRequest;
 import com.jiakao.ydt.ai.AiRequestGuard;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
 import com.jiakao.ydt.common.ResultCode;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.OpenAiProperties;
 import com.jiakao.ydt.entity.SysAgentModelConfig;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysUserMapper;
@@ -45,6 +47,8 @@ public class AgentModelConfigService {
             AgentModelScope.SCHOOL,
             AgentModelScope.ADMIN);
 
+    private static final String DEFAULT_HOME_CHAT_BASE_URL =
+            "https://dashscope.aliyuncs.com/compatible-mode/v1";
     private static final String MASTER_KEY_MISSING_MSG = "主密钥未配置，无法读取或保存密钥";
     private static final String ORIGIN_CHANGED_MSG = "地址已更换，请重新输入该地址的 API Key";
     private static final String NO_AVAILABLE_MODEL_MSG = "未配置可用的 Agent 模型";
@@ -58,6 +62,8 @@ public class AgentModelConfigService {
     private final AgentConnectionProbe connectionProbe;
     private final AiRequestGuard requestGuard;
     private final SysUserMapper sysUserMapper;
+    private final OpenAiProperties openAiProperties;
+    private final HomeChatAgentProperties homeChatAgentProperties;
 
     @Autowired
     public AgentModelConfigService(
@@ -68,7 +74,9 @@ public class AgentModelConfigService {
             AgentModelClientCache clientCache,
             AgentConnectionProbe connectionProbe,
             AiRequestGuard requestGuard,
-            ObjectProvider<SysUserMapper> sysUserMapperProvider) {
+            ObjectProvider<SysUserMapper> sysUserMapperProvider,
+            ObjectProvider<OpenAiProperties> openAiPropertiesProvider,
+            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider) {
         this(
                 properties,
                 repository,
@@ -77,7 +85,9 @@ public class AgentModelConfigService {
                 clientCache,
                 connectionProbe,
                 requestGuard,
-                sysUserMapperProvider != null ? sysUserMapperProvider.getIfAvailable() : null);
+                sysUserMapperProvider != null ? sysUserMapperProvider.getIfAvailable() : null,
+                openAiPropertiesProvider != null ? openAiPropertiesProvider.getIfAvailable() : null,
+                homeChatAgentPropertiesProvider != null ? homeChatAgentPropertiesProvider.getIfAvailable() : null);
     }
 
     public AgentModelConfigService(
@@ -89,6 +99,21 @@ public class AgentModelConfigService {
             AgentConnectionProbe connectionProbe,
             AiRequestGuard requestGuard,
             SysUserMapper sysUserMapper) {
+        this(properties, repository, crypto, validator, clientCache, connectionProbe,
+                requestGuard, sysUserMapper, null, null);
+    }
+
+    public AgentModelConfigService(
+            AgentModelConfigProperties properties,
+            AgentModelConfigRepository repository,
+            AgentModelConfigCrypto crypto,
+            AgentModelConfigValidator validator,
+            AgentModelClientCache clientCache,
+            AgentConnectionProbe connectionProbe,
+            AiRequestGuard requestGuard,
+            SysUserMapper sysUserMapper,
+            OpenAiProperties openAiProperties,
+            HomeChatAgentProperties homeChatAgentProperties) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.crypto = Objects.requireNonNull(crypto, "crypto must not be null");
@@ -97,6 +122,8 @@ public class AgentModelConfigService {
         this.connectionProbe = Objects.requireNonNull(connectionProbe, "connectionProbe must not be null");
         this.requestGuard = Objects.requireNonNull(requestGuard, "requestGuard must not be null");
         this.sysUserMapper = sysUserMapper;
+        this.openAiProperties = openAiProperties;
+        this.homeChatAgentProperties = homeChatAgentProperties;
     }
 
     public AgentModelOverviewResponse overview() {
@@ -123,10 +150,20 @@ public class AgentModelConfigService {
         for (AgentModelScope roleScope : ROLE_SCOPES) {
             SysAgentModelConfig roleRow = repository.findLatest(roleScope).orElse(null);
             roleViews.put(roleScope.name(), buildRoleView(
+                    roleScope,
                     roleRow,
                     globalActive ? globalRow : null,
                     masterKeyConfigured));
         }
+
+        SysAgentModelConfig homeChatRow = repository.findLatest(AgentModelScope.HOME_CHAT).orElse(null);
+        RoleConfigView homeChatView = buildRoleView(
+                AgentModelScope.HOME_CHAT,
+                homeChatRow,
+                globalActive ? globalRow : null,
+                masterKeyConfigured);
+        EnvironmentFallbackView homeChatEnvView = buildHomeChatEnvFallbackView();
+        boolean homeChatAgentEnabled = homeChatAgentProperties != null && homeChatAgentProperties.isAgentEnabled();
 
         return new AgentModelOverviewResponse(
                 properties.isConfigEnabled(),
@@ -135,7 +172,10 @@ public class AgentModelConfigService {
                 allowedHosts,
                 envView,
                 globalView,
-                Collections.unmodifiableMap(roleViews));
+                Collections.unmodifiableMap(roleViews),
+                homeChatView,
+                homeChatEnvView,
+                homeChatAgentEnabled);
     }
 
     @Transactional
@@ -169,7 +209,7 @@ public class AgentModelConfigService {
         String changeNote = validator.validateChangeNote(req.changeNote());
 
         SysAgentModelConfig activeGlobal = null;
-        if (scope.isRoleScope()) {
+        if (scope.isOverrideScope()) {
             SysAgentModelConfig g = repository.findLatest(AgentModelScope.GLOBAL).orElse(null);
             if (isActive(g)) {
                 activeGlobal = g;
@@ -201,11 +241,11 @@ public class AgentModelConfigService {
             String effectiveProviderRaw = firstNonBlank(
                     providerType,
                     activeGlobal != null ? activeGlobal.getProviderType() : null,
-                    properties.getProvider());
+                    envProviderFor(scope));
             effectiveTargetUrl = firstNonBlank(
                     baseUrl,
                     activeGlobal != null ? activeGlobal.getBaseUrl() : null,
-                    properties.getBaseUrl());
+                    envBaseUrlFor(scope));
 
             if (effectiveProviderRaw != null && effectiveTargetUrl != null) {
                 AgentModelProvider effectiveProvider = parseProviderOrThrow(effectiveProviderRaw);
@@ -288,6 +328,7 @@ public class AgentModelConfigService {
         if (previousKeyVersion != null && previousKeyVersion != keyVersion) {
             clientCache.invalidateKeyVersion(previousKeyVersion);
         }
+        clientCache.evictAll();
 
         return toScopeConfigView(row, true);
     }
@@ -343,7 +384,7 @@ public class AgentModelConfigService {
 
         SysAgentModelConfig scopeLatest = repository.findLatest(scope).orElse(null);
         SysAgentModelConfig activeGlobal = null;
-        if (scope.isRoleScope()) {
+        if (scope.isOverrideScope()) {
             SysAgentModelConfig g = repository.findLatest(AgentModelScope.GLOBAL).orElse(null);
             if (isActive(g)) {
                 activeGlobal = g;
@@ -353,15 +394,15 @@ public class AgentModelConfigService {
         String providerRaw = firstNonBlank(
                 req.providerType(),
                 activeGlobal != null ? activeGlobal.getProviderType() : null,
-                properties.getProvider());
+                envProviderFor(scope));
         String baseUrlRaw = firstNonBlank(
                 req.baseUrl(),
                 activeGlobal != null ? activeGlobal.getBaseUrl() : null,
-                properties.getBaseUrl());
+                envBaseUrlFor(scope));
         String modelNameRaw = firstNonBlank(
                 req.modelName(),
                 activeGlobal != null ? activeGlobal.getModelName() : null,
-                properties.getModel());
+                envModelFor(scope));
 
         if (isBlank(baseUrlRaw) || isBlank(modelNameRaw)) {
             throw badRequest(NO_AVAILABLE_MODEL_MSG);
@@ -397,14 +438,14 @@ public class AgentModelConfigService {
                     verifyOriginMatch(scopeLatest.getApiKeyBoundOrigin(), targetOrigin);
                     yield decryptStoredRow(scope, scopeLatest);
                 }
-                if (scope.isRoleScope() && activeGlobal != null && hasStoredKey(activeGlobal)) {
+                if (scope.isOverrideScope() && activeGlobal != null && hasStoredKey(activeGlobal)) {
                     verifyOriginMatch(activeGlobal.getApiKeyBoundOrigin(), targetOrigin);
                     yield decryptStoredRow(AgentModelScope.GLOBAL, activeGlobal);
                 }
-                yield resolveEnvKeyForOrigin(targetOrigin, MISSING_SAVED_KEY_MSG);
+                yield resolveEnvKeyForOrigin(scope, targetOrigin, MISSING_SAVED_KEY_MSG);
             }
             case CLEAR -> {
-                if (!scope.isRoleScope()) {
+                if (!scope.isOverrideScope()) {
                     throw badRequest("全局配置不能清空 API Key");
                 }
                 if (!isBlank(req.baseUrl())) {
@@ -414,14 +455,14 @@ public class AgentModelConfigService {
                     verifyOriginMatch(activeGlobal.getApiKeyBoundOrigin(), targetOrigin);
                     yield decryptStoredRow(AgentModelScope.GLOBAL, activeGlobal);
                 }
-                yield resolveEnvKeyForOrigin(targetOrigin, MISSING_SAVED_KEY_MSG);
+                yield resolveEnvKeyForOrigin(scope, targetOrigin, MISSING_SAVED_KEY_MSG);
             }
         };
     }
 
-    private String resolveEnvKeyForOrigin(String targetOrigin, String missingMsg) {
-        String envKey = properties.getApiKey();
-        String envBaseUrl = properties.getBaseUrl();
+    private String resolveEnvKeyForOrigin(AgentModelScope scope, String targetOrigin, String missingMsg) {
+        String envKey = envApiKeyFor(scope);
+        String envBaseUrl = envBaseUrlFor(scope);
         if (isBlank(envKey) || isBlank(envBaseUrl)) {
             throw badRequest(missingMsg);
         }
@@ -445,12 +486,14 @@ public class AgentModelConfigService {
     }
 
     private RoleConfigView buildRoleView(
+            AgentModelScope scope,
             SysAgentModelConfig roleRow,
             SysAgentModelConfig activeGlobal,
             boolean masterKeyConfigured) {
         boolean roleActive = isActive(roleRow);
         boolean globalActive = isActive(activeGlobal);
-        String source = roleActive ? "ROLE" : (globalActive ? "GLOBAL" : "ENV");
+        String activeSource = scope == AgentModelScope.HOME_CHAT ? "HOME_CHAT" : "ROLE";
+        String source = roleActive ? activeSource : (globalActive ? "GLOBAL" : "ENV");
         int revision = roleRow != null && roleRow.getRevision() != null ? roleRow.getRevision() : 0;
 
         List<String> overrides = new ArrayList<>();
@@ -472,18 +515,18 @@ public class AgentModelConfigService {
         String effectiveProviderType = firstNonBlank(
                 roleActive ? roleRow.getProviderType() : null,
                 globalActive ? activeGlobal.getProviderType() : null,
-                properties.getProvider());
+                envProviderFor(scope));
         String effectiveBaseUrl = firstNonBlank(
                 roleActive ? roleRow.getBaseUrl() : null,
                 globalActive ? activeGlobal.getBaseUrl() : null,
-                properties.getBaseUrl());
+                envBaseUrlFor(scope));
         String effectiveModelName = firstNonBlank(
                 roleActive ? roleRow.getModelName() : null,
                 globalActive ? activeGlobal.getModelName() : null,
-                properties.getModel());
+                envModelFor(scope));
 
         boolean effectiveApiKeyConfigured = computeEffectiveApiKeyConfigured(
-                masterKeyConfigured, roleActive ? roleRow : null, globalActive ? activeGlobal : null, effectiveBaseUrl);
+                scope, masterKeyConfigured, roleActive ? roleRow : null, globalActive ? activeGlobal : null, effectiveBaseUrl);
 
         boolean roleKeyConfigured = masterKeyConfigured && roleRow != null && hasStoredKey(roleRow);
         boolean roleUseConfig = roleRow != null && Boolean.TRUE.equals(roleRow.getUseConfig());
@@ -506,7 +549,49 @@ public class AgentModelConfigService {
                 roleRow != null ? roleRow.getChangeNote() : null);
     }
 
+    private EnvironmentFallbackView buildHomeChatEnvFallbackView() {
+        String baseUrl = trimToNull(envBaseUrlFor(AgentModelScope.HOME_CHAT));
+        String modelName = trimToNull(envModelFor(AgentModelScope.HOME_CHAT));
+        boolean apiKeyConfigured = !isBlank(envApiKeyFor(AgentModelScope.HOME_CHAT));
+        boolean configured = baseUrl != null && modelName != null && apiKeyConfigured;
+        return new EnvironmentFallbackView(
+                configured,
+                envProviderFor(AgentModelScope.HOME_CHAT),
+                baseUrl,
+                modelName,
+                apiKeyConfigured);
+    }
+
+    private String envProviderFor(AgentModelScope scope) {
+        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+            return AgentModelProvider.OPENAI_COMPATIBLE.name();
+        }
+        return properties.getProvider();
+    }
+
+    private String envBaseUrlFor(AgentModelScope scope) {
+        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+            return isBlank(openAiProperties.getBaseUrl()) ? DEFAULT_HOME_CHAT_BASE_URL : openAiProperties.getBaseUrl().trim();
+        }
+        return properties.getBaseUrl();
+    }
+
+    private String envModelFor(AgentModelScope scope) {
+        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+            return openAiProperties.getChatModel();
+        }
+        return properties.getModel();
+    }
+
+    private String envApiKeyFor(AgentModelScope scope) {
+        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+            return openAiProperties.getApiKey();
+        }
+        return properties.getApiKey();
+    }
+
     private boolean computeEffectiveApiKeyConfigured(
+            AgentModelScope scope,
             boolean masterKeyConfigured,
             SysAgentModelConfig activeRole,
             SysAgentModelConfig activeGlobal,
@@ -524,8 +609,10 @@ public class AgentModelConfigService {
         if (activeGlobal != null && hasStoredKey(activeGlobal)) {
             return effectiveOrigin.equals(activeGlobal.getApiKeyBoundOrigin());
         }
-        if (!isBlank(properties.getApiKey()) && !isBlank(properties.getBaseUrl())) {
-            return effectiveOrigin.equals(safeOrigin(properties.getBaseUrl()));
+        String envApiKey = envApiKeyFor(scope);
+        String envBaseUrl = envBaseUrlFor(scope);
+        if (!isBlank(envApiKey) && !isBlank(envBaseUrl)) {
+            return effectiveOrigin.equals(safeOrigin(envBaseUrl));
         }
         return false;
     }

@@ -248,6 +248,44 @@ class AgentModelConfigControllerTest {
         assertThat(testReq.toString()).doesNotContain("sk-super-secret-value").contains("[REDACTED]");
     }
 
+    @Test
+    void homeChatScopeEndpointsEnforceAdminRoleAndDelegateToService() throws Exception {
+        for (String role : List.of("STUDENT", "COACH", "SCHOOL")) {
+            Authentication auth = authFor(role);
+            mvc.perform(put("/admin/ai-agent-models/HOME_CHAT")
+                            .with(authentication(auth))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validSaveJson("sk-home-secret")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mvc.perform(post("/admin/ai-agent-models/HOME_CHAT/test")
+                            .with(authentication(auth))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(validTestJson("sk-home-secret")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+
+            mvc.perform(get("/admin/ai-agent-models/HOME_CHAT/revisions").with(authentication(auth)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(403));
+        }
+        verifyNoInteractions(service);
+
+        Authentication adminAuth = authFor("ADMIN");
+        when(service.saveRevision(eq("HOME_CHAT"), any(SaveAgentModelConfigRequest.class), any(SecurityUser.class)))
+                .thenReturn(new ScopeConfigView(1, "OPENAI_COMPATIBLE", "https://api.deepseek.com/v1",
+                        "deepseek-chat", true, true, "admin", "2026-12-20T22:00:00+08:00", "首页独立配置"));
+
+        mvc.perform(put("/admin/ai-agent-models/HOME_CHAT")
+                        .with(authentication(adminAuth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validSaveJson("sk-home-secret")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.revision").value(1));
+    }
+
     private static Authentication authFor(String role) {
         SecurityUser user = new SecurityUser(10L, role.toLowerCase(), "", role, null, true);
         return new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
