@@ -1,5 +1,7 @@
 package com.jiakao.ydt.ai.history;
 
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
@@ -7,6 +9,8 @@ import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.entity.BizAiConversation;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.OpenAiChatService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
@@ -22,15 +26,46 @@ public class AiConversationChatService {
     private final OpenAiChatService chatService;
     private final AiConversationService conversationService;
     private final AiConversationStore store;
+    private final HomeChatAgentService homeChatAgentService;
+    private final HomeChatAgentProperties homeChatAgentProperties;
     private final ConcurrentMap<String, CompletableFuture<FlightOutcome>> inFlight = new ConcurrentHashMap<>();
+
+    @Autowired
+    public AiConversationChatService(
+            OpenAiChatService chatService,
+            AiConversationService conversationService,
+            AiConversationStore store,
+            ObjectProvider<HomeChatAgentService> homeChatAgentServiceProvider,
+            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider) {
+        this(chatService, conversationService, store,
+                homeChatAgentServiceProvider == null ? null : homeChatAgentServiceProvider.getIfAvailable(),
+                homeChatAgentPropertiesProvider == null ? null : homeChatAgentPropertiesProvider.getIfAvailable());
+    }
 
     public AiConversationChatService(
             OpenAiChatService chatService,
             AiConversationService conversationService,
             AiConversationStore store) {
+        this(chatService, conversationService, store, (HomeChatAgentService) null, (HomeChatAgentProperties) null);
+    }
+
+    public AiConversationChatService(
+            OpenAiChatService chatService,
+            AiConversationService conversationService,
+            AiConversationStore store,
+            HomeChatAgentService homeChatAgentService,
+            HomeChatAgentProperties homeChatAgentProperties) {
         this.chatService = Objects.requireNonNull(chatService, "chatService");
         this.conversationService = Objects.requireNonNull(conversationService, "conversationService");
         this.store = Objects.requireNonNull(store, "store");
+        this.homeChatAgentService = homeChatAgentService;
+        this.homeChatAgentProperties = homeChatAgentProperties;
+    }
+
+    private boolean useHomeChatAgent() {
+        return homeChatAgentService != null
+                && homeChatAgentProperties != null
+                && homeChatAgentProperties.isAgentEnabled();
     }
 
     public AiChatResponse chat(SecurityUser user, AiChatRequest incoming) {
@@ -92,7 +127,9 @@ public class AiConversationChatService {
         trusted.setTurnId(turnId);
         trusted.setHistory(conversationService.historyForPrompt(user, conversationId));
 
-        AiChatResponse response = chatService.chat(user, trusted);
+        AiChatResponse response = useHomeChatAgent()
+                ? homeChatAgentService.chat(user, trusted)
+                : chatService.chat(user, trusted);
         if (response.getTurnId() == null || response.getTurnId().isBlank()) {
             response.setTurnId(turnId);
         }
@@ -127,6 +164,16 @@ public class AiConversationChatService {
             SecurityUser user,
             AiChatRequest incoming,
             Consumer<Long> onConversationId,
+            Consumer<String> onDelta,
+            Consumer<AiChatResponse> onContentComplete) {
+        return streamResult(user, incoming, onConversationId, null, onDelta, onContentComplete);
+    }
+
+    public AiChatStreamResult streamResult(
+            SecurityUser user,
+            AiChatRequest incoming,
+            Consumer<Long> onConversationId,
+            Consumer<String> onStatus,
             Consumer<String> onDelta,
             Consumer<AiChatResponse> onContentComplete) {
         if (user == null || incoming == null) {
@@ -169,7 +216,7 @@ public class AiConversationChatService {
                         user, conversationId, turnId, createdFlight);
             }
             FlightOutcome result = streamLeader(user, incoming, conversationId, turnId,
-                    onConversationId, onDelta, onContentComplete);
+                    onConversationId, onStatus, onDelta, onContentComplete);
             createdFlight.complete(result);
             return leaderStreamResult(result);
         } catch (Throwable error) {
@@ -185,7 +232,7 @@ public class AiConversationChatService {
 
     private FlightOutcome streamLeader(
             SecurityUser user, AiChatRequest incoming, Long conversationId, String turnId,
-            Consumer<Long> onConversationId, Consumer<String> onDelta,
+            Consumer<Long> onConversationId, Consumer<String> onStatus, Consumer<String> onDelta,
             Consumer<AiChatResponse> onContentComplete) {
         AiConversationStore.PersistedExchange completed = store.completedExchange(user, conversationId, turnId);
         if (completed != null) {
@@ -207,9 +254,11 @@ public class AiConversationChatService {
         trusted.setTurnId(turnId);
         trusted.setHistory(conversationService.historyForPrompt(user, conversationId));
 
-        AiChatStreamResult result = chatService.streamResult(user, trusted,
-                onDelta == null ? ignored -> {
-                } : onDelta);
+        Consumer<String> safeDelta = onDelta == null ? ignored -> {
+        } : onDelta;
+        AiChatStreamResult result = useHomeChatAgent()
+                ? homeChatAgentService.streamResult(user, trusted, onStatus, safeDelta)
+                : chatService.streamResult(user, trusted, safeDelta);
         if (!result.complete()) {
             normalizeResponse(result.response(), conversationId, turnId);
             return FlightOutcome.partial(result.response());

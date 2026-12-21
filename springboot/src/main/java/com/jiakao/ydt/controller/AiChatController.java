@@ -1,6 +1,8 @@
 package com.jiakao.ydt.controller;
 
 import com.jiakao.ydt.ai.AiRequestGuard;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
 import com.jiakao.ydt.ai.history.AiConversationChatService;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -17,6 +19,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,6 +69,8 @@ public class AiChatController {
     private final OpenAiChatService openAiChatService;
     private final AiConversationChatService conversationChatService;
     private final AiRequestGuard requestGuard;
+    private final HomeChatAgentService homeChatAgentService;
+    private final HomeChatAgentProperties homeChatAgentProperties;
     private final ScheduledExecutorService heartbeatExecutor;
     private final ExecutorService streamExecutor;
     private final boolean ownsHeartbeatExecutor;
@@ -76,9 +81,21 @@ public class AiChatController {
     public AiChatController(
             OpenAiChatService openAiChatService,
             AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            ObjectProvider<HomeChatAgentService> homeChatAgentServiceProvider,
+            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                homeChatAgentServiceProvider == null ? null : homeChatAgentServiceProvider.getIfAvailable(),
+                homeChatAgentPropertiesProvider == null ? null : homeChatAgentPropertiesProvider.getIfAvailable(),
+                newHeartbeatExecutor(), newStreamExecutor(), true, true);
+    }
+
+    public AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
             AiRequestGuard requestGuard) {
         this(openAiChatService, conversationChatService, requestGuard,
-                newHeartbeatExecutor(), newStreamExecutor(), true, true);
+                null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
     }
 
     AiChatController(
@@ -87,7 +104,18 @@ public class AiChatController {
             AiRequestGuard requestGuard,
             ScheduledExecutorService heartbeatExecutor) {
         this(openAiChatService, conversationChatService, requestGuard,
-                heartbeatExecutor, newStreamExecutor(), false, true);
+                null, null, heartbeatExecutor, newStreamExecutor(), false, true);
+    }
+
+    AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            HomeChatAgentService homeChatAgentService,
+            HomeChatAgentProperties homeChatAgentProperties,
+            ScheduledExecutorService heartbeatExecutor) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                homeChatAgentService, homeChatAgentProperties, heartbeatExecutor, newStreamExecutor(), false, true);
     }
 
     AiChatController(
@@ -97,13 +125,15 @@ public class AiChatController {
             ScheduledExecutorService heartbeatExecutor,
             ExecutorService streamExecutor) {
         this(openAiChatService, conversationChatService, requestGuard,
-                heartbeatExecutor, streamExecutor, false, false);
+                null, null, heartbeatExecutor, streamExecutor, false, false);
     }
 
     private AiChatController(
             OpenAiChatService openAiChatService,
             AiConversationChatService conversationChatService,
             AiRequestGuard requestGuard,
+            HomeChatAgentService homeChatAgentService,
+            HomeChatAgentProperties homeChatAgentProperties,
             ScheduledExecutorService heartbeatExecutor,
             ExecutorService streamExecutor,
             boolean ownsHeartbeatExecutor,
@@ -111,6 +141,8 @@ public class AiChatController {
         this.openAiChatService = openAiChatService;
         this.conversationChatService = conversationChatService;
         this.requestGuard = requestGuard;
+        this.homeChatAgentService = homeChatAgentService;
+        this.homeChatAgentProperties = homeChatAgentProperties;
         this.heartbeatExecutor = heartbeatExecutor;
         this.streamExecutor = streamExecutor;
         this.ownsHeartbeatExecutor = ownsHeartbeatExecutor;
@@ -119,7 +151,13 @@ public class AiChatController {
 
     public AiChatController(OpenAiChatService openAiChatService, AiRequestGuard requestGuard) {
         this(openAiChatService, null, requestGuard,
-                newHeartbeatExecutor(), newStreamExecutor(), true, true);
+                null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
+    }
+
+    private boolean useHomeChatAgent() {
+        return homeChatAgentService != null
+                && homeChatAgentProperties != null
+                && homeChatAgentProperties.isAgentEnabled();
     }
 
     /**
@@ -172,9 +210,14 @@ public class AiChatController {
         } else {
             requestGuard.checkChat(user, req);
         }
-        AiChatResponse response = user == null || conversationChatService == null
-                ? openAiChatService.chat(user, req)
-                : conversationChatService.chat(user, req);
+        AiChatResponse response;
+        if (user == null || conversationChatService == null) {
+            response = useHomeChatAgent()
+                    ? homeChatAgentService.chat(user, req)
+                    : openAiChatService.chat(user, req);
+        } else {
+            response = conversationChatService.chat(user, req);
+        }
         return R.ok(response);
     }
 
@@ -265,11 +308,29 @@ public class AiChatController {
         StreamProgress progress = new StreamProgress();
         try {
             AiChatStreamResult result;
+            boolean agentEnabled = useHomeChatAgent();
             if (user == null || conversationChatService == null) {
-                result = openAiChatService.streamResult(
+                if (agentEnabled) {
+                    result = homeChatAgentService.streamResult(
+                            user,
+                            req,
+                            status -> emitStatus(emitter, lifecycle, status),
+                            delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)));
+                } else {
+                    result = openAiChatService.streamResult(
+                            user,
+                            req,
+                            delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)));
+                }
+            } else if (agentEnabled) {
+                result = conversationChatService.streamResult(
                         user,
                         req,
-                        delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)));
+                        conversationId -> lifecycle.sendEvent(
+                                emitter, "start", Map.of("conversationId", conversationId)),
+                        status -> emitStatus(emitter, lifecycle, status),
+                        delta -> lifecycle.sendEvent(emitter, "delta", Map.of("content", delta)),
+                        response -> sendContentComplete(emitter, lifecycle, progress, response));
             } else {
                 result = conversationChatService.streamResult(
                         user,
@@ -298,6 +359,12 @@ public class AiChatController {
             emitFailure(emitter, req, lifecycle, progress, error);
         } finally {
             lifecycle.completeEmitter(emitter);
+        }
+    }
+
+    private void emitStatus(SseEmitter emitter, StreamLifecycle lifecycle, String status) {
+        if (status != null && !status.isBlank()) {
+            lifecycle.sendEvent(emitter, "status", Map.of("message", status));
         }
     }
 
@@ -436,7 +503,13 @@ public class AiChatController {
             }
         }
 
-        private void sendContentComplete(SseEmitter emitter, AiChatResponse response) {
+        private void emitStatus(SseEmitter emitter, StreamLifecycle lifecycle, String status) {
+        if (status != null && !status.isBlank()) {
+            lifecycle.sendEvent(emitter, "status", Map.of("message", status));
+        }
+    }
+
+    private void sendContentComplete(SseEmitter emitter, AiChatResponse response) {
             synchronized (lock) {
                 ensureWritableLocked();
                 try {

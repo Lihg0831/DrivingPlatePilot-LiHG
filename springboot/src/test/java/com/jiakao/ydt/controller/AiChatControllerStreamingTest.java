@@ -1,5 +1,7 @@
 package com.jiakao.ydt.controller;
 
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
 import com.jiakao.ydt.ai.history.AiConversationChatService;
 import com.jiakao.ydt.ai.history.AiConversationService;
 import com.jiakao.ydt.ai.history.AiConversationStore;
@@ -998,9 +1000,78 @@ class AiChatControllerStreamingTest {
             this.emitter = emitter;
         }
 
+        private EmitterFactoryController(
+                OpenAiChatService openAi,
+                AiConversationChatService conversation,
+                AiRequestGuard guard,
+                HomeChatAgentService homeChatAgentService,
+                HomeChatAgentProperties homeChatAgentProperties,
+                ScheduledExecutorService heartbeatExecutor,
+                SseEmitter emitter) {
+            super(openAi, conversation, guard, homeChatAgentService, homeChatAgentProperties, heartbeatExecutor);
+            this.emitter = emitter;
+        }
+
         @Override
         SseEmitter createEmitter() {
             return emitter;
         }
+    }
+
+    @Test
+    void routesStreamingToHomeChatAgentAndEmitsStatusDeltaCompleteWhenAgentEnabled() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        AiRequestGuard guard = mock(AiRequestGuard.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, guard, agentService, props, heartbeatExecutor(), emitter);
+        AiChatRequest request = request();
+
+        doAnswer(inv -> {
+            Consumer<String> onStatus = inv.getArgument(2);
+            Consumer<String> onDelta = inv.getArgument(3);
+            onStatus.accept("正在查询公开驾校与评分榜单…");
+            onDelta.accept("武汉兰剑驾校评分 5.0 分。");
+            AiChatResponse resp = new AiChatResponse("武汉兰剑驾校评分 5.0 分。", "deepseek-chat");
+            resp.setTurnId(request.getTurnId());
+            resp.setDataSources(List.of("公开驾校信息"));
+            return new AiChatStreamResult(resp, true);
+        }).when(agentService).streamResult(isNull(), same(request), any(), any());
+
+        controller.stream(request, null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 3)).containsExactly("status", "delta", "complete");
+        verify(openAi, never()).streamResult(any(), any(), any());
+    }
+
+    @Test
+    void fallsBackCleanlyToLegacyOpenAiChatServiceWhenHomeChatAgentDisabled() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        AiRequestGuard guard = mock(AiRequestGuard.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(false);
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, guard, agentService, props, heartbeatExecutor(), emitter);
+        AiChatRequest request = request();
+
+        when(openAi.streamResult(isNull(), same(request), any()))
+                .thenReturn(new AiChatStreamResult(new AiChatResponse("传统回答", "qwen-plus"), true));
+
+        controller.stream(request, null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 1)).containsExactly("complete");
+        verify(openAi).streamResult(isNull(), same(request), any());
+        verify(agentService, never()).streamResult(any(), any(), any(), any());
     }
 }

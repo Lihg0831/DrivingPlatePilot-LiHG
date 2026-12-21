@@ -20,6 +20,8 @@ public class AiChatResponse {
     private Long userMessageId;
     private Long assistantMessageId;
     private String conversationTitle;
+    private List<String> dataSources = List.of();
+    private List<String> suggestions = List.of();
 
     public AiChatResponse(String reply, String model) {
         this(reply, model, List.of());
@@ -40,6 +42,14 @@ public class AiChatResponse {
         this.sources = List.copyOf(sources == null ? List.of() : sources);
         this.roleCode = roleCode;
         this.capabilities = List.copyOf(capabilities == null ? List.of() : capabilities);
+    }
+
+    public void setDataSources(List<String> dataSources) {
+        this.dataSources = List.copyOf(dataSources == null ? List.of() : dataSources);
+    }
+
+    public void setSuggestions(List<String> suggestions) {
+        this.suggestions = List.copyOf(suggestions == null ? List.of() : suggestions);
     }
 }
 
