@@ -1,6 +1,7 @@
 package com.jiakao.ydt.ai.history;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.entity.BizAiConversation;
@@ -107,6 +108,10 @@ public class AiConversationStore {
         assistantMessage.setModel(response.getModel());
         assistantMessage.setSourcesJson(jsonCodec.writeSources(
                 response.getSources() == null ? List.of() : response.getSources()));
+        assistantMessage.setDataSourcesJson(jsonCodec.writeStringList(
+                response.getDataSources(), 4096, "AI 数据依据"));
+        assistantMessage.setSuggestionsJson(jsonCodec.writeStringList(
+                response.getSuggestions(), 4096, "AI 推荐追问"));
         if (messageMapper.insert(assistantMessage) != 1) {
             throw new BusinessException("会话消息保存失败");
         }
@@ -251,6 +256,34 @@ public class AiConversationStore {
             throw new BusinessException("逻辑轮次标识无效");
         }
         return turnId;
+    }
+
+    /**
+     * Best-effort update of dynamic follow-up suggestions on a persisted assistant message.
+     * Strictly scoped by (id, conversationId, userId, roleCode, messageRole='ASSISTANT').
+     */
+    @Transactional
+    public boolean updateAssistantSuggestions(
+            SecurityUser user,
+            Long conversationId,
+            Long assistantMessageId,
+            List<String> suggestions) {
+        if (user == null || user.getId() == null || conversationId == null || assistantMessageId == null) {
+            return false;
+        }
+        String roleCode = requireRoleCode(user);
+        String json = jsonCodec.writeStringList(suggestions, 4096, "AI 推荐追问");
+        if (json == null) {
+            return false;
+        }
+        LambdaUpdateWrapper<BizAiMessage> update = new LambdaUpdateWrapper<BizAiMessage>()
+                .eq(BizAiMessage::getId, assistantMessageId)
+                .eq(BizAiMessage::getConversationId, conversationId)
+                .eq(BizAiMessage::getUserId, user.getId())
+                .eq(BizAiMessage::getRoleCode, roleCode)
+                .eq(BizAiMessage::getMessageRole, "ASSISTANT")
+                .set(BizAiMessage::getSuggestionsJson, json);
+        return messageMapper.update(null, update) == 1;
     }
 
     @Transactional

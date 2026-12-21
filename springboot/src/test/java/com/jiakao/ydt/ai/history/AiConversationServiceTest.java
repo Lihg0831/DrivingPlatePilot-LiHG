@@ -101,6 +101,31 @@ class AiConversationServiceTest {
     }
 
     @Test
+    void messagePageReadsDataSourcesAndSuggestionsAndMapsLegacyNullOrBrokenJsonToEmptyLists() {
+        when(conversationMapper.selectCount(any())).thenReturn(1L);
+        BizAiMessage modern = message(22L, "ASSISTANT", "新版回答");
+        modern.setDataSourcesJson("[\"个人错题本\",\"模拟考试记录\"]");
+        modern.setSuggestionsJson("[\"看看我的薄弱章节\",\"再做一组巩固练习\"]");
+        BizAiMessage legacy = message(21L, "ASSISTANT", "旧历史回答");
+        legacy.setDataSourcesJson(null);
+        legacy.setSuggestionsJson(null);
+        BizAiMessage corrupted = message(20L, "ASSISTANT", "损坏JSON容错");
+        corrupted.setDataSourcesJson("{not-an-array");
+        corrupted.setSuggestionsJson("broken-json");
+        when(messageMapper.selectList(any())).thenReturn(List.of(modern, legacy, corrupted));
+
+        var page = service.messages(user(7L, "STUDENT"), 31L, null, 20);
+
+        assertThat(page.items()).hasSize(3);
+        assertThat(page.items().get(0).dataSources()).isEmpty();
+        assertThat(page.items().get(0).suggestions()).isEmpty();
+        assertThat(page.items().get(1).dataSources()).isEmpty();
+        assertThat(page.items().get(1).suggestions()).isEmpty();
+        assertThat(page.items().get(2).dataSources()).containsExactly("个人错题本", "模拟考试记录");
+        assertThat(page.items().get(2).suggestions()).containsExactly("看看我的薄弱章节", "再做一组巩固练习");
+    }
+
+    @Test
     void promptHistoryUsesOnlyCompletedUserAndAssistantRows() {
         when(conversationMapper.selectCount(any())).thenReturn(1L);
         when(messageMapper.selectList(any())).thenReturn(List.of(

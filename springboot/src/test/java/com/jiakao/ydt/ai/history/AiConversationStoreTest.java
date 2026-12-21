@@ -98,6 +98,45 @@ class AiConversationStoreTest {
     }
 
     @Test
+    void appendExchangePersistsDataSourcesAndUpdateAssistantSuggestionsEnforcesOwnership() {
+        BizAiConversation owned = conversation(0, "新对话");
+        when(conversationMapper.selectOwnedForUpdate(31L, 7L, "STUDENT")).thenReturn(owned);
+        when(conversationMapper.selectOne(any())).thenReturn(owned);
+        when(messageMapper.insert(any())).thenAnswer(invocation -> {
+            BizAiMessage row = invocation.getArgument(0);
+            row.setId("USER".equals(row.getMessageRole()) ? 201L : 202L);
+            return 1;
+        });
+        when(conversationMapper.appendCompletedExchange(
+                eq(31L), eq(7L), eq("STUDENT"), any(), any())).thenReturn(1);
+
+        AiChatResponse response = new AiChatResponse("回答", "deepseek-chat");
+        response.setDataSources(List.of("个人错题本", "模拟考试记录"));
+        response.setSuggestions(List.of("追问1", "追问2"));
+
+        store.appendExchange(user(), 31L, "turn-meta-1", "分析我的错题", response);
+
+        ArgumentCaptor<BizAiMessage> rows = ArgumentCaptor.forClass(BizAiMessage.class);
+        verify(messageMapper, times(2)).insert(rows.capture());
+        BizAiMessage assistant = rows.getAllValues().get(1);
+        assertThat(assistant.getDataSourcesJson()).contains("个人错题本").contains("模拟考试记录");
+        assertThat(assistant.getSuggestionsJson()).contains("追问1").contains("追问2");
+
+        when(messageMapper.update(eq(null), any())).thenReturn(1);
+        boolean updated = store.updateAssistantSuggestions(user(), 31L, 202L, List.of("新追问A", "新追问B"));
+        assertThat(updated).isTrue();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BizAiMessage>> updateCaptor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(messageMapper).update(eq(null), updateCaptor.capture());
+        String sql = updateCaptor.getValue().getSqlSegment();
+        assertThat(sql).contains("id", "conversation_id", "user_id", "role_code", "message_role");
+        assertThat(updateCaptor.getValue().getParamNameValuePairs().values())
+                .contains(202L, 31L, 7L, "STUDENT", "ASSISTANT");
+    }
+
+    @Test
     void appendExchangeReturnsTheTitleActuallyPreservedByTheAtomicUpdate() {
         BizAiConversation stale = conversation(0, "新对话");
         BizAiConversation persisted = conversation(2, "第一轮标题");

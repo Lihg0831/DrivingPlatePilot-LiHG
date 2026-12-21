@@ -10,6 +10,8 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 @Component
@@ -26,6 +28,45 @@ public class AiHistoryJsonCodec {
 
     public String writeSources(Object value) {
         return write(value, 131_072, "AI 来源");
+    }
+
+    public String writeStringList(List<String> values, int maxChars, String label) {
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        List<String> cleaned = values.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        return write(cleaned, maxChars, label);
+    }
+
+    public List<String> readStringList(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (node == null || !node.isArray()) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            for (JsonNode item : node) {
+                if (item != null && item.isTextual()) {
+                    String text = item.asText("").trim();
+                    if (!text.isEmpty()) {
+                        out.add(text);
+                    }
+                }
+            }
+            return List.copyOf(out);
+        } catch (JsonProcessingException | RuntimeException ignored) {
+            return List.of();
+        }
     }
 
     public String writeAgentRequest(Object value) {
