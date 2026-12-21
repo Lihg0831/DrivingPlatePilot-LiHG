@@ -250,6 +250,21 @@ class AgentModelConfigControllerTest {
 
     @Test
     void homeChatScopeEndpointsEnforceAdminRoleAndDelegateToService() throws Exception {
+        // Anonymous requests -> 401
+        mvc.perform(put("/admin/ai-agent-models/HOME_CHAT")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validSaveJson("sk-home-secret")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(401));
+        mvc.perform(post("/admin/ai-agent-models/HOME_CHAT/test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validTestJson("sk-home-secret")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(401));
+        mvc.perform(get("/admin/ai-agent-models/HOME_CHAT/revisions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(401));
+
         for (String role : List.of("STUDENT", "COACH", "SCHOOL")) {
             Authentication auth = authFor(role);
             mvc.perform(put("/admin/ai-agent-models/HOME_CHAT")
@@ -284,6 +299,28 @@ class AgentModelConfigControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.revision").value(1));
+
+        when(service.testConnection(eq("HOME_CHAT"), any(TestAgentModelRequest.class), any(SecurityUser.class)))
+                .thenReturn(new AgentModelTestResult(true, "OK", "OK", "OK", 110L, "deepseek-chat", "连接可用"));
+        mvc.perform(post("/admin/ai-agent-models/HOME_CHAT/test")
+                        .with(authentication(adminAuth))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validTestJson("sk-home-secret")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.toolCall").value("OK"));
+        verify(service).testConnection(eq("HOME_CHAT"), any(TestAgentModelRequest.class), any(SecurityUser.class));
+
+        when(service.revisions("HOME_CHAT", 1, 20)).thenReturn(new AgentModelRevisionPageResponse(
+                List.of(new AgentModelRevisionItem(1, "OPENAI_COMPATIBLE", "https://api.deepseek.com/v1",
+                        "deepseek-chat", true, true, List.of("modelName"), "首页首版", "admin", "2026-12-20T22:00:00+08:00")),
+                1L, 1, 20));
+        mvc.perform(get("/admin/ai-agent-models/HOME_CHAT/revisions")
+                        .with(authentication(adminAuth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.items[0].revision").value(1));
+        verify(service).revisions("HOME_CHAT", 1, 20);
     }
 
     private static Authentication authFor(String role) {

@@ -956,4 +956,62 @@ describe('AgentModelSettings.vue', () => {
     expect(wrapper.find('[data-testid="scope-card-HOME_CHAT"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="home-chat-switch-disabled-banner"]').exists()).toBe(false)
   })
+
+  it('shows honest rollback toast for HOME_CHAT when global enabled is true but homeChatAgentEnabled is false', async () => {
+    api.getAgentModelOverview.mockResolvedValue(
+      makeOverview({
+        enabled: true,
+        homeChatAgentEnabled: false,
+        homeChat: {
+          source: 'HOME_CHAT',
+          revision: 2,
+          overrides: ['modelName'],
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-turbo',
+          apiKeyConfigured: false,
+          useConfig: true,
+          effectiveProviderType: 'OPENAI_COMPATIBLE',
+          effectiveBaseUrl: 'https://gateway.example.com/v1',
+          effectiveModelName: 'qwen-turbo',
+          effectiveApiKeyConfigured: true,
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T10:00:00+08:00',
+          changeNote: '首页对话提速',
+        },
+      }),
+    )
+    api.getAgentModelRevisions.mockResolvedValueOnce({
+      items: [
+        {
+          revision: 1,
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-plus',
+          apiKeyConfigured: false,
+          useConfig: true,
+          changedFields: ['modelName'],
+          changeNote: '首版配置',
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T09:00:00+08:00',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="history-btn-HOME_CHAT"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="rollback-btn-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="rollback-confirm-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('首页智能体开关开启后对新对话生效'))
+    expect(message.success).not.toHaveBeenCalledWith(expect.stringContaining('将对新任务生效'))
+  })
 })

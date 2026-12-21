@@ -267,7 +267,6 @@ public class AgentModelConfigService {
         String fingerprint = null;
         String boundOrigin = null;
         int keyVersion = crypto.currentKeyVersion();
-        Integer previousKeyVersion = null;
 
         switch (req.apiKeyAction()) {
             case REPLACE -> {
@@ -286,7 +285,6 @@ public class AgentModelConfigService {
                 int oldKeyVersion = (latest.getKeyVersion() != null && latest.getKeyVersion() > 0)
                         ? latest.getKeyVersion()
                         : 1;
-                previousKeyVersion = oldKeyVersion;
                 String plainKey = crypto.decrypt(
                         latest.getApiKeyCiphertext(),
                         latest.getApiKeyNonce(),
@@ -325,9 +323,6 @@ public class AgentModelConfigService {
 
         repository.insertRevision(row);
 
-        if (previousKeyVersion != null && previousKeyVersion != keyVersion) {
-            clientCache.invalidateKeyVersion(previousKeyVersion);
-        }
         clientCache.evictAll();
 
         return toScopeConfigView(row, true);
@@ -563,29 +558,32 @@ public class AgentModelConfigService {
     }
 
     private String envProviderFor(AgentModelScope scope) {
-        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+        if (scope == AgentModelScope.HOME_CHAT) {
             return AgentModelProvider.OPENAI_COMPATIBLE.name();
         }
         return properties.getProvider();
     }
 
     private String envBaseUrlFor(AgentModelScope scope) {
-        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
+        if (scope == AgentModelScope.HOME_CHAT) {
+            if (openAiProperties == null) {
+                return null;
+            }
             return isBlank(openAiProperties.getBaseUrl()) ? DEFAULT_HOME_CHAT_BASE_URL : openAiProperties.getBaseUrl().trim();
         }
         return properties.getBaseUrl();
     }
 
     private String envModelFor(AgentModelScope scope) {
-        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
-            return openAiProperties.getChatModel();
+        if (scope == AgentModelScope.HOME_CHAT) {
+            return openAiProperties != null ? openAiProperties.getChatModel() : null;
         }
         return properties.getModel();
     }
 
     private String envApiKeyFor(AgentModelScope scope) {
-        if (scope == AgentModelScope.HOME_CHAT && openAiProperties != null) {
-            return openAiProperties.getApiKey();
+        if (scope == AgentModelScope.HOME_CHAT) {
+            return openAiProperties != null ? openAiProperties.getApiKey() : null;
         }
         return properties.getApiKey();
     }

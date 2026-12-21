@@ -740,7 +740,14 @@ async function confirmRollback() {
     })
     if (disposed) return
     pendingRollback.value = null
-    ElMessage.success(overview.value?.enabled ? '已回滚为新修订，将对新任务生效' : '已保存回滚修订，总开关开启后对新任务生效')
+    const rollbackNotice = scope === HOME_CHAT_SCOPE
+      ? (overview.value?.enabled && overview.value?.homeChatAgentEnabled !== false
+        ? '已回滚为新修订，将对新对话生效'
+        : '已保存回滚修订，总开关与首页智能体开关开启后对新对话生效')
+      : (overview.value?.enabled
+        ? '已回滚为新修订，将对新任务生效'
+        : '已保存回滚修订，总开关开启后对新任务生效')
+    ElMessage.success(rollbackNotice)
     await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
     if (disposed || !historyVisible.value) return
     await loadRevisions(1)

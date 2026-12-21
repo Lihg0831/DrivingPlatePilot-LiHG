@@ -187,6 +187,69 @@ class HomeChatModelResolverTest {
     }
 
     @Test
+    void inheritsHomeEnvUrlAndKeyWhenGlobalInactiveAndHomeChatOverridesOnlyModelName() {
+        SysAgentModelConfig homeRow = new SysAgentModelConfig();
+        homeRow.setScopeCode("HOME_CHAT");
+        homeRow.setRevision(2);
+        homeRow.setModelName("qwen-turbo");
+        homeRow.setUseConfig(true);
+
+        when(mapper.selectLatestByScope("GLOBAL")).thenReturn(null);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(homeRow);
+
+        ResolvedAgentModelConfig resolved = resolver.resolve();
+
+        assertThat(resolved.source()).isEqualTo(AgentModelConfigSource.HOME_CHAT);
+        assertThat(resolved.provider()).isEqualTo(AgentModelProvider.OPENAI_COMPATIBLE);
+        assertThat(resolved.baseUrl()).isEqualTo("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        assertThat(resolved.modelName()).isEqualTo("qwen-turbo");
+        assertThat(resolved.apiKey()).isEqualTo("sk-home-env");
+        assertThat(resolved.roleRevision()).isEqualTo(2);
+    }
+
+    @Test
+    void rejectsDifferentOriginCustomUrlWithoutOwnKeyWhenGlobalInactive() {
+        SysAgentModelConfig homeRow = new SysAgentModelConfig();
+        homeRow.setScopeCode("HOME_CHAT");
+        homeRow.setRevision(1);
+        homeRow.setProviderType("OPENAI_COMPATIBLE");
+        homeRow.setBaseUrl("https://api.deepseek.com/v1");
+        homeRow.setModelName("deepseek-chat");
+        homeRow.setUseConfig(true);
+
+        when(mapper.selectLatestByScope("GLOBAL")).thenReturn(null);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(homeRow);
+
+        assertThatThrownBy(() -> resolver.resolve())
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("地址已更换，请重新输入该地址的 API Key");
+    }
+
+    @Test
+    void fallsBackToActiveGlobalWhenHomeChatUseConfigIsFalse() {
+        AgentModelConfigCrypto.EncryptedKey globalKey = crypto.encrypt("sk-global-ds", AgentModelScope.GLOBAL, 4);
+        SysAgentModelConfig globalRow = row("GLOBAL", 4, "OPENAI_COMPATIBLE",
+                "https://api.deepseek.com/v1", "deepseek-chat", globalKey, "https://api.deepseek.com", true);
+
+        AgentModelConfigCrypto.EncryptedKey homeKey = crypto.encrypt("sk-home-old", AgentModelScope.HOME_CHAT, 2);
+        SysAgentModelConfig homeRow = row("HOME_CHAT", 2, "OPENAI_COMPATIBLE",
+                "https://openrouter.ai/api/v1", "qwen/qwen-plus", homeKey, "https://openrouter.ai", false);
+
+        when(mapper.selectLatestByScope("GLOBAL")).thenReturn(globalRow);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(homeRow);
+
+        ResolvedAgentModelConfig resolved = resolver.resolve();
+
+        assertThat(resolved.source()).isEqualTo(AgentModelConfigSource.GLOBAL);
+        assertThat(resolved.provider()).isEqualTo(AgentModelProvider.OPENAI_COMPATIBLE);
+        assertThat(resolved.baseUrl()).isEqualTo("https://api.deepseek.com/v1");
+        assertThat(resolved.modelName()).isEqualTo("deepseek-chat");
+        assertThat(resolved.apiKey()).isEqualTo("sk-global-ds");
+        assertThat(resolved.globalRevision()).isEqualTo(4);
+        assertThat(resolved.roleRevision()).isNull();
+    }
+
+    @Test
     void defaultWorkspaceResolverRejectsHomeChatScope() {
         DefaultAgentModelResolver workspaceResolver = new DefaultAgentModelResolver(
                 modelConfigProperties, repository, crypto, validator);
