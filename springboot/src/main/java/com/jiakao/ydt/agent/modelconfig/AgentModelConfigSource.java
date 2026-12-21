@@ -6,5 +6,6 @@ package com.jiakao.ydt.agent.modelconfig;
 public enum AgentModelConfigSource {
     ENV,
     GLOBAL,
-    ROLE
+    ROLE,
+    HOME_CHAT
 }

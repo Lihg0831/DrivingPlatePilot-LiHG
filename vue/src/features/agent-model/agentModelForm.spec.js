@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  HOME_CHAT_SCOPE,
+  SCOPE_META,
   allowedKeyActions,
   buildRollbackFormPatch,
   buildSavePayload,
@@ -265,5 +267,53 @@ describe('agentModelForm', () => {
       params: { page: 2, pageSize: 20 },
     })
     vi.doUnmock('@/api/request')
+  })
+
+  it('exports HOME_CHAT_SCOPE and initializes HOME_CHAT form safely whether overview.homeChat is present or omitted', () => {
+    expect(HOME_CHAT_SCOPE).toBe('HOME_CHAT')
+    expect(SCOPE_META.HOME_CHAT?.title).toContain('首页对话智能体')
+
+    const legacyFallbackForm = createScopeFormState('HOME_CHAT', sampleOverview)
+    expect(legacyFallbackForm).toEqual({
+      expectedRevision: 0,
+      providerType: '',
+      baseUrl: '',
+      modelName: '',
+      useConfig: true,
+      apiKeyAction: 'CLEAR',
+      apiKey: '',
+      changeNote: '',
+    })
+
+    const configuredForm = createScopeFormState('HOME_CHAT', {
+      ...sampleOverview,
+      homeChat: {
+        source: 'HOME_CHAT',
+        revision: 4,
+        overrides: ['providerType', 'baseUrl', 'modelName', 'apiKey'],
+        providerType: 'OPENAI_COMPATIBLE',
+        baseUrl: 'https://chat-gateway.example.com/v1',
+        modelName: 'qwen-turbo',
+        apiKeyConfigured: true,
+        useConfig: true,
+      },
+    })
+    expect(configuredForm.expectedRevision).toBe(4)
+    expect(configuredForm.providerType).toBe('OPENAI_COMPATIBLE')
+    expect(configuredForm.baseUrl).toBe('https://chat-gateway.example.com/v1')
+    expect(configuredForm.modelName).toBe('qwen-turbo')
+    expect(configuredForm.apiKeyAction).toBe('KEEP')
+    expect(configuredForm.apiKey).toBe('')
+
+    expect(
+      allowedKeyActions({
+        scope: 'HOME_CHAT',
+        masterKeyConfigured: true,
+        hasStoredKey: false,
+        originChanged: true,
+        draftBaseUrl: 'https://chat-gateway.example.com/v1',
+        useConfig: true,
+      }),
+    ).toEqual(['REPLACE'])
   })
 })

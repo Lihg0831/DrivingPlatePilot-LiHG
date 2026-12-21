@@ -1,16 +1,35 @@
 package com.jiakao.ydt.agent.modelconfig;
 
 /**
- * Configuration scope for role-agent model settings (SPEC-01 §11).
+ * Configuration scope for workspace role agents and homepage chat agent (SPEC-01 §11, Home Chat §5.1).
  */
 public enum AgentModelScope {
     GLOBAL,
     STUDENT,
     COACH,
     SCHOOL,
-    ADMIN;
+    ADMIN,
+    HOME_CHAT;
 
+    /**
+     * Returns true for the four workspace role-agent scopes ({@code STUDENT/COACH/SCHOOL/ADMIN}).
+     */
+    public boolean isWorkspaceRoleScope() {
+        return this != GLOBAL && this != HOME_CHAT;
+    }
+
+    /**
+     * Backward-compatible alias for {@link #isWorkspaceRoleScope()}.
+     */
     public boolean isRoleScope() {
+        return isWorkspaceRoleScope();
+    }
+
+    /**
+     * Returns true for any non-global scope that can override {@link #GLOBAL} fields,
+     * including the four workspace role scopes and {@link #HOME_CHAT}.
+     */
+    public boolean isOverrideScope() {
         return this != GLOBAL;
     }
 
@@ -25,11 +44,15 @@ public enum AgentModelScope {
         }
     }
 
-    public static AgentModelScope parseRoleStrict(String roleCode) {
+    public static AgentModelScope parseWorkspaceRoleStrict(String roleCode) {
         AgentModelScope scope = parseStrict(roleCode);
-        if (!scope.isRoleScope()) {
+        if (!scope.isWorkspaceRoleScope()) {
             throw new IllegalArgumentException("角色作用域无效");
         }
         return scope;
+    }
+
+    public static AgentModelScope parseRoleStrict(String roleCode) {
+        return parseWorkspaceRoleStrict(roleCode);
     }
 }

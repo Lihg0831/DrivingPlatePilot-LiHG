@@ -8,8 +8,10 @@ import com.jiakao.ydt.agent.modelconfig.dto.SaveAgentModelConfigRequest;
 import com.jiakao.ydt.agent.modelconfig.dto.ScopeConfigView;
 import com.jiakao.ydt.agent.modelconfig.dto.TestAgentModelRequest;
 import com.jiakao.ydt.ai.AiRequestGuard;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiRateLimitProperties;
+import com.jiakao.ydt.config.OpenAiProperties;
 import com.jiakao.ydt.entity.SysAgentModelConfig;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysAgentModelConfigMapper;
@@ -376,6 +378,199 @@ class AgentModelConfigServiceTest {
         assertThat(page.items().get(1).revision()).isEqualTo(1);
         assertThat(page.items().get(1).changedFields())
                 .contains("providerType", "baseUrl", "modelName", "apiKey", "useConfig");
+    }
+
+    @Test
+    void overviewAndHomeChatOperationsUseOpenAiPropertiesFallbackAndKeepFourWorkspaceRoles() {
+        OpenAiProperties openAiProperties = new OpenAiProperties();
+        openAiProperties.setBaseUrl("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        openAiProperties.setChatModel("qwen-plus");
+        openAiProperties.setApiKey("sk-home-env-key");
+        HomeChatAgentProperties homeProps = new HomeChatAgentProperties();
+        homeProps.setAgentEnabled(true);
+
+        AgentModelConfigService homeService = new AgentModelConfigService(
+                properties, repository, crypto, validator, clientCache, connectionProbe, requestGuard,
+                userMapper, openAiProperties, homeProps);
+
+        when(mapper.selectLatestByScope(any())).thenReturn(null);
+
+        AgentModelOverviewResponse overview = homeService.overview();
+        assertThat(overview.roles().keySet()).containsExactly("STUDENT", "COACH", "SCHOOL", "ADMIN");
+        assertThat(overview.homeChatAgentEnabled()).isTrue();
+        assertThat(overview.homeChatEnvironmentFallback().configured()).isTrue();
+        assertThat(overview.homeChatEnvironmentFallback().provider()).isEqualTo("OPENAI_COMPATIBLE");
+        assertThat(overview.homeChatEnvironmentFallback().baseUrl())
+                .isEqualTo("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        assertThat(overview.homeChatEnvironmentFallback().modelName()).isEqualTo("qwen-plus");
+        assertThat(overview.homeChatEnvironmentFallback().apiKeyConfigured()).isTrue();
+        assertThat(overview.homeChat().source()).isEqualTo("ENV");
+        assertThat(overview.homeChat().effectiveProviderType()).isEqualTo("OPENAI_COMPATIBLE");
+        assertThat(overview.homeChat().effectiveBaseUrl())
+                .isEqualTo("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        assertThat(overview.homeChat().effectiveModelName()).isEqualTo("qwen-plus");
+        assertThat(overview.homeChat().effectiveApiKeyConfigured()).isTrue();
+
+        SaveAgentModelConfigRequest saveReq = new SaveAgentModelConfigRequest(
+                0, "OPENAI_COMPATIBLE", "https://api.deepseek.com/v1/", "deepseek-chat",
+                AgentModelApiKeyAction.REPLACE, "sk-home-ds", true, "首页独立模型");
+        ScopeConfigView saved = homeService.saveRevision("HOME_CHAT", saveReq, adminUser);
+        assertThat(saved.revision()).isEqualTo(1);
+        assertThat(saved.baseUrl()).isEqualTo("https://api.deepseek.com/v1");
+        assertThat(saved.modelName()).isEqualTo("deepseek-chat");
+        assertThat(saved.apiKeyConfigured()).isTrue();
+        verify(clientCache).evictAll();
+
+        ArgumentCaptor<SysAgentModelConfig> captor = ArgumentCaptor.forClass(SysAgentModelConfig.class);
+        verify(mapper).insert(captor.capture());
+        SysAgentModelConfig inserted = captor.getValue();
+        assertThat(inserted.getScopeCode()).isEqualTo("HOME_CHAT");
+        assertThat(crypto.decrypt(
+                inserted.getApiKeyCiphertext(), inserted.getApiKeyNonce(),
+                AgentModelScope.HOME_CHAT, 1, 1)).isEqualTo("sk-home-ds");
+
+        // Overview reflects HOME_CHAT override source when active
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(inserted);
+        AgentModelOverviewResponse afterSave = homeService.overview();
+        assertThat(afterSave.homeChat().source()).isEqualTo("HOME_CHAT");
+        assertThat(afterSave.homeChat().overrides())
+                .containsExactlyInAnyOrder("providerType", "baseUrl", "modelName", "apiKey");
+        assertThat(afterSave.homeChat().effectiveModelName()).isEqualTo("deepseek-chat");
+
+        // Test connection with HOME_CHAT stored key
+        AgentModelTestResult okResult = new AgentModelTestResult(
+                true, "OK", "OK", "OK", 95L, "deepseek-chat", "连接可用，工具调用已通过");
+        when(connectionProbe.probe(AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://api.deepseek.com/v1", "deepseek-chat", "sk-home-ds"))
+                .thenReturn(okResult);
+        AgentModelTestResult testRes = homeService.testConnection(
+                "HOME_CHAT",
+                new TestAgentModelRequest("OPENAI_COMPATIBLE", "https://api.deepseek.com/v1",
+                        "deepseek-chat", AgentModelApiKeyAction.KEEP, null),
+                adminUser);
+        assertThat(testRes).isEqualTo(okResult);
+
+        // When HOME_CHAT falls back to OpenAiProperties, allowedHosts validation is enforced uniformly
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(null);
+        properties.setAllowedHosts(List.of("api.deepseek.com"));
+        assertThatThrownBy(() -> homeService.testConnection(
+                "HOME_CHAT",
+                new TestAgentModelRequest(null, null, null, AgentModelApiKeyAction.KEEP, null),
+                adminUser))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("模型地址不合法或不允许访问");
+    }
+
+    @Test
+    void homeChatEnvFallbackDoesNotLeakWorkspacePropertiesWhenOpenAiPropertiesAbsent() {
+        when(mapper.selectLatestByScope(any())).thenReturn(null);
+
+        // `service` uses the 8-arg constructor where openAiProperties == null, while workspace `properties` IS configured
+        AgentModelOverviewResponse overview = service.overview();
+        assertThat(overview.environmentFallback().configured()).isTrue();
+        assertThat(overview.homeChatEnvironmentFallback().configured()).isFalse();
+        assertThat(overview.homeChatEnvironmentFallback().provider()).isEqualTo("OPENAI_COMPATIBLE");
+        assertThat(overview.homeChatEnvironmentFallback().baseUrl()).isNull();
+        assertThat(overview.homeChatEnvironmentFallback().modelName()).isNull();
+        assertThat(overview.homeChatEnvironmentFallback().apiKeyConfigured()).isFalse();
+        assertThat(overview.homeChat().effectiveApiKeyConfigured()).isFalse();
+    }
+
+    @Test
+    void homeChatSupportsEnvFallbackHappyPathInheritanceOptimisticLockingOriginChecksAndRevisions() {
+        OpenAiProperties openAiProperties = new OpenAiProperties();
+        openAiProperties.setBaseUrl("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        openAiProperties.setChatModel("qwen-plus");
+        openAiProperties.setApiKey("sk-home-env-key");
+        HomeChatAgentProperties homeProps = new HomeChatAgentProperties();
+        homeProps.setAgentEnabled(true);
+
+        AgentModelConfigService homeService = new AgentModelConfigService(
+                properties, repository, crypto, validator, clientCache, connectionProbe, requestGuard,
+                userMapper, openAiProperties, homeProps);
+
+        // 1. Happy-path ENV fallback testConnection uses OpenAiProperties (NOT workspace properties)
+        when(mapper.selectLatestByScope("GLOBAL")).thenReturn(null);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(null);
+        AgentModelTestResult envOk = new AgentModelTestResult(
+                true, "OK", "OK", "OK", 88L, "qwen-plus", "连接可用，工具调用已通过");
+        when(connectionProbe.probe(
+                AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "qwen-plus",
+                "sk-home-env-key"))
+                .thenReturn(envOk);
+        assertThat(homeService.testConnection(
+                "HOME_CHAT",
+                new TestAgentModelRequest(null, null, null, AgentModelApiKeyAction.CLEAR, null),
+                adminUser)).isEqualTo(envOk);
+
+        // 2. Field-level inheritance from active GLOBAL + optimistic lock 409 + origin-change rejection for KEEP & CLEAR
+        SysAgentModelConfig activeGlobal = encryptedRow(
+                AgentModelScope.GLOBAL, 2, AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://api.deepseek.com/v1", "deepseek-chat", "sk-global-ds", true);
+        when(mapper.selectLatestByScope("GLOBAL")).thenReturn(activeGlobal);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(null);
+
+        ScopeConfigView inheritedSave = homeService.saveRevision(
+                "HOME_CHAT",
+                new SaveAgentModelConfigRequest(0, null, null, "deepseek-reasoner",
+                        AgentModelApiKeyAction.CLEAR, null, true, "仅覆写首页模型"),
+                adminUser);
+        assertThat(inheritedSave.revision()).isEqualTo(1);
+        assertThat(inheritedSave.apiKeyConfigured()).isFalse();
+        assertThat(inheritedSave.modelName()).isEqualTo("deepseek-reasoner");
+
+        SysAgentModelConfig existingHome = encryptedRow(
+                AgentModelScope.HOME_CHAT, 2, AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://api.deepseek.com/v1", "deepseek-chat", "sk-home-ds", true);
+        when(mapper.selectLatestByScope("HOME_CHAT")).thenReturn(existingHome);
+
+        // Optimistic lock 409
+        assertThatThrownBy(() -> homeService.saveRevision(
+                "HOME_CHAT",
+                new SaveAgentModelConfigRequest(1, null, null, "deepseek-reasoner",
+                        AgentModelApiKeyAction.KEEP, null, true, null),
+                adminUser))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(409);
+
+        // Changed origin rejects KEEP
+        assertThatThrownBy(() -> homeService.saveRevision(
+                "HOME_CHAT",
+                new SaveAgentModelConfigRequest(2, "OPENAI_COMPATIBLE", "https://openrouter.ai/api/v1",
+                        "qwen/qwen-plus", AgentModelApiKeyAction.KEEP, null, true, null),
+                adminUser))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("地址已更换，请重新输入该地址的 API Key")
+                .extracting("code").isEqualTo(400);
+
+        // Changed origin with custom URL rejects CLEAR
+        assertThatThrownBy(() -> homeService.saveRevision(
+                "HOME_CHAT",
+                new SaveAgentModelConfigRequest(2, "OPENAI_COMPATIBLE", "https://openrouter.ai/api/v1",
+                        "qwen/qwen-plus", AgentModelApiKeyAction.CLEAR, null, true, null),
+                adminUser))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo(400);
+
+        // 3. Paged revisions for HOME_CHAT
+        existingHome.setChangeNote("首页切换模型");
+        existingHome.setCreatedBy(1L);
+        existingHome.setCreateTime(LocalDateTime.of(2026, 12, 20, 12, 0, 0));
+        SysAgentModelConfig rev1 = encryptedRow(
+                AgentModelScope.HOME_CHAT, 1, AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://api.deepseek.com/v1", "deepseek-v3", "sk-home-ds", true);
+        rev1.setCreatedBy(1L);
+        rev1.setCreateTime(LocalDateTime.of(2026, 12, 20, 11, 0, 0));
+        when(mapper.selectRevisionsByScope("HOME_CHAT", 0, 20)).thenReturn(List.of(existingHome, rev1));
+        when(mapper.countByScope("HOME_CHAT")).thenReturn(2L);
+
+        AgentModelRevisionPageResponse page = homeService.revisions("HOME_CHAT", 1, 20);
+        assertThat(page.total()).isEqualTo(2L);
+        assertThat(page.items()).hasSize(2);
+        assertThat(page.items().get(0).revision()).isEqualTo(2);
+        assertThat(page.items().get(0).changedFields()).containsExactly("modelName");
     }
 
     private SysAgentModelConfig encryptedRow(

@@ -841,4 +841,177 @@ describe('AgentModelSettings.vue', () => {
     expect(message.error).not.toHaveBeenCalled()
     expect(emptyDrawerComp.text()).not.toContain('首次加载被取消')
   })
+
+  it('renders independent HOME_CHAT card, shows switch-disabled banner when homeChatAgentEnabled is false, and supports save/test/history/rollback', async () => {
+    api.getAgentModelOverview.mockResolvedValue(
+      makeOverview({
+        homeChatAgentEnabled: false,
+        homeChatEnvironmentFallback: {
+          configured: true,
+          provider: 'OPENAI_COMPATIBLE',
+          baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+          modelName: 'qwen-plus',
+          apiKeyConfigured: true,
+        },
+        homeChat: {
+          source: 'HOME_CHAT',
+          revision: 2,
+          overrides: ['modelName'],
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-turbo',
+          apiKeyConfigured: false,
+          useConfig: true,
+          effectiveProviderType: 'OPENAI_COMPATIBLE',
+          effectiveBaseUrl: 'https://gateway.example.com/v1',
+          effectiveModelName: 'qwen-turbo',
+          effectiveApiKeyConfigured: true,
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T10:00:00+08:00',
+          changeNote: '首页对话提速',
+        },
+      }),
+    )
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    const banner = wrapper.get('[data-testid="home-chat-switch-disabled-banner"]')
+    expect(banner.text()).toContain('AI_CHAT_AGENT_ENABLED=false')
+
+    const homeChatCard = wrapper.get('[data-testid="scope-card-HOME_CHAT"]')
+    expect(homeChatCard.text()).toContain('HOME_CHAT')
+    expect(homeChatCard.text()).toContain('qwen-turbo')
+    expect(homeChatCard.get('[data-testid="save-btn-HOME_CHAT"]').attributes('disabled')).toBeUndefined()
+    expect(homeChatCard.get('[data-testid="test-btn-HOME_CHAT"]').attributes('disabled')).toBeUndefined()
+
+    await homeChatCard.get('[data-testid="test-btn-HOME_CHAT"]').trigger('click')
+    await flushPromises()
+    expect(api.testAgentModelConnection).toHaveBeenCalledWith(
+      'HOME_CHAT',
+      expect.objectContaining({
+        modelName: 'qwen-turbo',
+        apiKeyAction: 'CLEAR',
+      }),
+    )
+
+    wrapper.getComponent('[data-testid="agent-model-test-dialog"]').vm.$emit('update:modelValue', false)
+    await nextTick()
+
+    await homeChatCard.get('[data-testid="save-btn-HOME_CHAT"]').trigger('click')
+    await flushPromises()
+    expect(api.saveAgentModelConfig).toHaveBeenCalledWith(
+      'HOME_CHAT',
+      expect.objectContaining({
+        expectedRevision: 2,
+        modelName: 'qwen-turbo',
+        apiKeyAction: 'CLEAR',
+      }),
+    )
+
+    api.getAgentModelRevisions.mockResolvedValueOnce({
+      items: [
+        {
+          revision: 1,
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-plus',
+          apiKeyConfigured: false,
+          useConfig: true,
+          changedFields: ['modelName'],
+          changeNote: '首版配置',
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T09:00:00+08:00',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+    await homeChatCard.get('[data-testid="history-btn-HOME_CHAT"]').trigger('click')
+    await flushPromises()
+    expect(api.getAgentModelRevisions).toHaveBeenCalledWith('HOME_CHAT', { page: 1, pageSize: 20 })
+
+    const drawer = wrapper.get('[data-testid="revision-history-drawer"]')
+    await drawer.get('[data-testid="rollback-btn-1"]').trigger('click')
+    await flushPromises()
+    await drawer.get('[data-testid="rollback-confirm-submit"]').trigger('click')
+    await flushPromises()
+    expect(api.saveAgentModelConfig).toHaveBeenLastCalledWith(
+      'HOME_CHAT',
+      expect.objectContaining({
+        expectedRevision: 2,
+        modelName: 'qwen-plus',
+        apiKeyAction: 'CLEAR',
+      }),
+    )
+  })
+
+  it('hides home-chat switch banner when homeChatAgentEnabled is true and handles legacy overview without homeChat', async () => {
+    api.getAgentModelOverview.mockResolvedValue(makeOverview({ homeChatAgentEnabled: true }))
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="scope-card-HOME_CHAT"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="home-chat-switch-disabled-banner"]').exists()).toBe(false)
+  })
+
+  it('shows honest rollback toast for HOME_CHAT when global enabled is true but homeChatAgentEnabled is false', async () => {
+    api.getAgentModelOverview.mockResolvedValue(
+      makeOverview({
+        enabled: true,
+        homeChatAgentEnabled: false,
+        homeChat: {
+          source: 'HOME_CHAT',
+          revision: 2,
+          overrides: ['modelName'],
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-turbo',
+          apiKeyConfigured: false,
+          useConfig: true,
+          effectiveProviderType: 'OPENAI_COMPATIBLE',
+          effectiveBaseUrl: 'https://gateway.example.com/v1',
+          effectiveModelName: 'qwen-turbo',
+          effectiveApiKeyConfigured: true,
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T10:00:00+08:00',
+          changeNote: '首页对话提速',
+        },
+      }),
+    )
+    api.getAgentModelRevisions.mockResolvedValueOnce({
+      items: [
+        {
+          revision: 1,
+          providerType: null,
+          baseUrl: null,
+          modelName: 'qwen-plus',
+          apiKeyConfigured: false,
+          useConfig: true,
+          changedFields: ['modelName'],
+          changeNote: '首版配置',
+          updatedBy: '管理员',
+          updatedAt: '2026-12-20T09:00:00+08:00',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    })
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="history-btn-HOME_CHAT"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="rollback-btn-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="rollback-confirm-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('首页智能体开关开启后对新对话生效'))
+    expect(message.success).not.toHaveBeenCalledWith(expect.stringContaining('将对新任务生效'))
+  })
 })

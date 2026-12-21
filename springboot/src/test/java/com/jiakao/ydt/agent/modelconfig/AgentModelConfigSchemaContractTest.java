@@ -156,14 +156,17 @@ class AgentModelConfigSchemaContractTest {
                 AgentModelScope.STUDENT,
                 AgentModelScope.COACH,
                 AgentModelScope.SCHOOL,
-                AgentModelScope.ADMIN);
+                AgentModelScope.ADMIN,
+                AgentModelScope.HOME_CHAT);
+        assertThat(AgentModelScope.HOME_CHAT.name().length()).isLessThanOrEqualTo(16);
         assertThat(AgentModelProvider.values()).containsExactly(
                 AgentModelProvider.OPENAI_COMPATIBLE,
                 AgentModelProvider.DASHSCOPE_NATIVE);
         assertThat(AgentModelConfigSource.values()).containsExactly(
                 AgentModelConfigSource.ENV,
                 AgentModelConfigSource.GLOBAL,
-                AgentModelConfigSource.ROLE);
+                AgentModelConfigSource.ROLE,
+                AgentModelConfigSource.HOME_CHAT);
     }
 
     @Test
