@@ -219,7 +219,7 @@ public class DefaultAgentModelResolver implements AgentModelResolver {
 
     private static AgentModelScope parseRoleScopeOrThrow(String roleCode) {
         try {
-            return AgentModelScope.parseRoleStrict(roleCode);
+            return AgentModelScope.parseWorkspaceRoleStrict(roleCode);
         } catch (IllegalArgumentException ex) {
             throw badRequest(ex.getMessage());
         }
