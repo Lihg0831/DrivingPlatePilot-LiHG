@@ -28,12 +28,14 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Bounded, role-enforcing parallel executor for homepage chat agent read-only tools.
  *
  * <p>Uses a dedicated daemon pool ({@code home-chat-tools-*}), per-batch concurrency semaphore,
- * per-tool timeout, same-batch deduplication, and strict character budgeting.</p>
+ * non-stacking per-tool timeout from execution start, same-batch canonical deduplication, and
+ * strict character budgeting.</p>
  */
 @Component
 public class HomeChatToolExecutor {
@@ -79,21 +81,42 @@ public class HomeChatToolExecutor {
     }
 
     /**
-     * Builds a user-facing Chinese progress message for authorized tools in the current batch.
-     * Never includes internal English tool names or SQL table names.
+     * Builds a user-facing Chinese progress message for authorized tools that will actually execute
+     * within {@code remainingQuota}. Never includes internal English tool names or SQL table names.
      */
     public String buildStatusMessage(HomeChatToolContext ctx, List<AssistantMessage.ToolCall> calls) {
-        if (ctx == null || calls == null || calls.isEmpty()) {
+        return buildStatusMessage(ctx, calls, properties.boundedMaxTotalToolCalls());
+    }
+
+    public String buildStatusMessage(
+            HomeChatToolContext ctx,
+            List<AssistantMessage.ToolCall> calls,
+            int remainingQuota) {
+        if (ctx == null || calls == null || calls.isEmpty() || remainingQuota <= 0) {
             return null;
         }
         Set<HomeChatToolDefinition> distinctDefs = new LinkedHashSet<>();
+        Set<String> seenKeys = new LinkedHashSet<>();
+        int planned = 0;
         for (AssistantMessage.ToolCall call : calls) {
             if (call == null || call.name() == null) {
                 continue;
             }
-            catalog.find(call.name())
-                    .filter(def -> def.isAllowedForRole(ctx.roleCode()))
-                    .ifPresent(distinctDefs::add);
+            Optional<HomeChatToolDefinition> defOpt = catalog.find(call.name())
+                    .filter(def -> def.isAllowedForRole(ctx.roleCode()));
+            if (defOpt.isEmpty()) {
+                continue;
+            }
+            HomeChatToolDefinition def = defOpt.get();
+            String key = def.name() + "|" + canonicalJson(parseArgs(call.arguments()));
+            if (!seenKeys.add(key)) {
+                continue;
+            }
+            if (planned >= remainingQuota) {
+                break;
+            }
+            planned++;
+            distinctDefs.add(def);
         }
         if (distinctDefs.isEmpty()) {
             return null;
@@ -108,6 +131,29 @@ public class HomeChatToolExecutor {
         return "正在查询" + String.join("、", labels) + "…";
     }
 
+    /**
+     * Normalizes tool calls into protocol-valid JSON arguments matching what {@link #executeBatch}
+     * parsed, preventing malformed JSON fragments from triggering HTTP 400 in subsequent rounds.
+     */
+    public List<AssistantMessage.ToolCall> normalizeToolCallsForHistory(List<AssistantMessage.ToolCall> calls) {
+        if (calls == null || calls.isEmpty()) {
+            return List.of();
+        }
+        List<AssistantMessage.ToolCall> normalized = new ArrayList<>(calls.size());
+        for (int i = 0; i < calls.size(); i++) {
+            AssistantMessage.ToolCall call = calls.get(i);
+            if (call == null) {
+                continue;
+            }
+            String callId = (call.id() == null || call.id().isBlank()) ? "call_" + (i + 1) : call.id().trim();
+            String type = (call.type() == null || call.type().isBlank()) ? "function" : call.type().trim();
+            String name = call.name() == null ? "" : call.name().trim();
+            String validArgs = canonicalJson(parseArgs(call.arguments()));
+            normalized.add(new AssistantMessage.ToolCall(callId, type, name, validArgs));
+        }
+        return List.copyOf(normalized);
+    }
+
     public ToolBatchResult executeBatch(
             HomeChatToolContext ctx,
             List<AssistantMessage.ToolCall> calls,
@@ -117,11 +163,12 @@ public class HomeChatToolExecutor {
             return new ToolBatchResult(List.of(), null, 0);
         }
 
-        int concurrency = Math.max(1, Math.min(4, properties.getToolConcurrency()));
-        long timeoutMs = Math.max(50L, properties.getToolTimeoutMillis());
+        int concurrency = properties.boundedToolConcurrency();
+        long timeoutMs = Math.max(50L, Math.min(15_000L, properties.getToolTimeoutMillis()));
+        long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         int quota = Math.max(0, remainingCallQuota);
         Semaphore batchSemaphore = new Semaphore(concurrency);
-        String statusSummary = buildStatusMessage(ctx, calls);
+        String statusSummary = buildStatusMessage(ctx, calls, quota);
 
         List<CallSlot> slots = new ArrayList<>(calls.size());
         Map<String, ScheduledExecution> dedupExecutions = new LinkedHashMap<>();
@@ -136,7 +183,9 @@ public class HomeChatToolExecutor {
 
             Optional<HomeChatToolDefinition> defOpt = catalog.find(toolName);
             if (defOpt.isEmpty() || !defOpt.get().isAllowedForRole(ctx.roleCode())) {
-                log.warn("home_chat_tool_denied role={} tool={}", ctx.roleCode(), safeLogName(toolName));
+                // Only log known catalog tool names; unknown attacker-controlled strings log as <unknown>.
+                log.warn("home_chat_tool_denied role={} tool={}",
+                        ctx.roleCode(), defOpt.isPresent() ? defOpt.get().name() : "<unknown>");
                 slots.add(CallSlot.immediate(callId, toolName, DENIED_RESPONSE));
                 continue;
             }
@@ -162,8 +211,11 @@ public class HomeChatToolExecutor {
             slots.add(CallSlot.shared(callId, toolName, scheduled));
         }
 
-        // Resolve all scheduled executions with bounded per-tool timeout and interrupt propagation
+        // Wait using non-stacking per-tool deadlines measured from each task's semaphore acquisition
+        int waves = Math.max(1, (dedupExecutions.size() + concurrency - 1) / concurrency);
+        long batchDeadlineNanos = System.nanoTime() + timeoutNanos * waves + TimeUnit.MILLISECONDS.toNanos(100L);
         boolean interrupted = false;
+
         for (ScheduledExecution execution : dedupExecutions.values()) {
             if (interrupted) {
                 execution.cancel();
@@ -174,11 +226,13 @@ public class HomeChatToolExecutor {
                 continue;
             }
             try {
-                HomeChatReadRepository.ReadResult readResult = execution.future.get(timeoutMs, TimeUnit.MILLISECONDS);
+                long waitNanos = computeRemainingWaitNanos(execution, timeoutNanos, batchDeadlineNanos);
+                HomeChatReadRepository.ReadResult readResult = execution.future.get(waitNanos, TimeUnit.NANOSECONDS);
                 if (readResult == null) {
                     execution.resolveImmediate(UNAVAILABLE_RESPONSE);
                 } else {
-                    int maxChars = HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE.equals(execution.definition.name())
+                    boolean isRag = HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE.equals(execution.definition.name());
+                    int maxChars = isRag
                             ? HomeChatReadRepository.RAG_MAX_TOOL_CHARS
                             : HomeChatReadRepository.DEFAULT_MAX_TOOL_CHARS;
                     String budgeted = ctx.consumeFactBudget(readResult.payload(), maxChars);
@@ -188,7 +242,11 @@ public class HomeChatToolExecutor {
                     if (!readResult.ragSources().isEmpty()) {
                         ctx.addRagSources(readResult.ragSources());
                     }
-                    if (!readResult.ragUnavailable()) {
+                    if (isRag) {
+                        if (!readResult.ragUnavailable() && !readResult.ragSources().isEmpty()) {
+                            ctx.addDataSource(execution.definition.dataSourceLabel());
+                        }
+                    } else {
                         ctx.addDataSource(execution.definition.dataSourceLabel());
                     }
                     execution.resolveImmediate(budgeted);
@@ -229,17 +287,30 @@ public class HomeChatToolExecutor {
         return new ToolBatchResult(List.copyOf(responses), statusSummary, executedCount);
     }
 
+    private long computeRemainingWaitNanos(
+            ScheduledExecution execution,
+            long timeoutNanos,
+            long batchDeadlineNanos) {
+        long now = System.nanoTime();
+        long started = execution.startedNanos.get();
+        long taskDeadline = started > 0L ? (started + timeoutNanos) : (now + timeoutNanos);
+        long effectiveDeadline = Math.min(taskDeadline, batchDeadlineNanos);
+        return Math.max(1L, effectiveDeadline - now);
+    }
+
     private ScheduledExecution submitToolExecution(
             HomeChatToolContext ctx,
             HomeChatToolDefinition def,
             JsonNode args,
             Semaphore batchSemaphore) {
+        AtomicLong startedNanos = new AtomicLong(0L);
         try {
             Future<HomeChatReadRepository.ReadResult> future = pool.submit(() -> {
                 boolean acquired = false;
                 try {
                     batchSemaphore.acquire();
                     acquired = true;
+                    startedNanos.set(System.nanoTime());
                     return repository.execute(def.name(), ctx.user(), args, ctx.now(), ctx.subjectHint());
                 } finally {
                     if (acquired) {
@@ -247,10 +318,10 @@ public class HomeChatToolExecutor {
                     }
                 }
             });
-            return new ScheduledExecution(def, future, null);
+            return new ScheduledExecution(def, future, startedNanos, null);
         } catch (RejectedExecutionException ex) {
             log.warn("home_chat_tool_pool_rejected role={} tool={}", ctx.roleCode(), def.name());
-            return new ScheduledExecution(def, null, UNAVAILABLE_RESPONSE);
+            return new ScheduledExecution(def, null, startedNanos, UNAVAILABLE_RESPONSE);
         }
     }
 
@@ -275,25 +346,20 @@ public class HomeChatToolExecutor {
         }
     }
 
-    private static String safeLogName(String name) {
-        if (name == null || name.isBlank()) {
-            return "<blank>";
-        }
-        String clean = name.replaceAll("[^A-Za-z0-9_.-]", "_");
-        return clean.length() <= 48 ? clean : clean.substring(0, 48);
-    }
-
     private static final class ScheduledExecution {
         private final HomeChatToolDefinition definition;
         private final Future<HomeChatReadRepository.ReadResult> future;
+        private final AtomicLong startedNanos;
         private String resolvedPayload;
 
         private ScheduledExecution(
                 HomeChatToolDefinition definition,
                 Future<HomeChatReadRepository.ReadResult> future,
+                AtomicLong startedNanos,
                 String immediatePayload) {
             this.definition = definition;
             this.future = future;
+            this.startedNanos = startedNanos;
             this.resolvedPayload = immediatePayload;
         }
 

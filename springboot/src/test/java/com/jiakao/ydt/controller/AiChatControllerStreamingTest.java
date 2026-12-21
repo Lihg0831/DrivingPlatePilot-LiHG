@@ -1074,4 +1074,58 @@ class AiChatControllerStreamingTest {
         verify(openAi).streamResult(isNull(), same(request), any());
         verify(agentService, never()).streamResult(any(), any(), any(), any());
     }
+
+    @Test
+    void routesAuthenticatedStreamingThroughConversationServiceWithStatusDeltaCompleteDataSourcesAndPersisted() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationService convService = mock(AiConversationService.class);
+        AiConversationStore store = mock(AiConversationStore.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+
+        AiConversationChatService realConversation = new AiConversationChatService(
+                openAi, convService, store, agentService, props);
+        com.jiakao.ydt.entity.BizAiConversation createdConv = new com.jiakao.ydt.entity.BizAiConversation();
+        createdConv.setId(88L);
+        when(store.create(student)).thenReturn(createdConv);
+        when(convService.historyForPrompt(student, 88L)).thenReturn(List.of());
+        when(store.appendExchange(eq(student), eq(88L), any(), any(), any()))
+                .thenReturn(new AiConversationStore.PersistedExchange(10L, 11L, "错题诊断"));
+
+        doAnswer(inv -> {
+            Consumer<String> onStatus = inv.getArgument(2);
+            Consumer<String> onDelta = inv.getArgument(3);
+            onStatus.accept("正在查询你的错题本记录…");
+            onDelta.accept("你有3道错题。");
+            AiChatResponse resp = new AiChatResponse("你有3道错题。", "deepseek-chat");
+            resp.setDataSources(List.of("个人错题本"));
+            return new AiChatStreamResult(resp, true);
+        }).when(agentService).streamResult(same(student), any(AiChatRequest.class), any(), any());
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, realConversation, mock(AiRequestGuard.class), agentService, props, heartbeatExecutor(), emitter);
+
+        AiChatRequest request = request();
+        controller.stream(request, null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 5)).containsExactly("start", "status", "delta", "complete", "persisted");
+        org.mockito.ArgumentCaptor<SseEmitter.SseEventBuilder> captor =
+                org.mockito.ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
+        verify(emitter, times(5)).send(captor.capture());
+        boolean foundDataSources = captor.getAllValues().get(3).build().stream()
+                .map(org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter.DataWithMediaType::getData)
+                .filter(AiChatResponse.class::isInstance)
+                .map(AiChatResponse.class::cast)
+                .anyMatch(r -> r.getDataSources().contains("个人错题本"));
+        assertThat(foundDataSources).isTrue();
+        verify(openAi, never()).streamResult(any(), any(), any());
+    }
 }

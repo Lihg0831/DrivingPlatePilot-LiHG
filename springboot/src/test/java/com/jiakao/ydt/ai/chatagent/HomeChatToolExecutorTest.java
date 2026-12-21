@@ -171,4 +171,42 @@ class HomeChatToolExecutorTest {
 
         assertThat(res.responses().get(0).responseData().length()).isLessThanOrEqualTo(200);
     }
+
+    @Test
+    void parallelHungToolsDoNotStackTimeoutsAndEmptyRagDoesNotAddDataSourceBadge() {
+        SecurityUser student = new SecurityUser(14L, "stu14", "", "STUDENT", 1L, true);
+        HomeChatToolContext ctx = HomeChatToolContext.of(student, LocalDateTime.now(), 1);
+        properties.setToolTimeoutMillis(250L);
+
+        when(repository.execute(eq(HomeChatToolCatalog.GET_MY_WRONG_BOOK), eq(student), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    Thread.sleep(1500L);
+                    return HomeChatReadRepository.ReadResult.text("{\"slow\":1}");
+                });
+        when(repository.execute(eq(HomeChatToolCatalog.GET_MY_MOCK_EXAM_STATS), eq(student), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    Thread.sleep(1500L);
+                    return HomeChatReadRepository.ReadResult.text("{\"slow\":2}");
+                });
+
+        long startMs = System.currentTimeMillis();
+        HomeChatToolExecutor.ToolBatchResult batch = executor.executeBatch(ctx, List.of(
+                new AssistantMessage.ToolCall("t1", "function", HomeChatToolCatalog.GET_MY_WRONG_BOOK, "{}"),
+                new AssistantMessage.ToolCall("t2", "function", HomeChatToolCatalog.GET_MY_MOCK_EXAM_STATS, "{}")), 4);
+        long elapsedMs = System.currentTimeMillis() - startMs;
+
+        assertThat(batch.responses()).hasSize(2);
+        assertThat(batch.responses().get(0).responseData()).contains("暂时无法读取");
+        assertThat(batch.responses().get(1).responseData()).contains("暂时无法读取");
+        // Both ran concurrently so total wait must not stack to 2 * 250ms = 500ms+
+        assertThat(elapsedMs).isLessThan(460L);
+
+        // Empty RAG search hit must not attach "题库法规知识" dataSource
+        HomeChatToolContext ragCtx = HomeChatToolContext.of(null, LocalDateTime.now(), null);
+        when(repository.execute(eq(HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE), any(), any(), any(), any()))
+                .thenReturn(new HomeChatReadRepository.ReadResult("{\"evidenceCount\":0}", List.of(), false));
+        executor.executeBatch(ragCtx, List.of(
+                new AssistantMessage.ToolCall("r1", "function", HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE, "{\"query\":\"无匹配\"}")), 4);
+        assertThat(ragCtx.dataSources()).isEmpty();
+    }
 }

@@ -70,6 +70,43 @@ class StreamToolCallAccumulatorTest {
         assertThat(turn.toolCalls().get(0).arguments()).isEqualTo("{}");
     }
 
+    @Test
+    void handlesCumulativeOrRepeatedArgumentsWithoutDoubleConcatenation() {
+        StreamToolCallAccumulator acc = new StreamToolCallAccumulator(0);
+        acc.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("call_1", "function", "get_my_wrong_book", "{\"subject\":1}"))), s -> {});
+        // Repeated full snapshot frame with same id
+        acc.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("call_1", "function", "get_my_wrong_book", "{\"subject\":1}"))), s -> {});
+        // Cumulative prefix growth frame with same id
+        acc.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("call_1", "function", "get_my_wrong_book", "{\"subject\":1,\"limit\":5}"))), s -> {});
+
+        StreamToolCallAccumulator.AccumulatedTurn turn = acc.finish();
+        assertThat(turn.toolCalls()).hasSize(1);
+        assertThat(turn.toolCalls().get(0).arguments()).isEqualTo("{\"subject\":1,\"limit\":5}");
+    }
+
+    @Test
+    void keepsNamelessContinuationInSameCallAndGeneratesUniqueIdsAcrossRounds() {
+        StreamToolCallAccumulator round0 = new StreamToolCallAccumulator(0);
+        round0.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("", "function", "get_my_wrong_book", "{\"sub"))), s -> {});
+        round0.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("", "function", "get_my_wrong_book", "ject\":1}"))), s -> {});
+        StreamToolCallAccumulator.AccumulatedTurn turn0 = round0.finish();
+
+        StreamToolCallAccumulator round1 = new StreamToolCallAccumulator(1);
+        round1.accept(toolChunk(List.of(
+                new AssistantMessage.ToolCall("", "function", "get_my_mock_exam_stats", "{}"))), s -> {});
+        StreamToolCallAccumulator.AccumulatedTurn turn1 = round1.finish();
+
+        assertThat(turn0.toolCalls()).hasSize(1);
+        assertThat(turn0.toolCalls().get(0).arguments()).isEqualTo("{\"subject\":1}");
+        assertThat(turn1.toolCalls()).hasSize(1);
+        assertThat(turn0.toolCalls().get(0).id()).isNotEqualTo(turn1.toolCalls().get(0).id());
+    }
+
     private static ChatResponse textChunk(String text) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }

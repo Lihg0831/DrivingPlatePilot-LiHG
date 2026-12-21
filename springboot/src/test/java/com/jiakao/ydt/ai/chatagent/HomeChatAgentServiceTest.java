@@ -209,6 +209,81 @@ class HomeChatAgentServiceTest {
         assertThat(res2.getCapabilities()).contains(AiChatResponse.CAPABILITY_RAG_UNAVAILABLE);
     }
 
+    @Test
+    void rejectsDisabledUserEarlyWithoutCallingModel() {
+        SecurityUser disabled = new SecurityUser(88L, "disabled", "", "STUDENT", 1L, false);
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("看看我的错题");
+        req.setTurnId("turn-disabled");
+
+        AiChatStreamResult result = service.streamResult(disabled, req, s -> {}, d -> {});
+
+        assertThat(result.complete()).isTrue();
+        assertThat(result.response().getRoleCode()).isEqualTo("UNKNOWN");
+        assertThat(result.response().getReply()).contains("未被授权");
+        verifyNoInteractions(chatModel);
+    }
+
+    @Test
+    void resetsRoundZeroPreambleBeforeToolRoundAndSanitizesLiveDeltas() {
+        SecurityUser student = new SecurityUser(79L, "stu79", "", "STUDENT", 1L, true);
+        when(readRepository.execute(eq(HomeChatToolCatalog.GET_MY_WRONG_BOOK), eq(student), any(), any(), any()))
+                .thenReturn(HomeChatReadRepository.ReadResult.text("{\"wrongQuestionCount\":3}"));
+
+        // Round 0 emits preamble then tool call; Round 1 fails -> must NOT treat Round-0 preamble as partial answer!
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.just(
+                        textChunk("好的，我来帮你查一下。"),
+                        toolChunk(List.of(new AssistantMessage.ToolCall("p1", "function", HomeChatToolCatalog.GET_MY_WRONG_BOOK, "{}")))))
+                .thenReturn(Flux.error(new RuntimeException("upstream error")));
+
+        AiChatRequest req1 = new AiChatRequest();
+        req1.setMessage("查我的错题");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.streamResult(student, req1, s -> {}, d -> {}))
+                .isInstanceOf(com.jiakao.ydt.common.exception.BusinessException.class)
+                .hasMessageContaining("AI 服务暂时不可用");
+
+        // Live deltas must sanitize phone numbers, table names, and internal tool names
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.just(
+                textChunk("联系13812345678，查询biz_wrong_book和get_my_wrong_book。")));
+        List<String> liveDeltas = new ArrayList<>();
+        AiChatRequest req2 = new AiChatRequest();
+        req2.setMessage("说明");
+        AiChatStreamResult res2 = service.streamResult(student, req2, s -> {}, liveDeltas::add);
+
+        String streamed = String.join("", liveDeltas);
+        assertThat(streamed).doesNotContain("13812345678").doesNotContain("biz_wrong_book").doesNotContain("get_my_wrong_book");
+        assertThat(res2.response().getReply()).doesNotContain("13812345678").doesNotContain("biz_wrong_book").doesNotContain("get_my_wrong_book");
+    }
+
+    @Test
+    void disposesReactorSubscriptionWhenInterruptedMidStream() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean disposed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.CountDownLatch subscribed = new java.util.concurrent.CountDownLatch(1);
+        Flux<ChatResponse> slowFlux = Flux.<ChatResponse>never()
+                .doOnSubscribe(s -> subscribed.countDown())
+                .doOnCancel(() -> disposed.set(true));
+        when(chatModel.stream(any(Prompt.class))).thenReturn(slowFlux);
+
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("慢响应测试");
+        java.util.concurrent.atomic.AtomicReference<Throwable> thrown = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                service.streamResult(null, req, s -> {}, d -> {});
+            } catch (Throwable ex) {
+                thrown.set(ex);
+            }
+        });
+        worker.start();
+        assertThat(subscribed.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        worker.interrupt();
+        worker.join(2000);
+
+        assertThat(disposed.get()).isTrue();
+        assertThat(thrown.get()).isInstanceOf(com.jiakao.ydt.common.exception.BusinessException.class);
+    }
+
     private static ChatResponse textChunk(String text) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }

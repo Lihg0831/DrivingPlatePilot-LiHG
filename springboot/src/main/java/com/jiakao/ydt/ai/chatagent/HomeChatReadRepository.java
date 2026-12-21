@@ -185,7 +185,7 @@ public class HomeChatReadRepository {
             return ReadResult.text(toSanitizedJson(Map.of("message", "未提供检索关键词"), DEFAULT_MAX_TOOL_CHARS));
         }
         Integer subject = theorySubjectArg(args, subjectHint);
-        RagContextAssembler.RagContext ctx = ragContextAssembler.assemble(query, subject);
+        RagContextAssembler.RagContext ctx = ragContextAssembler.assembleForTool(query, subject);
         if (ctx.ragUnavailable()) {
             return new ReadResult(
                     toSanitizedJson(Map.of(
@@ -212,7 +212,7 @@ public class HomeChatReadRepository {
         int limit = clampInt(intArg(args, "limit"), 1, 10, 5);
 
         List<SchoolPublicCardVO> rankings = safeList(schoolQueryService.publicRankings());
-        List<SchoolPublicCardVO> filtered = rankings.stream()
+        List<SchoolPublicCardVO> allMatched = rankings.stream()
                 .filter(Objects::nonNull)
                 .filter(s -> city.isEmpty() || containsIgnoreCase(s.getCity(), city) || containsIgnoreCase(s.getName(), city))
                 .filter(s -> keyword.isEmpty()
@@ -220,6 +220,9 @@ public class HomeChatReadRepository {
                         || containsIgnoreCase(s.getShortName(), keyword)
                         || containsIgnoreCase(s.getAddress(), keyword))
                 .sorted(schoolComparator(sortBy))
+                .toList();
+        int totalMatched = allMatched.size();
+        List<SchoolPublicCardVO> filtered = allMatched.stream()
                 .limit(limit)
                 .toList();
 
@@ -252,7 +255,8 @@ public class HomeChatReadRepository {
             items.add(row);
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("totalMatched", items.size());
+        out.put("totalMatched", totalMatched);
+        out.put("returnedCount", items.size());
         out.put("schools", items);
         if (items.isEmpty()) {
             out.put("message", "当前未查到符合条件的在营驾校");
@@ -448,9 +452,12 @@ public class HomeChatReadRepository {
         LambdaQueryWrapper<BizAppointment> apptWrapper = new LambdaQueryWrapper<BizAppointment>()
                 .eq(BizAppointment::getStudentId, studentId);
         if (!includeHistory) {
-            apptWrapper.ge(BizAppointment::getAppointmentTime, now.minusDays(1));
+            apptWrapper.ge(BizAppointment::getAppointmentTime, now.minusDays(1))
+                    .orderByAsc(BizAppointment::getAppointmentTime);
+        } else {
+            apptWrapper.orderByDesc(BizAppointment::getAppointmentTime);
         }
-        apptWrapper.orderByDesc(BizAppointment::getAppointmentTime).last("LIMIT 10");
+        apptWrapper.last("LIMIT 50");
         List<Map<String, Object>> appointments = safeList(appointmentMapper.selectList(apptWrapper)).stream()
                 .filter(Objects::nonNull)
                 .filter(a -> Objects.equals(a.getStudentId(), studentId))
@@ -472,7 +479,7 @@ public class HomeChatReadRepository {
                         .eq(BizTraining::getStudentId, studentId)
                         .orderByDesc(BizTraining::getTrainingDate)
                         .orderByDesc(BizTraining::getId)
-                        .last("LIMIT 10"))).stream()
+                        .last("LIMIT 50"))).stream()
                 .filter(Objects::nonNull)
                 .filter(t -> Objects.equals(t.getStudentId(), studentId))
                 .filter(t -> matchesSubjectFilter(t.getSubjectType(), subjectFilter))
@@ -491,7 +498,7 @@ public class HomeChatReadRepository {
                         .eq(BizExamRegistration::getStudentId, studentId)
                         .orderByDesc(BizExamRegistration::getExamDate)
                         .orderByDesc(BizExamRegistration::getId)
-                        .last("LIMIT 10"))).stream()
+                        .last("LIMIT 50"))).stream()
                 .filter(Objects::nonNull)
                 .filter(r -> Objects.equals(r.getStudentId(), studentId))
                 .filter(r -> matchesSubjectFilter(r.getExamSubject(), subjectFilter))
@@ -534,13 +541,26 @@ public class HomeChatReadRepository {
     }
 
     private ReadResult queryStudentQuestionActions(SecurityUser user, JsonNode args, Integer subjectHint) {
-        Integer subject = theorySubjectArg(args, subjectHint);
-        int targetSubject = subject == null ? 1 : subject;
+        Integer explicitSubject = theorySubjectArg(args, subjectHint);
         String type = textArg(args, "type");
         int limit = clampInt(intArg(args, "limit"), 1, 10, 6);
 
-        StudentQuestionActionTool.Result summary = studentQuestionActionTool.execute(
-                new DrivingAgentToolContext(user, new DrivingAgentRequest(targetSubject, 365, null, 5), Map.of()));
+        StudentQuestionActionTool.Result summary;
+        Map<String, Object> dualSummary = null;
+        if (explicitSubject != null) {
+            summary = studentQuestionActionTool.execute(
+                    new DrivingAgentToolContext(user, new DrivingAgentRequest(explicitSubject, 365, null, 5), Map.of()));
+        } else {
+            StudentQuestionActionTool.Result s1 = studentQuestionActionTool.execute(
+                    new DrivingAgentToolContext(user, new DrivingAgentRequest(1, 365, null, 5), Map.of()));
+            StudentQuestionActionTool.Result s4 = studentQuestionActionTool.execute(
+                    new DrivingAgentToolContext(user, new DrivingAgentRequest(4, 365, null, 5), Map.of()));
+            int total1 = s1.favoriteCount() + s1.markedCount();
+            int total4 = s4.favoriteCount() + s4.markedCount();
+            dualSummary = Map.of("subject1Count", total1, "subject4Count", total4);
+            summary = total4 > total1 ? s4 : s1;
+        }
+        int targetSubject = summary.subject();
 
         LambdaQueryWrapper<BizQuestionAction> q = new LambdaQueryWrapper<BizQuestionAction>()
                 .eq(BizQuestionAction::getUserId, user.getId());
@@ -551,7 +571,7 @@ public class HomeChatReadRepository {
         } else {
             q.and(w -> w.eq(BizQuestionAction::getFavorite, true).or().eq(BizQuestionAction::getMarked, true));
         }
-        q.orderByDesc(BizQuestionAction::getUpdateTime).last("LIMIT 30");
+        q.orderByDesc(BizQuestionAction::getUpdateTime).last("LIMIT 100");
 
         List<BizQuestionAction> rows = safeList(questionActionMapper.selectList(q)).stream()
                 .filter(Objects::nonNull)
@@ -582,6 +602,9 @@ public class HomeChatReadRepository {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("subject", targetSubject == 4 ? "科目四" : "科目一");
+        if (dualSummary != null) {
+            out.put("allSubjectsCount", dualSummary);
+        }
         out.put("favoriteCount", summary.favoriteCount());
         out.put("markedCount", summary.markedCount());
         out.put("favoriteChapters", topEntries(summary.favoriteChapterCounts(), 5));
@@ -619,6 +642,7 @@ public class HomeChatReadRepository {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("windowDays", days);
+        out.put("focus", focus.isEmpty() ? "overview" : focus);
         out.put("totalStudents", monitor.totalStudents());
         out.put("highRiskCount", monitor.highCount());
         out.put("mediumRiskCount", monitor.mediumCount());
@@ -626,7 +650,40 @@ public class HomeChatReadRepository {
         out.put("mockUnqualifiedCount", monitor.mockUnqualifiedCount());
         out.put("repeatExamBlockedCount", monitor.repeatExamBlockedCount());
         out.put("stalledCount", monitor.stalledCount());
-        out.put("aggregates", summarizeAggregates(bundle.aggregates(), 12));
+        if (!bundle.theoryPractice().isEmpty()) {
+            out.put("theoryStats", bundle.theoryPractice().stream().limit(12).map(tp -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("student", safeText(tp.displayName()));
+                m.put("subject", Integer.valueOf(4).equals(tp.subject()) ? "科目四" : "科目一");
+                m.put("attempts", tp.attempts());
+                m.put("averageScore", tp.averageScore());
+                m.put("latestScore", tp.latestScore());
+                m.put("passRate", tp.passRate());
+                m.put("wrongQuestions", tp.wrongBookQuestionCount());
+                return m;
+            }).toList());
+        }
+        if (!bundle.studentRisks().isEmpty()) {
+            out.put("studentStatusSummary", bundle.studentRisks().stream().limit(12).map(sr -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("student", safeText(sr.displayName()));
+                m.put("stage", sr.learningStage() == null ? "未填写"
+                        : CoachStudentDetailFacts.stageChineseLabel(sr.learningStage()));
+                m.put("latestMockScore", sr.latestMockScore());
+                m.put("latestExamStatus", CoachStudentDetailFacts.examStatusChineseLabel(sr.latestExamStatus()));
+                return m;
+            }).toList());
+        }
+        if (!bundle.aggregates().isEmpty()) {
+            out.put("aggregates", summarizeAggregates(bundle.aggregates(), 12));
+        }
+        if ("readiness".equals(focus)) {
+            out.put("readyStudents", monitor.findings().stream()
+                    .filter(f -> !f.isUnqualified())
+                    .limit(10)
+                    .map(this::summarizeCoachFinding)
+                    .toList());
+        }
         out.put("priorityStudents", monitor.findings().stream()
                 .filter(CoachStudentMonitorEngine.StudentFinding::isUnqualified)
                 .limit(10)
@@ -730,11 +787,14 @@ public class HomeChatReadRepository {
         out.put("focus", focus.isEmpty() ? "overview" : focus);
         out.put("aggregates", summarizeAggregates(bundle.aggregates(), 15));
         if (!bundle.coachLoads().isEmpty()) {
-            out.put("coachLoads", bundle.coachLoads().stream().limit(15).map(c -> Map.of(
-                    "coach", c.displayName(),
-                    "students", c.studentCount(),
-                    "upcomingAppointments", c.upcomingAppointmentCount(),
-                    "trainings", c.trainingCount())).toList());
+            out.put("coachLoads", bundle.coachLoads().stream().limit(15).map(c -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("coach", safeText(c.displayName()));
+                row.put("students", c.studentCount());
+                row.put("upcomingAppointments", c.upcomingAppointmentCount());
+                row.put("trainings", c.trainingCount());
+                return row;
+            }).toList());
         }
         if (!bundle.caveats().isEmpty()) {
             out.put("notes", bundle.caveats().stream().limit(4).toList());

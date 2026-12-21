@@ -21,12 +21,15 @@ import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
 import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.ai.AiRoleContextService;
+import com.jiakao.ydt.config.AiRagProperties;
+import com.jiakao.ydt.config.RagProperties;
 import com.jiakao.ydt.dto.AiSource;
 import com.jiakao.ydt.dto.CoachRankCardVO;
 import com.jiakao.ydt.dto.ReviewPublicVO;
 import com.jiakao.ydt.dto.SchoolPublicCardVO;
 import com.jiakao.ydt.entity.BizAppointment;
 import com.jiakao.ydt.entity.BizQuestion;
+import com.jiakao.ydt.entity.BizQuestionAction;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.BizExamVenueMapper;
@@ -34,7 +37,11 @@ import com.jiakao.ydt.mapper.BizQuestionActionMapper;
 import com.jiakao.ydt.mapper.BizTrainingMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
+import com.jiakao.ydt.rag.dto.RagSearchItem;
+import com.jiakao.ydt.rag.dto.RagSearchRequest;
+import com.jiakao.ydt.rag.dto.RagSearchResponse;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
+import com.jiakao.ydt.rag.service.RagSearchService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.QuestionQueryService;
 import com.jiakao.ydt.service.ReviewQueryService;
@@ -379,7 +386,7 @@ class HomeChatToolCatalogAndRepoTest {
 
         // RAG tool propagates AiSource and ragUnavailable cleanly
         AiSource source = new AiSource("q-1", 101L, 1, "交通标志", 0.92f);
-        when(ragContextAssembler.assemble("高速能见度50米", 1))
+        when(ragContextAssembler.assembleForTool("高速能见度50米", 1))
                 .thenReturn(new RagContextAssembler.RagContext("[题库证据 1] 最高20km/h", 1, List.of(source), false));
         HomeChatReadRepository.ReadResult ragRes = repository.execute(
                 HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE,
@@ -390,5 +397,106 @@ class HomeChatToolCatalogAndRepoTest {
         assertThat(ragRes.ragSources()).containsExactly(source);
         assertThat(ragRes.ragUnavailable()).isFalse();
         assertThat(ragRes.payload()).contains("最高20km/h");
+    }
+
+    @Test
+    void searchDrivingKnowledgeBypassesLegacyKeywordGateWhenSubjectOmitted() throws Exception {
+        AiRagProperties aiRagProps = new AiRagProperties();
+        aiRagProps.setEnabled(true);
+        RagProperties ragProps = new RagProperties();
+        RagSearchService searchService = mock(RagSearchService.class);
+        when(searchService.search(any(RagSearchRequest.class)))
+                .thenReturn(new RagSearchResponse("闯红灯扣几分", null, 5, List.of(
+                        new RagSearchItem("doc-red", 501L, 1, 1, "交通违法", "闯红灯一次记6分，罚款200元。", Map.of(), 0.95f))));
+        RagContextAssembler realAssembler = new RagContextAssembler(aiRagProps, ragProps, searchService);
+        HomeChatReadRepository repoWithRealRag = new HomeChatReadRepository(
+                objectMapper, schoolQueryService, coachMapper, reviewQueryService, roleContextService,
+                wrongBookTool, mockExamStatsTool, studentProgressContextTool, studentQuestionActionTool,
+                questionQueryService, questionActionMapper, appointmentMapper, trainingMapper,
+                examRegistrationMapper, examVenueMapper, studentMapper, coachStudentDetailCollector,
+                coachStudentMonitorEngine, schoolCoachQualityCollector, schoolCoachMonitorEngine,
+                agentScopeResolver, roleAgentToolRegistry, realAssembler);
+
+        HomeChatReadRepository.ReadResult res = repoWithRealRag.execute(
+                HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE,
+                null,
+                objectMapper.readTree("{\"query\":\"闯红灯扣几分\"}"),
+                LocalDateTime.of(2026, 12, 20, 12, 0),
+                null);
+
+        assertThat(res.ragSources()).hasSize(1);
+        assertThat(res.payload()).contains("一次记6分");
+    }
+
+    @Test
+    void coachOverviewProjectsTheoryPracticeSchoolHandlesNullCoachNameAndQuestionActionsSupportsSubject4() throws Exception {
+        // Coach focus=theory projects bundle.theoryPractice() instead of always-empty aggregates
+        SecurityUser coachUser = new SecurityUser(21L, "coach21", "", "COACH", 5L, true);
+        AgentScope coachScope = new AgentScope(RoleAgentType.COACH_TEACHING, 5L, 88L, "本人名下");
+        when(agentScopeResolver.resolve(coachUser)).thenReturn(coachScope);
+        RoleAgentFactRows.TheoryPracticeRow theoryRow = new RoleAgentFactRows.TheoryPracticeRow(
+                301L, "张学员", 1, 4L, new BigDecimal("82.5"), 78, new BigDecimal("25.0"),
+                15L, 8L, List.of(5, 3), LocalDateTime.of(2026, 12, 19, 10, 0), LocalDateTime.of(2026, 12, 20, 12, 0));
+        when(roleAgentToolRegistry.execute(eq("COACH_THEORY_WEAKNESS"), any(RoleAgentToolContext.class)))
+                .thenReturn(new RoleAgentFactBundle(
+                        RoleAgentAnalysisType.TEACHING_PLAN, List.of(), List.of(), List.of(),
+                        List.of(theoryRow), List.of(), List.of(), LocalDateTime.of(2026, 12, 20, 12, 0)));
+        when(coachStudentDetailCollector.collectForCoach(eq(5L), eq(88L), eq(21L), eq(30), any()))
+                .thenReturn(new CoachStudentDetailFacts.Snapshot(5L, 88L, 21L, 30, LocalDateTime.of(2026, 12, 20, 12, 0), List.of()));
+
+        HomeChatReadRepository.ReadResult coachTheory = repository.execute(
+                HomeChatToolCatalog.GET_COACH_TEACHING_OVERVIEW,
+                coachUser,
+                objectMapper.readTree("{\"focus\":\"theory\",\"days\":30}"),
+                LocalDateTime.of(2026, 12, 20, 12, 0),
+                null);
+        assertThat(coachTheory.payload()).contains("张学员").contains("82.5");
+
+        // School focus=load handles null coach displayName without NPE
+        SecurityUser schoolUser = new SecurityUser(31L, "school31", "", "SCHOOL", 5L, true);
+        AgentScope schoolScope = new AgentScope(RoleAgentType.SCHOOL_OPERATION, 5L, null, "本校");
+        when(agentScopeResolver.resolve(schoolUser)).thenReturn(schoolScope);
+        when(roleAgentToolRegistry.execute(eq("SCHOOL_COACH_LOAD"), any(RoleAgentToolContext.class)))
+                .thenReturn(new RoleAgentFactBundle(
+                        RoleAgentAnalysisType.COACH_LOAD_REVIEW, List.of(),
+                        List.of(new RoleAgentFactRows.CoachLoadRow(10L, null, 8L, 2L, 5L, LocalDateTime.of(2026, 12, 20, 12, 0))),
+                        List.of(), List.of(), List.of(), List.of(), LocalDateTime.of(2026, 12, 20, 12, 0)));
+        HomeChatReadRepository.ReadResult schoolLoad = repository.execute(
+                HomeChatToolCatalog.GET_SCHOOL_OPERATIONS_OVERVIEW,
+                schoolUser,
+                objectMapper.readTree("{\"focus\":\"load\",\"days\":30}"),
+                LocalDateTime.of(2026, 12, 20, 12, 0),
+                null);
+        assertThat(schoolLoad.payload()).contains("coachLoads").contains("students");
+
+        // Student question actions without subject auto-detects Subject 4 favorites
+        SecurityUser student = new SecurityUser(77L, "stu77", "", "STUDENT", 1L, true);
+        when(studentQuestionActionTool.execute(any(DrivingAgentToolContext.class))).thenAnswer(inv -> {
+            DrivingAgentToolContext ctx = inv.getArgument(0);
+            if (Integer.valueOf(4).equals(ctx.request().subject())) {
+                return new StudentQuestionActionTool.Result(4, 3, 1, Map.of("文明驾驶", 1), Map.of("安全行车", 3));
+            }
+            return new StudentQuestionActionTool.Result(1, 0, 0, Map.of(), Map.of());
+        });
+        BizQuestionAction action = new BizQuestionAction();
+        action.setUserId(77L);
+        action.setQuestionId(4001L);
+        action.setFavorite(true);
+        action.setMarked(false);
+        when(questionActionMapper.selectList(any())).thenReturn(List.of(action));
+        BizQuestion q4 = new BizQuestion();
+        q4.setId(4001L);
+        q4.setSubject(4);
+        q4.setChapter("安全行车");
+        q4.setTitle("雨天泥泞道路如何安全会车？");
+        when(questionQueryService.mapByIds(List.of(4001L))).thenReturn(Map.of(4001L, q4));
+
+        HomeChatReadRepository.ReadResult actionsRes = repository.execute(
+                HomeChatToolCatalog.GET_MY_QUESTION_ACTIONS,
+                student,
+                objectMapper.readTree("{}"),
+                LocalDateTime.of(2026, 12, 20, 12, 0),
+                null);
+        assertThat(actionsRes.payload()).contains("科目四").contains("雨天泥泞道路");
     }
 }

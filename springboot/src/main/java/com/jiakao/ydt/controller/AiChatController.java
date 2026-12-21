@@ -503,13 +503,7 @@ public class AiChatController {
             }
         }
 
-        private void emitStatus(SseEmitter emitter, StreamLifecycle lifecycle, String status) {
-        if (status != null && !status.isBlank()) {
-            lifecycle.sendEvent(emitter, "status", Map.of("message", status));
-        }
-    }
-
-    private void sendContentComplete(SseEmitter emitter, AiChatResponse response) {
+        private void sendContentComplete(SseEmitter emitter, AiChatResponse response) {
             synchronized (lock) {
                 ensureWritableLocked();
                 try {
