@@ -59,6 +59,30 @@ public class RagContextAssembler {
     }
 
     /**
+     * Tool-initiated retrieval entry point: skips the legacy keyword heuristic
+     * ({@code shouldRetrieve}) because the chat agent explicitly decided to query
+     * driving-knowledge evidence, while still honoring {@code ai.rag.enabled} and
+     * supported subject validation.
+     */
+    public RagContext assembleForTool(String message, Integer requestedSubject) {
+        Integer subject = resolveSubject(message, requestedSubject);
+        if (!aiRagProperties.isEnabled()) {
+            return RagContext.unavailable(subject);
+        }
+        if (message == null || message.isBlank() || !isSupportedSubject(subject)) {
+            return RagContext.empty(subject);
+        }
+        RagSearchResponse response;
+        try {
+            response = ragSearchService.search(new RagSearchRequest(
+                    message.trim(), subject, ragProperties.getTopK()));
+        } catch (RuntimeException ignored) {
+            return RagContext.unavailable(subject);
+        }
+        return assembleFromItems(subject, response == null ? List.of() : response.items());
+    }
+
+    /**
      * Builds bounded prompt evidence from an already executed retrieval. Agent
      * workflows use this path so the model and the returned citations share
      * exactly the same hit list instead of performing a second search.

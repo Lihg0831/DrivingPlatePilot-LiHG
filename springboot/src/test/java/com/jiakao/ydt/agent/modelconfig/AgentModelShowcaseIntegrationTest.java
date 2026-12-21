@@ -131,6 +131,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ai.agent.model.model=qwen-plus",
                 "ai.agent.enabled=true",
                 "ai.agent.graph.deterministic-facts-enabled=false",
+                "ai.chat.agent-enabled=false",
                 "ai.agent.role-agents.enabled=true",
                 "ai.agent.role-agents.coach-enabled=true",
                 "ai.agent.role-agents.school-enabled=true",

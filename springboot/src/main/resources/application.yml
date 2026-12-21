@@ -88,6 +88,19 @@ logging:
 
 # In-process AI foundation. The switches remain off until the RAG and Agent beans are implemented.
 ai:
+  chat:
+    # 首页只读数据库对话智能体总开关；设为 false 立即纯净回退旧 OpenAiChatService
+    agent-enabled: ${AI_CHAT_AGENT_ENABLED:true}
+    suggestions-enabled: ${AI_CHAT_SUGGESTIONS_ENABLED:true}
+    max-tool-rounds: ${AI_CHAT_MAX_TOOL_ROUNDS:2}
+    max-total-tool-calls: ${AI_CHAT_MAX_TOTAL_TOOL_CALLS:4}
+    tool-concurrency: ${AI_CHAT_TOOL_CONCURRENCY:2}
+    tool-timeout-millis: ${AI_CHAT_TOOL_TIMEOUT_MILLIS:3000}
+    max-tokens: ${AI_CHAT_MAX_TOKENS:1500}
+    request-timeout-seconds: ${AI_CHAT_REQUEST_TIMEOUT_SECONDS:60}
+    suggestion-timeout-millis: ${AI_CHAT_SUGGESTION_TIMEOUT_MILLIS:3000}
+    suggestion-max-tokens: ${AI_CHAT_SUGGESTION_MAX_TOKENS:180}
+    temperature: ${AI_CHAT_TEMPERATURE:0.4}
   rate-limit:
     enabled: ${AI_RATE_LIMIT_ENABLED:true}
     window-seconds: ${AI_RATE_LIMIT_WINDOW_SECONDS:60}
