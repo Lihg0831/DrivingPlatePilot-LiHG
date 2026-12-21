@@ -60,7 +60,11 @@
             :data-testid="`use-config-switch-${scope}`"
           />
           <span class="field-hint">
-            {{ scope === 'GLOBAL' ? '关闭后回退环境变量' : '关闭后回退全局或环境变量' }}
+            {{
+              scope === 'GLOBAL'
+                ? '关闭后回退环境变量'
+                : (scope === 'HOME_CHAT' ? '关闭后回退全局或首页环境变量' : '关闭后回退全局或环境变量')
+            }}
           </span>
         </div>
       </el-form-item>
@@ -226,7 +230,7 @@ const effectiveSource = computed(() => {
 })
 
 const sourceTagType = computed(() => {
-  if (effectiveSource.value === 'ROLE') return 'primary'
+  if (effectiveSource.value === 'ROLE' || effectiveSource.value === 'HOME_CHAT') return 'primary'
   if (effectiveSource.value === 'GLOBAL') return 'success'
   return 'info'
 })
@@ -309,7 +313,11 @@ watch(
 const keyInputPlaceholder = computed(() => {
   if (!props.masterKeyConfigured) return '主密钥未配置，不可录入'
   if (props.form.apiKeyAction === 'KEEP') return '保留服务端已加密存储的密钥'
-  if (props.form.apiKeyAction === 'CLEAR') return '将清除角色单独密钥，改为继承上级密钥'
+  if (props.form.apiKeyAction === 'CLEAR') {
+    return props.scope === 'HOME_CHAT'
+      ? '将清除首页对话单独密钥，改为继承上级密钥'
+      : '将清除角色单独密钥，改为继承上级密钥'
+  }
   return '请输入新的 API Key（仅提交时加密发送）'
 })
 

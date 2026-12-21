@@ -1,8 +1,8 @@
 <template>
   <div class="agent-model-settings space-y-5">
     <WsPageHeader
-      title="四角色 Agent 模型配置"
-      description="集中管理 GLOBAL 与 STUDENT / COACH / SCHOOL / ADMIN 模型网关、协议及加密密钥；不影响首页普通问答与 RAG。"
+      title="AI 智能体模型配置"
+      description="集中管理全局默认、首页对话智能体（HOME_CHAT）与工作台四角色 Agent 模型网关、协议及加密密钥；不影响 RAG 向量检索。"
       badge="平台治理"
     >
       <template #actions>
@@ -192,6 +192,35 @@
         />
       </div>
 
+      <div class="section-block space-y-3">
+        <div
+          v-if="overview.homeChatAgentEnabled === false"
+          data-testid="home-chat-switch-disabled-banner"
+          class="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-200"
+        >
+          <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span class="leading-relaxed">
+            当前首页只读智能体开关未开启（AI_CHAT_AGENT_ENABLED=false），首页对话暂使用传统问答路径；您仍可提前配置、保存、测试连接或查看修订历史，开启开关后对新对话立即生效。
+          </span>
+        </div>
+
+        <AgentModelScopeCard
+          :scope="HOME_CHAT_SCOPE"
+          :title="SCOPE_META.HOME_CHAT.title"
+          :subtitle="SCOPE_META.HOME_CHAT.subtitle"
+          :scope-view="overview.homeChat"
+          :inherited-view="homeChatInheritedView"
+          :form="forms.HOME_CHAT"
+          :master-key-configured="overview.masterKeyConfigured"
+          :saving="savingScope === HOME_CHAT_SCOPE"
+          :testing="testingScope === HOME_CHAT_SCOPE"
+          :scope-error="scopeErrors.HOME_CHAT"
+          @save="handleSave(HOME_CHAT_SCOPE)"
+          @test="handleTest(HOME_CHAT_SCOPE)"
+          @history="openHistory(HOME_CHAT_SCOPE)"
+        />
+      </div>
+
       <div class="roles-grid">
         <AgentModelScopeCard
           v-for="role in ROLE_SCOPES"
@@ -338,6 +367,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { WsErrorBanner, WsPageHeader, WsStatusBadge } from '@/components/workspace'
 import {
+  HOME_CHAT_SCOPE,
   ROLE_SCOPES,
   SCOPE_META,
   buildRollbackFormPatch,
@@ -351,7 +381,7 @@ import {
 
 defineOptions({ name: 'WsAgentModelSettings' })
 
-const ALL_SCOPES = ['GLOBAL', ...ROLE_SCOPES]
+const ALL_SCOPES = ['GLOBAL', HOME_CHAT_SCOPE, ...ROLE_SCOPES]
 
 const loading = ref(false)
 const refreshing = ref(false)
@@ -367,6 +397,7 @@ let disposed = false
 
 const forms = reactive({
   GLOBAL: createScopeFormState('GLOBAL', null),
+  HOME_CHAT: createScopeFormState(HOME_CHAT_SCOPE, null),
   STUDENT: createScopeFormState('STUDENT', null),
   COACH: createScopeFormState('COACH', null),
   SCHOOL: createScopeFormState('SCHOOL', null),
@@ -375,6 +406,7 @@ const forms = reactive({
 
 const scopeErrors = reactive({
   GLOBAL: '',
+  HOME_CHAT: '',
   STUDENT: '',
   COACH: '',
   SCHOOL: '',
@@ -420,6 +452,29 @@ const roleInheritedView = computed(() => {
     }
   }
   return envInheritedView.value
+})
+
+const homeChatEnvInheritedView = computed(() => {
+  const env = overview.value?.homeChatEnvironmentFallback || overview.value?.environmentFallback || {}
+  return {
+    providerType: env.provider || 'OPENAI_COMPATIBLE',
+    baseUrl: env.baseUrl || '',
+    modelName: env.modelName || '',
+    apiKeyConfigured: Boolean(env.apiKeyConfigured),
+  }
+})
+
+const homeChatInheritedView = computed(() => {
+  const g = overview.value?.global
+  if (g && g.revision > 0 && g.useConfig) {
+    return {
+      providerType: g.providerType || homeChatEnvInheritedView.value.providerType,
+      baseUrl: g.baseUrl || homeChatEnvInheritedView.value.baseUrl,
+      modelName: g.modelName || homeChatEnvInheritedView.value.modelName,
+      apiKeyConfigured: Boolean(g.apiKeyConfigured || homeChatEnvInheritedView.value.apiKeyConfigured),
+    }
+  }
+  return homeChatEnvInheritedView.value
 })
 
 function syncForms(data, targetScopes = ALL_SCOPES) {
@@ -482,12 +537,14 @@ function getBaselineContext(scope) {
       baselineUrl: g?.baseUrl || '',
     }
   }
-  const r = overview.value?.roles?.[scope]
+  const isHomeChat = scope === HOME_CHAT_SCOPE
+  const r = isHomeChat ? overview.value?.homeChat : overview.value?.roles?.[scope]
+  const inherited = isHomeChat ? homeChatInheritedView.value : roleInheritedView.value
   const hasStoredKey = Boolean(r?.apiKeyConfigured)
   const baselineUrl = hasStoredKey
-    ? (r?.baseUrl || roleInheritedView.value.baseUrl)
-    : roleInheritedView.value.baseUrl
-  const draftEffectiveUrl = String(form.baseUrl ?? '').trim() || roleInheritedView.value.baseUrl
+    ? (r?.baseUrl || inherited.baseUrl)
+    : inherited.baseUrl
+  const draftEffectiveUrl = String(form.baseUrl ?? '').trim() || inherited.baseUrl
   const originChanged = (hasStoredKey || Boolean(String(form.baseUrl ?? '').trim()))
     && isOriginChanged(baselineUrl, draftEffectiveUrl)
   return {
@@ -516,9 +573,13 @@ async function handleSave(scope) {
     await saveAgentModelConfig(scope, buildSavePayload(scope, forms[scope]))
     if (disposed) return
     clearSecretFields(forms[scope])
-    const notice = overview.value?.enabled
-      ? '已保存配置，将对新提交的任务生效'
-      : '已保存，总开关开启后对新任务生效'
+    const notice = scope === HOME_CHAT_SCOPE
+      ? (overview.value?.enabled && overview.value?.homeChatAgentEnabled !== false
+        ? '已保存首页对话智能体配置，将对新对话生效'
+        : '已保存配置，总开关与首页智能体开关开启后对新对话生效')
+      : (overview.value?.enabled
+        ? '已保存配置，将对新提交的任务生效'
+        : '已保存，总开关开启后对新任务生效')
     ElMessage.success(notice)
     await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
   } catch (err) {
@@ -664,7 +725,9 @@ async function confirmRollback() {
   try {
     const expectedRevision = scope === 'GLOBAL'
       ? Number(overview.value?.global?.revision ?? 0)
-      : Number(overview.value?.roles?.[scope]?.revision ?? 0)
+      : (scope === HOME_CHAT_SCOPE
+        ? Number(overview.value?.homeChat?.revision ?? 0)
+        : Number(overview.value?.roles?.[scope]?.revision ?? 0))
     await saveAgentModelConfig(scope, {
       expectedRevision,
       providerType: patch.providerType || null,
