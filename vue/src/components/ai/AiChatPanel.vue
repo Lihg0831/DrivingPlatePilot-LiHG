@@ -1,14 +1,24 @@
 <template>
-  <div class="ai-panel">
+  <div ref="panelRootRef" :class="['ai-panel', { 'ai-panel--hero': isHero }]">
     <header v-if="showHeader" class="ai-header">
       <div class="ai-heading-copy">
         <h2 class="section-title">AI 智能顾问</h2>
         <p class="ai-description">{{ description }}</p>
       </div>
-      <el-tag type="success" effect="light" class="ai-badge">{{ roleLabel }}模式</el-tag>
+      <el-tag type="primary" effect="light" class="ai-badge">{{ roleLabel }}模式</el-tag>
     </header>
 
-    <div :class="['ai-shell', { authenticated, 'is-sidebar-collapsed': authenticated && sidebarCollapsed }]">
+    <div
+      :class="[
+        'ai-shell',
+        {
+          authenticated,
+          'is-hero': isHero,
+          'is-sidebar-collapsed': authenticated && sidebarCollapsed,
+          'is-single-column': !authenticated && isHero,
+        },
+      ]"
+    >
       <aside v-if="authenticated && !sidebarCollapsed" class="ai-conversation-column">
         <AiConversationList
           :conversations="conversations"
@@ -20,7 +30,7 @@
         />
       </aside>
 
-      <aside v-else-if="!authenticated" class="ai-prompt-column">
+      <aside v-else-if="!authenticated && !isHero" class="ai-prompt-column">
         <div class="ai-side-title" data-testid="ai-prompts-title">{{ promptSectionTitle }}</div>
         <div class="ai-prompts">
           <button
@@ -43,7 +53,10 @@
           <el-button type="primary" :icon="Plus" @click="handleCreate">新建对话</el-button>
         </div>
 
-        <div v-if="authenticated" class="ai-desktop-bar">
+        <div
+          v-if="authenticated"
+          :class="['ai-desktop-bar', { 'is-mobile-empty': !showInlinePrompts || !displayPrompts.length }]"
+        >
           <div class="ai-sidebar-controls">
             <button
               type="button"
@@ -67,7 +80,7 @@
               + 新建对话
             </button>
           </div>
-          <div class="ai-inline-prompts">
+          <div v-if="showInlinePrompts" class="ai-inline-prompts">
             <span
               v-if="displayPrompts.length"
               class="ai-inline-label"
@@ -86,91 +99,150 @@
           </div>
         </div>
 
-        <el-alert v-if="errorMessage" :title="errorMessage" type="error" show-icon :closable="false" />
-
-        <div ref="messageViewport" v-loading="messagesLoading" class="ai-messages" aria-live="polite">
-          <div v-if="hasEarlierMessages" class="ai-earlier">
-            <el-button text :icon="Clock" :loading="messagesLoading" @click="loadEarlierMessages">
-              加载更早消息
-            </el-button>
-          </div>
-          <el-empty v-if="!messagesLoading && !messages.length" description="暂无消息" :image-size="72" />
-          <article
-            v-for="(message, index) in messages"
-            :key="message.id || index"
-            :class="['ai-bubble', message.role]"
-          >
-            <span class="ai-role">{{ message.role === 'user' ? '我' : 'AI' }}</span>
-            <div
-              v-if="message.role === 'assistant' && message.content?.trim()"
-              class="ai-text ai-markdown"
-              v-html="renderAssistantMarkdown(message.content)"
-            />
-            <div
-              v-else-if="message.role === 'assistant' && message.streamState === 'streaming' && message.statusText"
-              class="ai-stream-status"
-              data-testid="ai-stream-status"
-            >
-              <span class="ai-status-dot" aria-hidden="true" />
-              <span>{{ message.statusText }}</span>
-            </div>
-            <div v-else class="ai-text">
-              {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
-            </div>
-            <el-button
-              v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
-              text
-              type="primary"
-              :loading="sending"
-              class="ai-retry"
-              @click="retryLast"
-            >
-              重试本轮
-            </el-button>
-            <div v-if="message.role === 'assistant' && message.persistState === 'error'" class="ai-persist-error">
-              {{ message.persistError || '回答已生成，但保存失败' }}
-            </div>
-            <div
-              v-if="hasRagUnavailableNotice(message)"
-              class="ai-capability-note"
-              data-testid="rag-unavailable-notice"
-            >
-              本次回答未引用题库证据
-            </div>
-            <div
-              v-if="message.role === 'assistant' && Array.isArray(message.dataSources) && message.dataSources.length"
-              class="ai-data-sources"
-              data-testid="ai-data-sources"
-            >
-              <span class="ai-data-sources-label">数据依据：</span>
-              <span class="ai-data-sources-list">{{ message.dataSources.join(' · ') }}</span>
-            </div>
-            <div v-if="message.role === 'assistant' && message.sources?.length" class="ai-sources">
-              <span class="ai-sources-title">题库依据</span>
-              <ul>
-                <li v-for="source in message.sources" :key="source.id || `${source.subject}-${source.questionId}`">
-                  题目 {{ source.questionId }} · {{ source.chapter || `科目${source.subject}` }}
-                </li>
-              </ul>
-            </div>
-          </article>
+        <div v-if="errorMessage" class="ai-alert-wrap">
+          <el-alert :title="errorMessage" type="error" show-icon :closable="false" />
         </div>
 
-        <div class="ai-input-area">
-          <el-input
-            v-model="input"
-            type="textarea"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="例如：科目二练车如何安排更高效？（Enter 发送，Shift+Enter 换行）"
-            @keydown="handleKeydown"
-          />
-          <div class="ai-actions">
-            <el-button v-if="!authenticated && messages.length" text :icon="Delete" @click="clearGuest">
-              清空
-            </el-button>
-            <el-button type="primary" :icon="Promotion" :loading="sending" :disabled="sending || !input.trim()" @click="handleSend">
-              发送
-            </el-button>
+        <div ref="messageViewport" v-loading="messagesLoading" class="ai-messages" aria-live="polite">
+          <div class="ai-messages-inner">
+            <div v-if="hasEarlierMessages" class="ai-earlier">
+              <el-button text :icon="Clock" :loading="messagesLoading" @click="loadEarlierMessages">
+                加载更早消息
+              </el-button>
+            </div>
+
+            <div v-if="!messagesLoading && !messages.length && isHero" class="ai-welcome" data-testid="ai-welcome">
+              <div class="ai-welcome-badge" aria-hidden="true">
+                <MessageSquareText class="ai-welcome-icon" />
+              </div>
+              <h3 class="ai-welcome-title">有什么驾考或选校问题，直接问我</h3>
+              <p class="ai-welcome-sub">支持实时查询公开驾校评分与收费、科一/科四交规解析及备考规划</p>
+              <div v-if="welcomePrompts.length" class="ai-welcome-grid">
+                <button
+                  v-for="prompt in welcomePrompts"
+                  :key="prompt"
+                  type="button"
+                  class="ai-welcome-card"
+                  :disabled="sending"
+                  @click="handlePromptClick(prompt)"
+                >
+                  <span class="ai-welcome-card-text">{{ prompt }}</span>
+                  <ArrowUpRight class="ai-welcome-card-arrow" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <el-empty v-else-if="!messagesLoading && !messages.length" description="暂无消息" :image-size="72" />
+
+            <article
+              v-for="(message, index) in messages"
+              :key="message.id || index"
+              :class="['ai-bubble', message.role]"
+            >
+              <span class="ai-role">{{ message.role === 'user' ? '我' : 'AI' }}</span>
+              <div
+                v-if="message.role === 'assistant' && message.content?.trim()"
+                class="ai-text ai-markdown"
+                v-html="renderAssistantMarkdown(message.content)"
+              />
+              <div
+                v-else-if="message.role === 'assistant' && message.streamState === 'streaming' && message.statusText"
+                class="ai-stream-status"
+                data-testid="ai-stream-status"
+              >
+                <span class="ai-status-dot" aria-hidden="true" />
+                <span>{{ message.statusText }}</span>
+              </div>
+              <div v-else class="ai-text">
+                {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
+              </div>
+              <el-button
+                v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
+                text
+                type="primary"
+                :loading="sending"
+                class="ai-retry"
+                @click="retryLast"
+              >
+                重试本轮
+              </el-button>
+              <div v-if="message.role === 'assistant' && message.persistState === 'error'" class="ai-persist-error">
+                {{ message.persistError || '回答已生成，但保存失败' }}
+              </div>
+              <div
+                v-if="hasRagUnavailableNotice(message)"
+                class="ai-capability-note"
+                data-testid="rag-unavailable-notice"
+              >
+                本次回答未引用题库证据
+              </div>
+              <div
+                v-if="message.role === 'assistant' && Array.isArray(message.dataSources) && message.dataSources.length"
+                class="ai-data-sources"
+                data-testid="ai-data-sources"
+              >
+                <span class="ai-data-sources-label">数据依据：</span>
+                <span class="ai-data-sources-list">{{ message.dataSources.join(' · ') }}</span>
+              </div>
+              <div v-if="message.role === 'assistant' && message.sources?.length" class="ai-sources">
+                <span class="ai-sources-title">题库依据</span>
+                <ul>
+                  <li v-for="source in message.sources" :key="source.id || `${source.subject}-${source.questionId}`">
+                    题目 {{ source.questionId }} · {{ source.chapter || `科目${source.subject}` }}
+                  </li>
+                </ul>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div class="ai-composer-dock">
+          <div
+            v-if="showGuestHeroFollowups"
+            class="ai-hero-followups"
+            data-testid="ai-hero-followups"
+          >
+            <span class="ai-inline-label" data-testid="ai-prompts-title">推荐追问</span>
+            <div class="ai-hero-followup-list">
+              <button
+                v-for="prompt in displayPrompts"
+                :key="prompt"
+                type="button"
+                class="ai-followup-chip"
+                :title="prompt"
+                :disabled="sending"
+                @click="handlePromptClick(prompt)"
+              >
+                {{ prompt }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ai-input-area">
+            <div class="ai-composer-shell">
+              <el-input
+                ref="inputRef"
+                v-model="input"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: isHero ? 5 : 4 }"
+                placeholder="输入驾考或选校问题，例如：武汉哪家驾校评分最高、C1怎么收费？（Enter 发送，Shift+Enter 换行）"
+                @keydown="handleKeydown"
+              />
+              <div class="ai-composer-footer">
+                <span class="ai-composer-hint">
+                  <template v-if="isHero && !authenticated">Enter 发送 · Shift+Enter 换行 · AI 建议仅供参考</template>
+                  <template v-else>Enter 发送 · Shift+Enter 换行</template>
+                </span>
+                <div class="ai-actions">
+                  <el-button v-if="!authenticated && messages.length" text :icon="Delete" @click="clearGuest">
+                    清空
+                  </el-button>
+                  <el-button type="primary" :icon="Promotion" :loading="sending" :disabled="sending || !input.trim()" @click="handleSend">
+                    发送
+                  </el-button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </main>
@@ -199,7 +271,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Clock, Delete, Menu, Plus, Promotion } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
+import { ArrowUpRight, MessageSquareText, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 
 import AiConversationList from './AiConversationList.vue'
 import { renderSafeMarkdown } from '@/features/agent/safeMarkdown'
@@ -211,14 +283,22 @@ const props = defineProps({
   description: { type: String, required: true },
   prompts: { type: Array, default: () => [] },
   showHeader: { type: Boolean, default: true },
+  variant: {
+    type: String,
+    default: 'default',
+    validator: (value) => value === 'default' || value === 'hero',
+  },
 })
 
 const store = useUserStore()
+const panelRootRef = ref(null)
+const inputRef = ref(null)
 const input = ref('')
 const drawerVisible = ref(false)
 const sidebarCollapsed = ref(false)
 const messageViewport = ref(null)
 const authenticated = computed(() => Boolean(store.token))
+const isHero = computed(() => props.variant === 'hero')
 
 const {
   conversations,
@@ -243,8 +323,13 @@ const {
 const displayPrompts = computed(() => (
   activeSuggestions.value.length ? activeSuggestions.value : props.prompts
 ))
+const welcomePrompts = computed(() => displayPrompts.value.slice(0, 4))
 const hasConversationMessages = computed(() => messages.value.length > 0)
 const promptSectionTitle = computed(() => (hasConversationMessages.value ? '推荐追问' : '常见咨询'))
+const showInlinePrompts = computed(() => !isHero.value || hasConversationMessages.value)
+const showGuestHeroFollowups = computed(() => (
+  isHero.value && !authenticated.value && hasConversationMessages.value && displayPrompts.value.length > 0
+))
 
 watch(
   () => `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}`,
@@ -265,6 +350,18 @@ watch(
   },
   { deep: true },
 )
+
+function focusInput(options) {
+  const textarea = inputRef.value?.textarea || panelRootRef.value?.querySelector?.('textarea')
+  if (typeof textarea?.focus === 'function') {
+    if (options && typeof options === 'object') textarea.focus(options)
+    else textarea.focus()
+    return
+  }
+  inputRef.value?.focus?.()
+}
+
+defineExpose({ focusInput })
 
 async function handleCreate() {
   try {
@@ -342,6 +439,13 @@ function handleKeydown(event) {
 <style scoped>
 .ai-panel {
   min-width: 0;
+  --el-color-primary: var(--hp-primary, #2563eb);
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: var(--hp-primary-hover, #1d4ed8);
 }
 
 .ai-header {
@@ -358,7 +462,7 @@ function handleKeydown(event) {
 
 .ai-description {
   margin: 4px 0 0;
-  color: #64748b;
+  color: var(--hp-ink-muted, #64748b);
   line-height: 1.6;
 }
 
@@ -369,11 +473,24 @@ function handleKeydown(event) {
 
 .ai-shell {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 14px;
 }
 
-.ai-shell.is-sidebar-collapsed {
+.ai-shell.is-sidebar-collapsed,
+.ai-shell.is-single-column {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-shell.is-hero {
+  grid-template-columns: 276px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  block-size: clamp(440px, calc(100dvh - 216px), 780px);
+}
+
+.ai-shell.is-hero.is-sidebar-collapsed,
+.ai-shell.is-hero.is-single-column {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -381,9 +498,18 @@ function handleKeydown(event) {
 .ai-prompt-column {
   min-width: 0;
   height: 632px;
-  padding: 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  padding: 14px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--hp-surface-soft, #f8fafc);
+}
+
+.ai-shell.is-hero .ai-conversation-column {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 0;
   background: #f8fafc;
 }
 
@@ -395,38 +521,45 @@ function handleKeydown(event) {
 }
 
 .ai-side-title {
-  color: #1f2937;
+  color: var(--hp-ink, #0f172a);
   font-size: 13px;
   font-weight: 700;
 }
 
 .ai-prompts {
   display: grid;
-  gap: 7px;
+  gap: 8px;
 }
 
 .ai-prompt,
-.ai-inline-prompts button {
+.ai-inline-prompts button,
+.ai-followup-chip {
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid #dbe3ec;
-  border-radius: 6px;
-  background: #fff;
-  color: #334155;
+  padding: 8px 11px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink-secondary, #334155);
   cursor: pointer;
-  font-size: 12px;
+  font: inherit;
+  font-size: 12.5px;
   line-height: 1.45;
   text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 
-.ai-prompt:hover,
-.ai-inline-prompts button:hover {
-  border-color: #60a5fa;
-  color: #1d4ed8;
+.ai-prompt:hover:not(:disabled),
+.ai-inline-prompts button:hover:not(:disabled),
+.ai-followup-chip:hover:not(:disabled) {
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
 }
 
 .ai-prompt:disabled,
-.ai-inline-prompts button:disabled {
+.ai-inline-prompts button:disabled,
+.ai-followup-chip:disabled,
+.ai-welcome-card:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -434,15 +567,23 @@ function handleKeydown(event) {
 .ai-note {
   align-self: end;
   margin: 0;
-  color: #64748b;
+  color: var(--hp-ink-muted, #64748b);
   font-size: 12px;
   line-height: 1.6;
 }
 
 .ai-main {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
+  min-height: 0;
+}
+
+.ai-shell.is-hero .ai-main {
+  gap: 0;
+  height: 100%;
+  background: var(--hp-surface, #ffffff);
 }
 
 .ai-mobile-toolbar {
@@ -451,11 +592,24 @@ function handleKeydown(event) {
   gap: 8px;
 }
 
+.ai-shell.is-hero .ai-mobile-toolbar {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hp-border, #e5e7eb);
+  background: #f8fafc;
+}
+
 .ai-desktop-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.ai-shell.is-hero .ai-desktop-bar {
+  flex: none;
+  padding: 10px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  background: var(--hp-surface, #ffffff);
 }
 
 .ai-sidebar-controls {
@@ -471,11 +625,11 @@ function handleKeydown(event) {
   align-items: center;
   gap: 5px;
   min-height: 32px;
-  padding: 0 10px;
-  border: 1px solid #dbe3ec;
+  padding: 0 11px;
+  border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 8px;
-  background: #fff;
-  color: #334155;
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink-secondary, #334155);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -485,19 +639,20 @@ function handleKeydown(event) {
 }
 
 .ai-sidebar-toggle:hover {
-  border-color: #60a5fa;
-  color: #1d4ed8;
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
 }
 
 .ai-collapsed-new-btn {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: #fff;
+  border-color: var(--hp-primary, #2563eb);
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
 }
 
 .ai-collapsed-new-btn:hover {
-  border-color: #1d4ed8;
-  background: #1d4ed8;
+  border-color: var(--hp-primary-hover, #1d4ed8);
+  background: var(--hp-primary-hover, #1d4ed8);
 }
 
 .ai-toggle-icon {
@@ -513,23 +668,40 @@ function handleKeydown(event) {
   min-width: 0;
   gap: 6px;
   overflow-x: auto;
+  scrollbar-width: none;
   padding-bottom: 2px;
+}
+
+.ai-inline-prompts::-webkit-scrollbar {
+  display: none;
 }
 
 .ai-inline-label {
   flex: 0 0 auto;
-  color: #0e6b4b;
+  color: var(--hp-primary, #2563eb);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .ai-inline-prompts button {
   flex: 0 0 auto;
   max-width: 240px;
+  padding: 5px 10px;
+  border-radius: 999px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ai-alert-wrap {
+  flex: none;
+}
+
+.ai-shell.is-hero .ai-alert-wrap {
+  width: min(100%, 880px);
+  margin: 12px auto 0;
+  padding-inline: 20px;
 }
 
 .ai-messages {
@@ -537,9 +709,9 @@ function handleKeydown(event) {
   flex-direction: column;
   height: 520px;
   padding: 16px;
-  border: 1px solid #dbe3ec;
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--hp-surface-soft, #f8fafc);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -549,10 +721,143 @@ function handleKeydown(event) {
   height: 500px;
 }
 
+.ai-shell.is-hero .ai-messages,
+.ai-shell.is-hero.authenticated .ai-messages {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: 24px 28px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--hp-surface, #ffffff);
+}
+
+.ai-messages-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.ai-shell.is-hero .ai-messages-inner {
+  width: min(100%, 880px);
+  min-height: 100%;
+  margin-inline: auto;
+}
+
+.ai-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin: auto 0;
+  padding: 20px 8px 28px;
+}
+
+.ai-welcome-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 16px;
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 14px;
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
+}
+
+.ai-welcome-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.ai-welcome-title {
+  margin: 0;
+  color: var(--hp-ink, #0f172a);
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.ai-welcome-sub {
+  max-width: 560px;
+  margin: 8px 0 0;
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.ai-welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: min(100%, 760px);
+  margin-top: 26px;
+}
+
+.ai-welcome-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px 18px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 14px;
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink, #0f172a);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.ai-welcome-card:hover:not(:disabled) {
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: #f8fbff;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.08);
+  transform: translateY(-1px);
+}
+
+.ai-welcome-card:focus-visible,
+.ai-prompt:focus-visible,
+.ai-inline-prompts button:focus-visible,
+.ai-followup-chip:focus-visible,
+.ai-sidebar-toggle:focus-visible,
+.ai-collapsed-new-btn:focus-visible {
+  outline: 2px solid var(--hp-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.ai-welcome-card-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-welcome-card-arrow {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: #94a3b8;
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+.ai-welcome-card:hover:not(:disabled) .ai-welcome-card-arrow {
+  color: var(--hp-primary, #2563eb);
+  transform: translate(1px, -1px);
+}
+
 .ai-earlier {
   display: flex;
   justify-content: center;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .ai-bubble {
@@ -560,37 +865,63 @@ function handleKeydown(event) {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  width: min(94%, 920px);
-  margin-bottom: 12px;
-  padding: 12px 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #fff;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 14px 18px;
+  border: 1px solid #eef2f6;
+  border-radius: 16px 16px 16px 4px;
+  background: #f8fafc;
+}
+
+.ai-shell.is-hero .ai-bubble.assistant {
+  padding: 16px 20px;
 }
 
 .ai-bubble.user {
   align-self: flex-end;
   width: fit-content;
   max-width: min(82%, 680px);
-  min-width: 96px;
-  border-color: #bfdbfe;
-  background: #eff6ff;
+  min-width: 88px;
+  border-color: var(--hp-primary-line, #bfdbfe);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--hp-primary-tint, #eff6ff);
 }
 
 .ai-role {
-  color: #64748b;
+  color: var(--hp-ink-muted, #64748b);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.ai-bubble.user .ai-role {
+  color: var(--hp-primary, #2563eb);
+}
+
+.ai-bubble.assistant .ai-role {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
+  font-size: 11px;
+  letter-spacing: 0.02em;
 }
 
 .ai-text {
   min-width: 0;
   max-width: 100%;
-  color: #111827;
-  font-size: 14px;
-  line-height: 1.68;
+  color: var(--hp-ink, #0f172a);
+  font-size: 14.5px;
+  line-height: 1.72;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.ai-shell.is-hero .ai-text {
+  font-size: 15px;
+  line-height: 1.74;
 }
 
 .ai-text.ai-markdown {
@@ -642,22 +973,22 @@ function handleKeydown(event) {
 
 .ai-markdown :deep(li) {
   margin: 3px 0;
-  line-height: 1.65;
+  line-height: 1.68;
 }
 
 .ai-markdown :deep(blockquote) {
   margin: 6px 0 8px;
   padding: 6px 12px;
-  border-left: 3px solid #94a3b8;
+  border-left: 3px solid var(--hp-primary, #2563eb);
   border-radius: 0 6px 6px 0;
-  background: #f8fafc;
+  background: #ffffff;
   color: #475569;
 }
 
 .ai-markdown :deep(code) {
   padding: 1px 5px;
   border-radius: 4px;
-  background: #f1f5f9;
+  background: #eef2f7;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
 }
@@ -667,7 +998,7 @@ function handleKeydown(event) {
   padding: 10px 12px;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  background: #f8fafc;
+  background: #ffffff;
   overflow-x: auto;
 }
 
@@ -687,18 +1018,18 @@ function handleKeydown(event) {
 
 .ai-markdown :deep(th),
 .ai-markdown :deep(td) {
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 1px solid #e2e8f0;
   text-align: left;
 }
 
 .ai-markdown :deep(th) {
-  background: #f8fafc;
+  background: #ffffff;
   font-weight: 600;
 }
 
 .ai-markdown :deep(a) {
-  color: #0e6b4b;
+  color: var(--hp-primary, #2563eb);
   text-decoration: underline;
 }
 
@@ -708,7 +1039,7 @@ function handleKeydown(event) {
 }
 
 .ai-persist-error {
-  color: #b45309;
+  color: var(--hp-warning, #b45309);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -716,7 +1047,7 @@ function handleKeydown(event) {
 .ai-capability-note {
   padding-top: 6px;
   border-top: 1px dashed #e2e8f0;
-  color: #64748b;
+  color: var(--hp-ink-muted, #64748b);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -725,7 +1056,7 @@ function handleKeydown(event) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #0e6b4b;
+  color: var(--hp-primary, #2563eb);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.5;
@@ -735,7 +1066,7 @@ function handleKeydown(event) {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #0e6b4b;
+  background: var(--hp-primary, #2563eb);
   flex: none;
   animation: ai-status-pulse 1.2s ease-in-out infinite;
 }
@@ -752,15 +1083,17 @@ function handleKeydown(event) {
 }
 
 .ai-data-sources {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 6px 10px;
-  border: 1px solid #d1fae5;
-  border-radius: 6px;
-  background: #ecfdf5;
-  color: #065f46;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--hp-success-line, #a7f3d0);
+  border-radius: 8px;
+  background: var(--hp-success-tint, #ecfdf5);
+  color: var(--hp-success, #047857);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -770,13 +1103,7 @@ function handleKeydown(event) {
 }
 
 .ai-data-sources-list {
-  color: #047857;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-status-dot {
-    animation: none;
-  }
+  color: #065f46;
 }
 
 .ai-sources {
@@ -787,7 +1114,7 @@ function handleKeydown(event) {
 }
 
 .ai-sources-title {
-  color: #1e3a5f;
+  color: var(--hp-ink, #0f172a);
   font-weight: 600;
 }
 
@@ -798,22 +1125,141 @@ function handleKeydown(event) {
   padding-left: 18px;
 }
 
-.ai-input-area {
-  display: grid;
+.ai-composer-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+
+.ai-shell.is-hero .ai-composer-dock {
+  padding: 8px 28px 18px;
+  background: var(--hp-surface, #ffffff);
+}
+
+.ai-hero-followups {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.ai-hero-followup-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.ai-hero-followup-list::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-followup-chip {
+  flex: 0 0 auto;
+  max-width: 280px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-input-area {
+  width: 100%;
+}
+
+.ai-shell.is-hero .ai-input-area {
+  width: min(100%, 880px);
+  margin-inline: auto;
+}
+
+.ai-composer-shell {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border: 1.5px solid var(--hp-border-strong, #cbd5e1);
+  border-radius: 16px;
+  background: var(--hp-surface, #ffffff);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.ai-composer-shell:hover {
+  border-color: var(--hp-border-control, #94a3b8);
+}
+
+.ai-composer-shell:focus-within {
+  border-color: var(--hp-primary, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.ai-composer-shell :deep(.el-textarea__inner) {
+  padding: 8px 10px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hp-ink, #0f172a);
+  font-size: 14.5px;
+  line-height: 1.6;
+  resize: none;
+}
+
+.ai-composer-shell :deep(.el-textarea__inner:focus),
+.ai-composer-shell :deep(.el-textarea__inner:hover) {
+  box-shadow: none;
+}
+
+.ai-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 6px 0 10px;
+}
+
+.ai-composer-hint {
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .ai-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
+  flex: none;
+}
+
+.ai-actions :deep(.el-button--primary) {
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+@media (max-width: 1120px) and (min-width: 901px), (max-height: 760px) and (min-width: 901px) {
+  .ai-shell.is-hero {
+    block-size: clamp(410px, calc(100dvh - 244px), 680px);
+  }
 }
 
 @media (max-width: 900px) {
   .ai-shell,
-  .ai-shell.authenticated {
+  .ai-shell.authenticated,
+  .ai-shell.is-hero {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-shell.is-hero {
+    block-size: auto;
+    min-block-size: min(72dvh, 560px);
   }
 
   .ai-conversation-column {
@@ -832,9 +1278,42 @@ function handleKeydown(event) {
     display: none;
   }
 
+  .ai-shell.is-hero .ai-desktop-bar {
+    padding: 8px 14px;
+  }
+
+  .ai-desktop-bar.is-mobile-empty {
+    display: none;
+  }
+
   .ai-messages,
   .authenticated .ai-messages {
     height: 400px;
+  }
+
+  .ai-shell.is-hero .ai-messages,
+  .ai-shell.is-hero.authenticated .ai-messages {
+    height: auto;
+    min-block-size: 280px;
+    max-block-size: 52dvh;
+    padding: 16px 14px 20px;
+  }
+
+  .ai-welcome-grid {
+    grid-template-columns: 1fr;
+    margin-top: 18px;
+  }
+
+  .ai-shell.is-hero .ai-composer-dock {
+    padding: 8px 14px 14px;
+  }
+
+  .ai-composer-hint {
+    display: none;
+  }
+
+  .ai-composer-footer {
+    justify-content: flex-end;
   }
 }
 
@@ -849,6 +1328,25 @@ function handleKeydown(event) {
 
   .ai-inline-prompts {
     max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-status-dot {
+    animation: none;
+  }
+
+  .ai-welcome-card,
+  .ai-welcome-card-arrow,
+  .ai-composer-shell,
+  .ai-prompt,
+  .ai-followup-chip,
+  .ai-sidebar-toggle {
+    transition: none;
+  }
+
+  .ai-welcome-card:hover:not(:disabled) {
+    transform: none;
   }
 }
 </style>

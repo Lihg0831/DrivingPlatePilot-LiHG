@@ -28,28 +28,28 @@ const emit = defineEmits(['retry'])
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--hp-green, #0e6b4b);
+  color: var(--hp-primary, #2563eb);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .text-button:focus-visible {
-  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline: 2px solid var(--hp-primary, #2563eb);
   outline-offset: 2px;
 }
 
 .state-error {
   padding: 16px 0;
-  color: var(--hp-danger, #c94a4a);
+  color: var(--hp-danger, #b91c1c);
   font-size: 13px;
   font-weight: 600;
 }
 
 .state-empty {
   padding: 24px 0;
-  color: var(--hp-ink-muted, #62716a);
+  color: var(--hp-ink-muted, #526074);
   font-size: 13px;
 }
 
@@ -68,7 +68,7 @@ const emit = defineEmits(['retry'])
   inline-size: 100%;
   block-size: 14px;
   border-radius: 6px;
-  background: #ece4d5;
+  background: #e2e8f0;
 }
 
 .state-skeleton span:nth-child(2) { inline-size: 82%; }
@@ -76,7 +76,7 @@ const emit = defineEmits(['retry'])
 
 .state-skeleton p {
   margin: 2px 0 0;
-  color: var(--hp-ink-muted, #62716a);
+  color: var(--hp-ink-muted, #526074);
   font-size: 12px;
 }
 

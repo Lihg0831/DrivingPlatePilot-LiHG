@@ -5,7 +5,7 @@
     <header :class="['site-header', { 'is-scrolled': scrolled }]">
       <div class="header-inner">
         <button class="brand" type="button" aria-label="驾考直通车 · 返回首页" @click="scrollTo('top')">
-          <span class="brand-mark"><BrandMark :size="36" /></span>
+          <span class="brand-mark"><BrandMark :size="20" variant="mono" /></span>
           <span class="brand-copy">
             <span class="brand-name">驾考直通车</span>
             <span class="brand-sub" aria-hidden="true">科一至科四 · 一站拿证</span>
@@ -21,6 +21,12 @@
           >首页</button>
           <button
             type="button"
+            :class="['nav-ai-link', { 'is-active': activeSection === 'ai' }]"
+            :aria-current="activeSection === 'ai' ? 'location' : undefined"
+            @click="openAi"
+          >AI 助手</button>
+          <button
+            type="button"
             :class="{ 'is-active': activeSection === 'flow' }"
             :aria-current="activeSection === 'flow' ? 'location' : undefined"
             @click="scrollTo('flow')"
@@ -31,12 +37,6 @@
             :aria-current="activeSection === 'exam' ? 'location' : undefined"
             @click="scrollTo('exam')"
           >模拟考试</button>
-          <button
-            type="button"
-            :class="['nav-ai-link', { 'is-active': activeSection === 'ai' }]"
-            :aria-current="activeSection === 'ai' ? 'location' : undefined"
-            @click="scrollTo('ai')"
-          >AI 助手</button>
           <button
             type="button"
             :class="{ 'is-active': activeSection === 'schools' }"
@@ -87,11 +87,21 @@
         />
       </div>
 
-      <div class="lane-divider" aria-hidden="true">
-        <span class="lane-dash"></span>
+      <div class="ai-band">
+        <HomeAiSection
+          ref="homeAiSection"
+          :role-label="aiRoleLabel"
+          :description="aiDescription"
+          :prompts="aiPrompts"
+          :authenticated="Boolean(store.token)"
+          @register-student="goRegister"
+          @register-coach="goCoachRegister"
+          @register-school="goSchoolRegister"
+          @open-workspace="openWorkspace"
+        />
       </div>
 
-      <div class="flow-exam-band" data-reveal>
+      <div class="flow-exam-band section-constrained" data-reveal>
         <LearningFlowSection :persona="persona" />
         <div class="exam-column">
           <ExamHub
@@ -114,20 +124,7 @@
         </div>
       </div>
 
-      <div class="ai-band" data-reveal>
-        <HomeAiSection
-          :role-label="aiRoleLabel"
-          :description="aiDescription"
-          :prompts="aiPrompts"
-          :authenticated="Boolean(store.token)"
-          @register-student="goRegister"
-          @register-coach="goCoachRegister"
-          @register-school="goSchoolRegister"
-          @open-workspace="openWorkspace"
-        />
-      </div>
-
-      <div class="discovery-band" data-reveal>
+      <div class="discovery-band section-constrained" data-reveal>
         <SchoolDiscoverySection
           :school-rank="publicState.schoolRank.items"
           :coach-rank="publicState.coachRank.items"
@@ -152,7 +149,7 @@
         />
       </div>
 
-      <div class="enroll-band" data-reveal>
+      <div class="enroll-band section-constrained" data-reveal>
         <EnrollmentSection
           :persona="persona"
           :enrollment="enrollment"
@@ -181,12 +178,12 @@
 
     <footer class="site-footer">
       <div class="footer-brand">
-        <span class="footer-mark" aria-hidden="true"><BrandMark :size="24" /></span>
+        <span class="footer-mark" aria-hidden="true"><BrandMark :size="20" variant="mono" /></span>
         <span class="footer-title">驾考直通车</span>
       </div>
       <div class="footer-links">
         <button type="button" class="footer-link" @click="scrollTo('exam')">模拟考试</button>
-        <button type="button" class="footer-link" @click="scrollTo('ai')">AI 助手</button>
+        <button type="button" class="footer-link" @click="openAi">AI 助手</button>
         <button type="button" class="footer-link" @click="goCoachRegister">教练注册</button>
         <button type="button" class="footer-link" @click="goSchoolRegister">驾校入驻</button>
       </div>
@@ -229,6 +226,7 @@ const route = useRoute()
 const store = useUserStore()
 const homeRootRef = ref(null)
 const examHub = ref(null)
+const homeAiSection = ref(null)
 const { activeSection, scrolled, setActiveSection } = useHomeMotion(homeRootRef)
 const { launchWorkspace } = useWorkspacePortal()
 const enrollment = ref(null)
@@ -469,7 +467,10 @@ function openPractice(payload) { saveExam(payload); scrollTo('exam') }
 function startExam(payload) { saveExam(payload); scrollTo('exam') }
 function openSimulation(payload) { saveExam(payload); scrollTo('exam') }
 function findSchool() { scrollTo('schools') }
-function openAi() { scrollTo('ai') }
+function openAi() {
+  scrollTo('ai')
+  homeAiSection.value?.focusInput?.({ preventScroll: true })
+}
 function openWorkspace(event) { store.token ? goWorkspace(event) : goLogin() }
 function goLogin() { router.push({ path: '/login', query: { redirect: '/' } }) }
 function goRegister() { router.push('/register') }
@@ -619,43 +620,37 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 <style scoped>
 .home-page {
-  --hp-canvas: #faf7f0;
-  --hp-canvas-deep: #f2ece0;
-  --hp-surface: #fffdf9;
-  --hp-surface-soft: #f5efe2;
-  --hp-ink: #17231e;
-  --hp-ink-secondary: #485850;
-  --hp-ink-muted: #62716a;
-  --hp-border: #e2d9c8;
-  --hp-border-strong: #cfc3ad;
-  --hp-green: #0e6b4b;
-  --hp-green-vivid: #158f64;
-  --hp-green-tint: #eaf7f1;
-  --hp-green-line: #b5dfcc;
-  --hp-amber: #f5b027;
-  --hp-amber-text: #8a5600;
-  --hp-amber-tint: #fff6df;
-  --hp-amber-line: #f0d188;
-  --hp-coral: #e45e32;
-  --hp-coral-tint: #fff1eb;
-  --hp-coral-line: #f8c6b4;
-  --hp-asphalt: #14241e;
-  --hp-asphalt-soft: #1d332b;
-  --hp-danger: #c94a4a;
-  --hp-shadow-sm: 0 2px 10px rgba(23, 35, 30, 0.045);
-  --hp-shadow-md: 0 14px 36px rgba(23, 35, 30, 0.08);
-  --hp-shadow-lg: 0 22px 54px rgba(14, 107, 75, 0.14);
+  --hp-canvas: #f7f8fa;
+  --hp-surface: #ffffff;
+  --hp-surface-soft: #f3f5f8;
+  --hp-ink: #0f172a;
+  --hp-ink-secondary: #334155;
+  --hp-ink-muted: #526074;
+  --hp-border: #e5e7eb;
+  --hp-border-strong: #cbd5e1;
+  --hp-border-control: #94a3b8;
+  --hp-primary: #2563eb;
+  --hp-primary-hover: #1d4ed8;
+  --hp-primary-tint: #eff6ff;
+  --hp-primary-line: #bfdbfe;
+  --hp-success: #047857;
+  --hp-success-tint: #ecfdf5;
+  --hp-success-line: #a7f3d0;
+  --hp-warning: #b45309;
+  --hp-warning-star: #d97706;
+  --hp-warning-tint: #fffbeb;
+  --hp-warning-line: #fde68a;
+  --hp-danger: #b91c1c;
+  --hp-danger-tint: #fef2f2;
+  --hp-danger-line: #fecaca;
+  --hp-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --hp-shadow-sm: 0 4px 16px rgba(15, 23, 42, 0.05);
+  --hp-shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
   --hp-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   position: relative;
   min-block-size: 100dvh;
   background-color: var(--hp-canvas);
-  background-image:
-    radial-gradient(circle at 12% 4%, rgba(245, 176, 39, 0.12), transparent 34%),
-    radial-gradient(circle at 88% 8%, rgba(21, 143, 100, 0.11), transparent 38%),
-    radial-gradient(rgba(23, 35, 30, 0.045) 1px, transparent 1px);
-  background-size: 100% 720px, 100% 720px, 26px 26px;
-  background-repeat: no-repeat, no-repeat, repeat;
   color: var(--hp-ink);
   font-feature-settings: "tnum" 1;
 }
@@ -675,14 +670,14 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 .skip-link:focus-visible {
   position: fixed;
   z-index: 100;
-  inset-block-start: 14px;
-  inset-inline-start: 14px;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
   padding: 10px 16px;
   border-radius: 10px;
-  background: var(--hp-green);
-  color: #fff;
+  background: var(--hp-primary);
+  color: #ffffff;
   font-weight: 700;
-  outline: 3px solid var(--hp-amber);
+  outline: 2px solid var(--hp-ink);
   outline-offset: 2px;
 }
 
@@ -690,34 +685,25 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   position: sticky;
   z-index: 30;
   inset-block-start: 0;
-  padding-block: 14px 6px;
-  transition: padding-block 260ms var(--hp-ease);
+  border-bottom: 1px solid var(--hp-border);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  transition: box-shadow 200ms var(--hp-ease), background-color 200ms var(--hp-ease);
 }
 
 .site-header.is-scrolled {
-  padding-block: 10px 6px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
 }
 
 .header-inner {
   display: flex;
   align-items: center;
   gap: 20px;
-  inline-size: min(1240px, calc(100% - 40px));
-  min-block-size: 64px;
+  inline-size: min(1560px, calc(100% - 48px));
+  min-block-size: 56px;
   margin-inline: auto;
-  padding: 8px 14px 8px 16px;
-  border: 1px solid rgba(226, 217, 200, 0.92);
-  border-radius: 18px;
-  background: rgba(255, 253, 249, 0.86);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--hp-shadow-sm);
-  transition: box-shadow 260ms var(--hp-ease), border-color 260ms var(--hp-ease), background-color 260ms var(--hp-ease);
-}
-
-.site-header.is-scrolled .header-inner {
-  border-color: var(--hp-border-strong);
-  background: rgba(255, 253, 249, 0.95);
-  box-shadow: var(--hp-shadow-md);
+  padding-block: 6px;
 }
 
 .brand {
@@ -735,39 +721,39 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .brand-mark {
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  filter: drop-shadow(0 4px 10px rgba(14, 107, 75, 0.22));
-  transition: transform 220ms var(--hp-ease), filter 220ms var(--hp-ease);
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 9px;
+  background: var(--hp-primary);
+  color: #ffffff;
+  transition: background-color 180ms var(--hp-ease);
 }
 
 .brand:hover .brand-mark {
-  transform: translateY(-1px) scale(1.03);
-  filter: drop-shadow(0 6px 14px rgba(14, 107, 75, 0.3));
+  background: var(--hp-primary-hover);
 }
 
 .brand-copy {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 1px;
   line-height: 1.15;
 }
 
 .brand-name {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 800;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: var(--hp-ink);
 }
 
 .brand-sub {
-  color: var(--hp-green);
+  color: var(--hp-ink-muted);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 600;
 }
 
 .site-nav {
@@ -787,18 +773,18 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 .site-nav button {
   position: relative;
-  min-block-size: 36px;
+  min-block-size: 34px;
   padding: 0 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--hp-ink-secondary);
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: color 200ms var(--hp-ease), background-color 200ms var(--hp-ease);
+  transition: color 180ms var(--hp-ease), background-color 180ms var(--hp-ease);
 }
 
 .site-nav button:hover {
@@ -807,13 +793,13 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .site-nav button.is-active {
-  background: var(--hp-green-tint);
-  color: var(--hp-green);
+  background: var(--hp-primary-tint);
+  color: var(--hp-primary);
   font-weight: 700;
 }
 
 .site-nav .nav-ai-link:not(.is-active) {
-  color: var(--hp-green);
+  color: var(--hp-primary);
 }
 
 .header-actions {
@@ -824,10 +810,10 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .quiet-action {
-  min-block-size: 36px;
+  min-block-size: 34px;
   padding: 0 11px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--hp-ink-secondary);
   cursor: pointer;
@@ -835,7 +821,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  transition: color 180ms var(--hp-ease), background-color 180ms var(--hp-ease), border-color 180ms var(--hp-ease);
+  transition: color 160ms var(--hp-ease), background-color 160ms var(--hp-ease), border-color 160ms var(--hp-ease);
 }
 
 .quiet-action:hover {
@@ -844,39 +830,41 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .school-entry {
-  padding: 0 13px;
-  border: 1px solid var(--hp-green-line);
-  border-radius: 999px;
-  background: var(--hp-green-tint);
-  color: var(--hp-green);
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--hp-border-strong);
+  border-radius: 8px;
+  background: var(--hp-surface);
+  color: var(--hp-ink-secondary);
+  font-weight: 600;
 }
 
 .school-entry:hover {
-  border-color: var(--hp-green);
-  background: var(--hp-green);
-  color: #fff;
+  border-color: var(--hp-primary-line);
+  background: var(--hp-primary-tint);
+  color: var(--hp-primary);
 }
 
 .small-primary {
-  min-block-size: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--hp-green);
-  border-radius: 10px;
-  background: var(--hp-green);
-  color: #fff;
+  min-block-size: 34px;
+  padding: 0 15px;
+  border: 1px solid var(--hp-primary);
+  border-radius: 8px;
+  background: var(--hp-primary);
+  color: #ffffff;
   cursor: pointer;
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
-  transition: background-color 180ms var(--hp-ease), border-color 180ms var(--hp-ease), transform 180ms var(--hp-ease);
+  transition: background-color 160ms var(--hp-ease), border-color 160ms var(--hp-ease);
 }
 
 .small-primary:hover {
-  border-color: var(--hp-green-vivid);
-  background: var(--hp-green-vivid);
-  transform: translateY(-1px);
+  border-color: var(--hp-primary-hover);
+  background: var(--hp-primary-hover);
 }
 
 .identity {
@@ -897,14 +885,14 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 .brand:focus-visible,
 .header-actions button:focus-visible,
 .footer-link:focus-visible {
-  outline: 3px solid var(--hp-green);
+  outline: 2px solid var(--hp-primary);
   outline-offset: 2px;
 }
 
 .page-content {
-  inline-size: min(1240px, calc(100% - 40px));
+  inline-size: min(1560px, calc(100% - 48px));
   margin-inline: auto;
-  padding-block-end: 84px;
+  padding-block: 14px 72px;
 }
 
 .page-content:focus {
@@ -912,35 +900,24 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .hero-band {
-  padding-block: 18px 28px;
+  margin-block-end: 12px;
 }
 
-.lane-divider {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-block: 18px 34px;
+.ai-band {
+  margin-block-start: 0;
 }
 
-.lane-dash {
-  display: block;
-  inline-size: min(100%, 420px);
-  block-size: 3px;
-  border-radius: 999px;
-  background-image: repeating-linear-gradient(
-    to right,
-    rgba(245, 176, 39, 0.72) 0 18px,
-    transparent 18px 34px
-  );
-  opacity: 0.75;
+.section-constrained {
+  inline-size: min(1440px, 100%);
+  margin-inline: auto;
 }
 
 .flow-exam-band {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 28px;
+  gap: 24px;
   align-items: stretch;
-  padding-block: 8px 20px;
+  margin-block-start: 52px;
 }
 
 .exam-column {
@@ -952,32 +929,28 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 .focused-exam-state {
   margin-block-start: 12px;
   align-self: flex-start;
-  padding: 6px 12px;
-  border: 1px solid var(--hp-green-line);
+  padding: 5px 12px;
+  border: 1px solid var(--hp-primary-line);
   border-radius: 999px;
-  background: var(--hp-green-tint);
-  color: var(--hp-green);
+  background: var(--hp-primary-tint);
+  color: var(--hp-primary);
   font-size: 12px;
-  font-weight: 700;
-}
-
-.ai-band {
-  margin-block-start: 64px;
+  font-weight: 600;
 }
 
 .discovery-band {
-  margin-block-start: 72px;
+  margin-block-start: 56px;
 }
 
 .enroll-band {
-  margin-block-start: 72px;
+  margin-block-start: 56px;
 }
 
 /* Progressive scroll-reveal: visible by default when JS or reduced-motion opts out */
 .home-page.motion-ready [data-reveal] {
   opacity: 0;
-  transform: translateY(22px);
-  transition: opacity 640ms var(--hp-ease), transform 640ms var(--hp-ease);
+  transform: translateY(18px);
+  transition: opacity 520ms var(--hp-ease), transform 520ms var(--hp-ease);
 }
 
 .home-page.motion-ready [data-reveal].is-revealed {
@@ -991,9 +964,9 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   align-items: center;
   justify-content: space-between;
   gap: 16px 24px;
-  inline-size: min(1240px, calc(100% - 40px));
+  inline-size: min(1440px, calc(100% - 48px));
   margin-inline: auto;
-  padding-block: 30px 44px;
+  padding-block: 28px 40px;
   border-top: 1px solid var(--hp-border);
   color: var(--hp-ink-muted);
   font-size: 12px;
@@ -1008,10 +981,11 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .footer-mark {
-  display: grid;
+  display: inline-grid;
   place-items: center;
   inline-size: 24px;
   block-size: 24px;
+  color: var(--hp-primary);
 }
 
 .footer-links {
@@ -1031,11 +1005,11 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   font: inherit;
   font-size: 12px;
   font-weight: 600;
-  transition: color 180ms var(--hp-ease);
+  transition: color 160ms var(--hp-ease);
 }
 
 .footer-link:hover {
-  color: var(--hp-green);
+  color: var(--hp-primary);
 }
 
 .footer-note {
@@ -1045,13 +1019,13 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 @media (max-width: 1020px) {
   .flow-exam-band {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: 20px;
+    margin-block-start: 40px;
   }
 
-  .ai-band,
   .discovery-band,
   .enroll-band {
-    margin-block-start: 48px;
+    margin-block-start: 44px;
   }
 }
 
@@ -1059,19 +1033,14 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   .header-inner,
   .page-content,
   .site-footer {
-    inline-size: min(100% - 24px, 640px);
-  }
-
-  .site-header {
-    padding-block: 8px 4px;
+    inline-size: calc(100% - 24px);
   }
 
   .header-inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 10px 12px;
-    border-radius: 14px;
+    padding-block: 8px;
   }
 
   .brand-sub,
@@ -1087,11 +1056,11 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
     overflow-x: visible;
     gap: 4px;
     padding-block-start: 6px;
-    border-top: 1px solid rgba(226, 217, 200, 0.7);
+    border-top: 1px solid var(--hp-border);
   }
 
   .site-nav button {
-    min-block-size: 32px;
+    min-block-size: 30px;
     padding: 0 9px;
     font-size: 12px;
   }
@@ -1109,7 +1078,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   }
 
   .page-content {
-    padding-block-end: 56px;
+    padding-block: 10px 48px;
   }
 
   .site-footer {
@@ -1120,7 +1089,6 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 @media (prefers-reduced-motion: reduce) {
   .site-header,
-  .header-inner,
   .brand-mark,
   .site-nav button,
   .quiet-action,
@@ -1130,7 +1098,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
     transition: none;
   }
 
-  .header-inner {
+  .site-header {
     backdrop-filter: none;
   }
 
