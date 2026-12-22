@@ -2,14 +2,17 @@ package com.jiakao.ydt.controller;
 
 import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
 import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
+import com.jiakao.ydt.ai.chatagent.HomeChatSuggestionService;
 import com.jiakao.ydt.ai.history.AiConversationChatService;
 import com.jiakao.ydt.ai.history.AiConversationService;
 import com.jiakao.ydt.ai.history.AiConversationStore;
 import com.jiakao.ydt.ai.AiRequestGuard;
+import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
+import com.jiakao.ydt.dto.AiSuggestionsResponse;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.OpenAiChatService;
 import org.springframework.test.web.servlet.MockMvc;
@@ -1012,6 +1015,21 @@ class AiChatControllerStreamingTest {
             this.emitter = emitter;
         }
 
+        private EmitterFactoryController(
+                OpenAiChatService openAi,
+                AiConversationChatService conversation,
+                AiRequestGuard guard,
+                HomeChatAgentService homeChatAgentService,
+                HomeChatAgentProperties homeChatAgentProperties,
+                HomeChatSuggestionService suggestionService,
+                AiConversationStore conversationStore,
+                ScheduledExecutorService heartbeatExecutor,
+                SseEmitter emitter) {
+            super(openAi, conversation, guard, homeChatAgentService, homeChatAgentProperties,
+                    suggestionService, conversationStore, heartbeatExecutor);
+            this.emitter = emitter;
+        }
+
         @Override
         SseEmitter createEmitter() {
             return emitter;
@@ -1127,5 +1145,193 @@ class AiChatControllerStreamingTest {
                 .anyMatch(r -> r.getDataSources().contains("个人错题本"));
         assertThat(foundDataSources).isTrue();
         verify(openAi, never()).streamResult(any(), any(), any());
+    }
+
+    @Test
+    void emitsSuggestionsAfterPersistedAndUpdatesStoreWhenAgentEnabled() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationService convService = mock(AiConversationService.class);
+        AiConversationStore store = mock(AiConversationStore.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+
+        AiConversationChatService realConversation = new AiConversationChatService(
+                openAi, convService, store, agentService, props);
+        com.jiakao.ydt.entity.BizAiConversation createdConv = new com.jiakao.ydt.entity.BizAiConversation();
+        createdConv.setId(88L);
+        when(store.create(student)).thenReturn(createdConv);
+        when(convService.historyForPrompt(student, 88L)).thenReturn(List.of());
+        when(store.appendExchange(eq(student), eq(88L), any(), any(), any()))
+                .thenReturn(new AiConversationStore.PersistedExchange(10L, 11L, "错题诊断"));
+        List<String> expectedSuggestions = List.of("追问一错题解析", "追问二刷题计划", "追问三模拟考达标");
+        when(suggestionService.generateFollowUps(same(student), any(), any(), any()))
+                .thenReturn(expectedSuggestions);
+
+        doAnswer(inv -> {
+            Consumer<String> onStatus = inv.getArgument(2);
+            Consumer<String> onDelta = inv.getArgument(3);
+            onStatus.accept("正在查询你的错题本记录…");
+            onDelta.accept("你有3道错题。");
+            AiChatResponse resp = new AiChatResponse("你有3道错题。", "deepseek-chat");
+            resp.setDataSources(List.of("个人错题本"));
+            return new AiChatStreamResult(resp, true);
+        }).when(agentService).streamResult(same(student), any(AiChatRequest.class), any(), any());
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, realConversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, store, heartbeatExecutor(), emitter);
+
+        AiChatRequest request = request();
+        controller.stream(request, null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 6)).containsExactly(
+                "start", "status", "delta", "complete", "persisted", "suggestions");
+        verify(store).updateAssistantSuggestions(student, 88L, 11L, expectedSuggestions);
+    }
+
+    @Test
+    void suggestionPersistenceFailureDoesNotEmitErrorOrFailCompletedTurn() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationService convService = mock(AiConversationService.class);
+        AiConversationStore store = mock(AiConversationStore.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+
+        AiConversationChatService realConversation = new AiConversationChatService(
+                openAi, convService, store, agentService, props);
+        com.jiakao.ydt.entity.BizAiConversation createdConv = new com.jiakao.ydt.entity.BizAiConversation();
+        createdConv.setId(88L);
+        when(store.create(student)).thenReturn(createdConv);
+        when(convService.historyForPrompt(student, 88L)).thenReturn(List.of());
+        when(store.appendExchange(eq(student), eq(88L), any(), any(), any()))
+                .thenReturn(new AiConversationStore.PersistedExchange(10L, 11L, "错题诊断"));
+        when(suggestionService.generateFollowUps(same(student), any(), any(), any()))
+                .thenReturn(List.of("追问一测试文案", "追问二测试文案", "追问三测试文案"));
+        when(store.updateAssistantSuggestions(any(), any(), any(), any()))
+                .thenThrow(new RuntimeException("db write failed"));
+
+        doAnswer(inv -> new AiChatStreamResult(new AiChatResponse("回答", "deepseek-chat"), true))
+                .when(agentService).streamResult(same(student), any(AiChatRequest.class), any(), any());
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, realConversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, store, heartbeatExecutor(), emitter);
+
+        controller.stream(request(), null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 4)).containsExactly("start", "complete", "persisted", "suggestions");
+        verify(emitter).complete();
+    }
+
+    @Test
+    void doesNotEmitSuggestionsWhenHomeChatAgentIsDisabled() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(false);
+
+        when(openAi.streamResult(isNull(), any(), any()))
+                .thenReturn(new AiChatStreamResult(new AiChatResponse("传统回答", "qwen-plus"), true));
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, mock(AiConversationStore.class), heartbeatExecutor(), emitter);
+
+        controller.stream(request(), null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 1)).containsExactly("complete");
+        verify(suggestionService, never()).generateFollowUps(any(), any(), any(), any());
+    }
+
+    @Test
+    void guestStreamingEmitsSuggestionsAfterCompleteWhenAgentEnabled() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        doAnswer(inv -> {
+            Consumer<String> onStatus = inv.getArgument(2);
+            Consumer<String> onDelta = inv.getArgument(3);
+            onStatus.accept("正在查询公开驾校与评分榜单…");
+            onDelta.accept("武汉兰剑驾校评分 5.0 分。");
+            AiChatResponse resp = new AiChatResponse("武汉兰剑驾校评分 5.0 分。", "qwen-plus");
+            resp.setTurnId(inv.<AiChatRequest>getArgument(1).getTurnId());
+            resp.setDataSources(List.of("公开驾校信息"));
+            return new AiChatStreamResult(resp, true);
+        }).when(agentService).streamResult(isNull(), any(), any(), any());
+        when(suggestionService.generateFollowUps(isNull(), any(), any(), any()))
+                .thenReturn(List.of("对比 C1 和 C2 费用", "查看驾校教练口碑", "报名需要什么材料"));
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, mock(AiConversationStore.class), heartbeatExecutor(), emitter);
+
+        controller.stream(request(), null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 4)).containsExactly("status", "delta", "complete", "suggestions");
+    }
+
+    @Test
+    void initialSuggestionsEndpointChecksGuardAndReturnsSuggestionsForGuestAndAuth() {
+        AiRequestGuard guard = mock(AiRequestGuard.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(false);
+        when(suggestionService.initialSuggestions(isNull()))
+                .thenReturn(new AiSuggestionsResponse("GUEST", List.of("武汉市哪家驾校评分最高？")));
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        when(suggestionService.initialSuggestions(same(student)))
+                .thenReturn(new AiSuggestionsResponse("STUDENT", List.of("帮我分析高频错题")));
+
+        AiChatController controller = new EmitterFactoryController(
+                mock(OpenAiChatService.class),
+                mock(AiConversationChatService.class),
+                guard,
+                mock(HomeChatAgentService.class),
+                props,
+                suggestionService,
+                mock(AiConversationStore.class),
+                heartbeatExecutor(),
+                mock(SseEmitter.class));
+
+        R<AiSuggestionsResponse> guestRes = controller.initialSuggestions(null);
+        assertThat(guestRes.getData().roleCode()).isEqualTo("GUEST");
+        assertThat(guestRes.getData().suggestions()).containsExactly("武汉市哪家驾校评分最高？");
+        verify(guard).checkSuggestions(isNull(), isNull());
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+        R<AiSuggestionsResponse> authRes = controller.initialSuggestions(null);
+        assertThat(authRes.getData().roleCode()).isEqualTo("STUDENT");
+        verify(guard).checkSuggestions(same(student), isNull());
     }
 }

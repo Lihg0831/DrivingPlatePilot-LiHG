@@ -32,6 +32,7 @@ class AiRequestGuardTest {
         properties.setMaxAgentGoalChars(12);
         properties.setRoleAgentRequestsPerWindow(1);
         properties.setMaxRoleAgentFocusChars(3);
+        properties.setSuggestionsRequestsPerWindow(2);
         guard = new AiRequestGuard(properties);
         student = new SecurityUser(503L, "student", "", "STUDENT", null, true);
     }
@@ -149,5 +150,18 @@ class AiRequestGuardTest {
         assertThatCode(() -> guard.checkRoleAgent(student, valid)).doesNotThrowAnyException();
         assertThatThrownBy(() -> guard.checkRoleAgent(student, valid))
                 .hasMessageContaining("过于频繁");
+    }
+
+    @Test
+    void enforcesSuggestionsRateLimitForGuestAndAuthenticatedUsersAndRejectsUnknownRole() {
+        assertThatCode(() -> guard.checkSuggestions(null, "127.0.0.1")).doesNotThrowAnyException();
+        assertThatCode(() -> guard.checkSuggestions(null, "127.0.0.1")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> guard.checkSuggestions(null, "127.0.0.1"))
+                .hasMessageContaining("过于频繁");
+
+        assertThatCode(() -> guard.checkSuggestions(student, null)).doesNotThrowAnyException();
+        SecurityUser unknown = new SecurityUser(999L, "weird", "", "STRANGER", null, true);
+        assertThatThrownBy(() -> guard.checkSuggestions(unknown, null))
+                .hasMessageContaining("未授权");
     }
 }

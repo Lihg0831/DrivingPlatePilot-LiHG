@@ -70,6 +70,20 @@ class SecurityConfigAiStreamTest {
         assertThat(result.getResponse().getContentAsString()).doesNotContain("reached");
     }
 
+    @Test
+    void anonymousInitialSuggestionsEndpointIsPermittedThroughRealSecurityChain() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        var result = mvc.perform(get("/api/ai/chat/suggestions/initial").contextPath("/api"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String body = result.getResponse().getContentAsString();
+        assertThat(body).contains("\"code\":0");
+        assertThat(body).contains("\"roleCode\":\"GUEST\"");
+        assertThat(body).contains("\"suggestions\"");
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
     @org.springframework.web.servlet.config.annotation.EnableWebMvc
