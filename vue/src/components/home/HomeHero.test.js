@@ -149,7 +149,7 @@ describe('HomeHero', () => {
     expect(wrapper.find('[data-testid="start-practice"]').exists()).toBe(true)
   })
 
-  it('emits the primary actions and exposes the eager hero image contract', async () => {
+  it('emits the primary actions and keeps the compact first-screen command bar free of the legacy hero photo', async () => {
     const wrapper = mount(HomeHero, { props: { persona: { kind: 'GUEST' }, stats: publicStats } })
 
     await wrapper.get('[data-testid="start-practice"]').trigger('click')
@@ -159,10 +159,7 @@ describe('HomeHero', () => {
     expect(wrapper.emitted('start-practice')).toHaveLength(1)
     expect(wrapper.emitted('find-school')).toHaveLength(1)
     expect(wrapper.emitted('open-workspace')).toHaveLength(1)
-    expect(wrapper.get('img').attributes()).toMatchObject({
-      loading: 'eager',
-      alt: '学员在教练陪同下进行车内驾驶练习',
-    })
+    expect(wrapper.find('img').exists()).toBe(false)
   })
 
   it('renders a single semantic h1 heading and exposes the AI highlight trigger', async () => {

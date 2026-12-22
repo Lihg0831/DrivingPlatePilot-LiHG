@@ -1,19 +1,27 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import HomeAiSection from './HomeAiSection.vue'
 
-const aiChatPanelStub = {
-  name: 'AiChatPanel',
-  props: ['roleLabel', 'description', 'prompts', 'showHeader'],
-  template: `
-    <div data-testid="ai-chat-panel">
-      <button v-for="prompt in prompts" :key="prompt" type="button">{{ prompt }}</button>
-    </div>
-  `,
+function makeAiChatPanelStub(focusSpy = vi.fn()) {
+  return {
+    name: 'AiChatPanel',
+    props: ['roleLabel', 'description', 'prompts', 'showHeader', 'variant'],
+    methods: {
+      focusInput() {
+        focusSpy()
+      },
+    },
+    template: `
+      <div data-testid="ai-chat-panel">
+        <button v-for="prompt in prompts" :key="prompt" type="button">{{ prompt }}</button>
+      </div>
+    `,
+  }
 }
 
 describe('HomeAiSection', () => {
-  it('passes role label, description, and prompts to AiChatPanel unchanged', () => {
+  it('passes role label, description, prompts, and hero variant to AiChatPanel unchanged', () => {
+    const aiChatPanelStub = makeAiChatPanelStub()
     const props = {
       roleLabel: '游客',
       description: '可咨询公开驾考知识，不读取任何个人数据。',
@@ -27,15 +35,32 @@ describe('HomeAiSection', () => {
     const panel = wrapper.findComponent(aiChatPanelStub)
 
     expect(panel.exists()).toBe(true)
-    expect(panel.props()).toMatchObject(props)
-    expect(panel.props('showHeader')).toBe(false)
+    expect(panel.props()).toMatchObject({ ...props, showHeader: false, variant: 'hero' })
     expect(wrapper.get('#ai-title').text()).toBe('AI 学车助手')
     expect(wrapper.get('.role-badge').text()).toBe('游客模式')
     expect(wrapper.get('.ai-description').text()).toBe(props.description)
     expect(panel.findAll('button').map((button) => button.text())).toEqual(props.prompts)
   })
 
+  it('places the flagship AI workbench frame above the three role cards and forwards focusInput()', () => {
+    const focusSpy = vi.fn()
+    const aiChatPanelStub = makeAiChatPanelStub(focusSpy)
+    const wrapper = mount(HomeAiSection, {
+      props: { roleLabel: '游客', description: '公开咨询', prompts: [] },
+      global: { stubs: { AiChatPanel: aiChatPanelStub } },
+    })
+
+    const workbench = wrapper.get('.ai-workbench-frame').element
+    const roleGrid = wrapper.get('.ai-role-grid').element
+    expect(workbench.compareDocumentPosition(roleGrid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    expect(typeof wrapper.vm.focusInput).toBe('function')
+    wrapper.vm.focusInput()
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+  })
+
   it('renders three role AI highlight cards and routes conversion actions by auth state', async () => {
+    const aiChatPanelStub = makeAiChatPanelStub()
     const guestWrapper = mount(HomeAiSection, {
       props: { roleLabel: '游客', description: '公开咨询', prompts: [], authenticated: false },
       global: { stubs: { AiChatPanel: aiChatPanelStub } },
