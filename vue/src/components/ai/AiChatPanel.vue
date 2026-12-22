@@ -53,7 +53,10 @@
           <el-button type="primary" :icon="Plus" @click="handleCreate">新建对话</el-button>
         </div>
 
-        <div v-if="authenticated" class="ai-desktop-bar">
+        <div
+          v-if="authenticated"
+          :class="['ai-desktop-bar', { 'is-mobile-empty': !showInlinePrompts || !displayPrompts.length }]"
+        >
           <div class="ai-sidebar-controls">
             <button
               type="button"
@@ -348,13 +351,14 @@ watch(
   { deep: true },
 )
 
-function focusInput() {
-  if (typeof inputRef.value?.focus === 'function') {
-    inputRef.value.focus()
+function focusInput(options) {
+  const textarea = inputRef.value?.textarea || panelRootRef.value?.querySelector?.('textarea')
+  if (typeof textarea?.focus === 'function') {
+    if (options && typeof options === 'object') textarea.focus(options)
+    else textarea.focus()
     return
   }
-  const textarea = panelRootRef.value?.querySelector?.('textarea')
-  textarea?.focus?.()
+  inputRef.value?.focus?.()
 }
 
 defineExpose({ focusInput })
@@ -480,8 +484,9 @@ function handleKeydown(event) {
 
 .ai-shell.is-hero {
   grid-template-columns: 276px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
-  block-size: clamp(480px, calc(100dvh - 196px), 780px);
+  block-size: clamp(440px, calc(100dvh - 216px), 780px);
 }
 
 .ai-shell.is-hero.is-sidebar-collapsed,
@@ -501,6 +506,7 @@ function handleKeydown(event) {
 
 .ai-shell.is-hero .ai-conversation-column {
   height: 100%;
+  min-height: 0;
   border: 0;
   border-inline-end: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 0;
@@ -773,6 +779,7 @@ function handleKeydown(event) {
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.3;
+  text-wrap: balance;
 }
 
 .ai-welcome-sub {
@@ -1184,6 +1191,10 @@ function handleKeydown(event) {
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
+.ai-composer-shell:hover {
+  border-color: var(--hp-border-control, #94a3b8);
+}
+
 .ai-composer-shell:focus-within {
   border-color: var(--hp-primary, #2563eb);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
@@ -1233,6 +1244,12 @@ function handleKeydown(event) {
   font-weight: 600;
 }
 
+@media (max-width: 1120px) and (min-width: 901px), (max-height: 760px) and (min-width: 901px) {
+  .ai-shell.is-hero {
+    block-size: clamp(410px, calc(100dvh - 244px), 680px);
+  }
+}
+
 @media (max-width: 900px) {
   .ai-shell,
   .ai-shell.authenticated,
@@ -1265,6 +1282,10 @@ function handleKeydown(event) {
     padding: 8px 14px;
   }
 
+  .ai-desktop-bar.is-mobile-empty {
+    display: none;
+  }
+
   .ai-messages,
   .authenticated .ai-messages {
     height: 400px;
@@ -1275,7 +1296,7 @@ function handleKeydown(event) {
     height: auto;
     min-block-size: 280px;
     max-block-size: 52dvh;
-    padding: 16px 14px 12px;
+    padding: 16px 14px 20px;
   }
 
   .ai-welcome-grid {

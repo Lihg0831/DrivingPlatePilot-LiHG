@@ -108,8 +108,8 @@ const props = defineProps({
 const emit = defineEmits(['register-student', 'register-coach', 'register-school', 'open-workspace'])
 const chatPanelRef = ref(null)
 
-function focusInput() {
-  chatPanelRef.value?.focusInput?.()
+function focusInput(options) {
+  chatPanelRef.value?.focusInput?.(options)
 }
 
 defineExpose({ focusInput })

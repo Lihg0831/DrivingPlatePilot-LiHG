@@ -131,7 +131,7 @@ const workspaceActionLabel = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 18px;
+  padding: 10px 16px;
   border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 16px;
   background: var(--hp-surface, #ffffff);
@@ -143,7 +143,7 @@ const workspaceActionLabel = computed(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 20px;
+  gap: 10px 14px;
   min-inline-size: 0;
 }
 
@@ -222,7 +222,7 @@ const workspaceActionLabel = computed(() => {
 
 .public-stats .stat-cell span,
 .student-snapshot .stat-cell span {
-  color: var(--hp-ink-muted, #64748b);
+  color: var(--hp-ink-muted, #526074);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -363,7 +363,7 @@ button:focus-visible {
   border: 1px solid var(--hp-danger-line, #fecaca);
   border-radius: 8px;
   background: var(--hp-danger-tint, #fef2f2);
-  color: var(--hp-danger, #dc2626);
+  color: var(--hp-danger, #b91c1c);
   font-size: 12px;
   font-weight: 600;
 }

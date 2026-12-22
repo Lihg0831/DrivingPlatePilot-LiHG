@@ -469,7 +469,7 @@ function openSimulation(payload) { saveExam(payload); scrollTo('exam') }
 function findSchool() { scrollTo('schools') }
 function openAi() {
   scrollTo('ai')
-  homeAiSection.value?.focusInput?.()
+  homeAiSection.value?.focusInput?.({ preventScroll: true })
 }
 function openWorkspace(event) { store.token ? goWorkspace(event) : goLogin() }
 function goLogin() { router.push({ path: '/login', query: { redirect: '/' } }) }
@@ -623,10 +623,9 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   --hp-canvas: #f7f8fa;
   --hp-surface: #ffffff;
   --hp-surface-soft: #f3f5f8;
-  --hp-surface-hover: #edf1f7;
   --hp-ink: #0f172a;
   --hp-ink-secondary: #334155;
-  --hp-ink-muted: #64748b;
+  --hp-ink-muted: #526074;
   --hp-border: #e5e7eb;
   --hp-border-strong: #cbd5e1;
   --hp-border-control: #94a3b8;
@@ -641,7 +640,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   --hp-warning-star: #d97706;
   --hp-warning-tint: #fffbeb;
   --hp-warning-line: #fde68a;
-  --hp-danger: #dc2626;
+  --hp-danger: #b91c1c;
   --hp-danger-tint: #fef2f2;
   --hp-danger-line: #fecaca;
   --hp-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -831,6 +830,9 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 .school-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 12px;
   border: 1px solid var(--hp-border-strong);
   border-radius: 8px;

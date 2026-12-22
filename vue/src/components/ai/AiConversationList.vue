@@ -62,6 +62,13 @@ function formatTime(value) {
 
 <style scoped>
 .conversation-list {
+  --el-color-primary: var(--hp-primary, #2563eb);
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: var(--hp-primary-hover, #1d4ed8);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 12px;

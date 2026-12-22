@@ -634,8 +634,11 @@ describe('AiChatPanel', () => {
     await flushPromises()
 
     expect(typeof wrapper.vm.focusInput).toBe('function')
-    wrapper.vm.focusInput()
-    expect(document.activeElement).toBe(wrapper.get('textarea').element)
+    const textareaEl = wrapper.get('textarea').element
+    const focusSpy = vi.spyOn(textareaEl, 'focus')
+    wrapper.vm.focusInput({ preventScroll: true })
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+    expect(document.activeElement).toBe(textareaEl)
 
     const store = useUserStore()
     store.token = 'jwt-token'
@@ -644,8 +647,20 @@ describe('AiChatPanel', () => {
 
     expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
     expect(wrapper.find('[data-testid="ai-hero-followups"]').exists()).toBe(false)
+    expect(wrapper.get('.ai-desktop-bar').classes()).toContain('is-mobile-empty')
 
     wrapper.unmount()
-    expect(() => wrapper.vm.focusInput()).not.toThrow()
+    expect(() => wrapper.vm.focusInput({ preventScroll: true })).not.toThrow()
+  })
+
+  it('guards 720p desktop headroom, mobile empty desktop bar hiding, and teleported drawer primary tokens', () => {
+    const panelSource = readFileSync('src/components/ai/AiChatPanel.vue', 'utf8')
+    const listSource = readFileSync('src/components/ai/AiConversationList.vue', 'utf8')
+
+    expect(panelSource).toMatch(/\.ai-shell\.is-hero\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\);/)
+    expect(panelSource).toContain('calc(100dvh - 216px)')
+    expect(panelSource).toMatch(/\.ai-shell\.is-hero\s+\.ai-conversation-column\s*\{[^}]*min-height:\s*0;/)
+    expect(panelSource).toMatch(/\.ai-desktop-bar\.is-mobile-empty\s*\{[^}]*display:\s*none;/)
+    expect(listSource).toContain('--el-color-primary: var(--hp-primary, #2563eb);')
   })
 })

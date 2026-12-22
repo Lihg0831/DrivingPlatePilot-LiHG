@@ -42,14 +42,14 @@ const emit = defineEmits(['retry'])
 
 .state-error {
   padding: 16px 0;
-  color: var(--hp-danger, #dc2626);
+  color: var(--hp-danger, #b91c1c);
   font-size: 13px;
   font-weight: 600;
 }
 
 .state-empty {
   padding: 24px 0;
-  color: var(--hp-ink-muted, #64748b);
+  color: var(--hp-ink-muted, #526074);
   font-size: 13px;
 }
 
@@ -76,7 +76,7 @@ const emit = defineEmits(['retry'])
 
 .state-skeleton p {
   margin: 2px 0 0;
-  color: var(--hp-ink-muted, #64748b);
+  color: var(--hp-ink-muted, #526074);
   font-size: 12px;
 }
 

@@ -938,7 +938,7 @@ describe('HomePage orchestration', () => {
     ])
   })
 
-  it('focuses the AI chat input when clicking the nav AI button or hero AI trigger', async () => {
+  it('focuses the AI chat input with preventScroll when clicking the nav AI button or hero AI trigger', async () => {
     const focusSpy = vi.fn()
     const wrapper = mount(HomePage, {
       attachTo: document.body,
@@ -946,7 +946,7 @@ describe('HomePage orchestration', () => {
         stubs: {
           AiChatPanel: {
             template: '<div data-testid="ai-panel-stub"><textarea /></div>',
-            methods: { focusInput() { focusSpy() } },
+            methods: { focusInput(options) { focusSpy(options) } },
           },
           MockExamPanel: true,
         },
@@ -958,15 +958,20 @@ describe('HomePage orchestration', () => {
     await wrapper.get('.ai-pill-trigger').trigger('click')
 
     expect(focusSpy).toHaveBeenCalledTimes(2)
+    expect(focusSpy).toHaveBeenNthCalledWith(1, { preventScroll: true })
+    expect(focusSpy).toHaveBeenNthCalledWith(2, { preventScroll: true })
   })
 
-  it('uses the unified clean daylight cobalt palette and mono BrandMark across homepage shell and focused exam modal', () => {
+  it('uses the unified clean daylight cobalt palette, WCAG AA contrast tokens, mobile button centering, and mono BrandMark', () => {
     const homeSource = readFileSync('src/views/HomePage.vue', 'utf8')
     const examHubSource = readFileSync('src/components/home/ExamHub.vue', 'utf8')
 
     expect(homeSource).toContain('variant="mono"')
     expect(homeSource).toContain('--hp-canvas: #f7f8fa;')
     expect(homeSource).toContain('--hp-primary: #2563eb;')
+    expect(homeSource).toContain('--hp-ink-muted: #526074;')
+    expect(homeSource).toContain('--hp-danger: #b91c1c;')
+    expect(homeSource).toMatch(/\.school-entry\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*center;/)
     expect(homeSource).not.toContain('#14241e')
     expect(homeSource).not.toContain('#faf7f0')
     expect(examHubSource).toContain('--exam-primary: #2563eb;')

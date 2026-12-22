@@ -7,8 +7,8 @@ function makeAiChatPanelStub(focusSpy = vi.fn()) {
     name: 'AiChatPanel',
     props: ['roleLabel', 'description', 'prompts', 'showHeader', 'variant'],
     methods: {
-      focusInput() {
-        focusSpy()
+      focusInput(options) {
+        focusSpy(options)
       },
     },
     template: `
@@ -55,8 +55,8 @@ describe('HomeAiSection', () => {
     expect(workbench.compareDocumentPosition(roleGrid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     expect(typeof wrapper.vm.focusInput).toBe('function')
-    wrapper.vm.focusInput()
-    expect(focusSpy).toHaveBeenCalledTimes(1)
+    wrapper.vm.focusInput({ preventScroll: true })
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
   })
 
   it('renders three role AI highlight cards and routes conversion actions by auth state', async () => {
