@@ -20,6 +20,7 @@
    - 学员端 Agent v2（全量学车画像与个性化预算）：`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`（已全量验收合并，覆盖 `AC-STU-01`–`AC-STU-07`）
    - 驾校/教练 Agent v2、站内实时提醒中心、全角色零降级治理与个人资料编辑：`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`（已全量验收合并，覆盖 `AC-ZD-01`–`AC-ZD-03`、`AC-PF-01`–`AC-PF-02`、`AC-AL-01`–`AC-AL-02`、`AC-CO-01`、`AC-SC-01`、`AC-REG-01`）
    - 首页只读数据库智能体、管理员独立模型配置（`HOME_CHAT`）与动态推荐提示词：`docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`（已全量验收合并，覆盖 `AC-HC-01`–`AC-HC-07` 与 `V20261221`/`R20261221` 迁移演练）
+   - 首页 AI-First 重构与登录页浅色视觉升级：`docs/superpowers/evidence/2026-12-22-homepage-ai-first-redesign-verification.md`（已全量验收合并，首屏 AI 宽屏工作台置顶、浅色大厂钴蓝配色体系与登录页低饱和实拍分栏）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -44,6 +45,7 @@
   - `post-student-agent-v2`（学员端 Agent v2 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main` 锚点）
   - `post-role-agents-alerts-v2`（驾校/教练 Agent v2、方案 A 实时提醒中心、全角色零降级治理与个人资料编辑 4 包全量合并至 `main` 锚点）
   - `post-home-chat-agent-v1`（首页只读数据库智能体、`HOME_CHAT` 独立模型配置与动态推荐提示词 3 包全量合并至 `main` 锚点）
+  - `post-homepage-ai-first-redesign`（首页 AI-First 首屏大屏重构与登录页浅色视觉升级 `feat/homepage-ai-first-redesign` `--no-ff` 合并至 `main` 锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
@@ -87,6 +89,10 @@
   - **包 2（Streaming-First 受控只读数据库智能体，`51bd8da`）**：交付 `HomeChatToolCatalog`（五类身份 13 个零 Text-to-SQL 只读工具与 `LABEL_*` 单一真相）、`HomeChatReadRepository`、`HomeChatToolExecutor`（有界守护池 + `Semaphore(2)` + 非叠加 `3000ms` 超时 + 字符预算 + 去重脱敏）、`StreamToolCallAccumulator`（双协议同步增量聚合）与 `HomeChatAgentService`；纯常识首轮直接流式吐字，数据问题按需查库并推中文 SSE `status` 与 `dataSources`；`AI_CHAT_AGENT_ENABLED=false` 纯净回退未改动的 `OpenAiChatService`。
   - **包 3（冷启动画像推荐、对话动态追问与元数据持久化）**：新增 `V20261221` / `R20261221`（`biz_ai_message.data_sources_json` / `suggestions_json` 可空列）、`HomeChatSuggestionService`（`GET /api/ai/chat/suggestions/initial` 0-LLM 冷启动 + 主答后 `Future.cancel(true)` 3s 硬超时动态追问、多段平衡括号解析、自然措辞角色/敏感词正则清洗与规则兜底）、SSE 后置 `event: suggestions` 与 best-effort 回写、幂等恢复保留 `dataSources`/`suggestions`；前端 `useAiChatSession.js` / `guestChatStorage.js` / `AiChatPanel.vue` 展示实时查库进度、中文数据依据徽章与动态追问芯片直发，严防跨会话与同轮次重试竞态。
   - **最终全量回归门禁**：`OpenAiChatService.java`/`vue/package.json`/`agent-graphs.yml`/`golden/v1` 零改动；后端 **1548** tests（0F/0E/15 外部环境跳过）+ `mvn package`（JAR 含 15 `V*.sql` / 0 `R*.sql`）+ MySQL 8.0.46 隔离库正反向演练 & Flyway 15 版本全链 **11/11** 零漂移（本地 `jiakao_yidiantong` 已同步 `V20261221`）+ `-Xmx448m` 冻结黄金集 `v1`（`l2` c=4 & `supervisor` c=1）**104/104** 全绿（零 OOM，真实模型状态 `"未执行"`）；前端 **82 文件 / 1106** tests + `npx vite build`（4831 模块）全绿。
+- **首页 AI-First 重构与登录页浅色视觉升级（2026-12-22）已全部完成并随 `feat/homepage-ai-first-redesign` `--no-ff` 合并至 `main`（锚点 `post-homepage-ai-first-redesign`）且推送 `origin`**（规格 `docs/superpowers/specs/2026-12-22-homepage-ai-first-redesign-design.md`，计划 `docs/superpowers/plans/2026-12-22-homepage-ai-first-redesign.md`，验收证据 `docs/superpowers/evidence/2026-12-22-homepage-ai-first-redesign-verification.md`）：
+  - **首页 AI-First 与浅色大厂配色**：精简 `HomeHero.vue` 为单行命令状态栏（移除大图），`HomeAiSection.vue` + `AiChatPanel.vue`（`variant="hero"`）将 AI 问答工作台置顶并大幅放大（最高 `1560px` 全视口舞台、访客无重复侧栏、2×2 欢迎卡片、多轮追问条、880px 阅读列与一体化输入坞站），三角色 AI 卡片顺延至下方浅色轻卡片区；`HomePage.vue` 及全量首页板块（含全屏模考与驾校详情弹窗）统一为 `#f7f8fa`/`#ffffff`/`#0f172a`/`#2563eb` 浅色大厂钴蓝体系，`useHomeMotion.js` 默认顺序切换为 `['top', 'ai', 'flow', 'exam', 'schools', 'enroll']`。
+  - **登录页建筑感分栏与低饱和背景**：`Login.vue` 重构为浅色左右分栏布局，将原 `home-hero.jpg` 移至左栏底层以低透明低饱和实拍（`opacity: 0.14`）叠加日光渐变面纱，并搭配真实数据依据的 AI 问答预览卡片；新增 `Login.test.js`。
+  - **边界与全量回归门禁**：`springboot/`、`database/`、`vue/package.json`、`global.css` `--ydt-*`、`BrandMark.vue`、`favicon.svg` 与 `/app/*`、`Register*.vue` 零改动；前端 **83 文件 / 1122** tests + `npx vite build`（4831 模块）全绿，并通过 `1920×1080`、`1440×900`、`1280×720`、`375×812` 真机多端视觉验收与独立整分支代码审查修复。
 
 ## 关键已确认技术决策（勿重复推翻）
 
