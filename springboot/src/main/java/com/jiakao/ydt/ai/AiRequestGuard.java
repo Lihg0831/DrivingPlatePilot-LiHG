@@ -114,6 +114,19 @@ public class AiRequestGuard {
                 "模型连接测试过于频繁，请稍后重试");
     }
 
+    public void checkSuggestions(SecurityUser user, String clientKey) {
+        rejectMalformedAuthenticatedUser(user);
+        if (user != null && (!user.isEnabled() || "UNKNOWN".equals(AiRolePolicy.resolve(user).roleCode()))) {
+            throw new BusinessException(403, "当前角色未授权使用 AI");
+        }
+        String rateKey = user == null ? "guest:" + safeClientKey(clientKey) : "user:" + user.getId();
+        checkRate(
+                "suggestions",
+                rateKey,
+                properties.getSuggestionsRequestsPerWindow(),
+                "推荐提示词请求过于频繁，请稍后重试");
+    }
+
     private void rejectMalformedAuthenticatedUser(SecurityUser user) {
         if (user != null && user.getId() == null) {
             throw new BusinessException(401, "登录状态无效");

@@ -9,9 +9,34 @@ function valid(row) {
     && typeof row.content === 'string'
 }
 
+function sanitizeStringList(list, limit) {
+  return list
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim())
+    .slice(0, limit)
+}
+
+function sanitizeRow(row) {
+  const hasDataSources = Object.prototype.hasOwnProperty.call(row, 'dataSources')
+  const hasSuggestions = Object.prototype.hasOwnProperty.call(row, 'suggestions')
+  if (!hasDataSources && !hasSuggestions) return row
+  const next = { ...row }
+  if (hasDataSources) {
+    const cleaned = Array.isArray(row.dataSources) ? sanitizeStringList(row.dataSources, 12) : []
+    if (cleaned.length) next.dataSources = cleaned
+    else delete next.dataSources
+  }
+  if (hasSuggestions) {
+    const cleaned = Array.isArray(row.suggestions) ? sanitizeStringList(row.suggestions, 4) : []
+    if (cleaned.length) next.suggestions = cleaned
+    else delete next.suggestions
+  }
+  return next
+}
+
 function bounded(messages) {
   const source = Array.isArray(messages) ? messages : []
-  const rows = source.filter(valid).slice(-MAX_MESSAGES)
+  const rows = source.filter(valid).map(sanitizeRow).slice(-MAX_MESSAGES)
   let used = 0
   const kept = []
   for (let index = rows.length - 1; index >= 0; index -= 1) {

@@ -358,6 +358,8 @@ public class AiConversationChatService {
         response.setUserMessageId(persisted.userMessageId());
         response.setAssistantMessageId(persisted.assistantMessageId());
         response.setConversationTitle(persisted.title());
+        response.setDataSources(persisted.dataSources());
+        response.setSuggestions(persisted.suggestions());
         return response;
     }
 

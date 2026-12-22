@@ -170,7 +170,9 @@ public class AiConversationService {
                 row.getContent(),
                 row.getModel(),
                 sources,
-                row.getCreateTime());
+                row.getCreateTime(),
+                jsonCodec.readStringList(row.getDataSourcesJson()),
+                jsonCodec.readStringList(row.getSuggestionsJson()));
     }
 
     private String externalRole(String storedRole) {

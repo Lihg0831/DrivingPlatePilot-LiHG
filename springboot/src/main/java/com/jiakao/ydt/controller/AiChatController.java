@@ -3,13 +3,17 @@ package com.jiakao.ydt.controller;
 import com.jiakao.ydt.ai.AiRequestGuard;
 import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
 import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
+import com.jiakao.ydt.ai.chatagent.HomeChatSuggestionService;
+import com.jiakao.ydt.ai.chatagent.HomeChatToolCatalog;
 import com.jiakao.ydt.ai.history.AiConversationChatService;
+import com.jiakao.ydt.ai.history.AiConversationStore;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiRateLimitProperties;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
+import com.jiakao.ydt.dto.AiSuggestionsResponse;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.service.OpenAiChatService;
@@ -22,6 +26,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,6 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -71,6 +78,8 @@ public class AiChatController {
     private final AiRequestGuard requestGuard;
     private final HomeChatAgentService homeChatAgentService;
     private final HomeChatAgentProperties homeChatAgentProperties;
+    private final HomeChatSuggestionService homeChatSuggestionService;
+    private final AiConversationStore conversationStore;
     private final ScheduledExecutorService heartbeatExecutor;
     private final ExecutorService streamExecutor;
     private final boolean ownsHeartbeatExecutor;
@@ -83,10 +92,14 @@ public class AiChatController {
             AiConversationChatService conversationChatService,
             AiRequestGuard requestGuard,
             ObjectProvider<HomeChatAgentService> homeChatAgentServiceProvider,
-            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider) {
+            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider,
+            ObjectProvider<HomeChatSuggestionService> homeChatSuggestionServiceProvider,
+            ObjectProvider<AiConversationStore> conversationStoreProvider) {
         this(openAiChatService, conversationChatService, requestGuard,
                 homeChatAgentServiceProvider == null ? null : homeChatAgentServiceProvider.getIfAvailable(),
                 homeChatAgentPropertiesProvider == null ? null : homeChatAgentPropertiesProvider.getIfAvailable(),
+                homeChatSuggestionServiceProvider == null ? null : homeChatSuggestionServiceProvider.getIfAvailable(),
+                conversationStoreProvider == null ? null : conversationStoreProvider.getIfAvailable(),
                 newHeartbeatExecutor(), newStreamExecutor(), true, true);
     }
 
@@ -95,7 +108,7 @@ public class AiChatController {
             AiConversationChatService conversationChatService,
             AiRequestGuard requestGuard) {
         this(openAiChatService, conversationChatService, requestGuard,
-                null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
+                null, null, null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
     }
 
     AiChatController(
@@ -104,7 +117,7 @@ public class AiChatController {
             AiRequestGuard requestGuard,
             ScheduledExecutorService heartbeatExecutor) {
         this(openAiChatService, conversationChatService, requestGuard,
-                null, null, heartbeatExecutor, newStreamExecutor(), false, true);
+                null, null, null, null, heartbeatExecutor, newStreamExecutor(), false, true);
     }
 
     AiChatController(
@@ -115,7 +128,22 @@ public class AiChatController {
             HomeChatAgentProperties homeChatAgentProperties,
             ScheduledExecutorService heartbeatExecutor) {
         this(openAiChatService, conversationChatService, requestGuard,
-                homeChatAgentService, homeChatAgentProperties, heartbeatExecutor, newStreamExecutor(), false, true);
+                homeChatAgentService, homeChatAgentProperties, null, null,
+                heartbeatExecutor, newStreamExecutor(), false, true);
+    }
+
+    AiChatController(
+            OpenAiChatService openAiChatService,
+            AiConversationChatService conversationChatService,
+            AiRequestGuard requestGuard,
+            HomeChatAgentService homeChatAgentService,
+            HomeChatAgentProperties homeChatAgentProperties,
+            HomeChatSuggestionService homeChatSuggestionService,
+            AiConversationStore conversationStore,
+            ScheduledExecutorService heartbeatExecutor) {
+        this(openAiChatService, conversationChatService, requestGuard,
+                homeChatAgentService, homeChatAgentProperties, homeChatSuggestionService, conversationStore,
+                heartbeatExecutor, newStreamExecutor(), false, true);
     }
 
     AiChatController(
@@ -125,7 +153,7 @@ public class AiChatController {
             ScheduledExecutorService heartbeatExecutor,
             ExecutorService streamExecutor) {
         this(openAiChatService, conversationChatService, requestGuard,
-                null, null, heartbeatExecutor, streamExecutor, false, false);
+                null, null, null, null, heartbeatExecutor, streamExecutor, false, false);
     }
 
     private AiChatController(
@@ -134,6 +162,8 @@ public class AiChatController {
             AiRequestGuard requestGuard,
             HomeChatAgentService homeChatAgentService,
             HomeChatAgentProperties homeChatAgentProperties,
+            HomeChatSuggestionService homeChatSuggestionService,
+            AiConversationStore conversationStore,
             ScheduledExecutorService heartbeatExecutor,
             ExecutorService streamExecutor,
             boolean ownsHeartbeatExecutor,
@@ -143,6 +173,8 @@ public class AiChatController {
         this.requestGuard = requestGuard;
         this.homeChatAgentService = homeChatAgentService;
         this.homeChatAgentProperties = homeChatAgentProperties;
+        this.homeChatSuggestionService = homeChatSuggestionService;
+        this.conversationStore = conversationStore;
         this.heartbeatExecutor = heartbeatExecutor;
         this.streamExecutor = streamExecutor;
         this.ownsHeartbeatExecutor = ownsHeartbeatExecutor;
@@ -151,7 +183,7 @@ public class AiChatController {
 
     public AiChatController(OpenAiChatService openAiChatService, AiRequestGuard requestGuard) {
         this(openAiChatService, null, requestGuard,
-                null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
+                null, null, null, null, newHeartbeatExecutor(), newStreamExecutor(), true, true);
     }
 
     private boolean useHomeChatAgent() {
@@ -200,6 +232,20 @@ public class AiChatController {
         }
     }
 
+    @GetMapping("/chat/suggestions/initial")
+    public R<AiSuggestionsResponse> initialSuggestions(HttpServletRequest servletRequest) {
+        SecurityUser user = SecurityUtils.currentUser();
+        if (user == null) {
+            requestGuard.checkSuggestions(null, servletRequest == null ? null : servletRequest.getRemoteAddr());
+        } else {
+            requestGuard.checkSuggestions(user, null);
+        }
+        AiSuggestionsResponse response = homeChatSuggestionService == null
+                ? HomeChatSuggestionService.staticInitialSuggestions(user)
+                : homeChatSuggestionService.initialSuggestions(user);
+        return R.ok(response);
+    }
+
     @PostMapping("/chat")
     public R<AiChatResponse> chat(
             @Valid @RequestBody AiChatRequest req,
@@ -210,13 +256,30 @@ public class AiChatController {
         } else {
             requestGuard.checkChat(user, req);
         }
+        boolean agentEnabled = useHomeChatAgent();
         AiChatResponse response;
         if (user == null || conversationChatService == null) {
-            response = useHomeChatAgent()
+            response = agentEnabled
                     ? homeChatAgentService.chat(user, req)
                     : openAiChatService.chat(user, req);
         } else {
             response = conversationChatService.chat(user, req);
+        }
+        if (agentEnabled && shouldGenerateFollowUps(response)) {
+            synchronized (response) {
+                if (response.getSuggestions() == null || response.getSuggestions().isEmpty()) {
+                    try {
+                        List<String> suggestions = homeChatSuggestionService.generateFollowUps(
+                                user, req.getMessage(), response.getReply(), response.getDataSources());
+                        if (suggestions != null && !suggestions.isEmpty()) {
+                            response.setSuggestions(suggestions);
+                            persistSuggestionsBestEffort(user, response, suggestions);
+                        }
+                    } catch (Throwable error) {
+                        logStreamFailure("ai_chat_suggestions_failed", error);
+                    }
+                }
+            }
         }
         return R.ok(response);
     }
@@ -346,11 +409,17 @@ public class AiChatController {
                 progress.contentTerminalSent = true;
             } else if (user == null || conversationChatService == null) {
                 sendContentComplete(emitter, lifecycle, progress, result.response());
+                if (agentEnabled) {
+                    emitFollowUpSuggestionsSafely(user, req, result.response(), emitter, lifecycle);
+                }
             } else {
                 if (!lifecycle.contentCompleteSent()) {
                     sendContentComplete(emitter, lifecycle, progress, result.response());
                 }
                 lifecycle.sendEvent(emitter, "persisted", result.response());
+                if (agentEnabled) {
+                    emitFollowUpSuggestionsSafely(user, req, result.response(), emitter, lifecycle);
+                }
             }
         } catch (ClientDisconnectedException ignored) {
             lifecycle.onEmitterTerminated();
@@ -365,6 +434,107 @@ public class AiChatController {
     private void emitStatus(SseEmitter emitter, StreamLifecycle lifecycle, String status) {
         if (status != null && !status.isBlank()) {
             lifecycle.sendEvent(emitter, "status", Map.of("message", status));
+        }
+    }
+
+    private boolean shouldGenerateFollowUps(AiChatResponse response) {
+        return homeChatSuggestionService != null
+                && response != null
+                && !response.isRetryable()
+                && !HomeChatToolCatalog.ROLE_UNKNOWN.equals(response.getRoleCode())
+                && !"policy".equals(response.getModel())
+                && !"history".equals(response.getModel());
+    }
+
+    private void emitFollowUpSuggestionsSafely(
+            SecurityUser user,
+            AiChatRequest req,
+            AiChatResponse response,
+            SseEmitter emitter,
+            StreamLifecycle lifecycle) {
+        if (homeChatSuggestionService == null || response == null) {
+            return;
+        }
+        List<String> existing = response.getSuggestions();
+        if (existing != null && !existing.isEmpty()) {
+            sendSuggestionsEvent(req, response, existing, emitter, lifecycle);
+            return;
+        }
+        if (!shouldGenerateFollowUps(response)) {
+            return;
+        }
+        if (user == null && lifecycle.isClientTerminated()) {
+            return;
+        }
+        List<String> suggestions;
+        boolean newlyGenerated = false;
+        synchronized (response) {
+            List<String> current = response.getSuggestions();
+            if (current != null && !current.isEmpty()) {
+                suggestions = current;
+            } else {
+                try {
+                    suggestions = homeChatSuggestionService.generateFollowUps(
+                            user, req.getMessage(), response.getReply(), response.getDataSources());
+                } catch (Throwable error) {
+                    logStreamFailure("ai_sse_suggestions_generate_failed", error);
+                    return;
+                }
+                if (suggestions != null && !suggestions.isEmpty()) {
+                    response.setSuggestions(suggestions);
+                    newlyGenerated = true;
+                }
+            }
+        }
+        if (suggestions == null || suggestions.isEmpty()) {
+            return;
+        }
+        sendSuggestionsEvent(req, response, suggestions, emitter, lifecycle);
+        if (newlyGenerated) {
+            persistSuggestionsBestEffort(user, response, suggestions);
+        }
+    }
+
+    private void sendSuggestionsEvent(
+            AiChatRequest req,
+            AiChatResponse response,
+            List<String> suggestions,
+            SseEmitter emitter,
+            StreamLifecycle lifecycle) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            String turnId = response.getTurnId() == null ? req.getTurnId() : response.getTurnId();
+            if (turnId != null) {
+                payload.put("turnId", turnId);
+            }
+            if (response.getConversationId() != null) {
+                payload.put("conversationId", response.getConversationId());
+            }
+            if (response.getAssistantMessageId() != null) {
+                payload.put("assistantMessageId", response.getAssistantMessageId());
+            }
+            payload.put("suggestions", suggestions);
+            lifecycle.sendEvent(emitter, "suggestions", payload);
+        } catch (ClientDisconnectedException ignored) {
+            lifecycle.onEmitterTerminated();
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_suggestions_send_failed", error);
+        }
+    }
+
+    private void persistSuggestionsBestEffort(
+            SecurityUser user,
+            AiChatResponse response,
+            List<String> suggestions) {
+        if (user == null || conversationStore == null
+                || response.getConversationId() == null || response.getAssistantMessageId() == null) {
+            return;
+        }
+        try {
+            conversationStore.updateAssistantSuggestions(
+                    user, response.getConversationId(), response.getAssistantMessageId(), suggestions);
+        } catch (Throwable error) {
+            logStreamFailure("ai_sse_suggestions_persist_failed", error);
         }
     }
 
@@ -531,6 +701,12 @@ public class AiChatController {
         private boolean contentCompleteSent() {
             synchronized (lock) {
                 return contentCompleteSent;
+            }
+        }
+
+        private boolean isClientTerminated() {
+            synchronized (lock) {
+                return clientTerminated;
             }
         }
 

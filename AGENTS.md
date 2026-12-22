@@ -19,6 +19,7 @@
    - 五角色实测缺陷修复（P0/P1/P2）：`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`（已全量验收合并，覆盖 17 项缺陷 `DEF-01`–`DEF-17` 及体验打磨）
    - 学员端 Agent v2（全量学车画像与个性化预算）：`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`（已全量验收合并，覆盖 `AC-STU-01`–`AC-STU-07`）
    - 驾校/教练 Agent v2、站内实时提醒中心、全角色零降级治理与个人资料编辑：`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`（已全量验收合并，覆盖 `AC-ZD-01`–`AC-ZD-03`、`AC-PF-01`–`AC-PF-02`、`AC-AL-01`–`AC-AL-02`、`AC-CO-01`、`AC-SC-01`、`AC-REG-01`）
+   - 首页只读数据库智能体、管理员独立模型配置（`HOME_CHAT`）与动态推荐提示词：`docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`（已全量验收合并，覆盖 `AC-HC-01`–`AC-HC-07` 与 `V20261221`/`R20261221` 迁移演练）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -26,7 +27,7 @@
    - 阶段 3 参考基线：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（观测账本、黄金评测集 `v1`、管理员纯 SVG/CSS 可视化诊断台、非管理员隐藏技术块）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-20 刷新）
+## 当前状态（2026-12-22 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
@@ -42,6 +43,7 @@
   - `post-stage-6`（阶段 6 `refactor/contracts-and-structure` `--no-ff` 合并至 `main` 锚点）
   - `post-student-agent-v2`（学员端 Agent v2 `feat/student-agent-portrait-and-personalization` `--no-ff` 合并至 `main` 锚点）
   - `post-role-agents-alerts-v2`（驾校/教练 Agent v2、方案 A 实时提醒中心、全角色零降级治理与个人资料编辑 4 包全量合并至 `main` 锚点）
+  - `post-home-chat-agent-v1`（首页只读数据库智能体、`HOME_CHAT` 独立模型配置与动态推荐提示词 3 包全量合并至 `main` 锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
@@ -80,6 +82,11 @@
   - **包 3（实考 `FAILED` + 方案 A 实时提醒中心 + 教练端 Agent v2，`bd06490`）**：`V20261220`/`R20261220` 加性扩展 `biz_exam_registration.exam_score` 并新建 `biz_alert_notification`/`sys_alert_preference`（162 号令分科及格线强校验：科二 `80`、科一/三/四 `90`）；异步领域事件 + `AlertSseHub`（全局 `<=128`/单用户 `<=2`）+ 顶栏铃铛抽屉 `<AlertCenterDrawer>` + 一键提醒弹窗 `<RemindDialog>` + `auto_forward_enabled` 高危自动直发；教练端 Agent v2（`CoachStudentDetailCollector`/`CoachStudentMonitorEngine` 5 规则/分科模考与实考统计/5 卡 + 风险条 + 2 图 + `RemindTarget(STUDENT)` + 4 节报告，支持 `AI_AGENT_COACH_REPORT_VERSION=v1` 一键回退）。
   - **包 4（驾校端 Agent v2，`ed5ddbb`）**：补全 `OPERATIONS_PULSE` 的 `SCHOOL_COACH_LOAD`；`SchoolCoachQualityCollector` 与 `SchoolCoachMonitorEngine` 6 规则覆盖教练评价星级/脱敏差评摘要、在训学员量（闲置/不足/过载）、近 14 天签到、停滞占比及多名学员同科复考统计；`SchoolAlertMonitorService` 接入实时事件与定时巡检钩子；驾校端 Agent v2 交付 5 卡 + 3 纯 SVG 图 + `RemindTarget(COACH)`「提醒教练整改」高亮卡 + 4 节报告（支持 `AI_AGENT_SCHOOL_REPORT_VERSION=v1` 一键回退）。
   - **最终全量回归门禁**：冻结资产（`vue/package.json`/`agent-graphs.yml`/`golden/v1`）零改动；后端 **1485** tests（0F/0E/15 外部环境跳过）+ `mvn package`（JAR 含 14 `V*.sql` / 0 `R*.sql`）+ MySQL 8.0.46 隔离库正反向演练 & Flyway 14 版本全链 **9/9** 零漂移（本地 `jiakao_yidiantong` 已同步 `V20261220`）+ `-Xmx448m` 冻结黄金集 `v1`（`l2` c=4 & `supervisor` c=1）**104/104** 全绿（零 OOM，真实模型状态 `"未执行"`）；前端 **80 文件 / 1065** tests + `npm run build`（4831 模块）全绿。
+- **首页只读数据库智能体、管理员独立模型配置（`HOME_CHAT`）与动态推荐提示词（2026-12-22）已全部完成并按 3 个独立分支 `--no-ff` 合并至 `main`（锚点 `post-home-chat-agent-v1`）且推送 `origin`**（规格 `docs/superpowers/specs/2026-12-20-home-readonly-chat-agent-design.md`，验收证据 `docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`；含前置首页驾校详情弹窗 `append-to-body` + 对话框回车即刻发送清空与快捷提问直发修复 `2cbb3bd`）：
+  - **包 1（首页独立模型配置 `HOME_CHAT`，`6346e79`）**：扩展 `AgentModelScope.HOME_CHAT` / `AgentModelConfigSource.HOME_CHAT` 与 `HomeChatModelResolver`（`HOME_CHAT > GLOBAL > dashscope.chat.*` 字段级继承、AES-256-GCM AAD、Origin 绑定、SSRF 校验与对话+`ping_probe` 工具双预检）；`/app/agent-model-settings` 新增首页智能体独立配置卡片，零表结构变更且与工作台四角色 Agent 隔离。
+  - **包 2（Streaming-First 受控只读数据库智能体，`51bd8da`）**：交付 `HomeChatToolCatalog`（五类身份 13 个零 Text-to-SQL 只读工具与 `LABEL_*` 单一真相）、`HomeChatReadRepository`、`HomeChatToolExecutor`（有界守护池 + `Semaphore(2)` + 非叠加 `3000ms` 超时 + 字符预算 + 去重脱敏）、`StreamToolCallAccumulator`（双协议同步增量聚合）与 `HomeChatAgentService`；纯常识首轮直接流式吐字，数据问题按需查库并推中文 SSE `status` 与 `dataSources`；`AI_CHAT_AGENT_ENABLED=false` 纯净回退未改动的 `OpenAiChatService`。
+  - **包 3（冷启动画像推荐、对话动态追问与元数据持久化）**：新增 `V20261221` / `R20261221`（`biz_ai_message.data_sources_json` / `suggestions_json` 可空列）、`HomeChatSuggestionService`（`GET /api/ai/chat/suggestions/initial` 0-LLM 冷启动 + 主答后 `Future.cancel(true)` 3s 硬超时动态追问、多段平衡括号解析、自然措辞角色/敏感词正则清洗与规则兜底）、SSE 后置 `event: suggestions` 与 best-effort 回写、幂等恢复保留 `dataSources`/`suggestions`；前端 `useAiChatSession.js` / `guestChatStorage.js` / `AiChatPanel.vue` 展示实时查库进度、中文数据依据徽章与动态追问芯片直发，严防跨会话与同轮次重试竞态。
+  - **最终全量回归门禁**：`OpenAiChatService.java`/`vue/package.json`/`agent-graphs.yml`/`golden/v1` 零改动；后端 **1548** tests（0F/0E/15 外部环境跳过）+ `mvn package`（JAR 含 15 `V*.sql` / 0 `R*.sql`）+ MySQL 8.0.46 隔离库正反向演练 & Flyway 15 版本全链 **11/11** 零漂移（本地 `jiakao_yidiantong` 已同步 `V20261221`）+ `-Xmx448m` 冻结黄金集 `v1`（`l2` c=4 & `supervisor` c=1）**104/104** 全绿（零 OOM，真实模型状态 `"未执行"`）；前端 **82 文件 / 1106** tests + `npx vite build`（4831 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 

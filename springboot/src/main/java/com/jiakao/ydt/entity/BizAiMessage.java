@@ -20,6 +20,8 @@ public class BizAiMessage {
     private String content;
     private String model;
     private String sourcesJson;
+    private String dataSourcesJson;
+    private String suggestionsJson;
     private String requestId;
     private String status;
     private LocalDateTime createTime;

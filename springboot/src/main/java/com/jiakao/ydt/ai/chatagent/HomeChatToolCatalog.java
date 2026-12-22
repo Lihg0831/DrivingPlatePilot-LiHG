@@ -36,6 +36,20 @@ public class HomeChatToolCatalog {
     public static final String GET_SCHOOL_COACH_QUALITY = "get_school_coach_quality";
     public static final String GET_ADMIN_PLATFORM_METRICS = "get_admin_platform_metrics";
 
+    public static final String LABEL_SEARCH_DRIVING_KNOWLEDGE = "题库法规知识";
+    public static final String LABEL_QUERY_PUBLIC_SCHOOLS = "公开驾校信息";
+    public static final String LABEL_QUERY_PUBLIC_COACHES_AND_REVIEWS = "公开教练与学员评价";
+    public static final String LABEL_GET_MY_STUDENT_PROFILE = "个人学车档案";
+    public static final String LABEL_GET_MY_WRONG_BOOK = "个人错题本";
+    public static final String LABEL_GET_MY_MOCK_EXAM_STATS = "模拟考试记录";
+    public static final String LABEL_GET_MY_LEARNING_PROGRESS = "预约与报考进度";
+    public static final String LABEL_GET_MY_QUESTION_ACTIONS = "收藏与标记题目";
+    public static final String LABEL_GET_COACH_TEACHING_OVERVIEW = "带教学员与教学概况";
+    public static final String LABEL_GET_COACH_SCHEDULE_AND_STUDENTS = "教练预约排期与学员明细";
+    public static final String LABEL_GET_SCHOOL_OPERATIONS_OVERVIEW = "本校经营与学员数据";
+    public static final String LABEL_GET_SCHOOL_COACH_QUALITY = "本校教练口碑与负荷";
+    public static final String LABEL_GET_ADMIN_PLATFORM_METRICS = "平台脱敏运营统计";
+
     private static final Set<String> ALL_PUBLIC_ROLES = Set.of(
             ROLE_GUEST, Roles.STUDENT, Roles.COACH, Roles.SCHOOL, Roles.ADMIN);
 
@@ -47,7 +61,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         SEARCH_DRIVING_KNOWLEDGE,
                         ALL_PUBLIC_ROLES,
-                        "题库法规知识",
+                        LABEL_SEARCH_DRIVING_KNOWLEDGE,
                         "正在检索驾考题库与交规资料…",
                         "检索驾考科目一、科目四题库解析、交通标志、扣分罚款与法规知识证据。",
                         """
@@ -56,7 +70,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         QUERY_PUBLIC_SCHOOLS,
                         ALL_PUBLIC_ROLES,
-                        "公开驾校信息",
+                        LABEL_QUERY_PUBLIC_SCHOOLS,
                         "正在查询公开驾校与评分榜单…",
                         "查询平台在营驾校的公开信息，包括城市、地址、工作时间、C1/C2 价格、评分、评价数与教练团队概览。",
                         """
@@ -65,7 +79,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         QUERY_PUBLIC_COACHES_AND_REVIEWS,
                         ALL_PUBLIC_ROLES,
-                        "公开教练与学员评价",
+                        LABEL_QUERY_PUBLIC_COACHES_AND_REVIEWS,
                         "正在查询公开教练评分与近期评价…",
                         "查询平台公开的教练评分榜与脱敏后的近期学员真实评价，可按驾校名或教练名筛选。",
                         """
@@ -74,7 +88,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_MY_STUDENT_PROFILE,
                         Set.of(Roles.STUDENT),
-                        "个人学车档案",
+                        LABEL_GET_MY_STUDENT_PROFILE,
                         "正在读取你的学车档案与绑定信息…",
                         "读取当前登录学员本人的学车档案，包括学习阶段、报名状态、所属驾校与绑定教练。",
                         """
@@ -83,7 +97,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_MY_WRONG_BOOK,
                         Set.of(Roles.STUDENT),
-                        "个人错题本",
+                        LABEL_GET_MY_WRONG_BOOK,
                         "正在查询你的错题本记录…",
                         "查询当前登录学员本人的错题总数、顽固错题、薄弱章节及高频错题题干与解析摘要。",
                         """
@@ -92,7 +106,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_MY_MOCK_EXAM_STATS,
                         Set.of(Roles.STUDENT),
-                        "模拟考试记录",
+                        LABEL_GET_MY_MOCK_EXAM_STATS,
                         "正在查询你的模拟考试成绩与趋势…",
                         "查询当前登录学员本人的科目一或科目四模拟考试场次、均分、最新分、最高/最低分、通过率、近期连续及格次数、分数趋势与薄弱章节。",
                         """
@@ -101,7 +115,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_MY_LEARNING_PROGRESS,
                         Set.of(Roles.STUDENT),
-                        "预约与报考进度",
+                        LABEL_GET_MY_LEARNING_PROGRESS,
                         "正在查询你的练车预约、培训与报考进度…",
                         "查询当前登录学员本人的练车预约安排、近期培训打卡学时以及科一至科四真实考试报名与通过/未通过成绩记录。",
                         """
@@ -110,7 +124,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_MY_QUESTION_ACTIONS,
                         Set.of(Roles.STUDENT),
-                        "收藏与标记题目",
+                        LABEL_GET_MY_QUESTION_ACTIONS,
                         "正在查询你收藏和标记的题目…",
                         "查询当前登录学员本人收藏或标记的题目统计、章节分布及题干摘要。",
                         """
@@ -119,7 +133,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_COACH_TEACHING_OVERVIEW,
                         Set.of(Roles.COACH),
-                        "带教学员与教学概况",
+                        LABEL_GET_COACH_TEACHING_OVERVIEW,
                         "正在查询你负责学员的训练与教学统计…",
                         "查询当前登录教练名下且同校学员的整体教学统计、风险分布、理论薄弱章节与备考准备度。",
                         """
@@ -128,7 +142,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_COACH_SCHEDULE_AND_STUDENTS,
                         Set.of(Roles.COACH),
-                        "教练预约排期与学员明细",
+                        LABEL_GET_COACH_SCHEDULE_AND_STUDENTS,
                         "正在查询近期练车预约与重点学员状态…",
                         "查询当前登录教练近期练车预约排期及名下学员（含重点跟进/风险学员）的脱敏学习状态。",
                         """
@@ -137,7 +151,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_SCHOOL_OPERATIONS_OVERVIEW,
                         Set.of(Roles.SCHOOL),
-                        "本校经营与学员数据",
+                        LABEL_GET_SCHOOL_OPERATIONS_OVERVIEW,
                         "正在查询本驾校的招生、培训与通过率数据…",
                         "查询当前登录驾校本机构的招生转化漏斗、学员理论模拟通过率、在训学员进度与教练负荷概览。",
                         """
@@ -146,7 +160,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_SCHOOL_COACH_QUALITY,
                         Set.of(Roles.SCHOOL),
-                        "本校教练口碑与负荷",
+                        LABEL_GET_SCHOOL_COACH_QUALITY,
                         "正在查询本校教练的评分、评价与带教负荷…",
                         "查询本驾校教练的学员评价星级、在训学员量、近期带教签到、学员复考预警与脱敏差评摘要。",
                         """
@@ -155,7 +169,7 @@ public class HomeChatToolCatalog {
                 new HomeChatToolDefinition(
                         GET_ADMIN_PLATFORM_METRICS,
                         Set.of(Roles.ADMIN),
-                        "平台脱敏运营统计",
+                        LABEL_GET_ADMIN_PLATFORM_METRICS,
                         "正在查询平台脱敏运营与治理统计…",
                         "查询全平台脱敏后的驾校、教练、学员规模、招生转化、入驻趋势、数据质量与 AI 治理聚合统计。",
                         """

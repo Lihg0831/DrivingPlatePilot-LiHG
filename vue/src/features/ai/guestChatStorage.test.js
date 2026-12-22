@@ -62,4 +62,40 @@ describe('guestChatStorage', () => {
 
     expect(loadGuestChat()).toEqual([])
   })
+
+  it('preserves sanitized dataSources and suggestions on assistant messages across reload', () => {
+    saveGuestChat([
+      { id: 1, role: 'user', content: '武汉哪家驾校好？' },
+      {
+        id: 2,
+        role: 'assistant',
+        content: '武汉兰剑驾校评分 5.0 分。',
+        dataSources: ['公开驾校信息', '', 123],
+        suggestions: ['对比 C1 和 C2 费用', '哪位教练口碑最好？', null],
+      },
+    ])
+
+    const restored = loadGuestChat()
+    expect(restored[1]).toEqual(expect.objectContaining({
+      id: 2,
+      role: 'assistant',
+      dataSources: ['公开驾校信息'],
+      suggestions: ['对比 C1 和 C2 费用', '哪位教练口碑最好？'],
+    }))
+  })
+
+  it('strips corrupted non-array dataSources or suggestions fields from stored rows', () => {
+    localStorage.setItem('ydt.ai.guest.v1', JSON.stringify({
+      version: 1,
+      messages: [
+        { id: 1, role: 'assistant', content: '安全内容', dataSources: 'not-an-array', suggestions: 42 },
+      ],
+      updatedAt: new Date().toISOString(),
+    }))
+
+    const restored = loadGuestChat()
+    expect(restored).toHaveLength(1)
+    expect(restored[0].dataSources).toBeUndefined()
+    expect(restored[0].suggestions).toBeUndefined()
+  })
 })

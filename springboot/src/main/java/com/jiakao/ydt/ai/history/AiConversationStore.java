@@ -1,6 +1,7 @@
 package com.jiakao.ydt.ai.history;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.entity.BizAiConversation;
@@ -85,7 +86,9 @@ public class AiConversationStore {
                     && COMPLETED.equalsIgnoreCase(existingAssistant.getStatus())) {
                 return new PersistedExchange(
                         existingUser.getId(), existingAssistant.getId(), currentTitle(conversation),
-                        existingUser.getContent(), existingAssistant.getContent());
+                        existingUser.getContent(), existingAssistant.getContent(),
+                        jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
+                        jsonCodec.readStringList(existingAssistant.getSuggestionsJson()));
             }
             throw new BusinessException("会话消息幂等状态未完成，请重试");
         }
@@ -107,6 +110,10 @@ public class AiConversationStore {
         assistantMessage.setModel(response.getModel());
         assistantMessage.setSourcesJson(jsonCodec.writeSources(
                 response.getSources() == null ? List.of() : response.getSources()));
+        assistantMessage.setDataSourcesJson(jsonCodec.writeStringList(
+                response.getDataSources(), 4096, "AI 数据依据"));
+        assistantMessage.setSuggestionsJson(jsonCodec.writeStringList(
+                response.getSuggestions(), 4096, "AI 推荐追问"));
         if (messageMapper.insert(assistantMessage) != 1) {
             throw new BusinessException("会话消息保存失败");
         }
@@ -122,7 +129,8 @@ public class AiConversationStore {
         }
         return new PersistedExchange(
                 userMessage.getId(), assistantMessage.getId(), currentTitle(updated, proposedTitle),
-                userMessage.getContent(), assistantMessage.getContent());
+                userMessage.getContent(), assistantMessage.getContent(),
+                response.getDataSources(), response.getSuggestions());
     }
 
     @Transactional
@@ -143,7 +151,9 @@ public class AiConversationStore {
             return null;
         }
         return new PersistedExchange(existingUser.getId(), existingAssistant.getId(),
-                currentTitle(conversation), existingUser.getContent(), existingAssistant.getContent());
+                currentTitle(conversation), existingUser.getContent(), existingAssistant.getContent(),
+                jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
+                jsonCodec.readStringList(existingAssistant.getSuggestionsJson()));
     }
 
     /**
@@ -194,7 +204,9 @@ public class AiConversationStore {
             BizAiMessage userMessage = entry.getValue();
             CompletedTurn candidate = new CompletedTurn(entry.getKey(), new PersistedExchange(
                     userMessage.getId(), assistant.getId(), currentTitle(conversation),
-                    userMessage.getContent(), assistant.getContent()));
+                    userMessage.getContent(), assistant.getContent(),
+                    jsonCodec.readStringList(assistant.getDataSourcesJson()),
+                    jsonCodec.readStringList(assistant.getSuggestionsJson())));
             if (match != null) {
                 return null;
             }
@@ -251,6 +263,35 @@ public class AiConversationStore {
             throw new BusinessException("逻辑轮次标识无效");
         }
         return turnId;
+    }
+
+    /**
+     * Best-effort update of dynamic follow-up suggestions on a persisted assistant message.
+     * Strictly scoped by (id, conversationId, userId, roleCode, messageRole='ASSISTANT').
+     */
+    @Transactional
+    public boolean updateAssistantSuggestions(
+            SecurityUser user,
+            Long conversationId,
+            Long assistantMessageId,
+            List<String> suggestions) {
+        if (user == null || user.getId() == null || conversationId == null || assistantMessageId == null) {
+            return false;
+        }
+        String roleCode = requireRoleCode(user);
+        String json = jsonCodec.writeStringList(suggestions, 4096, "AI 推荐追问");
+        if (json == null) {
+            return false;
+        }
+        LambdaUpdateWrapper<BizAiMessage> update = new LambdaUpdateWrapper<BizAiMessage>()
+                .eq(BizAiMessage::getId, assistantMessageId)
+                .eq(BizAiMessage::getConversationId, conversationId)
+                .eq(BizAiMessage::getUserId, user.getId())
+                .eq(BizAiMessage::getRoleCode, roleCode)
+                .eq(BizAiMessage::getMessageRole, "ASSISTANT")
+                .eq(BizAiMessage::getStatus, COMPLETED)
+                .set(BizAiMessage::getSuggestionsJson, json);
+        return messageMapper.update(null, update) == 1;
     }
 
     @Transactional
@@ -335,9 +376,20 @@ public class AiConversationStore {
     }
 
     public record PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
-                                    String question, String reply) {
+                                    String question, String reply,
+                                    List<String> dataSources, List<String> suggestions) {
+        public PersistedExchange {
+            dataSources = List.copyOf(dataSources == null ? List.of() : dataSources);
+            suggestions = List.copyOf(suggestions == null ? List.of() : suggestions);
+        }
+
         public PersistedExchange(Long userMessageId, Long assistantMessageId, String title) {
-            this(userMessageId, assistantMessageId, title, null, null);
+            this(userMessageId, assistantMessageId, title, null, null, List.of(), List.of());
+        }
+
+        public PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
+                                 String question, String reply) {
+            this(userMessageId, assistantMessageId, title, question, reply, List.of(), List.of());
         }
     }
 

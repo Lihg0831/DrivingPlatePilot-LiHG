@@ -11,6 +11,7 @@ import AiChatPanel from './AiChatPanel.vue'
 vi.mock('@/api/ai', () => ({
   aiChat: vi.fn(),
   aiChatStream: vi.fn(),
+  aiInitialSuggestions: vi.fn(),
   createAiConversation: vi.fn(),
   aiConversations: vi.fn(),
   aiConversationMessages: vi.fn(),
@@ -75,6 +76,7 @@ describe('AiChatPanel', () => {
     vi.clearAllMocks()
     localStorage.clear()
     guestStorage.loadGuestChat.mockReturnValue([])
+    api.aiInitialSuggestions.mockResolvedValue({ roleCode: 'GUEST', suggestions: [] })
     api.aiConversations.mockResolvedValue({ items: [], total: 0 })
     api.aiConversationMessages.mockResolvedValue({ items: [], hasMore: false, nextBeforeId: null })
   })
@@ -423,5 +425,92 @@ describe('AiChatPanel', () => {
     await flushPromises()
 
     expect(textarea.element.value).toBe('失败保留草稿')
+  })
+
+  it('renders live tool status, Chinese dataSources badge, and dynamic follow-up suggestions that send immediately on click', async () => {
+    api.aiInitialSuggestions.mockResolvedValue({
+      roleCode: 'GUEST',
+      suggestions: ['武汉市哪家驾校评分最高？', 'C1 和 C2 有什么区别？'],
+    })
+
+    let resolveFirstStream
+    let capturedOnEvent
+    api.aiChatStream
+      .mockImplementationOnce((payload, { onEvent }) => {
+        capturedOnEvent = onEvent
+        onEvent({ event: 'status', data: { message: '正在查询公开驾校与评分榜单…' } })
+        return new Promise((resolve) => {
+          resolveFirstStream = () => {
+            onEvent({ event: 'delta', data: { content: '武汉兰剑驾校评分 5.0 分。' } })
+            const complete = {
+              turnId: payload.turnId,
+              reply: '武汉兰剑驾校评分 5.0 分。',
+              model: 'qwen-plus',
+              sources: [],
+              dataSources: ['个人错题本', '模拟考试记录'],
+            }
+            onEvent({ event: 'complete', data: complete })
+            resolve(complete)
+          }
+        })
+      })
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        const complete = { turnId: payload.turnId, reply: '第二轮回答。', model: 'qwen-plus', sources: [] }
+        onEvent({ event: 'complete', data: complete })
+        return complete
+      })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    // Cold-start dynamic suggestions override static props.prompts
+    expect(wrapper.get('[data-testid="ai-prompts-title"]').text()).toBe('常见咨询')
+    expect(wrapper.findAll('.ai-prompt').map((b) => b.text())).toEqual([
+      '武汉市哪家驾校评分最高？',
+      'C1 和 C2 有什么区别？',
+    ])
+
+    // Click first dynamic chip -> sends immediately and shows live tool status
+    await wrapper.get('.ai-prompt').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ai-stream-status"]').text()).toContain('正在查询公开驾校与评分榜单…')
+
+    // Complete stream -> renders Chinese dataSources badge and switches title to 推荐追问
+    resolveFirstStream()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ai-stream-status"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ai-data-sources"]').text()).toContain('数据依据：')
+    expect(wrapper.get('[data-testid="ai-data-sources"]').text()).toContain('个人错题本 · 模拟考试记录')
+    expect(wrapper.get('[data-testid="ai-prompts-title"]').text()).toBe('推荐追问')
+
+    // Late SSE suggestions refresh prompt chips
+    const firstTurnId = api.aiChatStream.mock.calls[0][0].turnId
+    capturedOnEvent({
+      event: 'suggestions',
+      data: { turnId: firstTurnId, suggestions: ['对比 C1 和 C2 费用', '查看教练口碑'] },
+    })
+    await flushPromises()
+    expect(wrapper.findAll('.ai-prompt').map((b) => b.text())).toEqual([
+      '对比 C1 和 C2 费用',
+      '查看教练口碑',
+    ])
+
+    // Clicking refreshed follow-up chip sends immediately
+    await wrapper.get('.ai-prompt').trigger('click')
+    await flushPromises()
+    expect(api.aiChatStream).toHaveBeenCalledTimes(2)
+    expect(api.aiChatStream.mock.calls[1][0].message).toBe('对比 C1 和 C2 费用')
+  })
+
+  it('safely ignores non-array dataSources on corrupted messages without crashing render', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      { id: 'a1', role: 'assistant', content: '正常正文', dataSources: 'corrupted-string' },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('article.ai-bubble.assistant .ai-text').text()).toBe('正常正文')
+    expect(wrapper.find('[data-testid="ai-data-sources"]').exists()).toBe(false)
   })
 })
