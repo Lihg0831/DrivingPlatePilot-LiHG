@@ -1063,4 +1063,47 @@ describe('useAiChatSession', () => {
     await authSession.resetForIdentity()
     expect(authSession.activeSuggestions.value).toEqual(['学员冷启动一', '学员冷启动二'])
   })
+
+  it('suppresses late transport_error once guest turn completes or auth turn is persisted, and guards retryLast same-turn suggestions race', async () => {
+    const callbacks = []
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      callbacks.push(onEvent)
+      if (callbacks.length === 1) {
+        onEvent({ event: 'status', data: { message: '正在查库…' } })
+        onEvent({ event: 'delta', data: { content: '  \n ' } })
+        expect(session.messages.value[1].statusText).toBe('正在查库…')
+        onEvent({ event: 'partial', data: { reply: '半截回答', turnId: payload.turnId, retryable: true } })
+        return { reply: '半截回答', turnId: payload.turnId, retryable: true }
+      }
+      onEvent({ event: 'delta', data: { content: '完整回答' } })
+      onEvent({
+        event: 'complete',
+        data: { conversationId: 9, reply: '完整回答', turnId: payload.turnId, model: 'qwen-plus', sources: [] },
+      })
+      onEvent({
+        event: 'persisted',
+        data: { conversationId: 9, turnId: payload.turnId, userMessageId: 71, assistantMessageId: 72 },
+      })
+      return { conversationId: 9, reply: '完整回答', turnId: payload.turnId, userMessageId: 71, assistantMessageId: 72 }
+    })
+
+    const session = authenticatedSession()
+    await session.sendStream('同一问题')
+    const sharedTurnId = session.messages.value[1].turnId
+    await session.retryLast()
+
+    // Late suggestions from Attempt 1 with the SAME turnId must be dropped
+    callbacks[0]({
+      event: 'suggestions',
+      data: { conversationId: 9, turnId: sharedTurnId, suggestions: ['旧尝试的脏追问'] },
+    })
+    expect(session.activeSuggestions.value).toEqual([])
+
+    // Late transport_error AFTER persisted must NOT surface a false red error banner
+    callbacks[1]({
+      event: 'transport_error',
+      data: { turnId: sharedTurnId, message: '追问阶段连接断开' },
+    })
+    expect(session.errorMessage.value).toBe('')
+  })
 })

@@ -501,4 +501,16 @@ describe('AiChatPanel', () => {
     expect(api.aiChatStream).toHaveBeenCalledTimes(2)
     expect(api.aiChatStream.mock.calls[1][0].message).toBe('对比 C1 和 C2 费用')
   })
+
+  it('safely ignores non-array dataSources on corrupted messages without crashing render', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      { id: 'a1', role: 'assistant', content: '正常正文', dataSources: 'corrupted-string' },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('article.ai-bubble.assistant .ai-text').text()).toBe('正常正文')
+    expect(wrapper.find('[data-testid="ai-data-sources"]').exists()).toBe(false)
+  })
 })

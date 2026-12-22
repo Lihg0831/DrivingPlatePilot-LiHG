@@ -152,6 +152,8 @@ class AiHistorySchemaContractTest {
                 Map.entry("content", String.class),
                 Map.entry("model", String.class),
                 Map.entry("sourcesJson", String.class),
+                Map.entry("dataSourcesJson", String.class),
+                Map.entry("suggestionsJson", String.class),
                 Map.entry("requestId", String.class),
                 Map.entry("status", String.class),
                 Map.entry("createTime", LocalDateTime.class)));

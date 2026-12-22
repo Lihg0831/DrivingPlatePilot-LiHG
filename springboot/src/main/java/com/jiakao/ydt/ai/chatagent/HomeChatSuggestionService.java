@@ -47,9 +47,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -73,21 +73,23 @@ public class HomeChatSuggestionService {
     private static final double SUGGESTION_TEMPERATURE = 0.5;
     private static final Pattern LEADING_MARKER = Pattern.compile("^(?:\\d+[.、)）\\s]+|[-•*·\\s]+)");
     private static final Pattern GLOBAL_FORBIDDEN = Pattern.compile(
-            "(?i)(?:\\bsql\\b|\\bselect\\s|\\bdrop\\s|\\binsert\\s|\\bupdate\\s|\\bdelete\\s|\\btable\\b"
-                    + "|api[\\s_-]?key|\\bsk-[a-z0-9_-]*|\\btoken\\b|\\bjwt\\b|\\bpassword\\b|密码|密钥|手机号|身份证"
+            "(?i)(?:\\b(?:my|postgre)?sql\\b|\\bselect\\s|\\bdrop\\s|\\binsert\\s|\\bupdate\\s|\\bdelete\\s|\\btable\\b"
+                    + "|api[\\s_-]?key|\\bsk-[a-z0-9_-]*|(?:access_|refresh_)?token\\b|\\bjwt\\b|\\bsecret\\b|\\bbearer\\b"
+                    + "|\\bpassword\\b|密码|密钥|手机号|电话号码|联系方式|身份证"
                     + "|\\bjdbc\\b|数据库表|(?:biz|sys)_[a-z0-9_]+"
                     + "|(?:search_driving|query_public|get_my|get_coach|get_school|get_admin)_[a-z0-9_]+)");
 
-    private static final List<String> GUEST_FORBIDDEN = List.of(
-            "我的错题", "我的成绩", "我的模拟", "我的预约", "我的档案", "我的进度",
-            "我的教练", "我的学员", "名下学员", "本校", "全平台", "平台统计", "平台指标", "其他学员");
-    private static final List<String> STUDENT_FORBIDDEN = List.of(
-            "其他学员", "别的学员", "所有学员", "名下学员", "本校经营", "教练负荷",
-            "教练排班", "全平台", "平台统计", "平台指标", "其他驾校内部");
-    private static final List<String> COACH_FORBIDDEN = List.of(
-            "其他教练", "本校经营", "全平台", "平台统计", "平台指标", "其他驾校内部");
-    private static final List<String> SCHOOL_FORBIDDEN = List.of(
-            "全平台", "平台统计", "平台指标", "其他驾校内部", "其他驾校学员");
+    private static final Pattern GUEST_FORBIDDEN = Pattern.compile(
+            "(?:我的|我(?:最近|近期|目前|本人|收藏|标记|名下)?的?)"
+                    + "(?:错题|成绩|模拟|预约|档案|进度|报考|考试|练车|学车|收藏|标记|教练|学员|培训)"
+                    + "|错题本|模拟考成绩|个人档案|个人错题|个人进度|个人学习|名下学员|本校|本驾校|全平台|平台统计|平台指标|平台运营|其他学员");
+    private static final Pattern STUDENT_FORBIDDEN = Pattern.compile(
+            "其他学员|别的学员|所有学员|全体学员|同校学员|本校学员|名下学员|同学的成绩|别人的成绩"
+                    + "|本校经营|本驾校|教练负荷|教练排班|全平台|平台统计|平台指标|平台运营|其他驾校内部");
+    private static final Pattern COACH_FORBIDDEN = Pattern.compile(
+            "其他教练|所有教练|全校学员|本校学员|本校经营|本驾校经营|其他驾校|全平台|平台统计|平台指标|平台运营");
+    private static final Pattern SCHOOL_FORBIDDEN = Pattern.compile(
+            "全平台|平台统计|平台指标|平台运营|其他驾校|同行驾校");
 
     private static final List<String> STATIC_GUEST_INITIAL = List.of(
             "平台哪家驾校评分最高、C1怎么收费？",
@@ -215,11 +217,10 @@ public class HomeChatSuggestionService {
         }
 
         long timeoutMs = properties.boundedSuggestionTimeoutMillis();
-        CompletableFuture<String> future;
+        Future<String> future;
         try {
-            future = CompletableFuture.supplyAsync(
-                    () -> callSuggestionModel(user, roleCode, userQuestion, assistantReply, safeDataSources, timeoutMs),
-                    suggestionExecutor);
+            future = suggestionExecutor.submit(
+                    () -> callSuggestionModel(user, roleCode, userQuestion, assistantReply, safeDataSources, timeoutMs));
         } catch (RuntimeException ex) {
             log.warn("home_chat_suggestions_rejected role={} errorType={}", roleCode, ex.getClass().getSimpleName());
             return fallback;
@@ -310,6 +311,7 @@ public class HomeChatSuggestionService {
                     upcomingApptCount = safeCount(() -> appointmentMapper.selectCount(
                             new LambdaQueryWrapper<BizAppointment>()
                                     .eq(BizAppointment::getStudentId, studentId)
+                                    .ne(BizAppointment::getStatus, "CANCELLED")
                                     .ge(BizAppointment::getAppointmentTime, now)));
                 }
                 if (examRegistrationMapper != null) {
@@ -326,7 +328,9 @@ public class HomeChatSuggestionService {
                 picks.add("帮我对比评分高、口碑好的驾校怎么选？");
             }
             if (wrongCount > 0) {
-                picks.add("帮我分析错题本里最常错的章节和高频错题");
+                String theoryLabel = student != null && Integer.valueOf(4).equals(student.getLearningStage())
+                        ? "科目四" : "科目一";
+                picks.add("帮我分析" + theoryLabel + "错题本里最常错的章节");
             }
             if (mockCount > 0) {
                 picks.add("我最近的模拟考成绩怎么样，能约正式考试吗？");
@@ -415,12 +419,14 @@ public class HomeChatSuggestionService {
     }
 
     private String buildSuggestionUserPrompt(String userQuestion, String assistantReply, List<String> dataSources) {
+        String safeQuestion = RoleAgentSensitiveDataPolicy.redactModelText(userQuestion);
+        String safeReply = RoleAgentSensitiveDataPolicy.redactModelText(assistantReply);
         StringBuilder sb = new StringBuilder();
-        sb.append("用户刚才问：").append(clamp(userQuestion, 240)).append("\n");
+        sb.append("用户刚才问：").append(clamp(safeQuestion, 240)).append("\n");
         if (dataSources != null && !dataSources.isEmpty()) {
             sb.append("本轮已查数据依据：").append(String.join("、", dataSources)).append("\n");
         }
-        sb.append("助手回答摘要：").append(clamp(assistantReply, 600)).append("\n");
+        sb.append("助手回答摘要：").append(clamp(safeReply, 600)).append("\n");
         sb.append("请输出 JSON 数组格式的 3-4 条推荐追问：");
         return sb.toString();
     }
@@ -434,28 +440,33 @@ public class HomeChatSuggestionService {
         List<String> accepted = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
 
-        String jsonSlice = extractBalancedJsonArray(raw);
-        if (jsonSlice != null) {
+        for (String jsonSlice : extractBalancedJsonArrays(raw)) {
             try {
                 JsonNode root = objectMapper.readTree(jsonSlice);
-                if (root != null && root.isArray()) {
-                    for (JsonNode item : root) {
-                        if (item == null || !item.isTextual()) {
-                            continue;
-                        }
-                        String cleaned = cleanCandidate(item.asText());
-                        if (!isValidCandidate(cleaned, roleCode, normalizedQuestion, seen)) {
-                            continue;
-                        }
-                        accepted.add(cleaned);
-                        seen.add(normalizeForDedup(cleaned));
-                        if (accepted.size() >= MAX_RETURN_COUNT) {
-                            break;
-                        }
+                if (root == null || !root.isArray()) {
+                    continue;
+                }
+                boolean foundTextItem = false;
+                for (JsonNode item : root) {
+                    if (item == null || !item.isTextual()) {
+                        continue;
+                    }
+                    foundTextItem = true;
+                    String cleaned = cleanCandidate(item.asText());
+                    if (!isValidCandidate(cleaned, roleCode, normalizedQuestion, seen)) {
+                        continue;
+                    }
+                    accepted.add(cleaned);
+                    seen.add(normalizeForDedup(cleaned));
+                    if (accepted.size() >= MAX_RETURN_COUNT) {
+                        break;
                     }
                 }
+                if (foundTextItem) {
+                    break;
+                }
             } catch (Exception ignored) {
-                // Fall back to deterministic rules below.
+                // Try the next balanced bracket slice, if any.
             }
         }
 
@@ -481,13 +492,22 @@ public class HomeChatSuggestionService {
             String assistantReply,
             List<String> dataSources) {
         List<String> candidates = new ArrayList<>();
-        boolean hasSchoolOrCoach = containsAny(dataSources, "公开驾校信息", "公开教练与学员评价");
-        boolean hasWrongBook = containsAny(dataSources, "个人错题本");
-        boolean hasMockStats = containsAny(dataSources, "模拟考试记录");
-        boolean hasProgress = containsAny(dataSources, "个人学车进度", "个人学车档案");
-        boolean hasCoachData = containsAny(dataSources, "教练教学概况", "教练排班与学员名单");
-        boolean hasSchoolData = containsAny(dataSources, "驾校经营概况", "驾校教练质量评估");
-        boolean hasAdminData = containsAny(dataSources, "平台运营指标");
+        boolean hasSchoolOrCoach = containsAny(dataSources,
+                HomeChatToolCatalog.LABEL_QUERY_PUBLIC_SCHOOLS,
+                HomeChatToolCatalog.LABEL_QUERY_PUBLIC_COACHES_AND_REVIEWS);
+        boolean hasWrongBook = containsAny(dataSources, HomeChatToolCatalog.LABEL_GET_MY_WRONG_BOOK);
+        boolean hasMockStats = containsAny(dataSources, HomeChatToolCatalog.LABEL_GET_MY_MOCK_EXAM_STATS);
+        boolean hasQuestionActions = containsAny(dataSources, HomeChatToolCatalog.LABEL_GET_MY_QUESTION_ACTIONS);
+        boolean hasProgress = containsAny(dataSources,
+                HomeChatToolCatalog.LABEL_GET_MY_LEARNING_PROGRESS,
+                HomeChatToolCatalog.LABEL_GET_MY_STUDENT_PROFILE);
+        boolean hasCoachData = containsAny(dataSources,
+                HomeChatToolCatalog.LABEL_GET_COACH_TEACHING_OVERVIEW,
+                HomeChatToolCatalog.LABEL_GET_COACH_SCHEDULE_AND_STUDENTS);
+        boolean hasSchoolData = containsAny(dataSources,
+                HomeChatToolCatalog.LABEL_GET_SCHOOL_OPERATIONS_OVERVIEW,
+                HomeChatToolCatalog.LABEL_GET_SCHOOL_COACH_QUALITY);
+        boolean hasAdminData = containsAny(dataSources, HomeChatToolCatalog.LABEL_GET_ADMIN_PLATFORM_METRICS);
 
         switch (roleCode) {
             case HomeChatToolCatalog.ROLE_GUEST -> {
@@ -514,6 +534,11 @@ public class HomeChatSuggestionService {
                     candidates.add("距离 90 分稳定及格我还差哪几类题？");
                     candidates.add("查一下我近期的练车预约和考试安排");
                     candidates.add("帮我规划本周刷题和模拟考试节奏");
+                } else if (hasQuestionActions) {
+                    candidates.add("把收藏夹里易混淆的重点题归类讲一下");
+                    candidates.add("对比我收藏的题和错题本重合度高吗？");
+                    candidates.add("查一下我最近的模拟考成绩趋势");
+                    candidates.add("给我制定一份考前冲刺刷题计划");
                 } else if (hasProgress) {
                     candidates.add("我下一步该重点准备哪个科目？");
                     candidates.add("看看我的错题本和模拟考达标情况");
@@ -622,32 +647,28 @@ public class HomeChatSuggestionService {
         if (!text.equals(RoleAgentSensitiveDataPolicy.redactModelText(text))) {
             return false;
         }
-        List<String> roleForbidden = switch (roleCode) {
+        Pattern rolePattern = switch (roleCode) {
             case HomeChatToolCatalog.ROLE_GUEST -> GUEST_FORBIDDEN;
             case Roles.STUDENT -> STUDENT_FORBIDDEN;
             case Roles.COACH -> COACH_FORBIDDEN;
             case Roles.SCHOOL -> SCHOOL_FORBIDDEN;
-            default -> List.of();
+            default -> null;
         };
-        for (String term : roleForbidden) {
-            if (text.contains(term)) {
-                return false;
-            }
-        }
-        return true;
+        return rolePattern == null || !rolePattern.matcher(text).find();
     }
 
-    static String extractBalancedJsonArray(String raw) {
+    static List<String> extractBalancedJsonArrays(String raw) {
         if (raw == null || raw.isBlank()) {
-            return null;
+            return List.of();
         }
+        List<String> slices = new ArrayList<>();
         int start = -1;
         int depth = 0;
         boolean inString = false;
         boolean escaped = false;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if (inString) {
+            if (depth > 0 && inString) {
                 if (escaped) {
                     escaped = false;
                 } else if (c == '\\') {
@@ -657,7 +678,7 @@ public class HomeChatSuggestionService {
                 }
                 continue;
             }
-            if (c == '"') {
+            if (depth > 0 && c == '"') {
                 inString = true;
                 continue;
             }
@@ -669,11 +690,12 @@ public class HomeChatSuggestionService {
             } else if (c == ']' && depth > 0) {
                 depth--;
                 if (depth == 0 && start >= 0) {
-                    return raw.substring(start, i + 1);
+                    slices.add(raw.substring(start, i + 1));
+                    start = -1;
                 }
             }
         }
-        return null;
+        return slices;
     }
 
     private static String cleanCandidate(String raw) {
@@ -725,12 +747,16 @@ public class HomeChatSuggestionService {
         }
     }
 
-    private static String clamp(String text, int maxChars) {
+    private static String clamp(String text, int maxCodePoints) {
         if (text == null || text.isBlank()) {
             return "";
         }
         String trimmed = text.trim();
-        return trimmed.length() <= maxChars ? trimmed : trimmed.substring(0, maxChars) + "…";
+        if (trimmed.codePointCount(0, trimmed.length()) <= maxCodePoints) {
+            return trimmed;
+        }
+        int endIndex = trimmed.offsetByCodePoints(0, maxCodePoints);
+        return trimmed.substring(0, endIndex) + "…";
     }
 
     private static int codePointLength(String text) {

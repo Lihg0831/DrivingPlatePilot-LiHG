@@ -292,6 +292,7 @@ export function useAiChatSession({ token, roleCode }) {
     const selected = selectionToken
     const conversationId = activeConversationId.value
     const turnId = logicalTurnId()
+    activeTurnId = turnId
     const guestHistory = authenticated.value ? null : buildGuestHistory(messages.value)
     const temporaryId = temporaryMessageId()
     messages.value.push({ id: temporaryId, role: 'user', content: message })
@@ -446,6 +447,10 @@ export function useAiChatSession({ token, roleCode }) {
         assistant.id = response.assistantMessageId
         assistantId = response.assistantMessageId
       }
+      if (response.conversationId != null && activeSelection()) {
+        streamConversationId = response.conversationId
+        activeConversationId.value = response.conversationId
+      }
       if (response.turnId) assistant.turnId = response.turnId
       const userId = turnUserIds.get(turnId)
       const user = messages.value.find((item) => item.id === userId && item.role === 'user')
@@ -522,6 +527,11 @@ export function useAiChatSession({ token, roleCode }) {
       const eventTurnId = data.turnId
       if (!activeSelection() || activeTurnId !== turnId
         || (eventTurnId && eventTurnId !== turnId)) return
+      const assistant = currentAssistant()
+      if ((!authenticated.value && terminalState === 'complete')
+        || assistant?.persistState === 'persisted') {
+        return
+      }
       errorMessage.value = data.message || '流式连接在内容完成后中断'
     }
 
@@ -530,6 +540,7 @@ export function useAiChatSession({ token, roleCode }) {
       const nextSuggestions = normalizeStringList(data?.suggestions, 4)
       if (!nextSuggestions?.length) return
       if (!activeSelection()) return
+      if (requestToken !== sendToken) return
       const eventTurnId = data?.turnId
       if (eventTurnId && eventTurnId !== turnId) return
       if (activeTurnId !== turnId) return
@@ -539,6 +550,7 @@ export function useAiChatSession({ token, roleCode }) {
         return
       }
       const assistant = currentAssistant()
+      if (assistant && assistant.streamState !== 'complete') return
       if (assistant) {
         assistant.suggestions = nextSuggestions
       }
@@ -586,7 +598,7 @@ export function useAiChatSession({ token, roleCode }) {
             const assistant = currentAssistant()
             const fragment = event.data?.content
             if (assistant && typeof fragment === 'string' && fragment) {
-              assistant.statusText = ''
+              if (fragment.trim()) assistant.statusText = ''
               assistant.content += fragment
             }
           } else if (event.event === 'complete') {

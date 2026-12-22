@@ -17,12 +17,19 @@ function sanitizeStringList(list, limit) {
 }
 
 function sanitizeRow(row) {
-  let next = row
-  if (Array.isArray(row.dataSources)) {
-    next = { ...next, dataSources: sanitizeStringList(row.dataSources, 12) }
+  const hasDataSources = Object.prototype.hasOwnProperty.call(row, 'dataSources')
+  const hasSuggestions = Object.prototype.hasOwnProperty.call(row, 'suggestions')
+  if (!hasDataSources && !hasSuggestions) return row
+  const next = { ...row }
+  if (hasDataSources) {
+    const cleaned = Array.isArray(row.dataSources) ? sanitizeStringList(row.dataSources, 12) : []
+    if (cleaned.length) next.dataSources = cleaned
+    else delete next.dataSources
   }
-  if (Array.isArray(row.suggestions)) {
-    next = { ...next, suggestions: sanitizeStringList(row.suggestions, 4) }
+  if (hasSuggestions) {
+    const cleaned = Array.isArray(row.suggestions) ? sanitizeStringList(row.suggestions, 4) : []
+    if (cleaned.length) next.suggestions = cleaned
+    else delete next.suggestions
   }
   return next
 }

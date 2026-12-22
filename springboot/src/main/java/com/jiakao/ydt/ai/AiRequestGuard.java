@@ -116,7 +116,7 @@ public class AiRequestGuard {
 
     public void checkSuggestions(SecurityUser user, String clientKey) {
         rejectMalformedAuthenticatedUser(user);
-        if (user != null && "UNKNOWN".equals(AiRolePolicy.resolve(user).roleCode())) {
+        if (user != null && (!user.isEnabled() || "UNKNOWN".equals(AiRolePolicy.resolve(user).roleCode()))) {
             throw new BusinessException(403, "当前角色未授权使用 AI");
         }
         String rateKey = user == null ? "guest:" + safeClientKey(clientKey) : "user:" + user.getId();

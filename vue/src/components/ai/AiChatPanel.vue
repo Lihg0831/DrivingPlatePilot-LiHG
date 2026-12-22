@@ -138,7 +138,7 @@
               本次回答未引用题库证据
             </div>
             <div
-              v-if="message.role === 'assistant' && message.dataSources?.length"
+              v-if="message.role === 'assistant' && Array.isArray(message.dataSources) && message.dataSources.length"
               class="ai-data-sources"
               data-testid="ai-data-sources"
             >
@@ -848,7 +848,7 @@ function handleKeydown(event) {
   }
 
   .ai-inline-prompts {
-    display: none;
+    max-width: 100%;
   }
 }
 </style>

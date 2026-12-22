@@ -1334,4 +1334,82 @@ class AiChatControllerStreamingTest {
         assertThat(authRes.getData().roleCode()).isEqualTo("STUDENT");
         verify(guard).checkSuggestions(same(student), isNull());
     }
+
+    @Test
+    void replayedHistoryTurnEmitsStoredSuggestionsWithoutRegeneratingOrOverwritingDb() throws Exception {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        AiConversationStore store = mock(AiConversationStore.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+
+        AiChatResponse replayed = new AiChatResponse("历史回答", "history");
+        replayed.setTurnId("turn-1");
+        replayed.setConversationId(88L);
+        replayed.setAssistantMessageId(11L);
+        replayed.setDataSources(List.of("个人错题本"));
+        replayed.setSuggestions(List.of("已落库追问一", "已落库追问二", "已落库追问三"));
+        doAnswer(inv -> {
+            inv.<Consumer<AiChatResponse>>getArgument(5).accept(replayed);
+            return new AiChatStreamResult(replayed, true);
+        }).when(conversation).streamResult(same(student), any(), any(), any(), any(), any());
+
+        SseEmitter emitter = mock(SseEmitter.class);
+        CountDownLatch terminal = terminalOnComplete(emitter);
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, store, heartbeatExecutor(), emitter);
+
+        controller.stream(request(), null);
+
+        assertThat(terminal.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames(emitter, 3)).containsExactly("complete", "persisted", "suggestions");
+        verify(suggestionService, never()).generateFollowUps(any(), any(), any(), any());
+        verify(store, never()).updateAssistantSuggestions(any(), any(), any(), any());
+    }
+
+    @Test
+    void syncChatPopulatesSuggestionsWhenAgentEnabledAndSkipsRetryableOrDisabled() {
+        OpenAiChatService openAi = mock(OpenAiChatService.class);
+        AiConversationChatService conversation = mock(AiConversationChatService.class);
+        HomeChatAgentService agentService = mock(HomeChatAgentService.class);
+        HomeChatSuggestionService suggestionService = mock(HomeChatSuggestionService.class);
+        AiConversationStore store = mock(AiConversationStore.class);
+        HomeChatAgentProperties props = new HomeChatAgentProperties();
+        props.setAgentEnabled(true);
+
+        SecurityUser student = new SecurityUser(504L, "student", "", "STUDENT", 1L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
+
+        AiChatResponse fullResp = new AiChatResponse("你有 5 道错题。", "qwen-plus");
+        fullResp.setConversationId(88L);
+        fullResp.setAssistantMessageId(11L);
+        fullResp.setDataSources(List.of("个人错题本"));
+        when(conversation.chat(same(student), any())).thenReturn(fullResp);
+        List<String> expected = List.of("解析最常错的 3 道题", "制定错题复习计划", "看看最近模拟考成绩");
+        when(suggestionService.generateFollowUps(same(student), any(), any(), any())).thenReturn(expected);
+
+        AiChatController controller = new EmitterFactoryController(
+                openAi, conversation, mock(AiRequestGuard.class), agentService, props,
+                suggestionService, store, heartbeatExecutor(), mock(SseEmitter.class));
+
+        R<AiChatResponse> res = controller.chat(request(), null);
+        assertThat(res.getData().getSuggestions()).containsExactlyElementsOf(expected);
+        verify(store).updateAssistantSuggestions(student, 88L, 11L, expected);
+
+        // Retryable partial sync response must not trigger suggestion generation
+        AiChatResponse partialResp = new AiChatResponse("半截", "qwen-plus");
+        partialResp.setRetryable(true);
+        when(conversation.chat(same(student), any())).thenReturn(partialResp);
+        R<AiChatResponse> partialRes = controller.chat(request(), null);
+        assertThat(partialRes.getData().getSuggestions()).isEmpty();
+        verify(suggestionService, times(1)).generateFollowUps(any(), any(), any(), any());
+    }
 }

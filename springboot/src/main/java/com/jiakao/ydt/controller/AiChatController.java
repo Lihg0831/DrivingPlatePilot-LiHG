@@ -266,15 +266,19 @@ public class AiChatController {
             response = conversationChatService.chat(user, req);
         }
         if (agentEnabled && shouldGenerateFollowUps(response)) {
-            try {
-                List<String> suggestions = homeChatSuggestionService.generateFollowUps(
-                        user, req.getMessage(), response.getReply(), response.getDataSources());
-                if (suggestions != null && !suggestions.isEmpty()) {
-                    response.setSuggestions(suggestions);
-                    persistSuggestionsBestEffort(user, response, suggestions);
+            synchronized (response) {
+                if (response.getSuggestions() == null || response.getSuggestions().isEmpty()) {
+                    try {
+                        List<String> suggestions = homeChatSuggestionService.generateFollowUps(
+                                user, req.getMessage(), response.getReply(), response.getDataSources());
+                        if (suggestions != null && !suggestions.isEmpty()) {
+                            response.setSuggestions(suggestions);
+                            persistSuggestionsBestEffort(user, response, suggestions);
+                        }
+                    } catch (Throwable error) {
+                        logStreamFailure("ai_chat_suggestions_failed", error);
+                    }
                 }
-            } catch (Throwable error) {
-                logStreamFailure("ai_chat_suggestions_failed", error);
             }
         }
         return R.ok(response);
@@ -436,8 +440,10 @@ public class AiChatController {
     private boolean shouldGenerateFollowUps(AiChatResponse response) {
         return homeChatSuggestionService != null
                 && response != null
+                && !response.isRetryable()
                 && !HomeChatToolCatalog.ROLE_UNKNOWN.equals(response.getRoleCode())
-                && !"policy".equals(response.getModel());
+                && !"policy".equals(response.getModel())
+                && !"history".equals(response.getModel());
     }
 
     private void emitFollowUpSuggestionsSafely(
@@ -446,20 +452,55 @@ public class AiChatController {
             AiChatResponse response,
             SseEmitter emitter,
             StreamLifecycle lifecycle) {
+        if (homeChatSuggestionService == null || response == null) {
+            return;
+        }
+        List<String> existing = response.getSuggestions();
+        if (existing != null && !existing.isEmpty()) {
+            sendSuggestionsEvent(req, response, existing, emitter, lifecycle);
+            return;
+        }
         if (!shouldGenerateFollowUps(response)) {
             return;
         }
-        List<String> suggestions;
-        try {
-            suggestions = homeChatSuggestionService.generateFollowUps(
-                    user, req.getMessage(), response.getReply(), response.getDataSources());
-        } catch (Throwable error) {
-            logStreamFailure("ai_sse_suggestions_generate_failed", error);
+        if (user == null && lifecycle.isClientTerminated()) {
             return;
+        }
+        List<String> suggestions;
+        boolean newlyGenerated = false;
+        synchronized (response) {
+            List<String> current = response.getSuggestions();
+            if (current != null && !current.isEmpty()) {
+                suggestions = current;
+            } else {
+                try {
+                    suggestions = homeChatSuggestionService.generateFollowUps(
+                            user, req.getMessage(), response.getReply(), response.getDataSources());
+                } catch (Throwable error) {
+                    logStreamFailure("ai_sse_suggestions_generate_failed", error);
+                    return;
+                }
+                if (suggestions != null && !suggestions.isEmpty()) {
+                    response.setSuggestions(suggestions);
+                    newlyGenerated = true;
+                }
+            }
         }
         if (suggestions == null || suggestions.isEmpty()) {
             return;
         }
+        sendSuggestionsEvent(req, response, suggestions, emitter, lifecycle);
+        if (newlyGenerated) {
+            persistSuggestionsBestEffort(user, response, suggestions);
+        }
+    }
+
+    private void sendSuggestionsEvent(
+            AiChatRequest req,
+            AiChatResponse response,
+            List<String> suggestions,
+            SseEmitter emitter,
+            StreamLifecycle lifecycle) {
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             String turnId = response.getTurnId() == null ? req.getTurnId() : response.getTurnId();
@@ -479,7 +520,6 @@ public class AiChatController {
         } catch (Throwable error) {
             logStreamFailure("ai_sse_suggestions_send_failed", error);
         }
-        persistSuggestionsBestEffort(user, response, suggestions);
     }
 
     private void persistSuggestionsBestEffort(
@@ -661,6 +701,12 @@ public class AiChatController {
         private boolean contentCompleteSent() {
             synchronized (lock) {
                 return contentCompleteSent;
+            }
+        }
+
+        private boolean isClientTerminated() {
+            synchronized (lock) {
+                return clientTerminated;
             }
         }
 

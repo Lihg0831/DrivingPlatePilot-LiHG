@@ -86,7 +86,9 @@ public class AiConversationStore {
                     && COMPLETED.equalsIgnoreCase(existingAssistant.getStatus())) {
                 return new PersistedExchange(
                         existingUser.getId(), existingAssistant.getId(), currentTitle(conversation),
-                        existingUser.getContent(), existingAssistant.getContent());
+                        existingUser.getContent(), existingAssistant.getContent(),
+                        jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
+                        jsonCodec.readStringList(existingAssistant.getSuggestionsJson()));
             }
             throw new BusinessException("会话消息幂等状态未完成，请重试");
         }
@@ -127,7 +129,8 @@ public class AiConversationStore {
         }
         return new PersistedExchange(
                 userMessage.getId(), assistantMessage.getId(), currentTitle(updated, proposedTitle),
-                userMessage.getContent(), assistantMessage.getContent());
+                userMessage.getContent(), assistantMessage.getContent(),
+                response.getDataSources(), response.getSuggestions());
     }
 
     @Transactional
@@ -148,7 +151,9 @@ public class AiConversationStore {
             return null;
         }
         return new PersistedExchange(existingUser.getId(), existingAssistant.getId(),
-                currentTitle(conversation), existingUser.getContent(), existingAssistant.getContent());
+                currentTitle(conversation), existingUser.getContent(), existingAssistant.getContent(),
+                jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
+                jsonCodec.readStringList(existingAssistant.getSuggestionsJson()));
     }
 
     /**
@@ -199,7 +204,9 @@ public class AiConversationStore {
             BizAiMessage userMessage = entry.getValue();
             CompletedTurn candidate = new CompletedTurn(entry.getKey(), new PersistedExchange(
                     userMessage.getId(), assistant.getId(), currentTitle(conversation),
-                    userMessage.getContent(), assistant.getContent()));
+                    userMessage.getContent(), assistant.getContent(),
+                    jsonCodec.readStringList(assistant.getDataSourcesJson()),
+                    jsonCodec.readStringList(assistant.getSuggestionsJson())));
             if (match != null) {
                 return null;
             }
@@ -282,6 +289,7 @@ public class AiConversationStore {
                 .eq(BizAiMessage::getUserId, user.getId())
                 .eq(BizAiMessage::getRoleCode, roleCode)
                 .eq(BizAiMessage::getMessageRole, "ASSISTANT")
+                .eq(BizAiMessage::getStatus, COMPLETED)
                 .set(BizAiMessage::getSuggestionsJson, json);
         return messageMapper.update(null, update) == 1;
     }
@@ -368,9 +376,20 @@ public class AiConversationStore {
     }
 
     public record PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
-                                    String question, String reply) {
+                                    String question, String reply,
+                                    List<String> dataSources, List<String> suggestions) {
+        public PersistedExchange {
+            dataSources = List.copyOf(dataSources == null ? List.of() : dataSources);
+            suggestions = List.copyOf(suggestions == null ? List.of() : suggestions);
+        }
+
         public PersistedExchange(Long userMessageId, Long assistantMessageId, String title) {
-            this(userMessageId, assistantMessageId, title, null, null);
+            this(userMessageId, assistantMessageId, title, null, null, List.of(), List.of());
+        }
+
+        public PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
+                                 String question, String reply) {
+            this(userMessageId, assistantMessageId, title, question, reply, List.of(), List.of());
         }
     }
 

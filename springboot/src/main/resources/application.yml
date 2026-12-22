@@ -112,6 +112,7 @@ ai:
     max-agent-goal-chars: ${AI_MAX_AGENT_GOAL_CHARS:200}
     role-agent-requests-per-window: ${AI_ROLE_AGENT_REQUESTS_PER_WINDOW:10}
     admin-model-test-requests-per-window: ${AI_ADMIN_MODEL_TEST_REQUESTS_PER_WINDOW:10}
+    suggestions-requests-per-window: ${AI_SUGGESTIONS_REQUESTS_PER_WINDOW:60}
     max-role-agent-focus-chars: ${AI_MAX_ROLE_AGENT_FOCUS_CHARS:200}
   agent:
     # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。
