@@ -285,27 +285,27 @@ async function handleReview() {
 
 <style scoped>
 .home-section {
-  scroll-margin-top: 96px;
+  scroll-margin-top: 76px;
 }
 
 .section-heading {
-  margin-block-end: 26px;
+  margin-block-end: 20px;
 }
 
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 10px;
-  color: var(--hp-green, #0e6b4b);
+  margin: 0 0 8px;
+  color: var(--hp-primary, #2563eb);
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .eyebrow-icon {
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 15px;
+  block-size: 15px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2.2;
@@ -315,9 +315,9 @@ async function handleReview() {
 
 h2 {
   margin: 0;
-  color: var(--hp-ink, #17231e);
-  font-size: clamp(26px, 3vw, 34px);
-  font-weight: 900;
+  color: var(--hp-ink, #0f172a);
+  font-size: clamp(24px, 2.4vw, 30px);
+  font-weight: 800;
   letter-spacing: -0.02em;
 }
 
@@ -332,7 +332,7 @@ h2 {
   min-inline-size: 0;
   display: flex;
   flex-direction: column;
-  --el-color-primary: #0e6b4b;
+  --el-color-primary: var(--hp-primary, #2563eb);
 }
 
 .public-enrollment,
@@ -341,11 +341,11 @@ h2 {
 .enroll-main > .state-loading,
 .enroll-main > .state-error {
   flex: 1;
-  padding: clamp(24px, 3vw, 34px);
-  border: 1px solid var(--hp-border, #e2d9c8);
-  border-radius: 26px;
-  background: var(--hp-surface, #fffdf9);
-  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
+  padding: clamp(22px, 2.8vw, 30px);
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 18px;
+  background: var(--hp-surface, #ffffff);
+  box-shadow: var(--hp-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
 .enroll-lead-row {
@@ -361,16 +361,16 @@ h2 {
 .enrollment-details h3,
 .review-form h3 {
   margin: 0;
-  color: var(--hp-ink, #17231e);
-  font-size: 20px;
-  font-weight: 900;
+  color: var(--hp-ink, #0f172a);
+  font-size: 19px;
+  font-weight: 800;
 }
 
 .public-enrollment p {
   max-inline-size: 540px;
-  margin: 8px 0 0;
-  color: var(--hp-ink-secondary, #485850);
-  line-height: 1.68;
+  margin: 6px 0 0;
+  color: var(--hp-ink-muted, #64748b);
+  line-height: 1.65;
 }
 
 .section-actions,
@@ -381,31 +381,30 @@ h2 {
 }
 
 button {
-  min-block-size: 42px;
-  padding: 0 18px;
-  border-radius: 12px;
+  min-block-size: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
   cursor: pointer;
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
-  transition: transform 200ms var(--hp-ease, ease), background-color 200ms var(--hp-ease, ease), border-color 200ms var(--hp-ease, ease), color 200ms var(--hp-ease, ease);
+  font-weight: 600;
+  transition: background-color 160ms var(--hp-ease, ease), border-color 160ms var(--hp-ease, ease), color 160ms var(--hp-ease, ease);
 }
 
 button:focus-visible {
-  outline: 3px solid var(--hp-green, #0e6b4b);
-  outline-offset: 3px;
+  outline: 2px solid var(--hp-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .primary-action {
-  border: 1px solid var(--hp-green, #0e6b4b);
-  background: var(--hp-green, #0e6b4b);
-  color: #fff;
+  border: 1px solid var(--hp-primary, #2563eb);
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
 }
 
 .primary-action:hover:not(:disabled) {
-  border-color: var(--hp-green-vivid, #158f64);
-  background: var(--hp-green-vivid, #158f64);
-  transform: translateY(-1px);
+  border-color: var(--hp-primary-hover, #1d4ed8);
+  background: var(--hp-primary-hover, #1d4ed8);
 }
 
 .primary-action:disabled {
@@ -414,22 +413,22 @@ button:focus-visible {
 }
 
 .secondary-action {
-  border: 1.5px solid var(--hp-green-line, #b5dfcc);
-  background: var(--hp-green-tint, #eaf7f1);
-  color: var(--hp-green, #0e6b4b);
+  border: 1px solid var(--hp-border-strong, #cbd5e1);
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink-secondary, #334155);
 }
 
 .secondary-action:hover:not(:disabled) {
-  border-color: var(--hp-green, #0e6b4b);
-  background: #dcf2e7;
-  transform: translateY(-1px);
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  margin: 22px 0;
+  margin: 20px 0;
 }
 
 .form-grid label,
@@ -437,9 +436,9 @@ button:focus-visible {
 .review-content-label {
   display: grid;
   gap: 6px;
-  color: var(--hp-ink-secondary, #485850);
+  color: var(--hp-ink-secondary, #334155);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .review-content-label {
@@ -449,12 +448,18 @@ button:focus-visible {
 .review-content-label textarea {
   min-block-size: 96px;
   padding: 12px;
-  border: 1px solid var(--hp-border-strong, #cfc3ad);
-  border-radius: 12px;
-  background: var(--hp-surface-soft, #f5efe2);
-  color: var(--hp-ink, #17231e);
+  border: 1px solid var(--hp-border-strong, #cbd5e1);
+  border-radius: 10px;
+  background: #f8fafc;
+  color: var(--hp-ink, #0f172a);
   font: inherit;
   resize: vertical;
+}
+
+.review-content-label textarea:focus {
+  outline: 2px solid var(--hp-primary, #2563eb);
+  outline-offset: 1px;
+  background: #ffffff;
 }
 
 .form-grid :deep(.el-input),
@@ -464,7 +469,7 @@ button:focus-visible {
 
 .form-error {
   margin: 0 0 12px;
-  color: var(--hp-danger, #c94a4a);
+  color: var(--hp-danger, #dc2626);
   font-size: 13px;
   font-weight: 600;
 }
@@ -475,22 +480,22 @@ button:focus-visible {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--hp-green, #0e6b4b);
+  color: var(--hp-primary, #2563eb);
   font-size: 12px;
 }
 
 .enrollment-details {
-  padding-block-end: 20px;
-  border-bottom: 1px solid var(--hp-border, #e2d9c8);
+  padding-block-end: 18px;
+  border-bottom: 1px solid var(--hp-border, #e5e7eb);
 }
 
 .enrollment-details p {
   margin: 8px 0 0;
-  color: var(--hp-ink-secondary, #485850);
+  color: var(--hp-ink-secondary, #334155);
 }
 
 .review-form {
-  padding-block-start: 20px;
+  padding-block-start: 18px;
 }
 
 .rating-row {
@@ -501,15 +506,15 @@ button:focus-visible {
 .review-complete {
   margin-block-start: 18px;
   padding: 12px 14px;
-  border: 1px solid var(--hp-green-line, #b5dfcc);
-  border-radius: 12px;
-  background: var(--hp-green-tint, #eaf7f1);
-  color: var(--hp-green, #0e6b4b);
-  font-weight: 700;
+  border: 1px solid var(--hp-success-line, #a7f3d0);
+  border-radius: 10px;
+  background: var(--hp-success-tint, #ecfdf5);
+  color: var(--hp-success, #047857);
+  font-weight: 600;
 }
 
 .state-error {
-  color: var(--hp-danger, #c94a4a);
+  color: var(--hp-danger, #dc2626);
 }
 
 .state-skeleton {
@@ -522,7 +527,7 @@ button:focus-visible {
   inline-size: 100%;
   block-size: 14px;
   border-radius: 6px;
-  background: #ece4d5;
+  background: #e2e8f0;
 }
 
 .state-skeleton span:nth-child(2) { inline-size: 82%; }
@@ -530,7 +535,7 @@ button:focus-visible {
 
 .state-skeleton p {
   margin: 4px 0 0;
-  color: var(--hp-ink-muted, #62716a);
+  color: var(--hp-ink-muted, #64748b);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -545,9 +550,9 @@ button:focus-visible {
 }
 
 .public-school-feedback {
-  margin-block-start: 24px;
-  padding-block-start: 20px;
-  border-top: 1px dashed var(--hp-border, #e2d9c8);
+  margin-block-start: 22px;
+  padding-block-start: 18px;
+  border-top: 1px solid var(--hp-border, #e5e7eb);
 }
 
 .public-enrollment .public-school-caption {
@@ -556,21 +561,21 @@ button:focus-visible {
   gap: 6px;
   max-inline-size: none;
   margin: 0;
-  color: var(--hp-ink-muted, #62716a);
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .public-enrollment .public-school-caption strong {
-  color: var(--hp-green, #0e6b4b);
+  color: var(--hp-primary, #2563eb);
   font-size: 15px;
-  font-weight: 900;
+  font-weight: 800;
 }
 
 .public-school-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
@@ -578,33 +583,34 @@ button:focus-visible {
 
 .public-school-card {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-columns: 40px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
-  padding: 16px;
-  border: 1px solid var(--hp-border, #e2d9c8);
-  border-radius: 16px;
-  background: var(--hp-surface-soft, #f5efe2);
-  transition: border-color 200ms var(--hp-ease, ease), box-shadow 200ms var(--hp-ease, ease), transform 200ms var(--hp-ease, ease), background-color 200ms var(--hp-ease, ease);
+  padding: 14px 16px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 14px;
+  background: #f8fafc;
+  transition: border-color 180ms var(--hp-ease, ease), box-shadow 180ms var(--hp-ease, ease), transform 180ms var(--hp-ease, ease), background-color 180ms var(--hp-ease, ease);
 }
 
 .public-school-card:hover {
-  border-color: var(--hp-green, #0e6b4b);
-  background: #fbf8f1;
-  box-shadow: var(--hp-shadow-sm, 0 2px 10px rgba(23, 35, 30, 0.045));
-  transform: translateY(-2px);
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: #ffffff;
+  box-shadow: var(--hp-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
+  transform: translateY(-1px);
 }
 
 .school-badge {
   display: grid;
   place-items: center;
-  inline-size: 42px;
-  block-size: 42px;
-  border-radius: 12px;
-  background: linear-gradient(145deg, var(--hp-green-vivid, #158f64), var(--hp-green, #0e6b4b));
-  color: #fff;
-  font-size: 17px;
-  font-weight: 900;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 10px;
+  background: var(--hp-primary-tint, #eff6ff);
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  color: var(--hp-primary, #2563eb);
+  font-size: 16px;
+  font-weight: 800;
 }
 
 .school-body {
@@ -613,28 +619,28 @@ button:focus-visible {
 
 .school-name {
   display: block;
-  color: var(--hp-ink, #17231e);
-  font-size: 15px;
-  font-weight: 800;
+  color: var(--hp-ink, #0f172a);
+  font-size: 14.5px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .public-enrollment .public-school-meta,
 .public-enrollment .public-school-address {
   max-inline-size: none;
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 
 .public-enrollment .public-school-meta {
-  color: var(--hp-ink-muted, #62716a);
+  color: var(--hp-ink-muted, #64748b);
 }
 
 .public-enrollment .public-school-address {
-  padding-inline-start: 9px;
-  border-inline-start: 2px solid var(--hp-amber, #f5b027);
-  color: var(--hp-ink-secondary, #485850);
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--hp-primary-line, #bfdbfe);
+  color: var(--hp-ink-secondary, #334155);
 }
 
 .school-facts-toggle {
@@ -642,18 +648,18 @@ button:focus-visible {
   align-items: center;
   gap: 6px;
   min-block-size: 28px;
-  margin-block-start: 10px;
+  margin-block-start: 8px;
   padding: 0 2px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--hp-green, #0e6b4b);
+  color: var(--hp-primary, #2563eb);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .school-facts-toggle:focus-visible {
-  outline: 3px solid var(--hp-green, #0e6b4b);
+  outline: 2px solid var(--hp-primary, #2563eb);
   outline-offset: 2px;
 }
 
@@ -671,18 +677,18 @@ button:focus-visible {
 
 .school-tag {
   padding: 3px 9px;
-  border: 1px solid var(--hp-border-strong, #cfc3ad);
+  border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 999px;
-  background: var(--hp-surface, #fffdf9);
-  color: var(--hp-ink-secondary, #485850);
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink-secondary, #334155);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .school-tag-price {
-  border-color: var(--hp-amber-line, #f0d188);
-  background: var(--hp-amber-tint, #fff6df);
-  color: var(--hp-amber-text, #8a5600);
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary-hover, #1d4ed8);
 }
 
 .public-school-pagination {
@@ -690,9 +696,9 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-block-start: 18px;
+  margin-block-start: 16px;
   padding-block-start: 14px;
-  border-top: 1px solid #efe8db;
+  border-top: 1px solid var(--hp-border, #e5e7eb);
 }
 
 .public-school-pagination button {
@@ -700,48 +706,48 @@ button:focus-visible {
   min-block-size: 32px;
   block-size: 32px;
   padding: 0 9px;
-  border: 1px solid var(--hp-border, #e2d9c8);
+  border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 8px;
-  background: var(--hp-surface, #fffdf9);
-  color: var(--hp-ink-secondary, #485850);
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-ink-secondary, #334155);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .public-school-pagination button:hover {
-  border-color: var(--hp-green, #0e6b4b);
-  background: var(--hp-green-tint, #eaf7f1);
-  color: var(--hp-green, #0e6b4b);
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
 }
 
 .public-school-pagination button[aria-current="page"] {
-  border-color: var(--hp-green, #0e6b4b);
-  background: var(--hp-green, #0e6b4b);
-  color: #fff;
+  border-color: var(--hp-primary, #2563eb);
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
 }
 
-/* Right Partner Conversion Wing */
+/* Right Partner Conversion Wing — Clean Bright Cobalt-Tinted Light Panel */
 .partner-wing {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 24px;
-  padding: clamp(24px, 3vw, 32px);
-  border-radius: 26px;
-  background: linear-gradient(155deg, #117a55 0%, #0b533a 100%);
-  color: #fffdf9;
-  box-shadow: var(--hp-shadow-lg, 0 22px 54px rgba(14, 107, 75, 0.14));
+  padding: clamp(22px, 2.8vw, 30px);
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
+  color: var(--hp-ink, #0f172a);
 }
 
 .partner-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin: 0 0 12px;
-  color: #ffe08a;
+  margin: 0 0 10px;
+  color: var(--hp-primary, #2563eb);
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .partner-eyebrow svg {
@@ -756,16 +762,17 @@ button:focus-visible {
 
 .partner-wing h3 {
   margin: 0;
-  color: #fffdf9;
-  font-size: 22px;
-  font-weight: 900;
-  line-height: 1.32;
+  color: var(--hp-ink, #0f172a);
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
 }
 
 .partner-benefits {
   display: grid;
   gap: 12px;
-  margin: 20px 0 0;
+  margin: 18px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -775,7 +782,7 @@ button:focus-visible {
   grid-template-columns: 20px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
-  color: rgba(255, 253, 249, 0.9);
+  color: var(--hp-ink-secondary, #334155);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -786,11 +793,11 @@ button:focus-visible {
   margin-block-start: 2px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(245, 176, 39, 0.24);
-  color: #ffe08a;
+  background: #dbeafe;
+  color: var(--hp-primary, #2563eb);
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.6;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -799,7 +806,7 @@ button:focus-visible {
   display: grid;
   gap: 10px;
   padding-block-start: 18px;
-  border-top: 1px solid rgba(255, 253, 249, 0.16);
+  border-top: 1px solid #dbeafe;
 }
 
 .partner-cta-primary {
@@ -807,42 +814,41 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-block-size: 46px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--hp-amber, #f5b027);
-  color: var(--hp-ink, #17231e);
-  font-weight: 900;
-  box-shadow: 0 10px 24px rgba(10, 42, 30, 0.22);
+  min-block-size: 42px;
+  border: 1px solid var(--hp-primary, #2563eb);
+  border-radius: 10px;
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .partner-cta-primary svg {
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 15px;
+  block-size: 15px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.3;
+  stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .partner-cta-primary:hover {
-  background: #ffc54d;
-  transform: translateY(-2px);
+  border-color: var(--hp-primary-hover, #1d4ed8);
+  background: var(--hp-primary-hover, #1d4ed8);
 }
 
 .partner-cta-secondary {
-  min-block-size: 42px;
-  border: 1.5px solid rgba(255, 253, 249, 0.36);
-  border-radius: 12px;
-  background: rgba(255, 253, 249, 0.1);
-  color: #fffdf9;
+  min-block-size: 40px;
+  border: 1px solid var(--hp-border-strong, #cbd5e1);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--hp-ink, #0f172a);
 }
 
 .partner-cta-secondary:hover {
-  border-color: #fffdf9;
-  background: rgba(255, 253, 249, 0.18);
-  transform: translateY(-1px);
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: #f8fbff;
+  color: var(--hp-primary, #2563eb);
 }
 
 .partner-cta-link {
@@ -850,17 +856,17 @@ button:focus-visible {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #ffe08a;
-  font-size: 12px;
-  font-weight: 700;
+  color: var(--hp-primary, #2563eb);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .partner-cta-link:hover {
-  color: #fffdf9;
+  color: var(--hp-primary-hover, #1d4ed8);
 }
 
 .partner-wing button:focus-visible {
-  outline: 3px solid var(--hp-amber, #f5b027);
+  outline: 2px solid var(--hp-primary, #2563eb);
   outline-offset: 2px;
 }
 
@@ -879,8 +885,8 @@ button:focus-visible {
   .enrollment-form,
   .enrolled-state,
   .partner-wing {
-    padding: 20px 18px;
-    border-radius: 20px;
+    padding: 18px 16px;
+    border-radius: 16px;
   }
 
   .public-school-list {
@@ -894,11 +900,7 @@ button:focus-visible {
     transition: none;
   }
 
-  .public-school-card:hover,
-  .primary-action:hover:not(:disabled),
-  .secondary-action:hover:not(:disabled),
-  .partner-cta-primary:hover,
-  .partner-cta-secondary:hover {
+  .public-school-card:hover {
     transform: none;
   }
 }

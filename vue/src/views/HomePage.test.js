@@ -912,4 +912,63 @@ describe('HomePage orchestration', () => {
     expect(source).toMatch(/\.home-page\.motion-ready\s+\[data-reveal\]\.is-revealed\s*\{[^}]*transform:\s*none;/)
     expect(source).not.toMatch(/\.home-page\.motion-ready\s+\[data-reveal\]\.is-revealed\s*\{[^}]*transform:\s*translateY\(0\)/)
   })
+
+  it('places the AI flagship band directly in the first screen before flow-exam without scroll-reveal hiding', async () => {
+    const wrapper = mount(HomePage, {
+      attachTo: document.body,
+      global: { stubs: { AiChatPanel: true, MockExamPanel: true } },
+    })
+    await flushPromises()
+
+    const heroBand = wrapper.get('.hero-band')
+    const aiBand = wrapper.get('.ai-band')
+    const flowExamBand = wrapper.get('.flow-exam-band')
+
+    expect(aiBand.element.compareDocumentPosition(flowExamBand.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(heroBand.attributes('data-reveal')).toBeUndefined()
+    expect(aiBand.attributes('data-reveal')).toBeUndefined()
+    expect(wrapper.find('.lane-divider').exists()).toBe(false)
+    expect(wrapper.findAll('.site-nav button').map((btn) => btn.text())).toEqual([
+      '首页',
+      'AI 助手',
+      '学车流程',
+      '模拟考试',
+      '驾校榜单',
+      '报名入口',
+    ])
+  })
+
+  it('focuses the AI chat input when clicking the nav AI button or hero AI trigger', async () => {
+    const focusSpy = vi.fn()
+    const wrapper = mount(HomePage, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          AiChatPanel: {
+            template: '<div data-testid="ai-panel-stub"><textarea /></div>',
+            methods: { focusInput() { focusSpy() } },
+          },
+          MockExamPanel: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('.site-nav .nav-ai-link').trigger('click')
+    await wrapper.get('.ai-pill-trigger').trigger('click')
+
+    expect(focusSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses the unified clean daylight cobalt palette and mono BrandMark across homepage shell and focused exam modal', () => {
+    const homeSource = readFileSync('src/views/HomePage.vue', 'utf8')
+    const examHubSource = readFileSync('src/components/home/ExamHub.vue', 'utf8')
+
+    expect(homeSource).toContain('variant="mono"')
+    expect(homeSource).toContain('--hp-canvas: #f7f8fa;')
+    expect(homeSource).toContain('--hp-primary: #2563eb;')
+    expect(homeSource).not.toContain('#14241e')
+    expect(homeSource).not.toContain('#faf7f0')
+    expect(examHubSource).toContain('--exam-primary: #2563eb;')
+  })
 })
