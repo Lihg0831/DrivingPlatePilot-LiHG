@@ -9,9 +9,27 @@ function valid(row) {
     && typeof row.content === 'string'
 }
 
+function sanitizeStringList(list, limit) {
+  return list
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim())
+    .slice(0, limit)
+}
+
+function sanitizeRow(row) {
+  let next = row
+  if (Array.isArray(row.dataSources)) {
+    next = { ...next, dataSources: sanitizeStringList(row.dataSources, 12) }
+  }
+  if (Array.isArray(row.suggestions)) {
+    next = { ...next, suggestions: sanitizeStringList(row.suggestions, 4) }
+  }
+  return next
+}
+
 function bounded(messages) {
   const source = Array.isArray(messages) ? messages : []
-  const rows = source.filter(valid).slice(-MAX_MESSAGES)
+  const rows = source.filter(valid).map(sanitizeRow).slice(-MAX_MESSAGES)
   let used = 0
   const kept = []
   for (let index = rows.length - 1; index >= 0; index -= 1) {

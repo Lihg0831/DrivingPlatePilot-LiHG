@@ -8,6 +8,10 @@ export function aiChat(payload) {
   return request.post('/ai/chat', payload)
 }
 
+export function aiInitialSuggestions() {
+  return request.get('/ai/chat/suggestions/initial')
+}
+
 export function aiChatStream(payload, { onEvent, signal } = {}) {
   const store = useUserStore()
   const headers = {

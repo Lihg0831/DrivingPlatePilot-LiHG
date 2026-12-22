@@ -8,6 +8,7 @@ import { useAiChatSession } from './useAiChatSession'
 vi.mock('@/api/ai', () => ({
   aiChat: vi.fn(),
   aiChatStream: vi.fn(),
+  aiInitialSuggestions: vi.fn(),
   createAiConversation: vi.fn(),
   aiConversations: vi.fn(),
   aiConversationMessages: vi.fn(),
@@ -41,6 +42,7 @@ describe('useAiChatSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     storage.loadGuestChat.mockReturnValue([])
+    api.aiInitialSuggestions.mockResolvedValue({ roleCode: 'GUEST', suggestions: [] })
     api.aiConversations.mockResolvedValue({ items: [], total: 0 })
     api.aiConversationMessages.mockResolvedValue({ items: [], hasMore: false, nextBeforeId: null })
   })
@@ -924,5 +926,141 @@ describe('useAiChatSession', () => {
       persistState: 'persisted',
       capabilities: ['RAG_UNAVAILABLE'],
     }))
+  })
+
+  it('loads cold-start suggestions on identity reset and new conversation, falling back silently on failure', async () => {
+    api.aiInitialSuggestions
+      .mockResolvedValueOnce({ roleCode: 'STUDENT', suggestions: ['分析我的高频错题', '查看模拟考成绩'] })
+      .mockResolvedValueOnce({ roleCode: 'STUDENT', suggestions: ['新建对话推荐一', '新建对话推荐二'] })
+    api.createAiConversation.mockResolvedValue({ id: 20, title: '新对话' })
+
+    const session = useAiChatSession({ token: ref('jwt'), roleCode: ref('STUDENT') })
+    await session.resetForIdentity()
+
+    expect(api.aiInitialSuggestions).toHaveBeenCalledTimes(1)
+    expect(session.activeSuggestions.value).toEqual(['分析我的高频错题', '查看模拟考成绩'])
+
+    await session.newConversation()
+    expect(api.aiInitialSuggestions).toHaveBeenCalledTimes(2)
+    expect(session.activeSuggestions.value).toEqual(['新建对话推荐一', '新建对话推荐二'])
+
+    api.aiInitialSuggestions.mockRejectedValueOnce(new Error('network error'))
+    const guestSession = useAiChatSession({ token: ref(''), roleCode: ref('') })
+    await guestSession.resetForIdentity()
+    expect(guestSession.activeSuggestions.value).toEqual([])
+    expect(guestSession.errorMessage.value).toBe('')
+  })
+
+  it('handles SSE status, dataSources on complete, and post-complete suggestions while persisting guest suggestions', async () => {
+    let streamOnEvent
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      streamOnEvent = onEvent
+      onEvent({ event: 'status', data: { message: '正在查询你的错题本记录…' } })
+      expect(session.messages.value[1].statusText).toBe('正在查询你的错题本记录…')
+      onEvent({ event: 'delta', data: { content: '你有 3 道错题。' } })
+      expect(session.messages.value[1].statusText).toBe('')
+      const complete = {
+        turnId: payload.turnId,
+        reply: '你有 3 道错题。',
+        model: 'deepseek-chat',
+        sources: [],
+        dataSources: ['个人错题本', '模拟考试记录'],
+      }
+      onEvent({ event: 'complete', data: complete })
+      return complete
+    })
+
+    const session = useAiChatSession({ token: ref(''), roleCode: ref('') })
+    await session.sendStream('看看我的错题')
+
+    expect(session.sending.value).toBe(false)
+    expect(session.messages.value[1].dataSources).toEqual(['个人错题本', '模拟考试记录'])
+
+    // Late post-complete SSE suggestions arrive after sending is already unlocked
+    const turnId = session.messages.value[1].turnId
+    streamOnEvent({
+      event: 'suggestions',
+      data: { turnId, suggestions: ['逐题解析最常错的 3 题', '制定 3 天错题清零计划'] },
+    })
+
+    expect(session.activeSuggestions.value).toEqual(['逐题解析最常错的 3 题', '制定 3 天错题清零计划'])
+    expect(session.messages.value[1].suggestions).toEqual(['逐题解析最常错的 3 题', '制定 3 天错题清零计划'])
+    expect(storage.saveGuestChat).toHaveBeenCalledTimes(2)
+    expect(storage.saveGuestChat.mock.calls[1][0][1]).toEqual(expect.objectContaining({
+      dataSources: ['个人错题本', '模拟考试记录'],
+      suggestions: ['逐题解析最常错的 3 题', '制定 3 天错题清零计划'],
+    }))
+  })
+
+  it('drops stale SSE suggestions from a previous conversation after switching or creating a new conversation', async () => {
+    let firstOnEvent
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      firstOnEvent = onEvent
+      onEvent({ event: 'start', data: { conversationId: 9 } })
+      const complete = {
+        conversationId: 9,
+        turnId: payload.turnId,
+        userMessageId: 101,
+        assistantMessageId: 102,
+        reply: '旧会话回答',
+        model: 'qwen-plus',
+        sources: [],
+      }
+      onEvent({ event: 'complete', data: complete })
+      return complete
+    })
+    api.aiInitialSuggestions.mockResolvedValue({ roleCode: 'STUDENT', suggestions: ['冷启动推荐'] })
+    api.aiConversationMessages.mockResolvedValue({
+      items: [{ id: 201, role: 'assistant', content: '新会话历史', suggestions: ['新会话历史追问'] }],
+      hasMore: false,
+      nextBeforeId: null,
+    })
+
+    const session = authenticatedSession()
+    session.conversations.value = [{ id: 9, title: '会话A' }, { id: 10, title: '会话B' }]
+
+    await session.sendStream('旧会话问题')
+    const oldTurnId = session.messages.value[1].turnId
+
+    await session.selectConversation(10)
+    expect(session.activeConversationId.value).toBe(10)
+    expect(session.activeSuggestions.value).toEqual(['新会话历史追问'])
+
+    // Stale suggestions from conversation 9 arrive late -> must be dropped
+    firstOnEvent({
+      event: 'suggestions',
+      data: { conversationId: 9, turnId: oldTurnId, suggestions: ['污染新会话的旧追问'] },
+    })
+    expect(session.activeSuggestions.value).toEqual(['新会话历史追问'])
+  })
+
+  it('restores latest assistant suggestions on guest reload and falls back to initial suggestions for legacy history', async () => {
+    storage.loadGuestChat.mockReturnValue([
+      { id: 'u1', role: 'user', content: '问' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '答',
+        dataSources: ['公开驾校信息'],
+        suggestions: ['游客上次追问一', '游客上次追问二'],
+      },
+    ])
+    api.aiInitialSuggestions.mockResolvedValue({ roleCode: 'GUEST', suggestions: ['游客冷启动一'] })
+
+    const guestSession = useAiChatSession({ token: ref(''), roleCode: ref('') })
+    await guestSession.resetForIdentity()
+    expect(guestSession.activeSuggestions.value).toEqual(['游客上次追问一', '游客上次追问二'])
+
+    // Legacy authenticated conversation with no suggestions falls back to initial suggestions
+    api.aiInitialSuggestions.mockResolvedValue({ roleCode: 'STUDENT', suggestions: ['学员冷启动一', '学员冷启动二'] })
+    api.aiConversations.mockResolvedValue({ items: [{ id: 9, title: '旧历史' }], total: 1 })
+    api.aiConversationMessages.mockResolvedValue({
+      items: [{ id: 1, role: 'assistant', content: '早期历史回答', dataSources: [], suggestions: [] }],
+      hasMore: false,
+      nextBeforeId: null,
+    })
+    const authSession = useAiChatSession({ token: ref('jwt'), roleCode: ref('STUDENT') })
+    await authSession.resetForIdentity()
+    expect(authSession.activeSuggestions.value).toEqual(['学员冷启动一', '学员冷启动二'])
   })
 })

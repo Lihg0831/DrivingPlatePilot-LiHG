@@ -5,6 +5,7 @@ import {
   aiChatStream,
   aiConversationMessages,
   aiConversations,
+  aiInitialSuggestions,
   createAiConversation,
   deleteAiConversation,
 } from '@/api/ai'
@@ -21,6 +22,26 @@ function normalizeMessages(items) {
 function normalizeCapabilities(capabilities) {
   if (!Array.isArray(capabilities)) return null
   return capabilities.filter((item) => typeof item === 'string' && item.trim())
+}
+
+function normalizeStringList(items, limit = 8) {
+  if (!Array.isArray(items)) return null
+  return items
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim())
+    .slice(0, limit)
+}
+
+function extractLatestSuggestions(rows) {
+  const list = normalizeMessages(rows)
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const row = list[index]
+    if (row?.role === 'assistant') {
+      const suggestions = normalizeStringList(row.suggestions, 4)
+      if (suggestions?.length) return suggestions
+    }
+  }
+  return null
 }
 
 function temporaryMessageId() {
@@ -62,6 +83,8 @@ export function useAiChatSession({ token, roleCode }) {
   const messagesLoading = ref(false)
   const sending = ref(false)
   const errorMessage = ref('')
+  const activeSuggestions = ref([])
+  const suggestionsLoading = ref(false)
 
   const authenticated = computed(() => Boolean(unref(token)))
   let nextBeforeId = null
@@ -69,6 +92,8 @@ export function useAiChatSession({ token, roleCode }) {
   let selectionToken = 0
   let sendToken = 0
   let conversationLoadToken = 0
+  let initialSuggestionsToken = 0
+  let initialSuggestionsCache = []
   const retryState = ref(null)
   const turnUserIds = new Map()
   let activeTurnId = null
@@ -83,9 +108,43 @@ export function useAiChatSession({ token, roleCode }) {
     messagesLoading.value = false
     sending.value = false
     errorMessage.value = ''
+    activeSuggestions.value = []
+    suggestionsLoading.value = false
+    initialSuggestionsCache = []
     retryState.value = null
     turnUserIds.clear()
     activeTurnId = null
+  }
+
+  function syncSuggestionsFromMessages(rows) {
+    const latest = extractLatestSuggestions(rows)
+    if (latest?.length) {
+      activeSuggestions.value = latest
+    } else {
+      activeSuggestions.value = [...initialSuggestionsCache]
+    }
+  }
+
+  async function loadInitialSuggestions(generation) {
+    if (typeof aiInitialSuggestions !== 'function') return
+    const reqToken = ++initialSuggestionsToken
+    suggestionsLoading.value = true
+    try {
+      const result = await aiInitialSuggestions()
+      if (generation !== resetToken || reqToken !== initialSuggestionsToken) return
+      const suggestions = normalizeStringList(result?.suggestions, 4) || []
+      initialSuggestionsCache = suggestions
+      const latestFromMessages = extractLatestSuggestions(messages.value)
+      if (!latestFromMessages?.length && !activeTurnId) {
+        activeSuggestions.value = [...suggestions]
+      }
+    } catch {
+      // Silently fall back to static props.prompts when cold-start suggestions fail.
+    } finally {
+      if (generation === resetToken && reqToken === initialSuggestionsToken) {
+        suggestionsLoading.value = false
+      }
+    }
   }
 
   async function loadConversationPage(
@@ -127,6 +186,7 @@ export function useAiChatSession({ token, roleCode }) {
       messages.value = prepend ? [...rows, ...messages.value] : rows
       nextBeforeId = page?.nextBeforeId ?? null
       hasEarlierMessages.value = Boolean(page?.hasMore)
+      if (!prepend) syncSuggestionsFromMessages(rows)
       return true
     } finally {
       if (generation === resetToken && selected === selectionToken) messagesLoading.value = false
@@ -137,9 +197,14 @@ export function useAiChatSession({ token, roleCode }) {
     const generation = ++resetToken
     selectionToken += 1
     clearMemory()
+    const initialTask = loadInitialSuggestions(generation)
 
     if (!authenticated.value) {
-      messages.value = [...normalizeMessages(loadGuestChat())]
+      const guestRows = [...normalizeMessages(loadGuestChat())]
+      messages.value = guestRows
+      const restored = extractLatestSuggestions(guestRows)
+      if (restored?.length) activeSuggestions.value = restored
+      await initialTask
       return
     }
 
@@ -147,9 +212,13 @@ export function useAiChatSession({ token, roleCode }) {
       const loaded = await loadConversationPage(generation)
       if (!loaded || generation !== resetToken) return
       const first = conversations.value[0]
-      if (!first) return
+      if (!first) {
+        await initialTask
+        return
+      }
       activeConversationId.value = first.id
       await loadMessages(first.id, generation)
+      await initialTask
     } catch (error) {
       if (generation === resetToken) errorMessage.value = error?.message || '会话加载失败'
     }
@@ -171,7 +240,10 @@ export function useAiChatSession({ token, roleCode }) {
       messages.value = []
       hasEarlierMessages.value = false
       nextBeforeId = null
+      activeTurnId = null
       selectionToken += 1
+      activeSuggestions.value = [...initialSuggestionsCache]
+      await loadInitialSuggestions(generation)
       return created
     } catch (error) {
       if (generation === resetToken) errorMessage.value = error?.message || '新建对话失败'
@@ -186,7 +258,9 @@ export function useAiChatSession({ token, roleCode }) {
     messages.value = []
     hasEarlierMessages.value = false
     nextBeforeId = null
+    activeTurnId = null
     errorMessage.value = ''
+    activeSuggestions.value = [...initialSuggestionsCache]
     try {
       await loadMessages(id, generation)
     } catch (error) {
@@ -244,6 +318,8 @@ export function useAiChatSession({ token, roleCode }) {
       const userRow = messages.value.find((item) => item.id === temporaryId)
       if (userRow) userRow.id = response?.userMessageId ?? temporaryId
       const capabilities = normalizeCapabilities(response?.capabilities)
+      const dataSources = normalizeStringList(response?.dataSources, 12)
+      const suggestions = normalizeStringList(response?.suggestions, 4)
       const assistantMessage = {
         id: response?.assistantMessageId ?? temporaryMessageId(),
         role: 'assistant',
@@ -252,6 +328,11 @@ export function useAiChatSession({ token, roleCode }) {
         sources: Array.isArray(response?.sources) ? response.sources : [],
       }
       if (capabilities) assistantMessage.capabilities = capabilities
+      if (dataSources?.length) assistantMessage.dataSources = dataSources
+      if (suggestions?.length) {
+        assistantMessage.suggestions = suggestions
+        activeSuggestions.value = suggestions
+      }
       messages.value.push(assistantMessage)
 
       if (!authenticated.value) {
@@ -321,6 +402,7 @@ export function useAiChatSession({ token, roleCode }) {
       id: temporaryAssistantId,
       role: 'assistant',
       content: '',
+      statusText: '',
       streamState: 'streaming',
       turnId,
     })
@@ -345,11 +427,21 @@ export function useAiChatSession({ token, roleCode }) {
     function applyResponse(response) {
       const assistant = currentAssistant()
       if (!assistant || !response) return assistant
+      assistant.statusText = ''
       if (typeof response.reply === 'string' && response.reply) assistant.content = response.reply
       if (response.model != null) assistant.model = response.model
       if (Array.isArray(response.sources)) assistant.sources = response.sources
       const capabilities = normalizeCapabilities(response.capabilities)
       if (capabilities) assistant.capabilities = capabilities
+      const dataSources = normalizeStringList(response.dataSources, 12)
+      if (dataSources?.length) assistant.dataSources = dataSources
+      const suggestions = normalizeStringList(response.suggestions, 4)
+      if (suggestions?.length) {
+        assistant.suggestions = suggestions
+        if (activeSelection() && activeTurnId === turnId) {
+          activeSuggestions.value = suggestions
+        }
+      }
       if (response.assistantMessageId != null) {
         assistant.id = response.assistantMessageId
         assistantId = response.assistantMessageId
@@ -405,6 +497,10 @@ export function useAiChatSession({ token, roleCode }) {
         if (capabilities && (capabilities.length > 0 || !Array.isArray(assistant.capabilities))) {
           assistant.capabilities = capabilities
         }
+        const dataSources = normalizeStringList(data.dataSources, 12)
+        if (dataSources?.length) {
+          assistant.dataSources = dataSources
+        }
         if (data.assistantMessageId != null && assistant.streamState === 'complete') {
           assistant.id = data.assistantMessageId
         }
@@ -429,6 +525,33 @@ export function useAiChatSession({ token, roleCode }) {
       errorMessage.value = data.message || '流式连接在内容完成后中断'
     }
 
+    function applySuggestionsEvent(event) {
+      const data = event?.data
+      const nextSuggestions = normalizeStringList(data?.suggestions, 4)
+      if (!nextSuggestions?.length) return
+      if (!activeSelection()) return
+      const eventTurnId = data?.turnId
+      if (eventTurnId && eventTurnId !== turnId) return
+      if (activeTurnId !== turnId) return
+      const eventConversationId = data?.conversationId ?? streamConversationId
+      if (authenticated.value && eventConversationId != null
+        && activeConversationId.value !== eventConversationId) {
+        return
+      }
+      const assistant = currentAssistant()
+      if (assistant) {
+        assistant.suggestions = nextSuggestions
+      }
+      activeSuggestions.value = nextSuggestions
+      if (!authenticated.value && terminalState === 'complete') {
+        try {
+          saveGuestChat(persistableGuestMessages(messages.value))
+        } catch {
+          // Best-effort guest suggestions persistence; never disrupt a completed turn.
+        }
+      }
+    }
+
     try {
       const payload = authenticated.value
         ? { conversationId, message, turnId }
@@ -440,6 +563,10 @@ export function useAiChatSession({ token, roleCode }) {
             applyPersistenceEvent(event)
             return
           }
+          if (event.event === 'suggestions') {
+            applySuggestionsEvent(event)
+            return
+          }
           if (event.event === 'transport_error') {
             applyTransportErrorEvent(event)
             return
@@ -448,10 +575,20 @@ export function useAiChatSession({ token, roleCode }) {
           if (event.event === 'start' && event.data?.conversationId != null) {
             streamConversationId = event.data.conversationId
             activeConversationId.value = streamConversationId
+          } else if (event.event === 'status') {
+            const assistant = currentAssistant()
+            const statusMessage = event.data?.message
+            if (assistant && assistant.streamState === 'streaming'
+              && typeof statusMessage === 'string' && statusMessage.trim()) {
+              assistant.statusText = statusMessage.trim()
+            }
           } else if (event.event === 'delta') {
             const assistant = currentAssistant()
             const fragment = event.data?.content
-            if (assistant && typeof fragment === 'string' && fragment) assistant.content += fragment
+            if (assistant && typeof fragment === 'string' && fragment) {
+              assistant.statusText = ''
+              assistant.content += fragment
+            }
           } else if (event.event === 'complete') {
             markComplete(event.data)
           } else if (event.event === 'partial') {
@@ -558,6 +695,9 @@ export function useAiChatSession({ token, roleCode }) {
         messages.value = []
         hasEarlierMessages.value = false
         nextBeforeId = null
+        activeTurnId = null
+        selectionToken += 1
+        activeSuggestions.value = [...initialSuggestionsCache]
       }
     } catch (error) {
       if (generation === resetToken) errorMessage.value = error?.message || '删除会话失败'
@@ -570,6 +710,12 @@ export function useAiChatSession({ token, roleCode }) {
     clearGuestChat()
     messages.value = []
     errorMessage.value = ''
+    activeTurnId = null
+    selectionToken += 1
+    activeSuggestions.value = [...initialSuggestionsCache]
+    if (!initialSuggestionsCache.length) {
+      loadInitialSuggestions(resetToken)
+    }
   }
 
   return {
@@ -581,6 +727,8 @@ export function useAiChatSession({ token, roleCode }) {
     messagesLoading,
     sending,
     errorMessage,
+    activeSuggestions,
+    suggestionsLoading,
     resetForIdentity,
     newConversation,
     selectConversation,

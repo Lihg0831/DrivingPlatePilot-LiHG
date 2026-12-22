@@ -21,10 +21,10 @@
       </aside>
 
       <aside v-else-if="!authenticated" class="ai-prompt-column">
-        <div class="ai-side-title">常见咨询</div>
+        <div class="ai-side-title" data-testid="ai-prompts-title">{{ promptSectionTitle }}</div>
         <div class="ai-prompts">
           <button
-            v-for="prompt in prompts"
+            v-for="prompt in displayPrompts"
             :key="prompt"
             class="ai-prompt"
             type="button"
@@ -68,10 +68,16 @@
             </button>
           </div>
           <div class="ai-inline-prompts">
+            <span
+              v-if="displayPrompts.length"
+              class="ai-inline-label"
+              data-testid="ai-prompts-title"
+            >{{ hasConversationMessages ? '推荐追问' : '推荐提问' }}</span>
             <button
-              v-for="prompt in prompts"
+              v-for="prompt in displayPrompts"
               :key="prompt"
               type="button"
+              :title="prompt"
               :disabled="sending"
               @click="handlePromptClick(prompt)"
             >
@@ -100,6 +106,14 @@
               class="ai-text ai-markdown"
               v-html="renderAssistantMarkdown(message.content)"
             />
+            <div
+              v-else-if="message.role === 'assistant' && message.streamState === 'streaming' && message.statusText"
+              class="ai-stream-status"
+              data-testid="ai-stream-status"
+            >
+              <span class="ai-status-dot" aria-hidden="true" />
+              <span>{{ message.statusText }}</span>
+            </div>
             <div v-else class="ai-text">
               {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
             </div>
@@ -122,6 +136,14 @@
               data-testid="rag-unavailable-notice"
             >
               本次回答未引用题库证据
+            </div>
+            <div
+              v-if="message.role === 'assistant' && message.dataSources?.length"
+              class="ai-data-sources"
+              data-testid="ai-data-sources"
+            >
+              <span class="ai-data-sources-label">数据依据：</span>
+              <span class="ai-data-sources-list">{{ message.dataSources.join(' · ') }}</span>
             </div>
             <div v-if="message.role === 'assistant' && message.sources?.length" class="ai-sources">
               <span class="ai-sources-title">题库依据</span>
@@ -184,7 +206,7 @@ import { renderSafeMarkdown } from '@/features/agent/safeMarkdown'
 import { useAiChatSession } from '@/features/ai/useAiChatSession'
 import { useUserStore } from '@/stores/user'
 
-defineProps({
+const props = defineProps({
   roleLabel: { type: String, required: true },
   description: { type: String, required: true },
   prompts: { type: Array, default: () => [] },
@@ -207,6 +229,7 @@ const {
   messagesLoading,
   sending,
   errorMessage,
+  activeSuggestions,
   resetForIdentity,
   newConversation,
   selectConversation,
@@ -216,6 +239,12 @@ const {
   removeConversation,
   clearGuest,
 } = useAiChatSession({ token: computed(() => store.token), roleCode: computed(() => store.user?.roleCode || '') })
+
+const displayPrompts = computed(() => (
+  activeSuggestions.value.length ? activeSuggestions.value : props.prompts
+))
+const hasConversationMessages = computed(() => messages.value.length > 0)
+const promptSectionTitle = computed(() => (hasConversationMessages.value ? '推荐追问' : '常见咨询'))
 
 watch(
   () => `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}`,
@@ -479,11 +508,20 @@ function handleKeydown(event) {
 
 .ai-inline-prompts {
   display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
+}
+
+.ai-inline-label {
+  flex: 0 0 auto;
+  color: #0e6b4b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .ai-inline-prompts button {
@@ -681,6 +719,64 @@ function handleKeydown(event) {
   color: #64748b;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.ai-stream-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #0e6b4b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.ai-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #0e6b4b;
+  flex: none;
+  animation: ai-status-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ai-status-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+.ai-data-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid #d1fae5;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-data-sources-label {
+  font-weight: 600;
+}
+
+.ai-data-sources-list {
+  color: #047857;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-status-dot {
+    animation: none;
+  }
 }
 
 .ai-sources {
