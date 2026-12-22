@@ -64,7 +64,7 @@ function formatTime(value) {
 .conversation-list {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   height: 100%;
 }
@@ -77,8 +77,8 @@ function formatTime(value) {
 }
 
 .conversation-heading {
-  color: #1f2937;
-  font-size: 14px;
+  color: var(--hp-ink, #0f172a);
+  font-size: 13.5px;
   font-weight: 700;
 }
 
@@ -88,35 +88,49 @@ function formatTime(value) {
   gap: 6px;
   min-height: 180px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .conversation-item {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 30px;
   align-items: center;
   width: 100%;
-  min-height: 58px;
+  min-height: 54px;
   padding: 4px 4px 4px 0;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  background: #fff;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--hp-surface, #ffffff);
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .conversation-item:hover {
-  border-color: #a7b8cc;
-  background: #f8fafc;
+  border-color: var(--hp-border, #e5e7eb);
+  background: #f1f5f9;
 }
 
 .conversation-item.active {
-  border-color: #2563eb;
-  background: #eff6ff;
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+}
+
+.conversation-item.active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--hp-primary, #2563eb);
 }
 
 .conversation-select {
   display: block;
   min-width: 0;
   height: 100%;
-  padding: 4px 8px 4px 10px;
+  padding: 4px 8px 4px 12px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -124,23 +138,33 @@ function formatTime(value) {
   text-align: left;
 }
 
+.conversation-select:focus-visible {
+  outline: 2px solid var(--hp-primary, #2563eb);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
 .conversation-copy {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
 }
 
 .conversation-title {
   overflow: hidden;
-  color: #111827;
+  color: var(--hp-ink, #0f172a);
   font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.conversation-item.active .conversation-title {
+  color: var(--hp-primary-hover, #1d4ed8);
+}
+
 .conversation-time {
-  color: #6b7280;
+  color: var(--hp-ink-muted, #64748b);
   font-size: 11px;
 }
 
@@ -148,13 +172,13 @@ function formatTime(value) {
   width: 30px;
   height: 30px;
   padding: 0;
-  color: #6b7280;
+  color: var(--hp-ink-muted, #64748b);
 }
 
 .conversation-delete:hover,
 .conversation-delete:focus-visible {
-  background: #fee2e2;
-  color: #dc2626;
+  background: var(--hp-danger-tint, #fef2f2);
+  color: var(--hp-danger, #dc2626);
   outline: none;
 }
 </style>

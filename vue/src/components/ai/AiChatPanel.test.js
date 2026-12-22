@@ -48,7 +48,7 @@ const panelStubs = {
   },
 }
 
-function mountPanel({ token = '', roleCode = '' } = {}) {
+function mountPanel({ token = '', roleCode = '', variant, prompts = ['科目一怎么备考？'], attachTo } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const store = useUserStore()
@@ -56,10 +56,12 @@ function mountPanel({ token = '', roleCode = '' } = {}) {
   store.user = roleCode ? { roleCode } : null
 
   return mount(AiChatPanel, {
+    ...(attachTo ? { attachTo } : {}),
     props: {
       roleLabel: '学员',
       description: '驾考智能问答',
-      prompts: ['科目一怎么备考？'],
+      prompts,
+      ...(variant !== undefined ? { variant } : {}),
     },
     global: {
       plugins: [pinia],
@@ -512,5 +514,138 @@ describe('AiChatPanel', () => {
 
     expect(wrapper.get('article.ai-bubble.assistant .ai-text').text()).toBe('正常正文')
     expect(wrapper.find('[data-testid="ai-data-sources"]').exists()).toBe(false)
+  })
+
+  it('renders full-width guest welcome cards in hero variant without duplicating sidebar prompts and handles empty prompts cleanly', async () => {
+    api.aiInitialSuggestions.mockResolvedValue({
+      roleCode: 'GUEST',
+      suggestions: ['武汉市哪家驾校评分最高？', 'C1 和 C2 有什么区别？', '科目一怎么快速记忆？', '报名需要准备什么材料？', '第五条溢出项'],
+    })
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      const response = { turnId: payload.turnId, reply: '武汉兰剑驾校评分最高。', model: 'qwen-plus', sources: [] }
+      onEvent({ event: 'complete', data: response })
+      return response
+    })
+
+    const wrapper = mountPanel({ variant: 'hero' })
+    await flushPromises()
+
+    expect(wrapper.get('.ai-panel').classes()).toContain('ai-panel--hero')
+    expect(wrapper.find('.ai-prompt-column').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-welcome"]').exists()).toBe(true)
+    const cards = wrapper.findAll('.ai-welcome-card')
+    expect(cards).toHaveLength(4)
+    expect(cards.map((c) => c.text())).toEqual([
+      '武汉市哪家驾校评分最高？',
+      'C1 和 C2 有什么区别？',
+      '科目一怎么快速记忆？',
+      '报名需要准备什么材料？',
+    ])
+    expect(wrapper.findAll('.ai-prompt')).toHaveLength(0)
+
+    await cards[0].trigger('click')
+    await flushPromises()
+    expect(api.aiChatStream).toHaveBeenCalledTimes(1)
+    expect(api.aiChatStream.mock.calls[0][0].message).toBe('武汉市哪家驾校评分最高？')
+    expect(wrapper.find('[data-testid="ai-welcome"]').exists()).toBe(false)
+
+    // Empty prompts edge case: welcome block renders without empty starter grid
+    api.aiInitialSuggestions.mockResolvedValueOnce({ roleCode: 'GUEST', suggestions: [] })
+    const emptyWrapper = mountPanel({ variant: 'hero', prompts: [] })
+    await flushPromises()
+    expect(emptyWrapper.find('[data-testid="ai-welcome"]').exists()).toBe(true)
+    expect(emptyWrapper.find('.ai-welcome-grid').exists()).toBe(false)
+    expect(emptyWrapper.find('[data-testid="ai-hero-followups"]').exists()).toBe(false)
+  })
+
+  it('shows dynamic follow-up chip bar above composer after guest messages in hero variant and sends on click', async () => {
+    api.aiInitialSuggestions.mockResolvedValue({
+      roleCode: 'GUEST',
+      suggestions: ['初始问题 A'],
+    })
+    let capturedOnEvent
+    api.aiChatStream
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        capturedOnEvent = onEvent
+        const response = { turnId: payload.turnId, reply: '首轮回复。', model: 'qwen-plus', sources: [] }
+        onEvent({ event: 'complete', data: response })
+        return response
+      })
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        const response = { turnId: payload.turnId, reply: '追问回复。', model: 'qwen-plus', sources: [] }
+        onEvent({ event: 'complete', data: response })
+        return response
+      })
+
+    const wrapper = mountPanel({ variant: 'hero' })
+    await flushPromises()
+
+    await wrapper.get('.ai-welcome-card').trigger('click')
+    await flushPromises()
+
+    const firstTurnId = api.aiChatStream.mock.calls[0][0].turnId
+    capturedOnEvent({
+      event: 'suggestions',
+      data: { turnId: firstTurnId, suggestions: ['追问 1：C1 收费明细', '追问 2：有哪些高分教练'] },
+    })
+    await flushPromises()
+
+    const followups = wrapper.get('[data-testid="ai-hero-followups"]')
+    expect(followups.get('[data-testid="ai-prompts-title"]').text()).toBe('推荐追问')
+    const chips = followups.findAll('button')
+    expect(chips.map((b) => b.text())).toEqual(['追问 1：C1 收费明细', '追问 2：有哪些高分教练'])
+
+    await chips[0].trigger('click')
+    await flushPromises()
+    expect(api.aiChatStream).toHaveBeenCalledTimes(2)
+    expect(api.aiChatStream.mock.calls[1][0].message).toBe('追问 1：C1 收费明细')
+  })
+
+  it('deduplicates prompts for authenticated users in hero empty state and restores inline follow-ups once messages exist', async () => {
+    api.aiConversations.mockResolvedValue({ items: [{ id: 9, title: '备考计划' }], total: 1 })
+    api.aiConversationMessages.mockResolvedValue({ items: [], hasMore: false, nextBeforeId: null })
+    api.aiChatStream.mockImplementation(async (payload, { onEvent }) => {
+      const response = { turnId: payload.turnId, reply: '已为你规划复习节奏。', model: 'qwen-plus', sources: [] }
+      onEvent({ event: 'complete', data: response })
+      return response
+    })
+
+    const wrapper = mountPanel({
+      token: 'jwt-token',
+      roleCode: 'STUDENT',
+      variant: 'hero',
+      prompts: ['按我的阶段安排复习？', '考前怎么冲刺？'],
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-welcome"]').exists()).toBe(true)
+    expect(wrapper.find('.ai-inline-prompts').exists()).toBe(false)
+
+    await wrapper.get('.ai-welcome-card').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="ai-welcome"]').exists()).toBe(false)
+    expect(wrapper.find('.ai-inline-prompts').exists()).toBe(true)
+  })
+
+  it('handles live GUEST to STUDENT identity switch in hero variant and exposes safe focusInput()', async () => {
+    const wrapper = mountPanel({ variant: 'hero', attachTo: document.body })
+    await flushPromises()
+
+    expect(typeof wrapper.vm.focusInput).toBe('function')
+    wrapper.vm.focusInput()
+    expect(document.activeElement).toBe(wrapper.get('textarea').element)
+
+    const store = useUserStore()
+    store.token = 'jwt-token'
+    store.user = { roleCode: 'STUDENT' }
+    await flushPromises()
+
+    expect(wrapper.find('.ai-conversation-column').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-hero-followups"]').exists()).toBe(false)
+
+    wrapper.unmount()
+    expect(() => wrapper.vm.focusInput()).not.toThrow()
   })
 })
