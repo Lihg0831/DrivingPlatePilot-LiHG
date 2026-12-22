@@ -6,7 +6,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
  * 2. Scroll-reveal：仅在真实浏览器且未开启 prefers-reduced-motion 时渐进启用，
  *    绝不让元素在 SSR、单测或减弱动态偏好下停留在不可见状态。
  */
-export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai', 'schools', 'enroll']) {
+export function useHomeMotion(rootRef, sectionIds = ['top', 'ai', 'flow', 'exam', 'schools', 'enroll']) {
   const activeSection = ref(sectionIds[0] || 'top')
   const scrolled = ref(false)
   let revealObserver = null
@@ -22,14 +22,15 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai'
   function handleScroll() {
     if (typeof window === 'undefined') return
     scrolled.value = window.scrollY > 18
+    if (window.scrollY <= 24 && Date.now() >= lockSpyUntil && sectionIds.includes('top')) {
+      activeSection.value = 'top'
+    }
   }
 
   function setActiveSection(id, { lockMs = 0 } = {}) {
     if (sectionIds.includes(id)) {
       activeSection.value = id
-      if (lockMs > 0) {
-        lockSpyUntil = Date.now() + lockMs
-      }
+      lockSpyUntil = lockMs > 0 ? Date.now() + lockMs : 0
     }
   }
 
@@ -51,6 +52,10 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'flow', 'exam', 'ai'
           }
         }
         if (Date.now() < lockSpyUntil) return
+        if (typeof window !== 'undefined' && window.scrollY <= 24 && sectionIds.includes('top')) {
+          activeSection.value = 'top'
+          return
+        }
         if (bestId) activeSection.value = bestId
       },
       { rootMargin: '-18% 0px -52% 0px', threshold: [0, 0.12, 0.3, 0.6] },
