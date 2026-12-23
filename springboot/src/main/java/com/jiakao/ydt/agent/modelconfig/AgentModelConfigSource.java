@@ -7,5 +7,6 @@ public enum AgentModelConfigSource {
     ENV,
     GLOBAL,
     ROLE,
-    HOME_CHAT
+    HOME_CHAT,
+    RAG_EMBEDDING
 }

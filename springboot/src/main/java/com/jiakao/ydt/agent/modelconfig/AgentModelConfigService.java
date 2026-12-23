@@ -13,13 +13,16 @@ import com.jiakao.ydt.ai.AiRequestGuard;
 import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
 import com.jiakao.ydt.common.ResultCode;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.AiRagProperties;
 import com.jiakao.ydt.config.OpenAiProperties;
 import com.jiakao.ydt.entity.SysAgentModelConfig;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.rag.service.RagEmbeddingModelResolver;
 import com.jiakao.ydt.security.SecurityUser;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,6 +67,9 @@ public class AgentModelConfigService {
     private final SysUserMapper sysUserMapper;
     private final OpenAiProperties openAiProperties;
     private final HomeChatAgentProperties homeChatAgentProperties;
+    private final AiRagProperties aiRagProperties;
+    private final String ragEmbeddingEnvApiKey;
+    private final String ragEmbeddingEnvModel;
 
     @Autowired
     public AgentModelConfigService(
@@ -76,7 +82,10 @@ public class AgentModelConfigService {
             AiRequestGuard requestGuard,
             ObjectProvider<SysUserMapper> sysUserMapperProvider,
             ObjectProvider<OpenAiProperties> openAiPropertiesProvider,
-            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider) {
+            ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider,
+            ObjectProvider<AiRagProperties> aiRagPropertiesProvider,
+            @Value("${dashscope.api.key:}") String ragEmbeddingEnvApiKey,
+            @Value("${dashscope.embedding.model:text-embedding-v4}") String ragEmbeddingEnvModel) {
         this(
                 properties,
                 repository,
@@ -87,7 +96,10 @@ public class AgentModelConfigService {
                 requestGuard,
                 sysUserMapperProvider != null ? sysUserMapperProvider.getIfAvailable() : null,
                 openAiPropertiesProvider != null ? openAiPropertiesProvider.getIfAvailable() : null,
-                homeChatAgentPropertiesProvider != null ? homeChatAgentPropertiesProvider.getIfAvailable() : null);
+                homeChatAgentPropertiesProvider != null ? homeChatAgentPropertiesProvider.getIfAvailable() : null,
+                aiRagPropertiesProvider != null ? aiRagPropertiesProvider.getIfAvailable() : null,
+                ragEmbeddingEnvApiKey,
+                ragEmbeddingEnvModel);
     }
 
     public AgentModelConfigService(
@@ -100,7 +112,7 @@ public class AgentModelConfigService {
             AiRequestGuard requestGuard,
             SysUserMapper sysUserMapper) {
         this(properties, repository, crypto, validator, clientCache, connectionProbe,
-                requestGuard, sysUserMapper, null, null);
+                requestGuard, sysUserMapper, null, null, null, "", RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL);
     }
 
     public AgentModelConfigService(
@@ -114,6 +126,25 @@ public class AgentModelConfigService {
             SysUserMapper sysUserMapper,
             OpenAiProperties openAiProperties,
             HomeChatAgentProperties homeChatAgentProperties) {
+        this(properties, repository, crypto, validator, clientCache, connectionProbe,
+                requestGuard, sysUserMapper, openAiProperties, homeChatAgentProperties,
+                null, "", RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL);
+    }
+
+    public AgentModelConfigService(
+            AgentModelConfigProperties properties,
+            AgentModelConfigRepository repository,
+            AgentModelConfigCrypto crypto,
+            AgentModelConfigValidator validator,
+            AgentModelClientCache clientCache,
+            AgentConnectionProbe connectionProbe,
+            AiRequestGuard requestGuard,
+            SysUserMapper sysUserMapper,
+            OpenAiProperties openAiProperties,
+            HomeChatAgentProperties homeChatAgentProperties,
+            AiRagProperties aiRagProperties,
+            String ragEmbeddingEnvApiKey,
+            String ragEmbeddingEnvModel) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.crypto = Objects.requireNonNull(crypto, "crypto must not be null");
@@ -124,6 +155,11 @@ public class AgentModelConfigService {
         this.sysUserMapper = sysUserMapper;
         this.openAiProperties = openAiProperties;
         this.homeChatAgentProperties = homeChatAgentProperties;
+        this.aiRagProperties = aiRagProperties;
+        this.ragEmbeddingEnvApiKey = ragEmbeddingEnvApiKey == null ? "" : ragEmbeddingEnvApiKey.trim();
+        this.ragEmbeddingEnvModel = isBlank(ragEmbeddingEnvModel)
+                ? RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL
+                : ragEmbeddingEnvModel.trim();
     }
 
     public AgentModelOverviewResponse overview() {
@@ -165,6 +201,15 @@ public class AgentModelConfigService {
         EnvironmentFallbackView homeChatEnvView = buildHomeChatEnvFallbackView();
         boolean homeChatAgentEnabled = homeChatAgentProperties != null && homeChatAgentProperties.isAgentEnabled();
 
+        SysAgentModelConfig ragEmbeddingRow = repository.findLatest(AgentModelScope.RAG_EMBEDDING).orElse(null);
+        RoleConfigView ragEmbeddingView = buildRoleView(
+                AgentModelScope.RAG_EMBEDDING,
+                ragEmbeddingRow,
+                globalActive ? globalRow : null,
+                masterKeyConfigured);
+        EnvironmentFallbackView ragEmbeddingEnvView = buildRagEmbeddingEnvFallbackView();
+        boolean ragEnabled = aiRagProperties != null && aiRagProperties.isEnabled();
+
         return new AgentModelOverviewResponse(
                 properties.isConfigEnabled(),
                 masterKeyConfigured,
@@ -175,7 +220,10 @@ public class AgentModelConfigService {
                 Collections.unmodifiableMap(roleViews),
                 homeChatView,
                 homeChatEnvView,
-                homeChatAgentEnabled);
+                homeChatAgentEnabled,
+                ragEmbeddingView,
+                ragEmbeddingEnvView,
+                ragEnabled);
     }
 
     @Transactional
@@ -394,10 +442,12 @@ public class AgentModelConfigService {
                 req.baseUrl(),
                 activeGlobal != null ? activeGlobal.getBaseUrl() : null,
                 envBaseUrlFor(scope));
-        String modelNameRaw = firstNonBlank(
-                req.modelName(),
-                activeGlobal != null ? activeGlobal.getModelName() : null,
-                envModelFor(scope));
+        String modelNameRaw = scope == AgentModelScope.RAG_EMBEDDING
+                ? firstNonBlank(req.modelName(), envModelFor(scope))
+                : firstNonBlank(
+                        req.modelName(),
+                        activeGlobal != null ? activeGlobal.getModelName() : null,
+                        envModelFor(scope));
 
         if (isBlank(baseUrlRaw) || isBlank(modelNameRaw)) {
             throw badRequest(NO_AVAILABLE_MODEL_MSG);
@@ -411,6 +461,12 @@ public class AgentModelConfigService {
 
         String plainKey = resolveTestApiKey(
                 scope, req, scopeLatest, activeGlobal, targetOrigin);
+
+        if (scope == AgentModelScope.RAG_EMBEDDING) {
+            int expectedDim = aiRagProperties != null ? aiRagProperties.getVectorDimension() : 1024;
+            return connectionProbe.probeEmbedding(
+                    provider, normalizedBaseUrl, normalizedModel, plainKey, expectedDim);
+        }
 
         return connectionProbe.probe(provider, normalizedBaseUrl, normalizedModel, plainKey);
     }
@@ -487,7 +543,11 @@ public class AgentModelConfigService {
             boolean masterKeyConfigured) {
         boolean roleActive = isActive(roleRow);
         boolean globalActive = isActive(activeGlobal);
-        String activeSource = scope == AgentModelScope.HOME_CHAT ? "HOME_CHAT" : "ROLE";
+        String activeSource = switch (scope) {
+            case HOME_CHAT -> "HOME_CHAT";
+            case RAG_EMBEDDING -> "RAG_EMBEDDING";
+            default -> "ROLE";
+        };
         String source = roleActive ? activeSource : (globalActive ? "GLOBAL" : "ENV");
         int revision = roleRow != null && roleRow.getRevision() != null ? roleRow.getRevision() : 0;
 
@@ -515,10 +575,14 @@ public class AgentModelConfigService {
                 roleActive ? roleRow.getBaseUrl() : null,
                 globalActive ? activeGlobal.getBaseUrl() : null,
                 envBaseUrlFor(scope));
-        String effectiveModelName = firstNonBlank(
-                roleActive ? roleRow.getModelName() : null,
-                globalActive ? activeGlobal.getModelName() : null,
-                envModelFor(scope));
+        String effectiveModelName = scope == AgentModelScope.RAG_EMBEDDING
+                ? firstNonBlank(
+                        roleActive ? roleRow.getModelName() : null,
+                        envModelFor(scope))
+                : firstNonBlank(
+                        roleActive ? roleRow.getModelName() : null,
+                        globalActive ? activeGlobal.getModelName() : null,
+                        envModelFor(scope));
 
         boolean effectiveApiKeyConfigured = computeEffectiveApiKeyConfigured(
                 scope, masterKeyConfigured, roleActive ? roleRow : null, globalActive ? activeGlobal : null, effectiveBaseUrl);
@@ -557,9 +621,25 @@ public class AgentModelConfigService {
                 apiKeyConfigured);
     }
 
+    private EnvironmentFallbackView buildRagEmbeddingEnvFallbackView() {
+        String baseUrl = trimToNull(envBaseUrlFor(AgentModelScope.RAG_EMBEDDING));
+        String modelName = trimToNull(envModelFor(AgentModelScope.RAG_EMBEDDING));
+        boolean apiKeyConfigured = !isBlank(envApiKeyFor(AgentModelScope.RAG_EMBEDDING));
+        boolean configured = baseUrl != null && modelName != null && apiKeyConfigured;
+        return new EnvironmentFallbackView(
+                configured,
+                envProviderFor(AgentModelScope.RAG_EMBEDDING),
+                baseUrl,
+                modelName,
+                apiKeyConfigured);
+    }
+
     private String envProviderFor(AgentModelScope scope) {
         if (scope == AgentModelScope.HOME_CHAT) {
             return AgentModelProvider.OPENAI_COMPATIBLE.name();
+        }
+        if (scope == AgentModelScope.RAG_EMBEDDING) {
+            return AgentModelProvider.DASHSCOPE_NATIVE.name();
         }
         return properties.getProvider();
     }
@@ -571,6 +651,9 @@ public class AgentModelConfigService {
             }
             return isBlank(openAiProperties.getBaseUrl()) ? DEFAULT_HOME_CHAT_BASE_URL : openAiProperties.getBaseUrl().trim();
         }
+        if (scope == AgentModelScope.RAG_EMBEDDING) {
+            return RagEmbeddingModelResolver.DEFAULT_DASHSCOPE_BASE_URL;
+        }
         return properties.getBaseUrl();
     }
 
@@ -578,12 +661,18 @@ public class AgentModelConfigService {
         if (scope == AgentModelScope.HOME_CHAT) {
             return openAiProperties != null ? openAiProperties.getChatModel() : null;
         }
+        if (scope == AgentModelScope.RAG_EMBEDDING) {
+            return ragEmbeddingEnvModel;
+        }
         return properties.getModel();
     }
 
     private String envApiKeyFor(AgentModelScope scope) {
         if (scope == AgentModelScope.HOME_CHAT) {
             return openAiProperties != null ? openAiProperties.getApiKey() : null;
+        }
+        if (scope == AgentModelScope.RAG_EMBEDDING) {
+            return ragEmbeddingEnvApiKey;
         }
         return properties.getApiKey();
     }
