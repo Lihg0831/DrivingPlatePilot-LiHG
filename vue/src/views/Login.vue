@@ -42,12 +42,12 @@
           </div>
 
           <div class="preview-card" aria-label="AI 问答示例">
-            <div class="preview-question">武汉哪家驾校评分最高、C1怎么收费？</div>
+            <div class="preview-question">高速能见度低于 100 米，车速和车距怎么记？</div>
             <div class="preview-answer">
               <span class="preview-ai-tag">AI</span>
               <div class="preview-answer-body">
-                <p>综合评分最高为 <strong>武汉兰剑驾校（5.0 分）</strong>，C1 手动挡 <strong>2980 元</strong>起，透明展示班型费用与在教高分教练。</p>
-                <span class="preview-source">数据依据：公开驾校信息</span>
+                <p>记住口诀 <strong>「261、145、520」</strong>：能见度低于 100 米时，车速不超过 <strong>40 km/h</strong>、车距保持 <strong>50 米以上</strong>，并开启雾灯、近光灯、示廓灯、前后位灯及危险报警闪光灯。</p>
+                <span class="preview-source">能力示例：科一/科四交规解析</span>
               </div>
             </div>
           </div>
@@ -121,6 +121,8 @@
         </div>
       </section>
     </div>
+
+    <p class="login-page-foot">驾考直通车 · 科一至科四 AI 智能伴学与多端协同平台</p>
   </div>
 </template>
 
@@ -174,14 +176,14 @@ async function onSubmit() {
 
 <style scoped>
 .login-page {
-  --lp-canvas: #f7f8fa;
+  --lp-canvas: #e8eff8;
   --lp-surface: #ffffff;
-  --lp-surface-soft: #f8fafc;
-  --lp-border: #e5e7eb;
+  --lp-surface-soft: #dce7f5;
+  --lp-border: #dce4ef;
   --lp-border-strong: #cbd5e1;
   --lp-ink: #0f172a;
   --lp-ink-secondary: #334155;
-  --lp-ink-muted: #64748b;
+  --lp-ink-muted: #526074;
   --lp-primary: #2563eb;
   --lp-primary-hover: #1d4ed8;
   --lp-primary-tint: #eff6ff;
@@ -193,32 +195,68 @@ async function onSubmit() {
   --el-color-primary-light-9: #eff6ff;
   --el-color-primary-dark-2: #1d4ed8;
 
+  position: relative;
   min-block-size: 100dvh;
   display: grid;
-  place-items: center;
-  padding: 24px;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: clamp(20px, 3vw, 36px) 24px;
   box-sizing: border-box;
   background-color: var(--lp-canvas);
+  background-image:
+    radial-gradient(62% 58% at 10% 10%, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0) 68%),
+    radial-gradient(48% 50% at 88% 16%, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 64%),
+    radial-gradient(52% 48% at 86% 92%, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0) 66%),
+    linear-gradient(145deg, #eef4fc 0%, #e4ecf8 52%, #ecf2fa 100%);
   color: var(--lp-ink);
+  overflow: clip;
+}
+
+.login-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgba(30, 58, 138, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, #000 32%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, #000 32%, transparent 100%);
+  pointer-events: none;
 }
 
 .login-shell {
+  position: relative;
+  z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-  inline-size: min(1040px, 100%);
-  min-block-size: 610px;
-  border: 1px solid var(--lp-border);
-  border-radius: 22px;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 0.86fr);
+  inline-size: min(1100px, 100%);
+  min-block-size: 632px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  border-radius: 24px;
   background: var(--lp-surface);
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.06);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 16px 36px rgba(15, 23, 42, 0.09),
+    0 36px 72px -18px rgba(30, 58, 138, 0.18);
   overflow: clip;
+}
+
+.login-page-foot {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--lp-ink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: center;
 }
 
 .login-showcase {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 40px 42px;
+  padding: 38px 40px;
   border-inline-end: 1px solid var(--lp-border);
   background: var(--lp-surface-soft);
   overflow: clip;
@@ -230,21 +268,28 @@ async function onSubmit() {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
-  object-position: center;
-  opacity: 0.14;
-  filter: saturate(0.28) contrast(0.96);
+  object-position: 64% center;
+  opacity: 0.48;
+  filter: saturate(0.94) contrast(1.18) brightness(0.97);
   pointer-events: none;
 }
 
 .showcase-veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    155deg,
-    rgba(248, 250, 252, 0.86) 0%,
-    rgba(239, 246, 255, 0.74) 52%,
-    rgba(248, 250, 252, 0.92) 100%
-  );
+  background:
+    linear-gradient(
+      115deg,
+      rgba(248, 250, 252, 0.80) 0%,
+      rgba(241, 246, 255, 0.54) 48%,
+      rgba(239, 246, 255, 0.22) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(248, 250, 252, 0.30) 0%,
+      rgba(248, 250, 252, 0) 42%,
+      rgba(241, 245, 249, 0.46) 100%
+    );
   pointer-events: none;
 }
 
@@ -254,7 +299,7 @@ async function onSubmit() {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 28px;
+  gap: 24px;
   flex: 1;
 }
 
@@ -262,6 +307,13 @@ async function onSubmit() {
   display: inline-flex;
   align-items: center;
   gap: 11px;
+  inline-size: fit-content;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.80);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
 }
 
 .brand-badge {
@@ -304,16 +356,17 @@ async function onSubmit() {
 .showcase-title {
   margin: 0;
   color: var(--lp-ink);
-  font-size: clamp(24px, 2.2vw, 30px);
+  font-size: clamp(24px, 2.2vw, 31px);
   font-weight: 800;
   line-height: 1.28;
   letter-spacing: -0.025em;
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.82);
 }
 
 .showcase-points {
   display: grid;
-  gap: 12px;
-  margin: 20px 0 0;
+  gap: 10px;
+  margin: 18px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -322,10 +375,16 @@ async function onSubmit() {
   display: flex;
   align-items: center;
   gap: 11px;
-  color: var(--lp-ink-secondary);
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  color: var(--lp-ink);
   font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-weight: 600;
+  line-height: 1.48;
 }
 
 .point-icon {
@@ -335,7 +394,7 @@ async function onSubmit() {
   block-size: 28px;
   border: 1px solid var(--lp-primary-line);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--lp-primary-tint);
   color: var(--lp-primary);
   flex: none;
 }
@@ -349,10 +408,11 @@ async function onSubmit() {
   display: grid;
   gap: 10px;
   padding: 15px 16px;
-  border: 1px solid var(--lp-border);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.10);
 }
 
 .preview-question {
@@ -559,6 +619,22 @@ h2 {
 
   .mobile-brand {
     display: inline-flex;
+  }
+}
+
+@media (forced-colors: active) {
+  .login-page::before,
+  .showcase-veil {
+    display: none;
+  }
+
+  .login-shell,
+  .showcase-brand,
+  .showcase-points li,
+  .preview-card {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
   }
 }
 
