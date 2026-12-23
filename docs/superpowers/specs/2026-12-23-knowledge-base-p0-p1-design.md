@@ -2,7 +2,7 @@
 
 > 日期：2026-12-23  
 > 分支：`feat/knowledge-base-p0-p1`  
-> 状态：待评审确认（Draft — 审阅批准后进入实施计划与 TDD 开发）
+> 状态：已确认（Approved — 按 TDD 推进 P0 + P1 全量落地）
 
 ---
 
