@@ -157,8 +157,10 @@ class AgentModelConfigSchemaContractTest {
                 AgentModelScope.COACH,
                 AgentModelScope.SCHOOL,
                 AgentModelScope.ADMIN,
-                AgentModelScope.HOME_CHAT);
+                AgentModelScope.HOME_CHAT,
+                AgentModelScope.RAG_EMBEDDING);
         assertThat(AgentModelScope.HOME_CHAT.name().length()).isLessThanOrEqualTo(16);
+        assertThat(AgentModelScope.RAG_EMBEDDING.name().length()).isLessThanOrEqualTo(16);
         assertThat(AgentModelProvider.values()).containsExactly(
                 AgentModelProvider.OPENAI_COMPATIBLE,
                 AgentModelProvider.DASHSCOPE_NATIVE);
@@ -166,7 +168,8 @@ class AgentModelConfigSchemaContractTest {
                 AgentModelConfigSource.ENV,
                 AgentModelConfigSource.GLOBAL,
                 AgentModelConfigSource.ROLE,
-                AgentModelConfigSource.HOME_CHAT);
+                AgentModelConfigSource.HOME_CHAT,
+                AgentModelConfigSource.RAG_EMBEDDING);
     }
 
     @Test
