@@ -603,7 +603,15 @@ public class AiChatController {
     }
 
     private void logStreamFailure(String event, Throwable error) {
-        log.warn("{} errorType={}", event, error == null ? "unknown" : error.getClass().getName());
+        String errorType = error == null ? "unknown" : error.getClass().getName();
+        Throwable root = error;
+        int depth = 0;
+        while (root != null && root.getCause() != null && root.getCause() != root && depth < 16) {
+            root = root.getCause();
+            depth++;
+        }
+        String rootType = root == null ? errorType : root.getClass().getName();
+        log.warn("{} errorType={} rootCauseType={}", event, errorType, rootType);
     }
 
     private static final class StreamProgress {

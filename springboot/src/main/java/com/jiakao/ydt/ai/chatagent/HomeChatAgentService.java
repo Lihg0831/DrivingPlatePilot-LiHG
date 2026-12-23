@@ -24,13 +24,20 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -41,6 +48,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -59,6 +67,9 @@ public class HomeChatAgentService {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final int MAX_HISTORY_MESSAGES = 8;
     private static final int MAX_HISTORY_CHARS = 6000;
+    private static final int MAX_PRE_DELTA_STREAM_RETRIES = 1;
+    private static final long STREAM_RETRY_BACKOFF_MILLIS = 200L;
+    private static final long MIN_RETRY_REMAINING_MILLIS = 1_000L;
     private static final String SAFE_ERROR_MSG = "AI 服务暂时不可用，请稍后重试";
 
     private final HomeChatModelResolver modelResolver;
@@ -155,8 +166,8 @@ public class HomeChatAgentService {
                     && !schemaCallbacks.isEmpty();
 
             ChatOptions options = buildRoundOptions(modelConfig, allowTools ? schemaCallbacks : List.of());
-            StreamOutcome outcome = consumeStreamRound(
-                    round, chatModel, new Prompt(messages, options), trackingDelta, deadlineNanos);
+            StreamOutcome outcome = consumeStreamRoundWithRetry(
+                    round, profile, chatModel, new Prompt(messages, options), trackingDelta, deadlineNanos);
 
             if (outcome.interrupted()) {
                 throw new BusinessException("AI 服务调用被中断，请稍后重试");
@@ -251,10 +262,127 @@ public class HomeChatAgentService {
             logTurn(profile.roleCode(), modelConfig.modelName(), totalToolCalls, "partial", startNanos);
             return new AiChatStreamResult(partial, false);
         }
-        log.warn("home_chat_agent_round_failed role={} round={} timedOut={} errorType={}",
+        log.warn("home_chat_agent_round_failed role={} round={} timedOut={} errorType={} rootCauseType={} httpStatus={}",
                 profile.roleCode(), round, timedOut,
-                error == null ? "timeout" : error.getClass().getSimpleName());
+                error == null ? "timeout" : error.getClass().getSimpleName(),
+                error == null ? "timeout" : rootCauseClassName(error),
+                extractHttpStatus(error));
         throw new BusinessException(SAFE_ERROR_MSG);
+    }
+
+    private StreamOutcome consumeStreamRoundWithRetry(
+            int round,
+            AiRolePolicy.RoleProfile profile,
+            ChatModel chatModel,
+            Prompt prompt,
+            Consumer<String> onDelta,
+            long deadlineNanos) {
+        for (int attempt = 0; ; attempt++) {
+            StreamOutcome outcome = consumeStreamRound(round, chatModel, prompt, onDelta, deadlineNanos);
+            if (outcome.interrupted() || outcome.timedOut() || outcome.error() == null) {
+                return outcome;
+            }
+            boolean canRetry = attempt < MAX_PRE_DELTA_STREAM_RETRIES
+                    && !outcome.turn().sawAnyChunk()
+                    && isRetryableStreamError(outcome.error())
+                    && hasBudgetForRetry(deadlineNanos);
+            if (!canRetry) {
+                return outcome;
+            }
+            log.warn("home_chat_agent_stream_retry role={} round={} attempt={} errorType={} rootCauseType={} httpStatus={}",
+                    profile.roleCode(), round, attempt + 1,
+                    outcome.error().getClass().getSimpleName(),
+                    rootCauseClassName(outcome.error()),
+                    extractHttpStatus(outcome.error()));
+            if (!sleepRetryBackoff(STREAM_RETRY_BACKOFF_MILLIS)) {
+                return new StreamOutcome(outcome.turn(), new InterruptedException("stream retry interrupted"), false, true);
+            }
+        }
+    }
+
+    private static boolean hasBudgetForRetry(long deadlineNanos) {
+        long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        return remainingMs > STREAM_RETRY_BACKOFF_MILLIS + MIN_RETRY_REMAINING_MILLIS;
+    }
+
+    private static boolean sleepRetryBackoff(long delayMillis) {
+        if (delayMillis <= 0L) {
+            return !Thread.currentThread().isInterrupted();
+        }
+        try {
+            Thread.sleep(delayMillis);
+            return true;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static boolean isRetryableStreamError(Throwable error) {
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 16) {
+            if (current instanceof WebClientResponseException responseEx) {
+                return isRetryableHttpStatus(responseEx.getStatusCode().value());
+            }
+            if (current instanceof RestClientResponseException restEx) {
+                return isRetryableHttpStatus(restEx.getStatusCode().value());
+            }
+            if (current instanceof NonTransientAiException) {
+                return false;
+            }
+            if (current instanceof WebClientRequestException
+                    || current instanceof IOException
+                    || current instanceof TransientAiException
+                    || current instanceof ResourceAccessException
+                    || current instanceof TimeoutException) {
+                return true;
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+            depth++;
+        }
+        return false;
+    }
+
+    private static boolean isRetryableHttpStatus(int status) {
+        return status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+    }
+
+    private static String rootCauseClassName(Throwable error) {
+        if (error == null) {
+            return "unknown";
+        }
+        Throwable current = error;
+        int depth = 0;
+        while (current.getCause() != null && current.getCause() != current && depth < 16) {
+            current = current.getCause();
+            depth++;
+        }
+        return current.getClass().getSimpleName();
+    }
+
+    private static String extractHttpStatus(Throwable error) {
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 16) {
+            if (current instanceof WebClientResponseException responseEx) {
+                return String.valueOf(responseEx.getStatusCode().value());
+            }
+            if (current instanceof RestClientResponseException restEx) {
+                return String.valueOf(restEx.getStatusCode().value());
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+            depth++;
+        }
+        return "-";
     }
 
     private StreamOutcome consumeStreamRound(

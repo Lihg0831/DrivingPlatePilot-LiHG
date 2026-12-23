@@ -15,8 +15,16 @@ import com.jiakao.ydt.agent.role.tool.RoleAgentToolRegistry;
 import com.jiakao.ydt.agent.scope.StudentAgentScopeResolver;
 import com.jiakao.ydt.agent.tool.DrivingAgentToolRegistry;
 import com.jiakao.ydt.agent.tool.MockExamStatsTool;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentProperties;
+import com.jiakao.ydt.ai.chatagent.HomeChatAgentService;
+import com.jiakao.ydt.ai.chatagent.HomeChatModelResolver;
+import com.jiakao.ydt.ai.chatagent.HomeChatReadRepository;
+import com.jiakao.ydt.ai.chatagent.HomeChatToolCatalog;
+import com.jiakao.ydt.ai.chatagent.HomeChatToolExecutor;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.dto.AiChatRequest;
+import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.QuestionQueryService;
@@ -408,6 +416,125 @@ class AgentChatModelFactoryTest {
                     serverOrigin + "/v1", "model-" + i, "sk-" + i, "fp-" + i, 1));
         }
         assertThat(cache.size()).isLessThanOrEqualTo(64);
+    }
+
+    @Test
+    void usesHttp11ForStreamingWebClientAndRecoversFromDroppedFirstConnectionThroughHomeChatAgent() throws Exception {
+        AtomicInteger connections = new AtomicInteger();
+        List<String> requestLines = Collections.synchronizedList(new ArrayList<>());
+        List<String> upgradeHeaders = Collections.synchronizedList(new ArrayList<>());
+
+        try (java.net.ServerSocket rawServer = new java.net.ServerSocket(0, 16, InetAddress.getLoopbackAddress())) {
+            String rawOrigin = "http://127.0.0.1:" + rawServer.getLocalPort();
+            Thread acceptLoop = new Thread(() -> {
+                while (!rawServer.isClosed()) {
+                    try (java.net.Socket socket = rawServer.accept()) {
+                        int attempt = connections.incrementAndGet();
+                        java.io.InputStream in = socket.getInputStream();
+                        java.io.ByteArrayOutputStream headerBuf = new java.io.ByteArrayOutputStream();
+                        int prev3 = 0, prev2 = 0, prev1 = 0, b;
+                        while ((b = in.read()) != -1) {
+                            headerBuf.write(b);
+                            if (prev3 == '\r' && prev2 == '\n' && prev1 == '\r' && b == '\n') {
+                                break;
+                            }
+                            prev3 = prev2;
+                            prev2 = prev1;
+                            prev1 = b;
+                        }
+                        String rawHeaders = headerBuf.toString(StandardCharsets.ISO_8859_1);
+                        String[] lines = rawHeaders.split("\r\n");
+                        if (lines.length > 0 && !lines[0].isEmpty()) {
+                            requestLines.add(lines[0]);
+                        }
+                        int contentLength = 0;
+                        for (int i = 1; i < lines.length; i++) {
+                            String line = lines[i];
+                            String lower = line.toLowerCase(java.util.Locale.ROOT);
+                            if (lower.startsWith("content-length:")) {
+                                contentLength = Integer.parseInt(line.substring("content-length:".length()).trim());
+                            } else if (lower.startsWith("upgrade:")) {
+                                upgradeHeaders.add(line);
+                            }
+                        }
+                        if (contentLength > 0) {
+                            int remaining = contentLength;
+                            byte[] sink = new byte[1024];
+                            while (remaining > 0) {
+                                int n = in.read(sink, 0, Math.min(sink.length, remaining));
+                                if (n < 0) break;
+                                remaining -= n;
+                            }
+                        }
+                        if (attempt == 1) {
+                            // Simulate a stale keep-alive socket closed by upstream gateway before headers
+                            continue;
+                        }
+                        String sseBody = ""
+                                + "data: {\"id\":\"chatcmpl-stream-1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"重连成功\"},\"finish_reason\":null}]}\n\n"
+                                + "data: {\"id\":\"chatcmpl-stream-1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                                + "data: [DONE]\n\n";
+                        byte[] payload = sseBody.getBytes(StandardCharsets.UTF_8);
+                        String httpResp = "HTTP/1.1 200 OK\r\n"
+                                + "Content-Type: text/event-stream; charset=utf-8\r\n"
+                                + "Content-Length: " + payload.length + "\r\n"
+                                + "Connection: close\r\n\r\n";
+                        OutputStream out = socket.getOutputStream();
+                        out.write(httpResp.getBytes(StandardCharsets.US_ASCII));
+                        out.write(payload);
+                        out.flush();
+                    } catch (IOException ignored) {
+                        if (rawServer.isClosed()) {
+                            break;
+                        }
+                    }
+                }
+            }, "test-raw-sse-server");
+            acceptLoop.setDaemon(true);
+            acceptLoop.start();
+
+            ResolvedAgentModelConfig config = new ResolvedAgentModelConfig(
+                    AgentModelScope.HOME_CHAT,
+                    AgentModelProvider.OPENAI_COMPATIBLE,
+                    rawOrigin + "/v1",
+                    "deepseek-chat",
+                    "sk-stream-test",
+                    "fp-stream",
+                    rawOrigin,
+                    1,
+                    1,
+                    1,
+                    AgentModelConfigSource.HOME_CHAT);
+            ChatModel realModel = factory.create(config, Duration.ofSeconds(15));
+
+            HomeChatModelResolver mockResolver = mock(HomeChatModelResolver.class);
+            when(mockResolver.resolveChatModel(any(Duration.class)))
+                    .thenReturn(new HomeChatModelResolver.ResolvedHomeChatClient(config, realModel));
+            HomeChatAgentProperties chatProps = new HomeChatAgentProperties();
+            chatProps.setAgentEnabled(true);
+            chatProps.setRequestTimeoutSeconds(15);
+            HomeChatToolCatalog catalog = new HomeChatToolCatalog();
+            HomeChatToolExecutor executor = new HomeChatToolExecutor(
+                    catalog, mock(HomeChatReadRepository.class), chatProps, OBJECT_MAPPER);
+            try {
+                HomeChatAgentService homeAgent = new HomeChatAgentService(mockResolver, catalog, executor, chatProps);
+                AiChatRequest req = new AiChatRequest();
+                req.setMessage("测试首连断开后自动重试");
+                req.setTurnId("turn-real-sse-retry");
+
+                List<String> deltas = new ArrayList<>();
+                AiChatStreamResult result = homeAgent.streamResult(null, req, s -> {}, deltas::add);
+
+                assertThat(result.complete()).isTrue();
+                assertThat(result.response().getReply()).isEqualTo("重连成功");
+                assertThat(deltas).containsExactly("重连成功");
+                assertThat(connections.get()).isEqualTo(2);
+                assertThat(requestLines).allSatisfy(line -> assertThat(line).endsWith("HTTP/1.1"));
+                assertThat(upgradeHeaders).isEmpty();
+            } finally {
+                executor.destroy();
+            }
+        }
     }
 
     private ResolvedAgentModelConfig openAiConfig(

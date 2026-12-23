@@ -85,7 +85,10 @@ describe('Login page architectural light split-screen redesign', () => {
     expect(bgImg.attributes('src')).toBeTruthy()
 
     expect(showcase.text()).toContain('驾考直通车')
-    expect(showcase.text()).toContain('数据依据：公开驾校信息')
+    expect(showcase.text()).toContain('261、145、520')
+    expect(showcase.text()).toContain('能力示例：科一/科四交规解析')
+    expect(showcase.text()).not.toContain('兰剑')
+    expect(showcase.text()).not.toContain('2980')
 
     await bgImg.trigger('error')
     expect(showcase.find('img.showcase-bg-img').exists()).toBe(false)
@@ -122,13 +125,17 @@ describe('Login page architectural light split-screen redesign', () => {
     expect(routerPush).toHaveBeenCalledWith('/')
   })
 
-  it('replaces legacy dark-green gradient with clean daylight palette and muted background photo styling', () => {
+  it('uses an atmospheric daylight backdrop and higher-contrast showcase background photo while preserving readability', () => {
     const source = readFileSync('src/views/Login.vue', 'utf8')
 
     expect(source).not.toContain('#10261f')
     expect(source).not.toContain('#164436')
     expect(source).toContain('home-hero.jpg')
     expect(source).toContain('variant="mono"')
-    expect(source).toMatch(/\.showcase-bg-img\s*\{[^}]*opacity:\s*0\.14;/)
+    expect(source).toMatch(/\.showcase-bg-img\s*\{[^}]*opacity:\s*0\.[4-6]\d?;/)
+    expect(source).toMatch(/\.showcase-bg-img\s*\{[^}]*contrast\(1\.[1-3]\d?\)/)
+    expect(source).toMatch(/\.login-page::before\s*\{[^}]*radial-gradient/)
+    expect(source).toMatch(/\.login-page\s*\{[^}]*radial-gradient/)
+    expect(source).toContain('login-page-foot')
   })
 })

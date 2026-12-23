@@ -23,10 +23,18 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -282,6 +290,92 @@ class HomeChatAgentServiceTest {
 
         assertThat(disposed.get()).isTrue();
         assertThat(thrown.get()).isInstanceOf(com.jiakao.ydt.common.exception.BusinessException.class);
+    }
+
+    @Test
+    void retriesOnceWhenPreChunkTransientIoErrorOccursAndSucceedsOnSecondAttempt() {
+        WebClientRequestException staleConnError = new WebClientRequestException(
+                new IOException("HTTP/1.1 header parser received no bytes"),
+                HttpMethod.POST,
+                URI.create("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"),
+                HttpHeaders.EMPTY);
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.error(staleConnError))
+                .thenReturn(Flux.just(textChunk("最近模考均值92分，"), textChunk("可以预约正式考试。")));
+
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("我最近的模拟考成绩怎么样，能约正式考试吗？");
+        req.setTurnId("turn-retry-io");
+
+        List<String> deltas = new ArrayList<>();
+        AiChatStreamResult result = service.streamResult(null, req, s -> {}, deltas::add);
+
+        assertThat(result.complete()).isTrue();
+        assertThat(deltas).containsExactly("最近模考均值92分，", "可以预约正式考试。");
+        assertThat(result.response().getReply()).isEqualTo("最近模考均值92分，可以预约正式考试。");
+        verify(chatModel, times(2)).stream(any(Prompt.class));
+    }
+
+    @Test
+    void retriesOnceOnTransient503BeforeAnyChunkAndFailsFastOn401() {
+        WebClientResponseException serviceUnavailable = WebClientResponseException.create(
+                503, "Service Unavailable", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.error(serviceUnavailable))
+                .thenReturn(Flux.just(textChunk("恢复正常。")));
+
+        AiChatRequest req1 = new AiChatRequest();
+        req1.setMessage("测试瞬时 503 重试");
+        AiChatStreamResult res1 = service.streamResult(null, req1, s -> {}, d -> {});
+
+        assertThat(res1.complete()).isTrue();
+        assertThat(res1.response().getReply()).isEqualTo("恢复正常。");
+        verify(chatModel, times(2)).stream(any(Prompt.class));
+
+        WebClientResponseException unauthorized = WebClientResponseException.create(
+                401, "Unauthorized", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        ChatModel freshModel = mock(ChatModel.class);
+        when(freshModel.stream(any(Prompt.class))).thenReturn(Flux.error(unauthorized));
+        ResolvedAgentModelConfig config = new ResolvedAgentModelConfig(
+                AgentModelScope.HOME_CHAT,
+                AgentModelProvider.OPENAI_COMPATIBLE,
+                "https://api.deepseek.com/v1",
+                "deepseek-chat",
+                "sk-test",
+                "fp-test",
+                "https://api.deepseek.com",
+                1,
+                2,
+                1,
+                AgentModelConfigSource.HOME_CHAT);
+        when(modelResolver.resolveChatModel(any(Duration.class)))
+                .thenReturn(new HomeChatModelResolver.ResolvedHomeChatClient(config, freshModel));
+
+        AiChatRequest req2 = new AiChatRequest();
+        req2.setMessage("测试 401 快速失败");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.streamResult(null, req2, s -> {}, d -> {}))
+                .isInstanceOf(com.jiakao.ydt.common.exception.BusinessException.class)
+                .hasMessage("AI 服务暂时不可用，请稍后重试");
+        verify(freshModel, times(1)).stream(any(Prompt.class));
+    }
+
+    @Test
+    void doesNotRetryWhenTransientErrorOccursAfterDeltaWasAlreadyEmitted() {
+        Flux<ChatResponse> partialThenDrop = Flux.concat(
+                Flux.just(textChunk("前半句已输出")),
+                Flux.error(new IOException("Connection reset")));
+        when(chatModel.stream(any(Prompt.class))).thenReturn(partialThenDrop);
+
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("测试半截中断不重试");
+        List<String> deltas = new ArrayList<>();
+        AiChatStreamResult result = service.streamResult(null, req, s -> {}, deltas::add);
+
+        assertThat(result.complete()).isFalse();
+        assertThat(result.response().isRetryable()).isTrue();
+        assertThat(result.response().getReply()).isEqualTo("前半句已输出");
+        assertThat(deltas).containsExactly("前半句已输出");
+        verify(chatModel, times(1)).stream(any(Prompt.class));
     }
 
     private static ChatResponse textChunk(String text) {
