@@ -16,8 +16,8 @@ export function registerSchool(data) {
   return request.post('/auth/register/school', data)
 }
 
-export function fetchMe() {
-  return request.get('/auth/me')
+export function fetchMe(config) {
+  return config !== undefined ? request.get('/auth/me', config) : request.get('/auth/me')
 }
 
 export function updateMyProfile(data) {

@@ -20,7 +20,7 @@ router.beforeEach(async (to, from, next) => {
     if (store.token && (to.name === 'Login' || to.name === 'Register' || to.name === 'RegisterCoach' || to.name === 'RegisterSchool')) {
       if (!store.user) {
         try {
-          await store.loadProfile()
+          await store.loadProfile({ silentError: true, skipUnauthorizedRedirect: true })
         } catch {
           store.clearAuth()
           return next()

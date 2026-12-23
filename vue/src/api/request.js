@@ -2,6 +2,20 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import router from '@/router'
+import { isJwtExpired } from '@/utils/jwt'
+
+const UNAUTHORIZED_TOAST_COOLDOWN_MS = 3000
+
+const STRICTLY_PUBLIC_PREFIXES = [
+  '/schools/public/',
+  '/coaches/public/',
+  '/reviews/public/',
+  '/auth/login',
+  '/auth/register',
+]
+
+let lastUnauthorizedToastAt = 0
+let unauthorizedRedirectInFlight = false
 
 const request = axios.create({
   baseURL: '/api',
@@ -12,19 +26,45 @@ function isHandledApiError(error) {
   return Boolean(error && error.__handledByInterceptor === true)
 }
 
-function handleUnauthorized() {
+function isStrictlyPublicUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+  const stripped = rawUrl.trim().split(/[?#]/)[0]
+  const normalized = stripped.startsWith('/api/') ? stripped.slice(4) : stripped
+  const withSlash = normalized.startsWith('/') ? normalized : `/${normalized}`
+  return STRICTLY_PUBLIC_PREFIXES.some((prefix) => withSlash === prefix || withSlash.startsWith(prefix))
+}
+
+function showUnauthorizedToastOnce(message) {
+  const now = Date.now()
+  if (Math.abs(now - lastUnauthorizedToastAt) >= UNAUTHORIZED_TOAST_COOLDOWN_MS) {
+    lastUnauthorizedToastAt = now
+    ElMessage.error(message)
+  }
+}
+
+function handleUnauthorized(config) {
   const store = useUserStore()
   if (typeof store.clearAuth === 'function') {
     store.clearAuth()
   }
-  if (router.currentRoute?.value?.name !== 'Login' && typeof router.push === 'function') {
+  if (config?.skipUnauthorizedRedirect) {
+    return
+  }
+  if (
+    !unauthorizedRedirectInFlight
+    && router.currentRoute?.value?.name !== 'Login'
+    && typeof router.push === 'function'
+  ) {
+    unauthorizedRedirectInFlight = true
     try {
       const nav = router.push({ name: 'Login' })
-      if (nav && typeof nav.catch === 'function') {
-        nav.catch(() => {})
-      }
+      Promise.resolve(nav)
+        .catch(() => {})
+        .finally(() => {
+          unauthorizedRedirectInFlight = false
+        })
     } catch {
-      // ignore navigation errors in detached unit tests
+      unauthorizedRedirectInFlight = false
     }
   }
 }
@@ -69,9 +109,15 @@ function mapTransportErrorMessage(err, status) {
 
 request.interceptors.request.use((config) => {
   const store = useUserStore()
-  if (store.token) {
-    config.headers = config.headers || {}
-    config.headers.Authorization = `Bearer ${store.token}`
+  if (!config?.skipAuth && !isStrictlyPublicUrl(config?.url) && store.token) {
+    if (isJwtExpired(store.token)) {
+      if (typeof store.clearAuth === 'function') {
+        store.clearAuth()
+      }
+    } else {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${store.token}`
+    }
   }
   return config
 })
@@ -87,11 +133,15 @@ request.interceptors.response.use(
       const message = body.message || '请求失败'
       const error = envelopeError(body.code, message, res.status)
       if (!silent) {
-        ElMessage.error(message)
+        if (body.code === 401) {
+          showUnauthorizedToastOnce(message)
+        } else {
+          ElMessage.error(message)
+        }
         error.__handledByInterceptor = true
       }
       if (body.code === 401) {
-        handleUnauthorized()
+        handleUnauthorized(res.config)
       }
       // 边界错误契约：被拒绝的 Error 带上信封 code 与服务端状态码，调用方（例如
       // features/agent/useAgentRunSession.js）据此区分"确定性边界回答"与"传输层瞬时错误"，
@@ -119,18 +169,22 @@ request.interceptors.response.use(
 
     if (err?.config?.silentError) {
       if (status === 401) {
-        handleUnauthorized()
+        handleUnauthorized(err.config)
       }
       return Promise.reject(err)
     }
 
-    ElMessage.error(message)
+    if (status === 401) {
+      showUnauthorizedToastOnce(message)
+    } else {
+      ElMessage.error(message)
+    }
     if (err && typeof err === 'object') {
       err.__handledByInterceptor = true
     }
 
     if (status === 401) {
-      handleUnauthorized()
+      handleUnauthorized(err?.config)
     }
 
     return Promise.reject(err)

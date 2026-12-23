@@ -1,10 +1,20 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchMe } from '@/api/auth'
+import { isJwtExpired } from '@/utils/jwt'
 import { resetOfficialInfoCache } from '@/utils/officialInfoCache'
 
+function readStoredToken() {
+  const stored = localStorage.getItem('ydt_token') || ''
+  if (stored && isJwtExpired(stored)) {
+    localStorage.removeItem('ydt_token')
+    return ''
+  }
+  return stored
+}
+
 export const useUserStore = defineStore('user', () => {
-  const token = ref(localStorage.getItem('ydt_token') || '')
+  const token = ref(readStoredToken())
   const user = ref(null)
 
   const roleCode = computed(() => user.value?.roleCode || '')
@@ -30,9 +40,13 @@ export const useUserStore = defineStore('user', () => {
     resetOfficialInfoCache()
   }
 
-  async function loadProfile() {
+  async function loadProfile(config) {
     if (!token.value) return
-    user.value = await fetchMe()
+    if (isJwtExpired(token.value)) {
+      clearAuth()
+      throw new Error('登录已过期，请重新登录')
+    }
+    user.value = config !== undefined ? await fetchMe(config) : await fetchMe()
   }
 
   return { token, user, roleCode, isAdmin, isSchool, isCoach, isStudent, setAuth, setUser, clearAuth, loadProfile }

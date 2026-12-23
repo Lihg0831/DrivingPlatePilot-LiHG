@@ -249,4 +249,121 @@ describe('api/request hardening', () => {
     expect(isHandledApiError(envelopeError(400, 'raw'))).toBe(false)
     expect(isHandledApiError(new Error('raw'))).toBe(false)
   })
+
+  it('omits Authorization header for strictly public endpoints and skipAuth requests', () => {
+    const publicUrls = [
+      '/schools/public/list',
+      '/schools/public/rankings',
+      '/schools/public/12/detail',
+      '/coaches/public/rankings',
+      '/coaches/public/by-school',
+      '/reviews/public/recent',
+      '/auth/login',
+      '/auth/register/student',
+    ]
+
+    for (const url of publicUrls) {
+      const config = requestInterceptor()({ url, headers: {} })
+      expect(config.headers.Authorization).toBeUndefined()
+    }
+
+    const skipped = requestInterceptor()({ url: '/custom/open', skipAuth: true, headers: {} })
+    expect(skipped.headers.Authorization).toBeUndefined()
+  })
+
+  it('clears an expired JWT and omits Authorization before dispatching the request', () => {
+    const encode = (obj) => Buffer.from(JSON.stringify(obj), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+    storeMock.token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '1', exp: 1 })}.sig`
+
+    const config = requestInterceptor()({ url: '/auth/me', headers: {} })
+
+    expect(config.headers.Authorization).toBeUndefined()
+    expect(storeMock.clearAuth).toHaveBeenCalledTimes(1)
+  })
+
+  it('deduplicates concurrent 401 envelope responses to a single toast and single redirect', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-23T20:00:00Z'))
+      const { fulfilled } = responseInterceptor()
+
+      const results = await Promise.allSettled(
+        Array.from({ length: 7 }, () =>
+          fulfilled({
+            status: 200,
+            config: { url: '/auth/me' },
+            data: { code: 401, message: '登录已过期，请重新登录' },
+          }),
+        ),
+      )
+
+      expect(results).toHaveLength(7)
+      results.forEach((entry) => {
+        expect(entry.status).toBe('rejected')
+        expect(entry.reason.code).toBe(401)
+        expect(isHandledApiError(entry.reason)).toBe(true)
+      })
+      expect(messageMock.error).toHaveBeenCalledTimes(1)
+      expect(messageMock.error).toHaveBeenCalledWith('登录已过期，请重新登录')
+      expect(routerMock.push).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(3500)
+      await expect(
+        fulfilled({
+          status: 200,
+          config: { url: '/auth/me' },
+          data: { code: 401, message: '登录已过期，请重新登录' },
+        }),
+      ).rejects.toThrow('登录已过期，请重新登录')
+      expect(messageMock.error).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('deduplicates concurrent HTTP 401 transport errors to a single toast', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-23T20:05:00Z'))
+      const { rejected } = responseInterceptor()
+
+      const errors = Array.from({ length: 4 }, () =>
+        Object.assign(new Error('Request failed with status code 401'), {
+          config: { url: '/users' },
+          response: { status: 401, data: { message: '登录已过期，请重新登录' } },
+        }),
+      )
+
+      const settled = await Promise.allSettled(errors.map((err) => rejected(err)))
+      settled.forEach((entry) => {
+        expect(entry.status).toBe('rejected')
+        expect(isHandledApiError(entry.reason)).toBe(true)
+      })
+      expect(messageMock.error).toHaveBeenCalledTimes(1)
+      expect(routerMock.push).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears auth without redirecting to Login when skipUnauthorizedRedirect is true', async () => {
+    routerMock.currentRoute = { value: { name: 'Home', meta: { public: true } } }
+    const { fulfilled } = responseInterceptor()
+
+    await expect(
+      fulfilled({
+        status: 200,
+        config: { url: '/auth/me', silentError: true, skipUnauthorizedRedirect: true },
+        data: { code: 401, message: '登录已过期，请重新登录' },
+      }),
+    ).rejects.toThrow('登录已过期，请重新登录')
+
+    expect(storeMock.clearAuth).toHaveBeenCalledTimes(1)
+    expect(routerMock.push).not.toHaveBeenCalled()
+    expect(messageMock.error).not.toHaveBeenCalled()
+  })
 })
