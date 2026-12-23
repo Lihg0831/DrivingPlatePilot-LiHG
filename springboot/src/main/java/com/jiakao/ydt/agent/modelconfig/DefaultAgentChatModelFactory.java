@@ -169,6 +169,7 @@ public class DefaultAgentChatModelFactory implements AgentRawChatModelFactory {
 
     private static WebClient.Builder buildWebClientBuilder(Duration connectTimeout, Duration responseTimeout) {
         HttpClient jdkHttpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
