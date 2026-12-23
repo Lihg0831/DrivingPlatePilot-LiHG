@@ -419,7 +419,7 @@ async function restoreIdentity() {
   const context = { requestId: ++profileRequestId, epoch: identityEpoch, token: currentToken(), signature: identitySignature(), replacementSnapshot: null, invalidated: false, profileSettled: false }
   profileContext = context
   try {
-    await store.loadProfile()
+    await store.loadProfile({ silentError: true, skipUnauthorizedRedirect: true })
   } catch { /* clear the invalid session below */ }
   context.profileSettled = true
 

@@ -1,6 +1,7 @@
 import request from '@/api/request'
 import { useUserStore } from '@/stores/user'
 import { consumeSse } from '@/features/ai/sseClient'
+import { isJwtExpired } from '@/utils/jwt'
 
 export const DRIVING_AGENT_TIMEOUT_MS = 45_000
 
@@ -9,7 +10,10 @@ export function aiChat(payload) {
 }
 
 export function aiInitialSuggestions() {
-  return request.get('/ai/chat/suggestions/initial')
+  return request.get('/ai/chat/suggestions/initial', {
+    silentError: true,
+    skipUnauthorizedRedirect: true,
+  })
 }
 
 export function aiChatStream(payload, { onEvent, signal } = {}) {
@@ -18,7 +22,13 @@ export function aiChatStream(payload, { onEvent, signal } = {}) {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
   }
-  if (store.token) headers.Authorization = `Bearer ${store.token}`
+  if (store.token) {
+    if (isJwtExpired(store.token)) {
+      store.clearAuth?.()
+    } else {
+      headers.Authorization = `Bearer ${store.token}`
+    }
+  }
 
   const handleEvent = (event) => {
     if (event?.event === 'transport_error' && payload?.turnId) {
@@ -44,7 +54,11 @@ export function createAiConversation() {
 }
 
 export function aiConversations(params = {}) {
-  return request.get('/ai/conversations', { params })
+  return request.get('/ai/conversations', {
+    params,
+    silentError: true,
+    skipUnauthorizedRedirect: true,
+  })
 }
 
 export function aiConversationMessages(id, params = {}) {
@@ -108,7 +122,13 @@ export async function streamAgentRunEvents(runId, { onEvent, signal } = {}) {
   const headers = {
     Accept: 'text/event-stream',
   }
-  if (store?.token) headers.Authorization = `Bearer ${store.token}`
+  if (store?.token) {
+    if (isJwtExpired(store.token)) {
+      store.clearAuth?.()
+    } else {
+      headers.Authorization = `Bearer ${store.token}`
+    }
+  }
 
   const response = await fetch(`/api/ai/agent-runs/${runId}/events`, {
     method: 'GET',
