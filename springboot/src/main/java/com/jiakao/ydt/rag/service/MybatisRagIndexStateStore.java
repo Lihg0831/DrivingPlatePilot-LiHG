@@ -39,7 +39,11 @@ public class MybatisRagIndexStateStore implements RagIndexStateStore {
                     value.getDurationMs() == null ? 0L : value.getDurationMs(),
                     value.getFirstFailure(),
                     value.getLastStartedAt(),
-                    value.getLastCompletedAt()));
+                    value.getLastCompletedAt(),
+                    number(value.getProcessedCount()),
+                    number(value.getSkippedCount()),
+                    number(value.getDeletedCount()),
+                    number(value.getPendingSyncCount())));
         } catch (RuntimeException e) {
             throw unavailable(e);
         }
@@ -56,7 +60,11 @@ public class MybatisRagIndexStateStore implements RagIndexStateStore {
         value.setLastSubject(snapshot.subject());
         value.setLastRebuild(snapshot.rebuild());
         value.setSourceCount(snapshot.sourceCount());
+        value.setProcessedCount(snapshot.processedCount());
         value.setIndexedCount(snapshot.indexedCount());
+        value.setSkippedCount(snapshot.skippedCount());
+        value.setDeletedCount(snapshot.deletedCount());
+        value.setPendingSyncCount(snapshot.pendingSyncCount());
         value.setFailedCount(snapshot.failedCount());
         value.setDurationMs(snapshot.durationMs());
         value.setFirstFailure(bounded(snapshot.firstFailure()));

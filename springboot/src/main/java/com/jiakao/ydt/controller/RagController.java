@@ -40,6 +40,12 @@ public class RagController {
         return R.ok(ragIndexService.index(request));
     }
 
+    @PostMapping("/index/async")
+    @PreAuthorize("hasRole('ADMIN')")
+    public R<RagStatusResponse> indexAsync(@RequestBody(required = false) RagIndexRequest request) {
+        return R.ok(ragIndexService.startAsyncIndex(request));
+    }
+
     @PostMapping("/search")
     public R<RagSearchResponse> search(@Valid @RequestBody RagSearchRequest request) {
         return R.ok(ragSearchService.search(request));
