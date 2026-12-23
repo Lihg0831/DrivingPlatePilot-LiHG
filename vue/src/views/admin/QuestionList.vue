@@ -123,6 +123,42 @@
     </WsFilterBar>
 
     <Alert
+      v-if="ragSync.enabled && ragSync.pendingSyncCount > 0"
+      data-testid="question-rag-sync-banner"
+      class="flex flex-wrap items-center justify-between gap-3 border-sky-200 bg-sky-50/80 text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+    >
+      <div class="flex items-center gap-2 text-xs">
+        <RefreshCw class="size-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+        <span>
+          题库有 <strong class="tabular-nums">{{ ragSync.pendingSyncCount }}</strong> 条变更尚未同步至 AI 知识库向量索引
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          class="h-7 px-2.5 text-xs"
+          :disabled="ragSync.syncing"
+          data-testid="question-rag-sync-now-btn"
+          @click="triggerRagSync"
+        >
+          {{ ragSync.syncing ? '同步中...' : '立即增量同步' }}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          class="h-7 px-2 text-xs"
+          data-testid="question-rag-goto-kb-btn"
+          @click="goToKnowledgeBase"
+        >
+          前往 AI 知识库
+        </Button>
+      </div>
+    </Alert>
+
+    <Alert
       v-if="chapterError"
       data-testid="chapters-error"
       class="border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
@@ -350,9 +386,10 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, Download, Loader2, Plus, Search, Upload } from 'lucide-vue-next'
+import { computed, getCurrentInstance, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { AlertTriangle, Download, Loader2, Plus, RefreshCw, Search, Upload } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ragIndexAsync, ragStatus } from '@/api/ai'
 import {
   questionChapters,
   questionCreate,
@@ -459,6 +496,13 @@ const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const form = reactive(createEmptyForm())
 const chapters = ref([])
+
+const instance = getCurrentInstance()
+const ragSync = reactive({
+  enabled: false,
+  pendingSyncCount: 0,
+  syncing: false,
+})
 
 const chapterCache = new Map()
 let latestLoadId = 0
@@ -608,6 +652,7 @@ async function save() {
     ElMessage.success('已保存')
     dlg.value = false
     await load()
+    void refreshRagPendingSync()
   } catch (e) {
     if (!disposed && !isHandledApiError(e)) {
       ElMessage.error(e?.message || '保存失败')
@@ -635,6 +680,7 @@ async function del(row) {
     chapterCache.clear()
     ElMessage.success('已删除')
     await load()
+    void refreshRagPendingSync()
   } catch (e) {
     if (!disposed && !isHandledApiError(e)) {
       ElMessage.error(e?.message || '删除失败')
@@ -656,6 +702,7 @@ async function doImport({ file, onSuccess, onError }) {
     chapterCache.clear()
     ElMessage.success('导入成功')
     await load()
+    void refreshRagPendingSync()
     onSuccess && onSuccess()
   } catch (err) {
     if (!disposed && !isHandledApiError(err)) {
@@ -684,14 +731,53 @@ async function exportQuestions() {
   }
 }
 
+async function refreshRagPendingSync() {
+  if (typeof ragStatus !== 'function') return
+  try {
+    const data = await ragStatus({ silentError: true, skipUnauthorizedRedirect: true })
+    if (disposed || !data || typeof data !== 'object') return
+    ragSync.enabled = Boolean(data.enabled)
+    ragSync.pendingSyncCount = Number(data.questionStats?.pendingSyncCount || 0)
+  } catch {
+    if (!disposed) {
+      ragSync.enabled = false
+      ragSync.pendingSyncCount = 0
+    }
+  }
+}
+
+async function triggerRagSync() {
+  if (ragSync.syncing || typeof ragIndexAsync !== 'function') return
+  ragSync.syncing = true
+  try {
+    await ragIndexAsync({ subject: null, rebuild: false })
+    if (disposed) return
+    ElMessage.success('已启动题库异步增量同步，可在 AI 知识库查看实时进度')
+    ragSync.pendingSyncCount = 0
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '触发知识库同步失败')
+    }
+  } finally {
+    if (!disposed) ragSync.syncing = false
+  }
+}
+
+function goToKnowledgeBase() {
+  const router = instance?.appContext?.config?.globalProperties?.$router
+  router?.push?.('/app/knowledge-base')
+}
+
 onMounted(() => {
   disposed = false
   void load()
+  void refreshRagPendingSync()
 })
 
 onActivated(() => {
   if (!disposed && hasLoadedOnce && !loadError.value) {
     void load({ background: true })
+    void refreshRagPendingSync()
   }
 })
 

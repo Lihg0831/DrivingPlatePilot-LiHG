@@ -7,7 +7,9 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="loading" class="test-loading">
-      正在执行对话与工具调用探活（短超时非重定向），请稍候...
+      {{ scope === 'RAG_EMBEDDING'
+        ? '正在执行 Embedding 向量化与维度一致探活（短超时非重定向），请稍候...'
+        : '正在执行对话与工具调用探活（短超时非重定向），请稍候...' }}
     </div>
 
     <div v-else-if="errorMessage" class="test-error">
@@ -26,12 +28,12 @@
 
       <dl class="result-grid">
         <div class="result-row">
-          <dt>对话测试</dt>
+          <dt>{{ scope === 'RAG_EMBEDDING' ? '向量化探测' : '对话测试' }}</dt>
           <dd>
             <el-tag :type="stepTagType(result.chat)" size="small">{{ result.chat || '—' }}</el-tag>
           </dd>
         </div>
-        <div class="result-row">
+        <div v-if="scope !== 'RAG_EMBEDDING'" class="result-row">
           <dt>工具调用</dt>
           <dd>
             <el-tag :type="stepTagType(result.toolCall)" size="small">{{ result.toolCall || '—' }}</el-tag>

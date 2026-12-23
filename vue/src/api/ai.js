@@ -69,12 +69,44 @@ export function deleteAiConversation(id) {
   return request.delete(`/ai/conversations/${id}`)
 }
 
-export function ragStatus() {
-  return request.get('/ai/rag/status')
+export function ragStatus(config = {}) {
+  return request.get('/ai/rag/status', config)
 }
 
 export function ragIndex(payload) {
   return request.post('/ai/rag/index', payload, { timeout: 120000 })
+}
+
+export function ragIndexAsync(payload) {
+  return request.post('/ai/rag/index/async', payload)
+}
+
+export function ragSearch(payload) {
+  return request.post('/ai/rag/search', payload)
+}
+
+export function ragDocumentsPage(params = {}) {
+  return request.get('/ai/rag/documents', { params })
+}
+
+export function ragDocumentUpload(formData) {
+  return request.post('/ai/rag/documents', formData, { timeout: 120000 })
+}
+
+export function ragDocumentChunks(id, params = {}) {
+  return request.get(`/ai/rag/documents/${id}/chunks`, { params })
+}
+
+export function ragDocumentToggleEnabled(id, enabled) {
+  return request.put(`/ai/rag/documents/${id}/enabled`, { enabled })
+}
+
+export function ragDocumentReindex(id) {
+  return request.post(`/ai/rag/documents/${id}/reindex`, null, { timeout: 120000 })
+}
+
+export function ragDocumentDelete(id) {
+  return request.delete(`/ai/rag/documents/${id}`)
 }
 
 export function drivingAgentAdvice(payload) {

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   HOME_CHAT_SCOPE,
+  RAG_EMBEDDING_SCOPE,
   SCOPE_META,
   allowedKeyActions,
   buildRollbackFormPatch,
@@ -315,5 +316,32 @@ describe('agentModelForm', () => {
         useConfig: true,
       }),
     ).toEqual(['REPLACE'])
+  })
+
+  it('exports RAG_EMBEDDING_SCOPE and initializes RAG_EMBEDDING form safely whether overview.ragEmbedding is present or omitted', () => {
+    expect(RAG_EMBEDDING_SCOPE).toBe('RAG_EMBEDDING')
+    expect(SCOPE_META.RAG_EMBEDDING?.title).toContain('RAG')
+
+    const fallbackForm = createScopeFormState('RAG_EMBEDDING', sampleOverview)
+    expect(fallbackForm.expectedRevision).toBe(0)
+    expect(fallbackForm.apiKeyAction).toBe('CLEAR')
+    expect(fallbackForm.modelName).toBe('')
+
+    const configured = createScopeFormState('RAG_EMBEDDING', {
+      ...sampleOverview,
+      ragEmbedding: {
+        source: 'RAG_EMBEDDING',
+        revision: 2,
+        overrides: ['modelName', 'apiKey'],
+        providerType: 'DASHSCOPE_NATIVE',
+        baseUrl: null,
+        modelName: 'text-embedding-v4',
+        apiKeyConfigured: true,
+        useConfig: true,
+      },
+    })
+    expect(configured.expectedRevision).toBe(2)
+    expect(configured.modelName).toBe('text-embedding-v4')
+    expect(configured.apiKeyAction).toBe('KEEP')
   })
 })

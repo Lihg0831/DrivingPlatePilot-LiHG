@@ -663,4 +663,41 @@ describe('AiChatPanel', () => {
     expect(panelSource).toMatch(/\.ai-desktop-bar\.is-mobile-empty\s*\{[^}]*display:\s*none;/)
     expect(listSource).toContain('--el-color-primary: var(--hp-primary, #2563eb);')
   })
+
+  it('renders DOCUMENT knowledge sources cleanly without printing 题目 null', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      {
+        id: 'a-doc',
+        role: 'assistant',
+        content: '根据驾考新规，饮酒后驾驶记12分。',
+        sources: [
+          {
+            id: 'doc:12:chunk:0',
+            questionId: null,
+            subject: 1,
+            chapter: '第一章 扣分规则',
+            score: 0.91,
+            sourceType: 'DOCUMENT',
+            documentId: 12,
+            title: '驾考新规指南',
+          },
+          {
+            id: 'question:42',
+            questionId: 42,
+            subject: 1,
+            chapter: '交通法规',
+            score: 0.85,
+          },
+        ],
+      },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const sources = wrapper.get('.ai-sources')
+    expect(sources.text()).toContain('文档 《驾考新规指南》 · 第一章 扣分规则')
+    expect(sources.text()).toContain('题目 42 · 交通法规')
+    expect(sources.text()).not.toContain('题目 null')
+  })
 })

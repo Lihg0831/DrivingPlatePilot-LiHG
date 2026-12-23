@@ -5,12 +5,17 @@ export const PROVIDER_OPTIONS = [
 
 export const ROLE_SCOPES = ['STUDENT', 'COACH', 'SCHOOL', 'ADMIN']
 export const HOME_CHAT_SCOPE = 'HOME_CHAT'
+export const RAG_EMBEDDING_SCOPE = 'RAG_EMBEDDING'
 
 export const SCOPE_META = {
   GLOBAL: { title: '全局默认 (GLOBAL)', subtitle: '所有未单独覆盖的角色与首页对话默认继承此处配置' },
   HOME_CHAT: {
     title: '首页对话智能体 (HOME_CHAT)',
     subtitle: '仅作用于首页只读数据库问答智能体，独立于工作台四角色 Agent 与 RAG 向量检索',
+  },
+  RAG_EMBEDDING: {
+    title: 'RAG 向量模型 (RAG_EMBEDDING)',
+    subtitle: '仅作用于 AI 知识库题库与文档向量化检索；不继承全局聊天模型名，返回维度需与向量库一致',
   },
   STUDENT: { title: '学员端 (STUDENT)', subtitle: '仅作用于学员学习诊断 Agent' },
   COACH: { title: '教练端 (COACH)', subtitle: '仅作用于教练教学分析 Agent' },
@@ -107,7 +112,9 @@ export function createScopeFormState(scope, overview) {
   }
   const r = scope === HOME_CHAT_SCOPE
     ? (overview?.homeChat || {})
-    : (overview?.roles?.[scope] || {})
+    : (scope === RAG_EMBEDDING_SCOPE
+      ? (overview?.ragEmbedding || {})
+      : (overview?.roles?.[scope] || {}))
   const hasRevision = Number(r.revision || 0) > 0
   return {
     expectedRevision: Number(r.revision ?? 0),

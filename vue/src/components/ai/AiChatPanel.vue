@@ -185,10 +185,13 @@
                 <span class="ai-data-sources-list">{{ message.dataSources.join(' · ') }}</span>
               </div>
               <div v-if="message.role === 'assistant' && message.sources?.length" class="ai-sources">
-                <span class="ai-sources-title">题库依据</span>
+                <span class="ai-sources-title">{{ sourcesHeading(message.sources) }}</span>
                 <ul>
-                  <li v-for="source in message.sources" :key="source.id || `${source.subject}-${source.questionId}`">
-                    题目 {{ source.questionId }} · {{ source.chapter || `科目${source.subject}` }}
+                  <li
+                    v-for="source in message.sources"
+                    :key="source.id || `${source.sourceType || 'Q'}-${source.documentId ?? source.questionId ?? source.subject}`"
+                  >
+                    {{ formatSourceLabel(source) }}
                   </li>
                 </ul>
               </div>
@@ -425,6 +428,26 @@ function hasRagUnavailableNotice(message) {
   return message?.role === 'assistant'
     && Array.isArray(message.capabilities)
     && message.capabilities.includes('RAG_UNAVAILABLE')
+}
+
+function isDocumentSource(source) {
+  return source?.sourceType === 'DOCUMENT'
+    || (source?.documentId != null && source?.questionId == null)
+}
+
+function sourcesHeading(sources) {
+  return Array.isArray(sources) && sources.some(isDocumentSource) ? '知识依据' : '题库依据'
+}
+
+function formatSourceLabel(source) {
+  if (isDocumentSource(source)) {
+    const title = source?.title || '未命名文档'
+    const section = source?.chapter || '知识片段'
+    return `文档 《${title}》 · ${section}`
+  }
+  const qid = source?.questionId ?? '—'
+  const chapter = source?.chapter || (source?.subject ? `科目${source.subject}` : '题库')
+  return `题目 ${qid} · ${chapter}`
 }
 
 function handleKeydown(event) {

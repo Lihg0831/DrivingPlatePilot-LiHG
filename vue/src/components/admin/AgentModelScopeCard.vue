@@ -63,7 +63,11 @@
             {{
               scope === 'GLOBAL'
                 ? '关闭后回退环境变量'
-                : (scope === 'HOME_CHAT' ? '关闭后回退全局或首页环境变量' : '关闭后回退全局或环境变量')
+                : (scope === 'HOME_CHAT'
+                  ? '关闭后回退全局或首页环境变量'
+                  : (scope === 'RAG_EMBEDDING'
+                    ? '关闭后回退全局地址/密钥或向量环境变量'
+                    : '关闭后回退全局或环境变量'))
             }}
           </span>
         </div>
@@ -91,7 +95,11 @@
         <el-form-item label="模型名称">
           <el-input
             v-model="form.modelName"
-            :placeholder="scope === 'GLOBAL' ? '例如 qwen-plus' : `留空继承（${inheritedView?.modelName || '未配置'}）`"
+            :placeholder="scope === 'GLOBAL'
+              ? '例如 qwen-plus'
+              : (scope === 'RAG_EMBEDDING'
+                ? `留空使用向量默认模型（${inheritedView?.modelName || 'text-embedding-v4'}）`
+                : `留空继承（${inheritedView?.modelName || '未配置'}）`)"
             :disabled="!masterKeyConfigured || saving"
             :data-testid="`model-name-input-${scope}`"
           />
@@ -230,7 +238,9 @@ const effectiveSource = computed(() => {
 })
 
 const sourceTagType = computed(() => {
-  if (effectiveSource.value === 'ROLE' || effectiveSource.value === 'HOME_CHAT') return 'primary'
+  if (effectiveSource.value === 'ROLE' || effectiveSource.value === 'HOME_CHAT' || effectiveSource.value === 'RAG_EMBEDDING') {
+    return 'primary'
+  }
   if (effectiveSource.value === 'GLOBAL') return 'success'
   return 'info'
 })
@@ -314,9 +324,9 @@ const keyInputPlaceholder = computed(() => {
   if (!props.masterKeyConfigured) return '主密钥未配置，不可录入'
   if (props.form.apiKeyAction === 'KEEP') return '保留服务端已加密存储的密钥'
   if (props.form.apiKeyAction === 'CLEAR') {
-    return props.scope === 'HOME_CHAT'
-      ? '将清除首页对话单独密钥，改为继承上级密钥'
-      : '将清除角色单独密钥，改为继承上级密钥'
+    if (props.scope === 'HOME_CHAT') return '将清除首页对话单独密钥，改为继承上级密钥'
+    if (props.scope === 'RAG_EMBEDDING') return '将清除向量模型单独密钥，改为继承上级密钥'
+    return '将清除角色单独密钥，改为继承上级密钥'
   }
   return '请输入新的 API Key（仅提交时加密发送）'
 })
