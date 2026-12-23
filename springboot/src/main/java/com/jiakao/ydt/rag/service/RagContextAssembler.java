@@ -109,10 +109,17 @@ public class RagContextAssembler {
             if (item == null || item.content() == null || item.content().isBlank()) {
                 continue;
             }
+            boolean isDocument = "DOCUMENT".equals(item.sourceType());
             // Keep the evidence list and the requested subject aligned even
             // when a custom retriever or stale Milvus result violates scope.
-            if (subject != null && !Objects.equals(subject, item.subject())) {
-                continue;
+            if (subject != null) {
+                boolean allowed = isDocument
+                        ? (item.subject() == null || Integer.valueOf(0).equals(item.subject())
+                                || Objects.equals(subject, item.subject()))
+                        : Objects.equals(subject, item.subject());
+                if (!allowed) {
+                    continue;
+                }
             }
             String content = sanitizeEvidence(item.content());
             content = truncate(content, ragProperties.getContentMaxLength());
@@ -131,8 +138,14 @@ public class RagContextAssembler {
                 break;
             }
             prompt.append(evidence);
-            sources.add(new AiSource(
-                    item.id(), item.questionId(), item.subject(), item.chapter(), item.score()));
+            if (isDocument) {
+                sources.add(AiSource.forDocument(
+                        item.id(), item.documentId(), item.subject(),
+                        item.chapter(), item.title(), item.score()));
+            } else {
+                sources.add(new AiSource(
+                        item.id(), item.questionId(), item.subject(), item.chapter(), item.score()));
+            }
             evidenceNumber++;
         }
         return sources.isEmpty()
@@ -184,6 +197,13 @@ public class RagContextAssembler {
     }
 
     private String renderEvidence(int evidenceNumber, RagSearchItem item, String content) {
+        if ("DOCUMENT".equals(item.sourceType())) {
+            return "[文档证据 " + evidenceNumber + "]\n"
+                    + "sourceId: " + safe(item.id()) + '\n'
+                    + "title: " + safe(item.title()) + '\n'
+                    + "section: " + safe(item.chapter()) + '\n'
+                    + "content:\n" + content + "\n\n";
+        }
         return "[题库证据 " + evidenceNumber + "]\n"
                 + "sourceId: " + safe(item.id()) + '\n'
                 + "questionId: " + item.questionId() + '\n'

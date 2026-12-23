@@ -9,8 +9,10 @@ import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.mapper.BizQuestionMapper;
 import cn.hutool.poi.excel.ExcelReader;
 import cn.hutool.poi.excel.ExcelUtil;
+import com.jiakao.ydt.rag.service.QuestionIndexMapStore;
 import com.jiakao.ydt.service.QuestionQueryService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,11 +31,35 @@ import java.util.HashMap;
  */
 @RestController
 @RequestMapping("/questions")
-@RequiredArgsConstructor
 public class QuestionController {
 
     private final BizQuestionMapper questionMapper;
     private final QuestionQueryService questionQueryService;
+    private final QuestionIndexMapStore questionIndexMapStore;
+
+    @Autowired
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService,
+            ObjectProvider<QuestionIndexMapStore> mapStoreProvider) {
+        this(questionMapper, questionQueryService,
+                mapStoreProvider != null ? mapStoreProvider.getIfAvailable() : null);
+    }
+
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService) {
+        this(questionMapper, questionQueryService, (QuestionIndexMapStore) null);
+    }
+
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService,
+            QuestionIndexMapStore questionIndexMapStore) {
+        this.questionMapper = questionMapper;
+        this.questionQueryService = questionQueryService;
+        this.questionIndexMapStore = questionIndexMapStore;
+    }
 
     public R<Page<BizQuestion>> page(long current, long size, Integer subject) {
         return page(current, size, subject, null, null);
@@ -100,6 +126,9 @@ public class QuestionController {
         question.setId(id);
         if (questionMapper.updateById(question) != 1) {
             throw new BusinessException("题目更新失败，请稍后重试");
+        }
+        if (questionIndexMapStore != null) {
+            questionIndexMapStore.markDirty(id);
         }
         return R.ok();
     }
