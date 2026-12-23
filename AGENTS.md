@@ -21,6 +21,7 @@
    - 驾校/教练 Agent v2、站内实时提醒中心、全角色零降级治理与个人资料编辑：`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`（已全量验收合并，覆盖 `AC-ZD-01`–`AC-ZD-03`、`AC-PF-01`–`AC-PF-02`、`AC-AL-01`–`AC-AL-02`、`AC-CO-01`、`AC-SC-01`、`AC-REG-01`）
    - 首页只读数据库智能体、管理员独立模型配置（`HOME_CHAT`）与动态推荐提示词：`docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`（已全量验收合并，覆盖 `AC-HC-01`–`AC-HC-07` 与 `V20261221`/`R20261221` 迁移演练）
    - 首页 AI-First 重构与登录页浅色视觉升级：`docs/superpowers/evidence/2026-12-22-homepage-ai-first-redesign-verification.md`（已全量验收合并，首屏 AI 宽屏工作台置顶、浅色大厂钴蓝配色体系与登录页低饱和实拍分栏）
+   - 首次启动登录过期刷屏修复 & AI 知识库 P0 + P1 完整版改造：`docs/superpowers/evidence/2026-12-23-knowledge-base-p0-p1-verification.md`（已全量验收合并，覆盖过期 JWT 静默清理/401 防抖、真增量异步题库索引、PDF/DOCX/MD/TXT 通用文档双集合管理、在线召回测试、题库写路径联动与 `RAG_EMBEDDING` 加密模型治理，含 `AC-KB-01`–`AC-KB-10` 与 `V20261223`/`R20261223` 迁移演练）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -28,7 +29,7 @@
    - 阶段 3 参考基线：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（观测账本、黄金评测集 `v1`、管理员纯 SVG/CSS 可视化诊断台、非管理员隐藏技术块）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-22 刷新）
+## 当前状态（2026-12-23 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
@@ -46,6 +47,7 @@
   - `post-role-agents-alerts-v2`（驾校/教练 Agent v2、方案 A 实时提醒中心、全角色零降级治理与个人资料编辑 4 包全量合并至 `main` 锚点）
   - `post-home-chat-agent-v1`（首页只读数据库智能体、`HOME_CHAT` 独立模型配置与动态推荐提示词 3 包全量合并至 `main` 锚点）
   - `post-homepage-ai-first-redesign`（首页 AI-First 首屏大屏重构与登录页浅色视觉升级 `feat/homepage-ai-first-redesign` `--no-ff` 合并至 `main` 锚点）
+  - `post-knowledge-base-p0-p1`（首次启动过期令牌刷屏修复 + AI 知识库 P0/P1 完整版改造 `feat/knowledge-base-p0-p1` `--no-ff` 合并至 `main` 锚点）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：
@@ -93,6 +95,10 @@
   - **首页 AI-First 与浅色大厂配色**：精简 `HomeHero.vue` 为单行命令状态栏（移除大图），`HomeAiSection.vue` + `AiChatPanel.vue`（`variant="hero"`）将 AI 问答工作台置顶并大幅放大（最高 `1560px` 全视口舞台、访客无重复侧栏、2×2 欢迎卡片、多轮追问条、880px 阅读列与一体化输入坞站），三角色 AI 卡片顺延至下方浅色轻卡片区；`HomePage.vue` 及全量首页板块（含全屏模考与驾校详情弹窗）统一为 `#f7f8fa`/`#ffffff`/`#0f172a`/`#2563eb` 浅色大厂钴蓝体系，`useHomeMotion.js` 默认顺序切换为 `['top', 'ai', 'flow', 'exam', 'schools', 'enroll']`。
   - **登录页建筑感分栏与低饱和背景**：`Login.vue` 重构为浅色左右分栏布局，将原 `home-hero.jpg` 移至左栏底层以低透明低饱和实拍（`opacity: 0.14`）叠加日光渐变面纱，并搭配真实数据依据的 AI 问答预览卡片；新增 `Login.test.js`。
   - **边界与全量回归门禁**：`springboot/`、`database/`、`vue/package.json`、`global.css` `--ydt-*`、`BrandMark.vue`、`favicon.svg` 与 `/app/*`、`Register*.vue` 零改动；前端 **83 文件 / 1122** tests + `npx vite build`（4831 模块）全绿，并通过 `1920×1080`、`1440×900`、`1280×720`、`375×812` 真机多端视觉验收与独立整分支代码审查修复。
+- **首次启动过期令牌连续弹窗修复 & AI 知识库 P0 + P1 完整版改造（2026-12-23）已全部完成并依次 `--no-ff` 合并至 `main`（锚点 `post-knowledge-base-p0-p1`）**（规格 `docs/superpowers/specs/2026-12-23-knowledge-base-p0-p1-design.md`，计划 `docs/superpowers/plans/2026-12-23-knowledge-base-p0-p1.md`，验收证据 `docs/superpowers/evidence/2026-12-23-knowledge-base-p0-p1-verification.md`）：
+  - **首次启动登录过期刷屏修复（`fix/login-expired-toast-storm` → `611d88c`）**：新增 `vue/src/utils/jwt.js` 本地 `exp` 过期预判，启动自动清理过期 `ydt_token`；`request.js` 发请求前静默剔除过期令牌并实施 `401` 并发防抖单次提示；公开页（`/` 等）不再强跳 `/login`，静默回退访客态。
+  - **AI 知识库 P0 夯实与 P1 通用文档双集合架构（`feat/knowledge-base-p0-p1`）**：新增 `V20261223`/`R20261223`（新建 `biz_rag_question_index_map`/`biz_knowledge_document`/`biz_knowledge_chunk` 并为 `sys_ai_rag_index_state` 追加实时进度 3 列）；实现基于 SHA-256 的真增量题库同步、单题容错隔离、`<=200` ID 分批向量清理、有界后台异步索引执行器（`POST /api/ai/rag/index/async`）与 Milvus 实时探活状态；引入 `pdfbox:3.0.3`（DOCX 复用 POI 5.4.0，前端零新增依赖），交付 PDF/DOCX/MD/TXT 安全魔数/膨胀率校验解析器、结构感知滑窗分块器、隔离文档集合 `ydt_driving_documents`、管理员文档管理 API（`/api/ai/rag/documents/**`）、双集合统一融合检索、`AiSource` 文档来源兼容、题库写路径脏数据联动与 `RAG_EMBEDDING` 加密模型治理（彻底消除 DashScope `Constants.apiKey` 静态污染，补齐 `dimension` 传参与 OpenAI 兼容 `/embeddings` 双协议及维度探活）；前端升级 `KnowledgeBase.vue` 为无障碍三 Tab 工作台（题库向量索引 / 通用文档知识库 / 在线召回测试），联动 `QuestionList.vue`、`AgentModelSettings.vue` 与 `AiChatPanel.vue`。
+  - **最终全量回归门禁**：`vue/package.json`/`agent-graphs.yml`/`golden/v1` 零改动；后端 **1576** tests（0F/0E/15 外部环境跳过）+ `mvn package`（JAR 含 16 `V*.sql` / 0 `R*.sql`）+ MySQL 8.0.46 隔离库正反向演练 & Flyway 16 版本全链 **12/12** 零漂移（本地 `jiakao_yidiantong` 已同步 `V20261223`）+ `-Xmx448m` 冻结黄金集 `v1`（`l2` c=4 & `supervisor` c=1）**104/104** 全绿（零 OOM，真实模型状态 `"未执行"`）；前端 **87 文件 / 1145** tests + `npx vite build`（4835 模块）全绿。
 
 ## 关键已确认技术决策（勿重复推翻）
 

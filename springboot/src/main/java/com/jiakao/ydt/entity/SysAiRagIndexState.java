@@ -22,7 +22,11 @@ public class SysAiRagIndexState {
     private Integer lastSubject;
     private Boolean lastRebuild;
     private Integer sourceCount;
+    private Integer processedCount;
     private Integer indexedCount;
+    private Integer skippedCount;
+    private Integer deletedCount;
+    private Integer pendingSyncCount;
     private Integer failedCount;
     private Long durationMs;
     @TableField(updateStrategy = FieldStrategy.ALWAYS)

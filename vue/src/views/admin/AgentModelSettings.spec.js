@@ -1014,4 +1014,74 @@ describe('AgentModelSettings.vue', () => {
     expect(message.success).toHaveBeenCalledWith(expect.stringContaining('首页智能体开关开启后对新对话生效'))
     expect(message.success).not.toHaveBeenCalledWith(expect.stringContaining('将对新任务生效'))
   })
+
+  it('renders RAG_EMBEDDING scope card without inheriting GLOBAL chat modelName and supports embedding probe & save', async () => {
+    api.getAgentModelOverview.mockResolvedValue(
+      makeOverview({
+        ragEnabled: false,
+        ragEmbeddingEnvironmentFallback: {
+          configured: true,
+          provider: 'DASHSCOPE_NATIVE',
+          baseUrl: 'https://dashscope.aliyuncs.com',
+          modelName: 'text-embedding-v4',
+          apiKeyConfigured: true,
+        },
+        ragEmbedding: {
+          source: 'ENV',
+          revision: 1,
+          overrides: [],
+          providerType: null,
+          baseUrl: null,
+          modelName: null,
+          apiKeyConfigured: false,
+          useConfig: true,
+          effectiveProviderType: 'OPENAI_COMPATIBLE',
+          effectiveBaseUrl: 'https://gateway.example.com/v1',
+          effectiveModelName: 'text-embedding-v4',
+          effectiveApiKeyConfigured: true,
+          updatedBy: '管理员',
+          updatedAt: '2026-12-23T10:00:00+08:00',
+          changeNote: '初始化向量模型',
+        },
+      }),
+    )
+    api.testAgentModelConnection.mockResolvedValueOnce({
+      success: true,
+      category: 'OK',
+      chat: 'OK',
+      toolCall: 'SKIPPED',
+      latencyMs: 180,
+      model: 'text-embedding-v4',
+      message: '向量连接可用（维度 1024 匹配）',
+    })
+
+    const wrapper = mountSettings()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="rag-embedding-switch-disabled-banner"]').text()).toContain('AI_RAG_ENABLED=false')
+    const card = wrapper.get('[data-testid="scope-card-RAG_EMBEDDING"]')
+    expect(card.text()).toContain('text-embedding-v4')
+    const modelInput = card.get('[data-testid="model-name-input-RAG_EMBEDDING"]')
+    expect(modelInput.attributes('placeholder')).toContain('text-embedding-v4')
+    expect(modelInput.attributes('placeholder')).not.toContain('qwen-plus')
+
+    await card.get('[data-testid="test-btn-RAG_EMBEDDING"]').trigger('click')
+    await flushPromises()
+    expect(api.testAgentModelConnection).toHaveBeenCalledWith('RAG_EMBEDDING', expect.any(Object))
+    expect(wrapper.get('[data-testid="agent-model-test-dialog"]').text()).toContain('向量连接可用（维度 1024 匹配）')
+
+    wrapper.getComponent('[data-testid="agent-model-test-dialog"]').vm.$emit('update:modelValue', false)
+    await nextTick()
+
+    await modelInput.setValue('text-embedding-3-small')
+    await card.get('[data-testid="save-btn-RAG_EMBEDDING"]').trigger('click')
+    await flushPromises()
+    expect(api.saveAgentModelConfig).toHaveBeenCalledWith(
+      'RAG_EMBEDDING',
+      expect.objectContaining({
+        expectedRevision: 1,
+        modelName: 'text-embedding-3-small',
+      }),
+    )
+  })
 })

@@ -3,6 +3,13 @@ package com.jiakao.ydt.agent.modelconfig;
 import com.alibaba.cloud.ai.dashscope.api.DashScopeApi;
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatModel;
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
+import com.alibaba.dashscope.embeddings.TextEmbedding;
+import com.alibaba.dashscope.embeddings.TextEmbeddingOutput;
+import com.alibaba.dashscope.embeddings.TextEmbeddingParam;
+import com.alibaba.dashscope.embeddings.TextEmbeddingResult;
+import com.alibaba.dashscope.embeddings.TextEmbeddingResultItem;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.agent.modelconfig.dto.AgentModelTestResult;
 import com.jiakao.ydt.common.exception.BusinessException;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +32,8 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.OkHttp3ClientHttpRequestFactory;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
@@ -41,7 +50,9 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
@@ -103,6 +114,94 @@ public class AgentConnectionProbe {
         } catch (Exception ex) {
             return classifyException(ex, false, startNanos, safeModel);
         }
+    }
+
+    public AgentModelTestResult probeEmbedding(
+            AgentModelProvider provider,
+            String baseUrl,
+            String modelName,
+            String apiKey,
+            int expectedDimension) {
+        long startNanos = System.nanoTime();
+        String safeModel = modelName == null ? "" : modelName.trim();
+        try {
+            Objects.requireNonNull(provider, "provider must not be null");
+            String normalizedBaseUrl = validator.validateAndNormalizeBaseUrl(baseUrl);
+            validator.validateProviderAndUrlConsistency(provider, normalizedBaseUrl);
+            String normalizedOrigin = validator.normalizeOrigin(normalizedBaseUrl);
+            safeModel = validator.validateAndNormalizeModelName(modelName);
+            if (apiKey == null || apiKey.isBlank()) {
+                return failure(CAT_AUTH_FAILED, "FAILED", "SKIPPED", startNanos, safeModel,
+                        "API Key 不能为空");
+            }
+            int actualDim = switch (provider) {
+                case DASHSCOPE_NATIVE -> probeDashScopeEmbeddingDimension(safeModel, apiKey.trim(), expectedDimension);
+                case OPENAI_COMPATIBLE -> probeOpenAiEmbeddingDimension(
+                        normalizedOrigin, normalizedBaseUrl, safeModel, apiKey.trim(), expectedDimension);
+            };
+            if (expectedDimension > 0 && actualDim != expectedDimension) {
+                return failure(CAT_INVALID_RESPONSE, "FAILED", "SKIPPED", startNanos, safeModel,
+                        "Embedding 向量维度不匹配：当前向量库要求 " + expectedDimension + " 维，实际返回 " + actualDim + " 维");
+            }
+            long latencyMs = elapsedMillis(startNanos);
+            log.info("ai_rag_embedding_probe_ok provider={} model={} dim={} latencyMs={}",
+                    provider, safeModel, actualDim, latencyMs);
+            return new AgentModelTestResult(
+                    true, CAT_OK, "OK", "SKIPPED", latencyMs, safeModel,
+                    "向量连接可用（维度 " + actualDim + " 匹配）");
+        } catch (BusinessException ex) {
+            return failure(CAT_INVALID_URL, "FAILED", "SKIPPED", startNanos, safeModel, ex.getMessage());
+        } catch (Exception ex) {
+            return classifyException(ex, false, startNanos, safeModel);
+        }
+    }
+
+    private int probeDashScopeEmbeddingDimension(String modelName, String apiKey, int expectedDimension) throws Exception {
+        TextEmbeddingParam.TextEmbeddingParamBuilder<?, ?> builder = TextEmbeddingParam.builder()
+                .apiKey(apiKey)
+                .model(modelName)
+                .texts(List.of("连通性测试"));
+        if (expectedDimension > 0) {
+            builder.parameter("dimension", expectedDimension);
+        }
+        TextEmbeddingResult result = new TextEmbedding().call(builder.build());
+        TextEmbeddingOutput output = result == null ? null : result.getOutput();
+        List<TextEmbeddingResultItem> items = output == null ? null : output.getEmbeddings();
+        if (items == null || items.isEmpty() || items.get(0) == null || items.get(0).getEmbedding() == null) {
+            throw new IllegalStateException("Embedding 返回为空");
+        }
+        return items.get(0).getEmbedding().size();
+    }
+
+    private int probeOpenAiEmbeddingDimension(
+            String normalizedOrigin,
+            String normalizedBaseUrl,
+            String modelName,
+            String apiKey,
+            int expectedDimension) throws Exception {
+        DefaultAgentChatModelFactory.OpenAiEndpoints endpoints =
+                DefaultAgentChatModelFactory.resolveOpenAiEndpoints(normalizedOrigin, normalizedBaseUrl);
+        RestClient client = buildShortTimeoutRestClientBuilder(CONNECT_TIMEOUT, READ_TIMEOUT).build();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", modelName);
+        body.put("input", List.of("连通性测试"));
+        if (expectedDimension > 0) {
+            body.put("dimensions", expectedDimension);
+        }
+        body.put("encoding_format", "float");
+        String raw = client.post()
+                .uri(endpoints.baseUrl() + endpoints.embeddingsPath())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(String.class);
+        JsonNode root = new ObjectMapper().readTree(raw == null ? "{}" : raw);
+        JsonNode emb = root.path("data").path(0).path("embedding");
+        if (!emb.isArray() || emb.isEmpty()) {
+            throw new IllegalStateException("Embedding 返回向量为空");
+        }
+        return emb.size();
     }
 
     AgentModelTestResult probeChatModel(

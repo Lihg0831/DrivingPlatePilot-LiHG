@@ -206,6 +206,7 @@ milvus:
 
 rag:
   collection: ${RAG_COLLECTION:ydt_driving_knowledge}
+  doc-collection: ${RAG_DOC_COLLECTION:ydt_driving_documents}
   top-k: ${RAG_TOP_K:5}
   model: ${AI_CHAT_MODEL:qwen-plus}
   min-score: ${RAG_MIN_SCORE:0.25}

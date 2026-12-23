@@ -12,10 +12,15 @@ const api = vi.hoisted(() => ({
   questionChapters: vi.fn(),
   reportExportQuestions: vi.fn(),
 }))
+const aiApi = vi.hoisted(() => ({
+  ragStatus: vi.fn(),
+  ragIndexAsync: vi.fn(),
+}))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const messageBox = vi.hoisted(() => ({ confirm: vi.fn() }))
 
 vi.mock('@/api/biz', () => api)
+vi.mock('@/api/ai', () => aiApi)
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message, ElMessageBox: messageBox }))
 
@@ -56,6 +61,10 @@ describe('QuestionList resilience', () => {
     api.questionUpdate.mockResolvedValue({})
     api.questionDelete.mockResolvedValue({})
     api.questionImport.mockResolvedValue({})
+    aiApi.ragStatus.mockReset()
+    aiApi.ragIndexAsync.mockReset()
+    aiApi.ragStatus.mockResolvedValue({ enabled: false, questionStats: { pendingSyncCount: 0 } })
+    aiApi.ragIndexAsync.mockResolvedValue({ running: true, status: 'RUNNING' })
     messageBox.confirm.mockResolvedValue()
   })
 
@@ -198,6 +207,10 @@ describe('QuestionList Precision Zinc Studio workspace (WsQuestionList)', () => 
     api.questionDelete.mockResolvedValue({})
     api.questionImport.mockResolvedValue({})
     api.reportExportQuestions.mockResolvedValue(new Blob(['csv']))
+    aiApi.ragStatus.mockReset()
+    aiApi.ragIndexAsync.mockReset()
+    aiApi.ragStatus.mockResolvedValue({ enabled: false, questionStats: { pendingSyncCount: 0 } })
+    aiApi.ragIndexAsync.mockResolvedValue({ running: true, status: 'RUNNING' })
     messageBox.confirm.mockResolvedValue()
   })
 
@@ -377,5 +390,24 @@ describe('QuestionList Precision Zinc Studio workspace (WsQuestionList)', () => 
     expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
     await flushPromises()
     expect(hostWrapper.text()).toContain('后台刷新题')
+  })
+
+  it('displays pending RAG sync banner when ragStatus reports pendingSyncCount > 0 and triggers async incremental sync on click', async () => {
+    aiApi.ragStatus.mockResolvedValue({
+      enabled: true,
+      questionStats: { pendingSyncCount: 5, pendingAddCount: 2, pendingUpdateCount: 3, pendingDeleteCount: 0 },
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const banner = wrapper.get('[data-testid="question-rag-sync-banner"]')
+    expect(banner.text()).toContain('5')
+
+    await wrapper.get('[data-testid="question-rag-sync-now-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(aiApi.ragIndexAsync).toHaveBeenCalledWith({ subject: null, rebuild: false })
+    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('同步'))
   })
 })

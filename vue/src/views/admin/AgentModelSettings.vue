@@ -2,7 +2,7 @@
   <div class="agent-model-settings space-y-5">
     <WsPageHeader
       title="AI 智能体模型配置"
-      description="集中管理全局默认、首页对话智能体（HOME_CHAT）与工作台四角色 Agent 模型网关、协议及加密密钥；不影响 RAG 向量检索。"
+      description="集中管理全局默认、首页对话智能体（HOME_CHAT）、RAG 向量模型（RAG_EMBEDDING）与工作台四角色 Agent 模型网关、协议及加密密钥。"
       badge="平台治理"
     >
       <template #actions>
@@ -221,6 +221,35 @@
         />
       </div>
 
+      <div class="section-block space-y-3">
+        <div
+          v-if="overview.ragEnabled === false"
+          data-testid="rag-embedding-switch-disabled-banner"
+          class="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-200"
+        >
+          <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span class="leading-relaxed">
+            当前 RAG 知识库开关未开启（AI_RAG_ENABLED=false）；您仍可提前配置、保存、测试向量模型连接与维度一致性，开启开关后对知识库索引与检索立即生效。
+          </span>
+        </div>
+
+        <AgentModelScopeCard
+          :scope="RAG_EMBEDDING_SCOPE"
+          :title="SCOPE_META.RAG_EMBEDDING.title"
+          :subtitle="SCOPE_META.RAG_EMBEDDING.subtitle"
+          :scope-view="overview.ragEmbedding"
+          :inherited-view="ragEmbeddingInheritedView"
+          :form="forms.RAG_EMBEDDING"
+          :master-key-configured="overview.masterKeyConfigured"
+          :saving="savingScope === RAG_EMBEDDING_SCOPE"
+          :testing="testingScope === RAG_EMBEDDING_SCOPE"
+          :scope-error="scopeErrors.RAG_EMBEDDING"
+          @save="handleSave(RAG_EMBEDDING_SCOPE)"
+          @test="handleTest(RAG_EMBEDDING_SCOPE)"
+          @history="openHistory(RAG_EMBEDDING_SCOPE)"
+        />
+      </div>
+
       <div class="roles-grid">
         <AgentModelScopeCard
           v-for="role in ROLE_SCOPES"
@@ -368,6 +397,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { WsErrorBanner, WsPageHeader, WsStatusBadge } from '@/components/workspace'
 import {
   HOME_CHAT_SCOPE,
+  RAG_EMBEDDING_SCOPE,
   ROLE_SCOPES,
   SCOPE_META,
   buildRollbackFormPatch,
@@ -381,7 +411,7 @@ import {
 
 defineOptions({ name: 'WsAgentModelSettings' })
 
-const ALL_SCOPES = ['GLOBAL', HOME_CHAT_SCOPE, ...ROLE_SCOPES]
+const ALL_SCOPES = ['GLOBAL', HOME_CHAT_SCOPE, RAG_EMBEDDING_SCOPE, ...ROLE_SCOPES]
 
 const loading = ref(false)
 const refreshing = ref(false)
@@ -398,6 +428,7 @@ let disposed = false
 const forms = reactive({
   GLOBAL: createScopeFormState('GLOBAL', null),
   HOME_CHAT: createScopeFormState(HOME_CHAT_SCOPE, null),
+  RAG_EMBEDDING: createScopeFormState(RAG_EMBEDDING_SCOPE, null),
   STUDENT: createScopeFormState('STUDENT', null),
   COACH: createScopeFormState('COACH', null),
   SCHOOL: createScopeFormState('SCHOOL', null),
@@ -407,6 +438,7 @@ const forms = reactive({
 const scopeErrors = reactive({
   GLOBAL: '',
   HOME_CHAT: '',
+  RAG_EMBEDDING: '',
   STUDENT: '',
   COACH: '',
   SCHOOL: '',
@@ -477,6 +509,29 @@ const homeChatInheritedView = computed(() => {
   return homeChatEnvInheritedView.value
 })
 
+const ragEmbeddingEnvInheritedView = computed(() => {
+  const env = overview.value?.ragEmbeddingEnvironmentFallback || {}
+  return {
+    providerType: env.provider || 'DASHSCOPE_NATIVE',
+    baseUrl: env.baseUrl || 'https://dashscope.aliyuncs.com',
+    modelName: env.modelName || 'text-embedding-v4',
+    apiKeyConfigured: Boolean(env.apiKeyConfigured),
+  }
+})
+
+const ragEmbeddingInheritedView = computed(() => {
+  const g = overview.value?.global
+  if (g && g.revision > 0 && g.useConfig) {
+    return {
+      providerType: g.providerType || ragEmbeddingEnvInheritedView.value.providerType,
+      baseUrl: g.baseUrl || ragEmbeddingEnvInheritedView.value.baseUrl,
+      modelName: ragEmbeddingEnvInheritedView.value.modelName,
+      apiKeyConfigured: Boolean(g.apiKeyConfigured || ragEmbeddingEnvInheritedView.value.apiKeyConfigured),
+    }
+  }
+  return ragEmbeddingEnvInheritedView.value
+})
+
 function syncForms(data, targetScopes = ALL_SCOPES) {
   for (const scope of targetScopes) {
     forms[scope] = createScopeFormState(scope, data)
@@ -538,8 +593,13 @@ function getBaselineContext(scope) {
     }
   }
   const isHomeChat = scope === HOME_CHAT_SCOPE
-  const r = isHomeChat ? overview.value?.homeChat : overview.value?.roles?.[scope]
-  const inherited = isHomeChat ? homeChatInheritedView.value : roleInheritedView.value
+  const isRagEmbedding = scope === RAG_EMBEDDING_SCOPE
+  const r = isHomeChat
+    ? overview.value?.homeChat
+    : (isRagEmbedding ? overview.value?.ragEmbedding : overview.value?.roles?.[scope])
+  const inherited = isHomeChat
+    ? homeChatInheritedView.value
+    : (isRagEmbedding ? ragEmbeddingInheritedView.value : roleInheritedView.value)
   const hasStoredKey = Boolean(r?.apiKeyConfigured)
   const baselineUrl = hasStoredKey
     ? (r?.baseUrl || inherited.baseUrl)
@@ -577,9 +637,13 @@ async function handleSave(scope) {
       ? (overview.value?.enabled && overview.value?.homeChatAgentEnabled !== false
         ? '已保存首页对话智能体配置，将对新对话生效'
         : '已保存配置，总开关与首页智能体开关开启后对新对话生效')
-      : (overview.value?.enabled
-        ? '已保存配置，将对新提交的任务生效'
-        : '已保存，总开关开启后对新任务生效')
+      : (scope === RAG_EMBEDDING_SCOPE
+        ? (overview.value?.enabled && overview.value?.ragEnabled !== false
+          ? '已保存 RAG 向量模型配置，将对新的知识库索引与检索生效'
+          : '已保存配置，总开关与 RAG 开关开启后对知识库索引与检索生效')
+        : (overview.value?.enabled
+          ? '已保存配置，将对新提交的任务生效'
+          : '已保存，总开关开启后对新任务生效'))
     ElMessage.success(notice)
     await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
   } catch (err) {
@@ -727,7 +791,9 @@ async function confirmRollback() {
       ? Number(overview.value?.global?.revision ?? 0)
       : (scope === HOME_CHAT_SCOPE
         ? Number(overview.value?.homeChat?.revision ?? 0)
-        : Number(overview.value?.roles?.[scope]?.revision ?? 0))
+        : (scope === RAG_EMBEDDING_SCOPE
+          ? Number(overview.value?.ragEmbedding?.revision ?? 0)
+          : Number(overview.value?.roles?.[scope]?.revision ?? 0)))
     await saveAgentModelConfig(scope, {
       expectedRevision,
       providerType: patch.providerType || null,
@@ -744,9 +810,13 @@ async function confirmRollback() {
       ? (overview.value?.enabled && overview.value?.homeChatAgentEnabled !== false
         ? '已回滚为新修订，将对新对话生效'
         : '已保存回滚修订，总开关与首页智能体开关开启后对新对话生效')
-      : (overview.value?.enabled
-        ? '已回滚为新修订，将对新任务生效'
-        : '已保存回滚修订，总开关开启后对新任务生效')
+      : (scope === RAG_EMBEDDING_SCOPE
+        ? (overview.value?.enabled && overview.value?.ragEnabled !== false
+          ? '已回滚为新修订，将对新的知识库索引与检索生效'
+          : '已保存回滚修订，总开关与 RAG 开关开启后对知识库索引与检索生效')
+        : (overview.value?.enabled
+          ? '已回滚为新修订，将对新任务生效'
+          : '已保存回滚修订，总开关开启后对新任务生效'))
     ElMessage.success(rollbackNotice)
     await loadOverview({ preserveDrafts: true, onlySyncScope: scope, background: true })
     if (disposed || !historyVisible.value) return

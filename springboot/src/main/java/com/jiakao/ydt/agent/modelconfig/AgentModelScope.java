@@ -9,13 +9,14 @@ public enum AgentModelScope {
     COACH,
     SCHOOL,
     ADMIN,
-    HOME_CHAT;
+    HOME_CHAT,
+    RAG_EMBEDDING;
 
     /**
      * Returns true for the four workspace role-agent scopes ({@code STUDENT/COACH/SCHOOL/ADMIN}).
      */
     public boolean isWorkspaceRoleScope() {
-        return this != GLOBAL && this != HOME_CHAT;
+        return this != GLOBAL && this != HOME_CHAT && this != RAG_EMBEDDING;
     }
 
     /**

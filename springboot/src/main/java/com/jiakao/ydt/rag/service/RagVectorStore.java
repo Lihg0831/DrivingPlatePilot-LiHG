@@ -1,5 +1,6 @@
 package com.jiakao.ydt.rag.service;
 
+import com.jiakao.ydt.rag.dto.RagHealthInfo;
 import com.jiakao.ydt.rag.model.RagSearchHit;
 import com.jiakao.ydt.rag.model.VectorRecord;
 
@@ -12,6 +13,10 @@ import java.util.List;
 public interface RagVectorStore {
 
     void ensureReady();
+
+    default RagHealthInfo checkHealth() {
+        return new RagHealthInfo(true, "已就绪", null, null);
+    }
 
     void deleteAll(Integer subject);
 

@@ -126,7 +126,7 @@ public class DefaultAgentChatModelFactory implements AgentRawChatModelFactory {
                 .build();
     }
 
-    static OpenAiEndpoints resolveOpenAiEndpoints(String normalizedOrigin, String configuredBaseUrl) {
+    public static OpenAiEndpoints resolveOpenAiEndpoints(String normalizedOrigin, String configuredBaseUrl) {
         URI uri = URI.create(configuredBaseUrl.trim());
         String rawPath = uri.getRawPath();
         if (rawPath == null || rawPath.isBlank() || "/".equals(rawPath)) {
@@ -190,6 +190,6 @@ public class DefaultAgentChatModelFactory implements AgentRawChatModelFactory {
                 .build();
     }
 
-    record OpenAiEndpoints(String baseUrl, String completionsPath, String embeddingsPath) {
+    public record OpenAiEndpoints(String baseUrl, String completionsPath, String embeddingsPath) {
     }
 }

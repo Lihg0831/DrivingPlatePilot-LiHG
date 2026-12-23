@@ -6,6 +6,14 @@ import KnowledgeBase from './KnowledgeBase.vue'
 const api = vi.hoisted(() => ({
   ragStatus: vi.fn(),
   ragIndex: vi.fn(),
+  ragIndexAsync: vi.fn(),
+  ragSearch: vi.fn(),
+  ragDocumentsPage: vi.fn(),
+  ragDocumentUpload: vi.fn(),
+  ragDocumentChunks: vi.fn(),
+  ragDocumentToggleEnabled: vi.fn(),
+  ragDocumentReindex: vi.fn(),
+  ragDocumentDelete: vi.fn(),
 }))
 
 const message = vi.hoisted(() => ({
@@ -42,6 +50,36 @@ function makeStatus(overrides = {}) {
     firstFailure: null,
     lastStartedAt: '2026-12-16T08:00:00Z',
     lastCompletedAt: '2026-12-16T08:00:05Z',
+    processedCount: 1280,
+    skippedCount: 0,
+    deletedCount: 0,
+    milvusConnected: true,
+    milvusMessage: '已连接',
+    docCollection: 'ydt_driving_documents',
+    questionStats: {
+      subject1SourceCount: 800,
+      subject4SourceCount: 480,
+      subject1IndexedCount: 800,
+      subject4IndexedCount: 476,
+      pendingAddCount: 0,
+      pendingUpdateCount: 0,
+      pendingDeleteCount: 0,
+      pendingSyncCount: 0,
+    },
+    documentStats: {
+      totalDocs: 2,
+      enabledDocs: 2,
+      indexedDocs: 2,
+      totalChunks: 18,
+      indexedChunks: 18,
+    },
+    embeddingInfo: {
+      source: 'ENV',
+      provider: 'DASHSCOPE_NATIVE',
+      model: 'text-embedding-v4',
+      vectorDimension: 1024,
+      configured: true,
+    },
     ...overrides,
   }
 }
@@ -85,6 +123,9 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
       durationMs: 3200,
       firstFailure: null,
     })
+    api.ragIndexAsync.mockResolvedValue(makeStatus({ running: true, status: 'RUNNING', processedCount: 0 }))
+    api.ragDocumentsPage.mockResolvedValue({ records: [], total: 0 })
+    api.ragSearch.mockResolvedValue({ items: [] })
   })
 
   afterEach(() => {
@@ -238,11 +279,11 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
 
-    expect(api.ragIndex).toHaveBeenCalledWith({ subject: 4, rebuild: true })
-    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('1280/1280'))
+    expect(api.ragIndexAsync).toHaveBeenCalledWith({ subject: 4, rebuild: true })
+    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('索引'))
   })
 
-  it('handles ragStatus and ragIndex errors via WsErrorBanner with retry and deduplicates handled API error toasts', async () => {
+  it('handles ragStatus and ragIndexAsync errors via WsErrorBanner with retry and deduplicates handled API error toasts', async () => {
     const handledErr = new Error('知识库服务暂不可用')
     handledErr.__handledByInterceptor = true
     api.ragStatus.mockRejectedValueOnce(handledErr)
@@ -259,12 +300,12 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="kb-error-banner"]').exists()).toBe(false)
 
-    // ragIndex failure surfaces WsErrorBanner after confirming incremental index dialog without unhandled rejection
-    api.ragIndex.mockRejectedValueOnce(new Error('向量写入失败'))
+    // ragIndexAsync failure surfaces WsErrorBanner after confirming incremental index dialog without unhandled rejection
+    api.ragIndexAsync.mockRejectedValueOnce(new Error('向量写入失败'))
     api.ragStatus.mockResolvedValueOnce(makeStatus())
     await wrapper.get('[data-testid="kb-incremental-btn"]').trigger('click')
     await flushPromises()
-    expect(api.ragIndex).not.toHaveBeenCalled()
+    expect(api.ragIndexAsync).not.toHaveBeenCalled()
     expect(bodyWrapper().get('[data-slot="ws-confirm-dialog"]').text()).toContain('增量索引')
     await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
@@ -367,5 +408,73 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
 
     expect(getChunkCard().attributes('data-tone')).toBe('warning')
     expect(getChunkCard().text()).toContain('写入失败 4 条')
+  })
+
+  it('renders accessible 3-tab switcher, ALL-subject button, Milvus health & Embedding summary, pending-sync banner, and async progress bar', async () => {
+    api.ragStatus.mockResolvedValueOnce(makeStatus({
+      running: true,
+      status: 'RUNNING',
+      sourceCount: 100,
+      processedCount: 45,
+      indexedCount: 30,
+      skippedCount: 15,
+      deletedCount: 2,
+      milvusConnected: true,
+      milvusMessage: '已连接',
+      questionStats: {
+        subject1SourceCount: 60,
+        subject4SourceCount: 40,
+        subject1IndexedCount: 55,
+        subject4IndexedCount: 38,
+        pendingAddCount: 4,
+        pendingUpdateCount: 3,
+        pendingDeleteCount: 1,
+        pendingSyncCount: 8,
+      },
+    }))
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // Accessible tablist with 3 tabs
+    const tablist = wrapper.get('[role="tablist"]')
+    const tabs = tablist.findAll('[role="tab"]')
+    expect(tabs).toHaveLength(3)
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    expect(tabs[1].attributes('aria-selected')).toBe('false')
+    expect(tabs[2].attributes('aria-selected')).toBe('false')
+
+    // Milvus health, Embedding info, pending-sync banner, async progress bar
+    expect(wrapper.get('[data-testid="kb-milvus-health"]').text()).toContain('已连接')
+    expect(wrapper.get('[data-testid="kb-embedding-info"]').text()).toContain('text-embedding-v4')
+    expect(wrapper.get('[data-testid="kb-embedding-info"]').text()).toContain('1024')
+    expect(wrapper.get('[data-testid="kb-pending-sync-banner"]').text()).toContain('8')
+    expect(wrapper.get('[data-testid="kb-async-progress"]').text()).toContain('45 / 100')
+    expect(wrapper.get('[data-testid="kb-async-progress"]').text()).toContain('跳过 15')
+
+    // Switch to Documents tab and Search tab lazily
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
+    expect(api.ragDocumentsPage).toHaveBeenCalledTimes(1)
+
+    await tabs[2].trigger('click')
+    await flushPromises()
+    expect(tabs[2].attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="kb-search-query-input"]').exists()).toBe(true)
+
+    // Back to tab 0, select ALL subjects and trigger incremental index
+    await tabs[0].trigger('click')
+    api.ragStatus.mockResolvedValueOnce(makeStatus({ running: false, status: 'SUCCEEDED' }))
+    await wrapper.vm.refreshStatus({ background: false })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="kb-subject-all"]').trigger('click')
+    expect(wrapper.get('[data-testid="kb-subject-all"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="kb-incremental-btn"]').trigger('click')
+    await flushPromises()
+    await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
+    await flushPromises()
+    expect(api.ragIndexAsync).toHaveBeenCalledWith({ subject: null, rebuild: false })
   })
 })

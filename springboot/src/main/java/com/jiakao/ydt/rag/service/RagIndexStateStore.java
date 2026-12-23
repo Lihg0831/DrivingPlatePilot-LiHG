@@ -22,7 +22,29 @@ public interface RagIndexStateStore {
             long durationMs,
             String firstFailure,
             Instant startedAt,
-            Instant completedAt
+            Instant completedAt,
+            int processedCount,
+            int skippedCount,
+            int deletedCount,
+            int pendingSyncCount
     ) {
+        public Snapshot(
+                String collection,
+                String status,
+                boolean running,
+                Integer subject,
+                boolean rebuild,
+                int sourceCount,
+                int indexedCount,
+                int failedCount,
+                long durationMs,
+                String firstFailure,
+                Instant startedAt,
+                Instant completedAt) {
+            this(collection, status, running, subject, rebuild,
+                    sourceCount, indexedCount, failedCount, durationMs,
+                    firstFailure, startedAt, completedAt,
+                    indexedCount, 0, 0, 0);
+        }
     }
 }

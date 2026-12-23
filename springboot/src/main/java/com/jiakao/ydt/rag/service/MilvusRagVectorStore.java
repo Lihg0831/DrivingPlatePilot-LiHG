@@ -6,6 +6,7 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiRagProperties;
 import com.jiakao.ydt.config.MilvusProperties;
 import com.jiakao.ydt.config.RagProperties;
+import com.jiakao.ydt.rag.dto.RagHealthInfo;
 import com.jiakao.ydt.rag.model.KnowledgeDocument;
 import com.jiakao.ydt.rag.model.RagSearchHit;
 import com.jiakao.ydt.rag.model.VectorRecord;
@@ -25,8 +26,11 @@ import io.milvus.param.RpcStatus;
 import io.milvus.param.collection.CollectionSchemaParam;
 import io.milvus.param.collection.CreateCollectionParam;
 import io.milvus.param.collection.DescribeCollectionParam;
+import io.milvus.param.collection.GetCollectionStatisticsParam;
 import io.milvus.param.collection.HasCollectionParam;
 import io.milvus.param.collection.LoadCollectionParam;
+import io.milvus.grpc.GetCollectionStatisticsResponse;
+import io.milvus.response.GetCollStatResponseWrapper;
 import io.milvus.param.dml.DeleteParam;
 import io.milvus.param.dml.InsertParam;
 import io.milvus.param.dml.SearchParam;
@@ -61,6 +65,7 @@ public class MilvusRagVectorStore implements RagVectorStore {
     private static final int ID_MAX_LENGTH = 128;
     private static final int CHAPTER_MAX_LENGTH = 512;
     private static final int DEFAULT_SHARDS = 2;
+    private static final int DELETE_ID_BATCH_SIZE = 200;
 
     private final AiRagProperties aiRagProperties;
     private final RagProperties ragProperties;
@@ -97,6 +102,43 @@ public class MilvusRagVectorStore implements RagVectorStore {
             requireSuccess(response, "检查 Milvus 连接失败");
             return null;
         });
+    }
+
+    @Override
+    public RagHealthInfo checkHealth() {
+        if (!aiRagProperties.isEnabled()) {
+            return new RagHealthInfo(false, "RAG 未启用", null, null);
+        }
+        try {
+            return withReconnect(client -> {
+                R<CheckHealthResponse> health = client.checkHealth();
+                if (health == null || health.getStatus() != 0
+                        || (health.getData() != null && !health.getData().getIsHealthy())) {
+                    return new RagHealthInfo(false, "Milvus 健康检查未通过", null, null);
+                }
+                Long rowCount = queryCollectionRowCount(client, ragProperties.getCollection());
+                return new RagHealthInfo(true, "Milvus 连接正常", rowCount, null);
+            });
+        } catch (RuntimeException ex) {
+            log.warn("milvus_health_check_failed errorType={}", ex.getClass().getSimpleName());
+            return new RagHealthInfo(false, "Milvus 暂不可达，请检查向量库服务是否已启动", null, null);
+        }
+    }
+
+    private Long queryCollectionRowCount(MilvusServiceClient client, String collectionName) {
+        try {
+            R<GetCollectionStatisticsResponse> stats = client.getCollectionStatistics(
+                    GetCollectionStatisticsParam.newBuilder()
+                            .withDatabaseName(milvusProperties.getDatabase())
+                            .withCollectionName(collectionName)
+                            .build());
+            if (stats != null && stats.getStatus() == 0 && stats.getData() != null) {
+                return new GetCollStatResponseWrapper(stats.getData()).getRowCount();
+            }
+        } catch (RuntimeException ignored) {
+            // Statistics are best-effort; connectivity is already verified.
+        }
+        return null;
     }
 
     @Override
@@ -138,15 +180,19 @@ public class MilvusRagVectorStore implements RagVectorStore {
     }
 
     private void deleteByIds(MilvusServiceClient client, Collection<String> ids) {
-        String values = ids.stream()
+        List<String> safeIds = ids.stream()
                 .filter(Objects::nonNull)
                 .distinct()
-                .map(this::quote)
-                .collect(Collectors.joining(","));
-        if (values.isBlank()) {
-            return;
+                .toList();
+        for (int start = 0; start < safeIds.size(); start += DELETE_ID_BATCH_SIZE) {
+            int end = Math.min(start + DELETE_ID_BATCH_SIZE, safeIds.size());
+            String values = safeIds.subList(start, end).stream()
+                    .map(this::quote)
+                    .collect(Collectors.joining(","));
+            if (!values.isBlank()) {
+                deleteByExpression(client, "id in [" + values + "]");
+            }
         }
-        deleteByExpression(client, "id in [" + values + "]");
     }
 
     @Override

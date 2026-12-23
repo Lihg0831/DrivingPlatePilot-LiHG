@@ -16,11 +16,30 @@ public record RagSearchItem(
         String chapter,
         String content,
         Map<String, Object> metadata,
-        float score
+        float score,
+        String sourceType,
+        Long documentId,
+        String title,
+        String category,
+        Integer chunkIndex
 ) {
+
+    public RagSearchItem(
+            String id,
+            Long questionId,
+            Integer subject,
+            Integer qType,
+            String chapter,
+            String content,
+            Map<String, Object> metadata,
+            float score) {
+        this(id, questionId, subject, qType, chapter, content, metadata, score,
+                "QUESTION", null, null, null, null);
+    }
 
     public RagSearchItem {
         metadata = Map.copyOf(new LinkedHashMap<>(metadata == null ? Map.of() : metadata));
+        sourceType = (sourceType == null || sourceType.isBlank()) ? "QUESTION" : sourceType.trim().toUpperCase();
     }
 
     public static RagSearchItem from(RagSearchHit hit) {
@@ -32,6 +51,11 @@ public record RagSearchItem(
                 hit.chapter(),
                 hit.content(),
                 hit.metadata(),
-                hit.score());
+                hit.score(),
+                hit.sourceType(),
+                hit.documentId(),
+                hit.title(),
+                hit.category(),
+                hit.chunkIndex());
     }
 }
