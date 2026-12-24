@@ -27,6 +27,7 @@ import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
 import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.ai.AiRoleContextService;
+import com.jiakao.ydt.dto.AiReviewTrendVO;
 import com.jiakao.ydt.dto.AiSource;
 import com.jiakao.ydt.dto.CoachInSchoolVO;
 import com.jiakao.ydt.dto.CoachRankCardVO;
@@ -51,7 +52,9 @@ import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.QuestionQueryService;
 import com.jiakao.ydt.service.ReviewQueryService;
+import com.jiakao.ydt.service.ReviewTrendService;
 import com.jiakao.ydt.service.SchoolQueryService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -103,6 +106,7 @@ public class HomeChatReadRepository {
     private final AgentScopeResolver agentScopeResolver;
     private final RoleAgentToolRegistry roleAgentToolRegistry;
     private final RagContextAssembler ragContextAssembler;
+    private final ReviewTrendService reviewTrendService;
 
     public HomeChatReadRepository(
             ObjectMapper objectMapper,
@@ -128,6 +132,40 @@ public class HomeChatReadRepository {
             AgentScopeResolver agentScopeResolver,
             RoleAgentToolRegistry roleAgentToolRegistry,
             RagContextAssembler ragContextAssembler) {
+        this(objectMapper, schoolQueryService, coachMapper, reviewQueryService, roleContextService,
+                wrongBookTool, mockExamStatsTool, studentProgressContextTool, studentQuestionActionTool,
+                questionQueryService, questionActionMapper, appointmentMapper, trainingMapper,
+                examRegistrationMapper, examVenueMapper, studentMapper, coachStudentDetailCollector,
+                coachStudentMonitorEngine, schoolCoachQualityCollector, schoolCoachMonitorEngine,
+                agentScopeResolver, roleAgentToolRegistry, ragContextAssembler, null);
+    }
+
+    @Autowired
+    public HomeChatReadRepository(
+            ObjectMapper objectMapper,
+            SchoolQueryService schoolQueryService,
+            SysCoachMapper coachMapper,
+            ReviewQueryService reviewQueryService,
+            AiRoleContextService roleContextService,
+            WrongBookTool wrongBookTool,
+            MockExamStatsTool mockExamStatsTool,
+            StudentProgressContextTool studentProgressContextTool,
+            StudentQuestionActionTool studentQuestionActionTool,
+            QuestionQueryService questionQueryService,
+            BizQuestionActionMapper questionActionMapper,
+            BizAppointmentMapper appointmentMapper,
+            BizTrainingMapper trainingMapper,
+            BizExamRegistrationMapper examRegistrationMapper,
+            BizExamVenueMapper examVenueMapper,
+            SysStudentMapper studentMapper,
+            CoachStudentDetailCollector coachStudentDetailCollector,
+            CoachStudentMonitorEngine coachStudentMonitorEngine,
+            SchoolCoachQualityCollector schoolCoachQualityCollector,
+            SchoolCoachMonitorEngine schoolCoachMonitorEngine,
+            AgentScopeResolver agentScopeResolver,
+            RoleAgentToolRegistry roleAgentToolRegistry,
+            RagContextAssembler ragContextAssembler,
+            ReviewTrendService reviewTrendService) {
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.schoolQueryService = schoolQueryService;
         this.coachMapper = coachMapper;
@@ -151,6 +189,7 @@ public class HomeChatReadRepository {
         this.agentScopeResolver = agentScopeResolver;
         this.roleAgentToolRegistry = roleAgentToolRegistry;
         this.ragContextAssembler = ragContextAssembler;
+        this.reviewTrendService = reviewTrendService;
     }
 
     public ReadResult execute(
@@ -164,7 +203,7 @@ public class HomeChatReadRepository {
         return switch (toolName) {
             case HomeChatToolCatalog.SEARCH_DRIVING_KNOWLEDGE -> searchDrivingKnowledge(safeArgs, subjectHint);
             case HomeChatToolCatalog.QUERY_PUBLIC_SCHOOLS -> queryPublicSchools(safeArgs);
-            case HomeChatToolCatalog.QUERY_PUBLIC_COACHES_AND_REVIEWS -> queryPublicCoachesAndReviews(safeArgs);
+            case HomeChatToolCatalog.QUERY_PUBLIC_COACHES_AND_REVIEWS -> queryPublicCoachesAndReviews(safeArgs, effectiveNow);
             case HomeChatToolCatalog.GET_MY_STUDENT_PROFILE -> queryStudentProfile(user);
             case HomeChatToolCatalog.GET_MY_WRONG_BOOK -> queryStudentWrongBook(user, safeArgs, subjectHint);
             case HomeChatToolCatalog.GET_MY_MOCK_EXAM_STATS -> queryStudentMockExamStats(user, safeArgs, subjectHint);
@@ -264,10 +303,11 @@ public class HomeChatReadRepository {
         return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
     }
 
-    private ReadResult queryPublicCoachesAndReviews(JsonNode args) {
+    private ReadResult queryPublicCoachesAndReviews(JsonNode args, LocalDateTime now) {
         String schoolName = clampString(textArg(args, "schoolName"), 40);
         String coachName = clampString(textArg(args, "coachName"), 30);
         int limit = clampInt(intArg(args, "limit"), 1, 10, 5);
+        boolean includeTrend = args.path("includeTrend").asBoolean(false) || args.has("days");
 
         List<CoachRankCardVO> coaches = safeList(coachMapper.selectCoachPublicRankings()).stream()
                 .filter(Objects::nonNull)
@@ -310,6 +350,12 @@ public class HomeChatReadRepository {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("coaches", coachItems);
         out.put("recentReviews", reviewItems);
+        if (includeTrend && reviewTrendService != null) {
+            int days = clampInt(intArg(args, "days"), 7, 365, 90);
+            AiReviewTrendVO trend = reviewTrendService.buildPublicTrend(schoolName, coachName, days, now);
+            out.put("reviewTrend", summarizeReviewTrend(trend));
+            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+        }
         if (coachItems.isEmpty() && reviewItems.isEmpty()) {
             out.put("message", "当前未查到符合条件的公开教练或评价记录");
         }
@@ -420,11 +466,11 @@ public class HomeChatReadRepository {
         }
         out.put("examCount", stats.examCount());
         if (stats.hasHistory()) {
-            out.put("averageScore", Math.round(stats.averageScore() * 10.0) / 10.0);
+            out.put("averageScore", Math.round(stats.averageScore() * 100.0) / 100.0);
             out.put("latestScore", stats.latestScore());
             out.put("highestScore", stats.highestScore());
             out.put("lowestScore", stats.lowestScore());
-            out.put("passRatePct", Math.round(stats.passRate() * 10.0) / 10.0);
+            out.put("passRatePct", Math.round(stats.passRate() * 100.0) / 100.0);
             out.put("recentPassStreak", stats.recentPassStreak());
             out.put("trend", stats.trend());
             out.put("recentScores", stats.recentScores());
@@ -490,6 +536,9 @@ public class HomeChatReadRepository {
                     m.put("date", t.getTrainingDate() == null ? "" : t.getTrainingDate().toString());
                     m.put("hours", t.getDurationHours());
                     m.put("score", t.getScore());
+                    if (t.getContent() != null && !t.getContent().isBlank()) {
+                        m.put("content", clampString(t.getContent(), 60));
+                    }
                     return m;
                 }).toList();
 
@@ -848,6 +897,12 @@ public class HomeChatReadRepository {
         out.put("schoolAverageStars", report.schoolAverageStars());
         out.put("unassignedStudentCount", snapshot.unassignedStudentCount());
         out.put("coaches", coaches);
+        if (args.path("includeTrend").asBoolean(false) && reviewTrendService != null) {
+            AiReviewTrendVO trend = reviewTrendService.buildScopedTrend(
+                    scope.schoolId(), "本校学员评价", coachName, days, now);
+            out.put("reviewTrend", summarizeReviewTrend(trend));
+            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+        }
         return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
     }
 
@@ -858,8 +913,20 @@ public class HomeChatReadRepository {
         } catch (ScopeUnavailableException ex) {
             return ReadResult.text(toSanitizedJson(Map.of("message", ex.getMessage()), DEFAULT_MAX_TOOL_CHARS));
         }
-        int days = clampInt(intArg(args, "days"), 7, 365, 30);
         String focus = textArg(args, "focus").toLowerCase(Locale.ROOT);
+        int defaultDays = "reviews".equals(focus) ? 90 : 30;
+        int days = clampInt(intArg(args, "days"), 7, 365, defaultDays);
+
+        if ("reviews".equals(focus) && reviewTrendService != null) {
+            AiReviewTrendVO trend = reviewTrendService.buildScopedTrend(
+                    null, "全平台学员评价", "", days, now);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("windowDays", days);
+            out.put("focus", "reviews");
+            out.put("reviewTrend", summarizeReviewTrend(trend));
+            out.put("chartNote", "系统已在对话气泡内自动渲染可视化评价趋势图，请直接解读以上真实学员评价数据，切勿混淆报名审核状态");
+            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+        }
 
         RoleAgentAnalysisType analysisType = switch (focus) {
             case "data_quality" -> RoleAgentAnalysisType.DATA_QUALITY_REVIEW;
@@ -1095,18 +1162,52 @@ public class HomeChatReadRepository {
         return rows == null ? List.of() : rows;
     }
 
+    private Map<String, Object> summarizeReviewTrend(AiReviewTrendVO trend) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("title", trend.title());
+        summary.put("scopeLabel", trend.scopeLabel());
+        summary.put("windowDays", trend.windowDays());
+        summary.put("totalReviews", trend.totalReviews());
+        summary.put("avgSchoolStars", trend.avgSchoolStars());
+        summary.put("avgCoachStars", trend.avgCoachStars());
+        summary.put("positiveRatePct", trend.positiveRatePct());
+        summary.put("lowStarCount", trend.lowStarCount());
+        summary.put("chartAttached", true);
+        summary.put("points", trend.points().stream().map(pt -> {
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("period", pt.label());
+            p.put("count", pt.reviewCount());
+            if (pt.reviewCount() > 0) {
+                p.put("schoolStars", pt.avgSchoolStars());
+                p.put("coachStars", pt.avgCoachStars());
+            }
+            return p;
+        }).toList());
+        return summary;
+    }
+
     public record ReadResult(
             String payload,
             List<AiSource> ragSources,
-            boolean ragUnavailable
+            boolean ragUnavailable,
+            List<AiReviewTrendVO> charts
     ) {
         public ReadResult {
             payload = payload == null ? "" : payload;
             ragSources = List.copyOf(ragSources == null ? List.of() : ragSources);
+            charts = List.copyOf(charts == null ? List.of() : charts);
+        }
+
+        public ReadResult(String payload, List<AiSource> ragSources, boolean ragUnavailable) {
+            this(payload, ragSources, ragUnavailable, List.of());
         }
 
         public static ReadResult text(String payload) {
-            return new ReadResult(payload, List.of(), false);
+            return new ReadResult(payload, List.of(), false, List.of());
+        }
+
+        public static ReadResult withChart(String payload, AiReviewTrendVO chart) {
+            return new ReadResult(payload, List.of(), false, chart == null ? List.of() : List.of(chart));
         }
     }
 }

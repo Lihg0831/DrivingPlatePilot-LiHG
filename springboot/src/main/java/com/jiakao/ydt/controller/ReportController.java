@@ -3,11 +3,13 @@ package com.jiakao.ydt.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
+import com.jiakao.ydt.dto.AiReviewTrendVO;
 import com.jiakao.ydt.entity.*;
 import com.jiakao.ydt.mapper.*;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
-import lombok.RequiredArgsConstructor;
+import com.jiakao.ydt.service.ReviewTrendService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,7 +18,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +32,6 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/reports")
-@RequiredArgsConstructor
 public class ReportController {
 
     private static final int MAX_EXPORT_ROWS = 100_000;
@@ -40,6 +44,42 @@ public class ReportController {
     private final BizQuestionMapper questionMapper;
     private final SysUserMapper userMapper;
     private final SysStudentMapper studentMapper;
+    private final ReviewTrendService reviewTrendService;
+
+    public ReportController(
+            BizEnrollmentMapper enrollmentMapper,
+            BizAppointmentMapper appointmentMapper,
+            BizMockExamMapper mockExamMapper,
+            BizExamRegistrationMapper examRegistrationMapper,
+            BizTrainingMapper trainingMapper,
+            BizQuestionMapper questionMapper,
+            SysUserMapper userMapper,
+            SysStudentMapper studentMapper) {
+        this(enrollmentMapper, appointmentMapper, mockExamMapper, examRegistrationMapper,
+                trainingMapper, questionMapper, userMapper, studentMapper, null);
+    }
+
+    @Autowired
+    public ReportController(
+            BizEnrollmentMapper enrollmentMapper,
+            BizAppointmentMapper appointmentMapper,
+            BizMockExamMapper mockExamMapper,
+            BizExamRegistrationMapper examRegistrationMapper,
+            BizTrainingMapper trainingMapper,
+            BizQuestionMapper questionMapper,
+            SysUserMapper userMapper,
+            SysStudentMapper studentMapper,
+            ReviewTrendService reviewTrendService) {
+        this.enrollmentMapper = enrollmentMapper;
+        this.appointmentMapper = appointmentMapper;
+        this.mockExamMapper = mockExamMapper;
+        this.examRegistrationMapper = examRegistrationMapper;
+        this.trainingMapper = trainingMapper;
+        this.questionMapper = questionMapper;
+        this.userMapper = userMapper;
+        this.studentMapper = studentMapper;
+        this.reviewTrendService = reviewTrendService;
+    }
 
     @GetMapping("/dashboard")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
@@ -53,6 +93,10 @@ public class ReportController {
         m.put("examRegByStatus", countExamRegByStatus(schoolId));
         m.put("studentTotal", countStudents(schoolId));
         m.put("mockAvgScore", avgMockScore(schoolId));
+        AiReviewTrendVO reviewTrend = reviewTrendService != null
+                ? reviewTrendService.buildDashboardTrend(schoolId, LocalDateTime.now())
+                : AiReviewTrendVO.empty(schoolId == null ? "全平台学员评价" : "本校学员评价", 90);
+        m.put("reviewTrend", reviewTrend);
         return R.ok(m);
     }
 
@@ -95,17 +139,22 @@ public class ReportController {
     }
 
     private double avgMockScore(Long schoolId) {
+        double raw;
         if (schoolId == null) {
             List<BizMockExam> list = mockExamMapper.selectList(new LambdaQueryWrapper<>());
-            return list.stream().mapToInt(BizMockExam::getScore).average().orElse(0);
+            raw = list.stream().filter(e -> e != null && e.getScore() != null)
+                    .mapToInt(BizMockExam::getScore).average().orElse(0);
+        } else {
+            List<SysStudent> sts = studentMapper.selectList(new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getSchoolId, schoolId));
+            if (sts.isEmpty()) {
+                return 0;
+            }
+            List<Long> uids = sts.stream().map(SysStudent::getUserId).collect(Collectors.toList());
+            List<BizMockExam> exams = mockExamMapper.selectList(new LambdaQueryWrapper<BizMockExam>().in(BizMockExam::getUserId, uids));
+            raw = exams.stream().filter(e -> e != null && e.getScore() != null)
+                    .mapToInt(BizMockExam::getScore).average().orElse(0);
         }
-        List<SysStudent> sts = studentMapper.selectList(new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getSchoolId, schoolId));
-        if (sts.isEmpty()) {
-            return 0;
-        }
-        List<Long> uids = sts.stream().map(SysStudent::getUserId).collect(Collectors.toList());
-        List<BizMockExam> exams = mockExamMapper.selectList(new LambdaQueryWrapper<BizMockExam>().in(BizMockExam::getUserId, uids));
-        return exams.stream().mapToInt(BizMockExam::getScore).average().orElse(0);
+        return BigDecimal.valueOf(raw).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     @GetMapping("/export/enrollments")

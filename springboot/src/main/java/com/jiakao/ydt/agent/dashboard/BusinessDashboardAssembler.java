@@ -1472,7 +1472,14 @@ public class BusinessDashboardAssembler {
         List<RoleAgentFactRows.AggregateRow> selected = new ArrayList<>();
         Set<RoleAgentFactRows.AggregateRow> used = new LinkedHashSet<>();
 
+        Set<String> coveredDomains = new LinkedHashSet<>();
         for (String preferred : preferredCategories) {
+            if ("school_onboarding".equals(preferred) && coveredDomains.contains("school_count")) {
+                continue;
+            }
+            if ("coach_onboarding".equals(preferred) && coveredDomains.contains("coach_count")) {
+                continue;
+            }
             for (RoleAgentFactRows.AggregateRow row : rows) {
                 if (used.contains(row)) {
                     continue;
@@ -1480,6 +1487,7 @@ public class BusinessDashboardAssembler {
                 if (preferred.equalsIgnoreCase(row.category())) {
                     selected.add(row);
                     used.add(row);
+                    coveredDomains.add(preferred);
                     break;
                 }
             }
@@ -1504,7 +1512,10 @@ public class BusinessDashboardAssembler {
         boolean isRate = isRateValue(row.value());
         String displayValue = isRate ? row.value().replace("%", "") : String.valueOf(row.count());
         String unit = isRate ? "%" : "条";
+        String normCat = normalizeLower(row.category());
+        boolean totalLike = normCat.endsWith("_total") || normCat.endsWith("_count");
         String label = isRate || AggregateLabelCatalog.isAllBucketValue(row.value())
+                || valLabel.isBlank() || totalLike || catLabel.contains(valLabel)
                 ? catLabel
                 : catLabel + "·" + valLabel;
         String severity = classifyAggregateSeverity(row);
@@ -1770,7 +1781,12 @@ public class BusinessDashboardAssembler {
     }
 
     private static String formatDoubleVerbatim(double value) {
-        BigDecimal bd = BigDecimal.valueOf(value).stripTrailingZeros();
+        if (!Double.isFinite(value)) {
+            return "0";
+        }
+        BigDecimal bd = BigDecimal.valueOf(value)
+                .setScale(2, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
         if (bd.compareTo(BigDecimal.ZERO) == 0) {
             return "0";
         }

@@ -153,7 +153,7 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
     expect(strippedWrapper.get('[data-delivery]').text()).not.toContain('[降级]')
     expect(strippedWrapper.get('[data-delivery]').text()).toContain('## 学情诊断')
 
-    // 管理员仍保留真实降级状态条供治理诊断
+    // 管理员「平台经营概览」业务视图同样剥离裸 [降级] 技术前缀与恐慌黄条（真实遥测保留于「运行诊断可视化」Tab）
     const adminDegradedWrapper = mount(AgentDashboardResult, {
       props: {
         roleCode: 'ADMIN',
@@ -167,8 +167,34 @@ describe('AgentDashboardResult.vue (T6-7 shared dashboard skeleton)', () => {
       },
       global: { stubs },
     })
-    expect(adminDegradedWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
-    expect(adminDegradedWrapper.get('[data-delivery]').text()).toContain('[降级]')
+    expect(adminDegradedWrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
+    expect(adminDegradedWrapper.get('[data-delivery]').text()).not.toContain('[降级]')
+    expect(adminDegradedWrapper.get('[data-delivery]').text()).toContain('## 治理结论')
+
+    // 历史记录中存在长浮点数均分/通过率时，展示卡片自动收敛至最多两位小数
+    const unroundedHistoryWrapper = mount(AgentDashboardResult, {
+      props: {
+        roleCode: 'STUDENT',
+        result: {
+          dashboard: {
+            statusBadge: { level: 'GOOD', label: '备考稳态', headline: '继续保持' },
+            metricCards: [
+              { key: 'average_score', label: '模拟平均分', value: '86.57142857142857', unit: '分', tone: 'warning' },
+              { key: 'pass_rate', label: '模拟通过率', value: '42.857142857142854', unit: '%', tone: 'danger' },
+            ],
+            chartSeries: [],
+            highlights: [],
+            plainActions: [],
+          },
+        },
+      },
+      global: { stubs },
+    })
+    const stripText = unroundedHistoryWrapper.get('[data-testid="dashboard-metric-strip"]').text()
+    expect(stripText).toContain('86.57')
+    expect(stripText).toContain('42.86')
+    expect(stripText).not.toContain('86.5714')
+    expect(stripText).not.toContain('42.8571')
   })
 
   it.each(['COACH', 'SCHOOL', 'ADMIN'])('renders role NO_DATA view consistently for %s', (roleCode) => {

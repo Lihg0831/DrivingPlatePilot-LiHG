@@ -107,6 +107,21 @@ class BusinessDashboardAssemblerTest {
     }
 
     @Test
+    void studentDashboardRoundsRepeatingDecimalsToTwoDecimalPlaces() {
+        MockExamStatsTool.Stats repeatingStats = new MockExamStatsTool.Stats(
+                1, 7, 86.57142857142857, 96, 42.857142857142854,
+                List.of(82, 84, 80, 88, 92, 84, 96), "上升",
+                List.of(), List.of(), List.of());
+        WrongBookTool.Result wrongBook = new WrongBookTool.Result(
+                1, 45, 50, List.of(), Map.of("安全法", 25), Map.of("单选题", 30));
+
+        BusinessDashboardView v1View = assembler.assembleStudent(
+                repeatingStats, wrongBook, false, 1, "", List.of());
+        assertThat(cardByKey(v1View, "average_score").value()).isEqualTo("86.57");
+        assertThat(cardByKey(v1View, "pass_rate").value()).isEqualTo("42.86");
+    }
+
+    @Test
     void coachDashboardProducesRiskSegmentBarAndSeveritySortedHighlights() {
         RoleAgentFactBundle bundle = new RoleAgentFactBundle(
                 RoleAgentAnalysisType.TEACHING_PLAN,

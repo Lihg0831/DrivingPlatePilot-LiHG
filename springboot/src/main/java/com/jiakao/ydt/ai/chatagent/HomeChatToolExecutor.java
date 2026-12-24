@@ -242,6 +242,9 @@ public class HomeChatToolExecutor {
                     if (!readResult.ragSources().isEmpty()) {
                         ctx.addRagSources(readResult.ragSources());
                     }
+                    if (!readResult.charts().isEmpty()) {
+                        ctx.addCharts(readResult.charts());
+                    }
                     if (isRag) {
                         if (!readResult.ragUnavailable() && !readResult.ragSources().isEmpty()) {
                             ctx.addDataSource(execution.definition.dataSourceLabel());

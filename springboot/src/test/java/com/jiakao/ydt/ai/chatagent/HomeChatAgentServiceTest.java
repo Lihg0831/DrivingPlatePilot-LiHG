@@ -378,6 +378,32 @@ class HomeChatAgentServiceTest {
         verify(chatModel, times(1)).stream(any(Prompt.class));
     }
 
+    @Test
+    void systemPromptAndWrongBookToolGuardPracticalSubjectsAgainstTheoryWrongBookAndFabricatedCoachLogs() {
+        SecurityUser student = new SecurityUser(88L, "stu88", "", "STUDENT", 1L, true);
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.just(
+                textChunk("倒车入库压线主要源于后视镜基准点偏差与打方向时机过早或过晚。")));
+
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("倒库压线和坡停熄火的具体问题有哪些？");
+        req.setTurnId("turn-practical");
+
+        service.streamResult(student, req, s -> {}, d -> {});
+
+        ArgumentCaptor<Prompt> promptCaptor = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).stream(promptCaptor.capture());
+        String sysText = promptCaptor.getValue().getInstructions().get(0).getText();
+        assertThat(sysText)
+                .contains("科目一、科目四理论")
+                .contains("科目二、科目三")
+                .contains("严禁虚构");
+
+        HomeChatToolDefinition wrongBookDef = toolCatalog.find(HomeChatToolCatalog.GET_MY_WRONG_BOOK).orElseThrow();
+        assertThat(wrongBookDef.description())
+                .contains("仅限科目一、科目四理论")
+                .contains("科目二、科目三");
+    }
+
     private static ChatResponse textChunk(String text) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }

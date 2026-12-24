@@ -129,20 +129,30 @@ public final class FactPairRule implements NarrativeRule {
                 if (normChapter != null) {
                     pairs.add(new RoleAgentNarrativeVerifier.FactPair("CHAPTER", normChapter, cat, countStr));
                 }
+            } else if ("enrollment_non_approved_total".equals(cat)) {
+                pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "未通过", cat, countStr));
             } else if (cat.endsWith("_status") || "ai_degraded".equals(cat)) {
-                String statusLabel = switch (upperVal) {
-                    case "APPROVED" -> "已批准";
-                    case "PENDING" -> "待处理";
-                    case "COMPLETED" -> "已完成";
-                    case "SUBMITTED" -> "已提交";
-                    case "PASSED" -> "已通过";
-                    case "REJECTED" -> "exam_status".equals(cat) ? "未通过" : "已拒绝";
-                    case "FAILED" -> "失败";
-                    case "CANCELLED" -> "已取消";
-                    default -> "";
-                };
-                if (!statusLabel.isEmpty()) {
-                    pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", statusLabel, cat, countStr));
+                switch (upperVal) {
+                    case "APPROVED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已批准", cat, countStr));
+                    case "PENDING" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "待处理", cat, countStr));
+                    case "COMPLETED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已完成", cat, countStr));
+                    case "SUCCEEDED", "SUCCESS" -> {
+                        pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已完成", cat, countStr));
+                        pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "成功", cat, countStr));
+                    }
+                    case "SUBMITTED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已提交", cat, countStr));
+                    case "PASSED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已通过", cat, countStr));
+                    case "REJECTED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair(
+                            "STATUS", "exam_status".equals(cat) ? "未通过" : "已拒绝", cat, countStr));
+                    case "FAILED" -> {
+                        pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "失败", cat, countStr));
+                        if ("exam_status".equals(cat)) {
+                            pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "未通过", cat, countStr));
+                        }
+                    }
+                    case "CANCELLED" -> pairs.add(new RoleAgentNarrativeVerifier.FactPair("STATUS", "已取消", cat, countStr));
+                    default -> {
+                    }
                 }
             }
         }

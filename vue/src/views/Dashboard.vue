@@ -203,6 +203,52 @@
           </div>
         </CardContent>
       </Card>
+
+      <Card data-testid="dashboard-review-trend-card" class="gap-0 overflow-hidden py-0">
+        <CardHeader class="flex flex-col gap-3 border-b border-border/70 px-5 py-4 sm:px-6 sm:py-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-50 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
+                  <Star class="size-4" aria-hidden="true" />
+                </span>
+                <CardTitle class="text-base leading-snug">学员评价趋势</CardTitle>
+              </div>
+              <CardDescription>
+                按时间窗口汇总学员对驾校与教练的真实星级走势及口碑分布
+              </CardDescription>
+            </div>
+
+            <div v-if="!loading" class="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
+              <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
+                <span>窗口</span>
+                <span class="font-semibold">近 {{ effectiveReviewTrend.windowDays }} 天</span>
+              </Badge>
+              <Badge variant="outline" class="gap-1.5 font-medium tabular-nums">
+                <span>评价数</span>
+                <span class="font-semibold">{{ effectiveReviewTrend.totalReviews }}</span>
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent class="p-6">
+          <div v-if="loading" class="space-y-4">
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Skeleton class="h-14 w-full rounded-lg" />
+              <Skeleton class="h-14 w-full rounded-lg" />
+              <Skeleton class="h-14 w-full rounded-lg" />
+              <Skeleton class="h-14 w-full rounded-lg" />
+            </div>
+            <Skeleton class="h-[196px] w-full rounded-lg" />
+          </div>
+          <ReviewTrendChart
+            v-else
+            :chart="effectiveReviewTrend"
+            embedded
+          />
+        </CardContent>
+      </Card>
     </template>
   </div>
 </template>
@@ -233,6 +279,7 @@ import {
   FileCheck2,
   GraduationCap,
   RefreshCw,
+  Star,
   UserCog,
   UserPlus,
   Users,
@@ -247,6 +294,7 @@ import {
   reportExportUsers,
 } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
+import ReviewTrendChart from '@/components/ai/ReviewTrendChart.vue'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -321,6 +369,7 @@ const data = reactive({
   enrollmentByStatus: {},
   appointmentByStatus: {},
   examRegByStatus: {},
+  reviewTrend: null,
 })
 
 let chart
@@ -345,6 +394,23 @@ const appointmentTotal = computed(() => sumStatusMap(data.appointmentByStatus))
 const examRegTotal = computed(() => sumStatusMap(data.examRegByStatus))
 const enrollmentAndAppointmentTotal = computed(() => enrollmentTotal.value + appointmentTotal.value)
 const formattedAvgScore = computed(() => Number(data.mockAvgScore ?? 0).toFixed(1))
+const effectiveReviewTrend = computed(() => (
+  data.reviewTrend && typeof data.reviewTrend === 'object'
+    ? data.reviewTrend
+    : {
+        type: 'review_trend',
+        title: '近 90 天学员评价趋势',
+        scopeLabel: store.isAdmin ? '全平台学员评价' : '本校学员评价',
+        windowDays: 90,
+        totalReviews: 0,
+        avgSchoolStars: 0,
+        avgCoachStars: 0,
+        positiveRatePct: 0,
+        lowStarCount: 0,
+        starDistribution: [],
+        points: [],
+      }
+))
 
 const statusKeys = computed(() => {
   const keys = new Set([
@@ -555,6 +621,10 @@ function applyDashboardData(payload) {
     next.examRegByStatus && typeof next.examRegByStatus === 'object'
       ? next.examRegByStatus
       : {}
+  data.reviewTrend =
+    next.reviewTrend && typeof next.reviewTrend === 'object'
+      ? next.reviewTrend
+      : null
 }
 
 async function loadDashboard({ background = false, notifyOnError = false } = {}) {

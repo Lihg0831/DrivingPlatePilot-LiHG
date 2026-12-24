@@ -419,7 +419,7 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
     expect(adminWrapper.text()).not.toContain('biz_secret_metric')
   })
 
-  it('hides degraded banner for non-admin PARTIAL results while preserving it for ADMIN', () => {
+  it('hides degraded panic banner on business overview tab for all roles while keeping ADMIN diagnostics tab', () => {
     const coachWrapper = mount(RoleAgentResult, {
       props: {
         roleCode: 'COACH',
@@ -436,7 +436,8 @@ describe('RoleAgentResult — Stage 4 T4-9 通俗化看板与管理员双 Tab', 
       },
       global: { stubs },
     })
-    expect(adminWrapper.get('[data-testid="status-banner-degraded"]').text()).toContain('基于实时业务数据整理的基础概览')
+    expect(adminWrapper.find('[data-testid="status-banner-degraded"]').exists()).toBe(false)
+    expect(adminWrapper.find('[data-testid="admin-tab-diagnostics"]').exists()).toBe(true)
   })
 
   it('never leaks sensitive internal fields, PII, or truncated advice projection', () => {

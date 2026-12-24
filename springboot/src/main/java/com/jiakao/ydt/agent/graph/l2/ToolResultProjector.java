@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.graph.l2;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
 import com.jiakao.ydt.agent.school.SchoolCoachMonitorEngine;
@@ -680,7 +681,11 @@ public class ToolResultProjector {
         if (!bundle.aggregates().isEmpty()) {
             List<Map<String, Object>> aggList = new ArrayList<>();
             for (RoleAgentFactRows.AggregateRow row : bundle.aggregates()) {
+                if (row == null) {
+                    continue;
+                }
                 Map<String, Object> entry = new LinkedHashMap<>();
+                putIfNotBlank(entry, "displayLabel", AggregateLabelCatalog.displayAggregateNameForDashboard(row));
                 putIfNotBlank(entry, "category", row.category());
                 putIfNotBlank(entry, "value", row.value());
                 entry.put("count", String.valueOf(row.count()));

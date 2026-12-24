@@ -1,5 +1,6 @@
 package com.jiakao.ydt.ai.chatagent;
 
+import com.jiakao.ydt.dto.AiReviewTrendVO;
 import com.jiakao.ydt.dto.AiSource;
 import com.jiakao.ydt.security.SecurityUser;
 
@@ -28,6 +29,7 @@ public final class HomeChatToolContext {
     private final Object lock = new Object();
     private final Set<String> dataSourceLabels = new LinkedHashSet<>();
     private final Map<String, AiSource> ragSourcesByKey = new LinkedHashMap<>();
+    private final Map<String, AiReviewTrendVO> chartsByKey = new LinkedHashMap<>();
     private final AtomicBoolean ragUnavailable = new AtomicBoolean(false);
     private final AtomicInteger remainingFactChars = new AtomicInteger(TOTAL_FACT_CHAR_BUDGET);
 
@@ -105,6 +107,27 @@ public final class HomeChatToolContext {
     public List<AiSource> ragSources() {
         synchronized (lock) {
             return new ArrayList<>(ragSourcesByKey.values());
+        }
+    }
+
+    public void addCharts(List<AiReviewTrendVO> charts) {
+        if (charts == null || charts.isEmpty()) {
+            return;
+        }
+        synchronized (lock) {
+            for (AiReviewTrendVO chart : charts) {
+                if (chart == null || chartsByKey.size() >= 2) {
+                    continue;
+                }
+                String key = chart.type() + "|" + chart.scopeLabel() + "|" + chart.windowDays();
+                chartsByKey.putIfAbsent(key, chart);
+            }
+        }
+    }
+
+    public List<AiReviewTrendVO> charts() {
+        synchronized (lock) {
+            return List.copyOf(chartsByKey.values());
         }
     }
 

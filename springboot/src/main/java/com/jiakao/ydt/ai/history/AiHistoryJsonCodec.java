@@ -7,11 +7,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.dto.AiReviewTrendVO;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Component
@@ -51,16 +54,79 @@ public class AiHistoryJsonCodec {
         }
         try {
             JsonNode node = objectMapper.readTree(json);
-            if (node == null || !node.isArray()) {
+            if (node == null) {
+                return List.of();
+            }
+            JsonNode arrayNode = node.isArray() ? node : (node.isObject() ? node.path("labels") : null);
+            if (arrayNode == null || !arrayNode.isArray()) {
                 return List.of();
             }
             List<String> out = new ArrayList<>();
-            for (JsonNode item : node) {
+            for (JsonNode item : arrayNode) {
                 if (item != null && item.isTextual()) {
                     String text = item.asText("").trim();
                     if (!text.isEmpty()) {
                         out.add(text);
                     }
+                }
+            }
+            return List.copyOf(out);
+        } catch (JsonProcessingException | RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    public String writeDataSourcesAndCharts(
+            List<String> dataSources,
+            List<AiReviewTrendVO> charts,
+            int maxChars,
+            String label) {
+        List<AiReviewTrendVO> cleanedCharts = charts == null
+                ? List.of()
+                : charts.stream().filter(Objects::nonNull).toList();
+        if (cleanedCharts.isEmpty()) {
+            return writeStringList(dataSources, maxChars, label);
+        }
+        List<String> cleanedLabels = dataSources == null
+                ? List.of()
+                : dataSources.stream()
+                        .filter(Objects::nonNull)
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList();
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("labels", cleanedLabels);
+        envelope.put("charts", cleanedCharts);
+        return write(envelope, maxChars, label);
+    }
+
+    public List<AiReviewTrendVO> readCharts(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (node == null || !node.isObject()) {
+                return List.of();
+            }
+            JsonNode chartsNode = node.path("charts");
+            if (!chartsNode.isArray()) {
+                return List.of();
+            }
+            List<AiReviewTrendVO> out = new ArrayList<>();
+            var reader = objectMapper.readerFor(AiReviewTrendVO.class)
+                    .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+            for (JsonNode item : chartsNode) {
+                if (item == null || !item.isObject()) {
+                    continue;
+                }
+                try {
+                    AiReviewTrendVO parsed = reader.readValue(item);
+                    if (parsed != null) {
+                        out.add(parsed);
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // Skip malformed historical chart item rather than breaking message page load.
                 }
             }
             return List.copyOf(out);

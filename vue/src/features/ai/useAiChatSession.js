@@ -32,6 +32,14 @@ function normalizeStringList(items, limit = 8) {
     .slice(0, limit)
 }
 
+function normalizeCharts(items) {
+  if (!Array.isArray(items)) return null
+  const cleaned = items
+    .filter((item) => item && typeof item === 'object' && item.type === 'review_trend')
+    .slice(0, 2)
+  return cleaned.length ? cleaned : null
+}
+
 function extractLatestSuggestions(rows) {
   const list = normalizeMessages(rows)
   for (let index = list.length - 1; index >= 0; index -= 1) {
@@ -321,6 +329,7 @@ export function useAiChatSession({ token, roleCode }) {
       const capabilities = normalizeCapabilities(response?.capabilities)
       const dataSources = normalizeStringList(response?.dataSources, 12)
       const suggestions = normalizeStringList(response?.suggestions, 4)
+      const charts = normalizeCharts(response?.charts)
       const assistantMessage = {
         id: response?.assistantMessageId ?? temporaryMessageId(),
         role: 'assistant',
@@ -330,6 +339,7 @@ export function useAiChatSession({ token, roleCode }) {
       }
       if (capabilities) assistantMessage.capabilities = capabilities
       if (dataSources?.length) assistantMessage.dataSources = dataSources
+      if (charts?.length) assistantMessage.charts = charts
       if (suggestions?.length) {
         assistantMessage.suggestions = suggestions
         activeSuggestions.value = suggestions
@@ -436,6 +446,8 @@ export function useAiChatSession({ token, roleCode }) {
       if (capabilities) assistant.capabilities = capabilities
       const dataSources = normalizeStringList(response.dataSources, 12)
       if (dataSources?.length) assistant.dataSources = dataSources
+      const charts = normalizeCharts(response.charts)
+      if (charts?.length) assistant.charts = charts
       const suggestions = normalizeStringList(response.suggestions, 4)
       if (suggestions?.length) {
         assistant.suggestions = suggestions
@@ -505,6 +517,10 @@ export function useAiChatSession({ token, roleCode }) {
         const dataSources = normalizeStringList(data.dataSources, 12)
         if (dataSources?.length) {
           assistant.dataSources = dataSources
+        }
+        const charts = normalizeCharts(data.charts)
+        if (charts?.length) {
+          assistant.charts = charts
         }
         if (data.assistantMessageId != null && assistant.streamState === 'complete') {
           assistant.id = data.assistantMessageId

@@ -64,6 +64,26 @@ class MockExamStatsToolTest {
         verify(mockExamMapper).selectList(any());
     }
 
+    @Test
+    void roundsAverageScoreAndPassRateToAtMostTwoDecimalPlaces() {
+        List<Integer> sevenScores = List.of(82, 80, 80, 88, 92, 90, 94);
+        LocalDateTime base = LocalDateTime.now().minusDays(7);
+        List<BizMockExam> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < sevenScores.size(); i++) {
+            BizMockExam item = exam(501L, 1, sevenScores.get(i), "[]");
+            item.setCreateTime(base.plusHours(i));
+            rows.add(item);
+        }
+        when(mockExamMapper.selectList(any())).thenReturn(rows);
+        when(questionQueryService.mapByIds(any())).thenReturn(Map.of());
+
+        MockExamStatsTool.Stats stats = tool.execute(context(501L, 1));
+
+        assertThat(stats.examCount()).isEqualTo(7);
+        assertThat(stats.averageScore()).isEqualTo(86.57);
+        assertThat(stats.passRate()).isEqualTo(42.86);
+    }
+
     private DrivingAgentToolContext context(Long userId, Integer subject) {
         SecurityUser user = new SecurityUser(userId, "student", "", "STUDENT", null, true);
         return new DrivingAgentToolContext(user, new DrivingAgentRequest(subject, 30, "复习建议", 3), Map.of());

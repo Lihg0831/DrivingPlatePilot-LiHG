@@ -184,6 +184,7 @@ describe('StudentDriving resilience', () => {
 
     const wrapper = mountView()
     await flushPromises()
+    await wrapper.get('[data-testid="student-toggle-review"]').trigger('click')
     wrapper.vm.review.schoolStars = 4
     wrapper.vm.review.coachStars = 3
 
@@ -887,10 +888,11 @@ describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', ()
 
     resolveEnrollment({ enrolled: true, schoolName: '安心驾校', coachName: '李教练' })
     await flushPromises()
-    expect(wrapper.text()).toContain('安心驾校')
+    expect(wrapper.find('[data-testid="learning-stage-stepper"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('安心驾校')
   })
 
-  it('renders a 5-step horizontal learning-stage stepper, enrollment info grid, and quick CTAs for appointments & mock exam', async () => {
+  it('renders only the compact 5-step learning-stage stepper and quick CTAs without redundant personal profile boxes, highlighting DrivingAgentPanel', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -911,9 +913,13 @@ describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', ()
     expect(steps[3].attributes('data-step-state')).toBe('upcoming')
     expect(steps[4].attributes('data-step-state')).toBe('upcoming')
 
-    expect(wrapper.text()).toContain('安心驾校')
-    expect(wrapper.text()).toContain('李教练')
-    expect(wrapper.text()).toContain('2026-10-01')
+    // 个人信息（驾校、教练、报名时间、手机、邮箱）移归个人信息栏，此处不再重复挤占练习建议 Agent 空间
+    expect(wrapper.text()).not.toContain('安心驾校')
+    expect(wrapper.text()).not.toContain('李教练')
+    expect(wrapper.text()).not.toContain('2026-10-01')
+    expect(wrapper.text()).not.toContain('13800138000')
+    expect(wrapper.text()).not.toContain('student@example.com')
+    expect(wrapper.find('[data-testid="driving-agent-primary-showcase"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="student-go-appointments"]').trigger('click')
     await wrapper.get('[data-testid="student-go-mock-exam"]').trigger('click')
@@ -954,7 +960,6 @@ describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', ()
     const wrapper = mount(Host, { global: { stubs } })
     await flushPromises()
     expect(wrapper.text()).toContain('当前阶段：已结业')
-    expect(wrapper.text()).toContain('初始驾校')
 
     activeView.value = 'other'
     await nextTick()
@@ -962,11 +967,11 @@ describe('StudentDriving Precision Zinc Studio workspace (WsStudentDriving)', ()
     await nextTick()
 
     expect(api.studentEnrollment).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('初始驾校')
+    expect(wrapper.text()).toContain('当前阶段：已结业')
 
-    resolveBg({ enrolled: true, schoolName: '更新后驾校', coachName: '王教练' })
+    resolveBg({ enrolled: true, reviewSubmitted: true })
     await flushPromises()
-    expect(wrapper.text()).toContain('更新后驾校')
+    expect(wrapper.get('[data-testid="student-review-done-badge"]').text()).toContain('已评价')
   })
 
   it('suppresses duplicate ElMessage.error on handled API review errors', async () => {

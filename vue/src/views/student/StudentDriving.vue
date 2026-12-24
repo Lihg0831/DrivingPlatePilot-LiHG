@@ -1,16 +1,16 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4">
     <WsPageHeader
       title="我的学车"
-      description="查看当前学车进度、驾校与教练绑定信息，并结合个性化练习建议高效备考。"
+      description="查看当前学车阶段进度，重点结合驾考练习建议智能体制定专属备考方案。"
       :badge="stageLabel(currentStage)"
     />
 
     <Card class="gap-0 py-0 overflow-hidden shadow-xs">
-      <CardHeader class="border-b border-border px-5 py-4 sm:px-6">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div class="min-w-0 space-y-1">
-            <CardTitle class="text-base font-semibold text-foreground">
+      <CardHeader class="border-b border-border px-4 py-3 sm:px-5">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <CardTitle class="text-sm sm:text-base font-semibold text-foreground">
               我的学车进度
             </CardTitle>
             <CardDescription class="text-xs text-muted-foreground">
@@ -22,6 +22,26 @@
             v-if="!loading && !loadError && info?.enrolled"
             class="flex flex-wrap items-center gap-2 shrink-0"
           >
+            <span
+              v-if="info.reviewSubmitted"
+              data-testid="student-review-done-badge"
+              class="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <CheckCircle2 class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>已评价</span>
+            </span>
+            <Button
+              v-else-if="info.canSubmitReview || store.user?.canSubmitReview"
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="student-toggle-review"
+              :aria-expanded="String(reviewOpen)"
+              @click="reviewOpen = !reviewOpen"
+            >
+              <Star class="size-3.5" aria-hidden="true" />
+              <span>{{ reviewOpen ? '收起评价' : '评价驾校/教练' }}</span>
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -45,14 +65,9 @@
         </div>
       </CardHeader>
 
-      <CardContent class="p-5 sm:p-6">
-        <div v-if="loading" class="space-y-4" aria-busy="true">
-          <div class="grid grid-cols-5 gap-3">
-            <Skeleton v-for="idx in 5" :key="idx" class="h-12 w-full rounded-lg" />
-          </div>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Skeleton v-for="idx in 4" :key="idx" class="h-14 w-full rounded-lg" />
-          </div>
+      <CardContent class="px-4 py-3.5 sm:px-5">
+        <div v-if="loading" class="grid grid-cols-5 gap-3" aria-busy="true">
+          <Skeleton v-for="idx in 5" :key="idx" class="h-11 w-full rounded-lg" />
         </div>
 
         <WsErrorBanner
@@ -64,9 +79,9 @@
           @retry="loadData"
         />
 
-        <div v-else-if="info?.enrolled" class="space-y-6">
+        <div v-else-if="info?.enrolled" class="space-y-3.5">
           <!-- 5-step horizontal learning-stage stepper -->
-          <div class="rounded-xl border border-border bg-muted/35 p-4">
+          <div class="rounded-xl border border-border bg-muted/30 px-3 py-3 sm:px-4">
             <ol
               data-testid="learning-stage-stepper"
               aria-label="学车阶段进度"
@@ -78,7 +93,7 @@
                 :data-testid="`learning-stage-step-${step.stage}`"
                 :data-step-state="stepState(step.stage)"
                 :aria-current="stepState(step.stage) === 'active' ? 'step' : undefined"
-                class="relative flex flex-col items-center gap-2 px-1 text-center"
+                class="relative flex flex-col items-center gap-1.5 px-1 text-center"
               >
                 <span
                   v-if="idx < LEARNING_STAGES.length - 1"
@@ -103,45 +118,13 @@
             </ol>
           </div>
 
-          <!-- Compact 2-col enrollment info grid -->
-          <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div class="rounded-lg border border-border bg-muted/25 px-4 py-3">
-              <dt class="text-xs font-medium text-muted-foreground">驾校</dt>
-              <dd class="mt-1 text-sm font-medium text-foreground">{{ info.schoolName || '—' }}</dd>
-            </div>
-            <div class="rounded-lg border border-border bg-muted/25 px-4 py-3">
-              <dt class="text-xs font-medium text-muted-foreground">教练</dt>
-              <dd class="mt-1 text-sm font-medium text-foreground">{{ info.coachName || '—' }}</dd>
-            </div>
-            <div class="rounded-lg border border-border bg-muted/25 px-4 py-3">
-              <dt class="text-xs font-medium text-muted-foreground">报名时间</dt>
-              <dd class="mt-1 text-sm font-medium text-foreground tabular-nums">{{ info.enrollDate || '—' }}</dd>
-            </div>
-            <div class="rounded-lg border border-border bg-muted/25 px-4 py-3">
-              <dt class="text-xs font-medium text-muted-foreground">手机</dt>
-              <dd class="mt-1 text-sm font-medium text-foreground tabular-nums">{{ info.phone || '—' }}</dd>
-            </div>
-            <div class="rounded-lg border border-border bg-muted/25 px-4 py-3 sm:col-span-2">
-              <dt class="text-xs font-medium text-muted-foreground">邮箱</dt>
-              <dd class="mt-1 text-sm font-medium text-foreground">{{ info.email || '—' }}</dd>
-            </div>
-          </dl>
-
-          <!-- Inline review box -->
-          <div
-            v-if="info.reviewSubmitted"
-            class="flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-200"
-          >
-            <CheckCircle2 class="size-4 shrink-0" aria-hidden="true" />
-            <span>您已评价过驾校与教练</span>
-          </div>
-
+          <!-- Optional collapsible review box (collapsed by default so Agent gets primary viewport) -->
           <section
-            v-else-if="info.canSubmitReview || store.user?.canSubmitReview"
+            v-if="reviewOpen && !info.reviewSubmitted && (info.canSubmitReview || store.user?.canSubmitReview)"
             aria-labelledby="student-review-title"
-            class="rounded-xl border border-border bg-muted/25 p-4 sm:p-5 space-y-4"
+            class="rounded-xl border border-border bg-muted/25 p-4 space-y-3.5"
           >
-            <div class="space-y-1">
+            <div class="space-y-0.5">
               <h3 id="student-review-title" class="text-sm font-semibold text-foreground">
                 评价驾校与教练
               </h3>
@@ -210,17 +193,18 @@
     </Card>
 
     <!--
-      学生 Agent 面板：始终独立挂载在报名加载门控之外，与学车资料并行恢复运行态，
-      彻底消除「loadProfile → studentEnrollment → DrivingAgentPanel」三级瀑布。
+      学生 Agent 主展示区：始终独立挂载在报名加载门控之外，占据页面核心视区。
     -->
-    <DrivingAgentPanel />
+    <div data-testid="driving-agent-primary-showcase" class="pt-1">
+      <DrivingAgentPanel />
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { CalendarClock, Check, CheckCircle2, GraduationCap, Loader2 } from 'lucide-vue-next'
+import { CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, Star } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { studentEnrollment, studentReview } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
@@ -249,6 +233,7 @@ const router = useRouter()
 const loading = ref(true)
 const refreshing = ref(false)
 const reviewLoading = ref(false)
+const reviewOpen = ref(false)
 const info = ref(null)
 const loadError = ref('')
 const review = reactive({ schoolStars: 5, coachStars: 5, content: '' })
@@ -307,6 +292,7 @@ async function submitReview() {
     })
     if (disposed) return
     ElMessage.success('感谢您的评价')
+    reviewOpen.value = false
     await store.loadProfile()
     const refreshed = await studentEnrollment()
     if (!disposed) {

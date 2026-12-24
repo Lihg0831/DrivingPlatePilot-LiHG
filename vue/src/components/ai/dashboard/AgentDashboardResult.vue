@@ -276,7 +276,7 @@ function navigateToRoute(route) {
 
 const deliveryText = computed(() => {
   const raw = typeof effectivePayload.value.delivery === 'string' ? effectivePayload.value.delivery : ''
-  if (!raw || normalizedRole.value === 'ADMIN') return raw
+  if (!raw) return ''
   return raw.replace(/^[ \t]*\[降级\][^\r\n]*(?:\r?\n)*/gm, '').trimStart()
 })
 
@@ -299,7 +299,7 @@ const isDegraded = computed(() => (
   || effectivePayload.value.status === 'DEGRADED'
 ))
 
-const showDegradedBanner = computed(() => normalizedRole.value === 'ADMIN' && isDegraded.value)
+const showDegradedBanner = computed(() => false)
 
 const riskSegmentSeries = computed(() => (
   (dashboard.value.chartSeries || []).filter((series) => series.type === 'risk-segment')

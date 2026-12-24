@@ -103,7 +103,14 @@
           <el-alert :title="errorMessage" type="error" show-icon :closable="false" />
         </div>
 
-        <div ref="messageViewport" v-loading="messagesLoading" class="ai-messages" aria-live="polite">
+        <div
+          ref="messageViewport"
+          v-loading="messagesLoading"
+          class="ai-messages"
+          tabindex="-1"
+          aria-live="polite"
+          @scroll.passive="handleViewportScroll"
+        >
           <div class="ai-messages-inner">
             <div v-if="hasEarlierMessages" class="ai-earlier">
               <el-button text :icon="Clock" :loading="messagesLoading" @click="loadEarlierMessages">
@@ -156,6 +163,16 @@
               <div v-else class="ai-text">
                 {{ message.role === 'assistant' ? (message.streamState === 'streaming' ? '正在思考...' : '') : message.content }}
               </div>
+              <div
+                v-if="message.role === 'assistant' && Array.isArray(message.charts) && message.charts.length"
+                class="ai-inline-charts"
+              >
+                <ReviewTrendChart
+                  v-for="(chart, chartIndex) in message.charts"
+                  :key="`${chart.type || 'chart'}-${chart.scopeLabel || chartIndex}`"
+                  :chart="chart"
+                />
+              </div>
               <el-button
                 v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
                 text
@@ -196,6 +213,20 @@
                 </ul>
               </div>
             </article>
+
+            <div v-if="showScrollToBottom" class="ai-scroll-bottom-anchor">
+              <button
+                ref="scrollToBottomBtnRef"
+                type="button"
+                class="ai-scroll-bottom-btn"
+                data-testid="ai-scroll-to-bottom"
+                aria-label="回到底部查看最新回复"
+                @click="jumpToBottom"
+              >
+                <ArrowDown class="ai-scroll-bottom-icon" aria-hidden="true" />
+                <span>回到底部</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -274,9 +305,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Clock, Delete, Menu, Plus, Promotion } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
-import { ArrowUpRight, MessageSquareText, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
+import { ArrowDown, ArrowUpRight, MessageSquareText, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 
 import AiConversationList from './AiConversationList.vue'
+import ReviewTrendChart from './ReviewTrendChart.vue'
 import { renderSafeMarkdown } from '@/features/agent/safeMarkdown'
 import { useAiChatSession } from '@/features/ai/useAiChatSession'
 import { useUserStore } from '@/stores/user'
@@ -300,6 +332,11 @@ const input = ref('')
 const drawerVisible = ref(false)
 const sidebarCollapsed = ref(false)
 const messageViewport = ref(null)
+const scrollToBottomBtnRef = ref(null)
+const shouldAutoScroll = ref(true)
+const showScrollToBottom = ref(false)
+const AUTO_SCROLL_THRESHOLD_PX = 48
+let programmaticScrolling = false
 const authenticated = computed(() => Boolean(store.token))
 const isHero = computed(() => props.variant === 'hero')
 
@@ -334,11 +371,53 @@ const showGuestHeroFollowups = computed(() => (
   isHero.value && !authenticated.value && hasConversationMessages.value && displayPrompts.value.length > 0
 ))
 
+function isNearViewportBottom(viewport) {
+  if (!viewport) return true
+  const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+  return remaining <= AUTO_SCROLL_THRESHOLD_PX
+}
+
+function scrollViewportToBottom() {
+  const viewport = messageViewport.value
+  if (!viewport) return
+  programmaticScrolling = true
+  viewport.scrollTop = viewport.scrollHeight
+  showScrollToBottom.value = false
+  queueMicrotask(() => {
+    programmaticScrolling = false
+  })
+}
+
+function handleViewportScroll() {
+  if (programmaticScrolling) return
+  const viewport = messageViewport.value
+  if (!viewport) return
+  const nearBottom = isNearViewportBottom(viewport)
+  shouldAutoScroll.value = nearBottom
+  if (nearBottom && showScrollToBottom.value) {
+    const hadFocus = typeof document !== 'undefined' && document.activeElement === scrollToBottomBtnRef.value
+    showScrollToBottom.value = false
+    if (hadFocus) viewport.focus?.({ preventScroll: true })
+  } else if (!nearBottom && messages.value.length > 0) {
+    showScrollToBottom.value = true
+  }
+}
+
+async function jumpToBottom() {
+  const hadFocus = typeof document !== 'undefined' && document.activeElement === scrollToBottomBtnRef.value
+  shouldAutoScroll.value = true
+  await nextTick()
+  scrollViewportToBottom()
+  if (hadFocus) messageViewport.value?.focus?.({ preventScroll: true })
+}
+
 watch(
   () => `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}`,
   () => {
     input.value = ''
     drawerVisible.value = false
+    shouldAutoScroll.value = true
+    showScrollToBottom.value = false
     resetForIdentity()
   },
   { immediate: true },
@@ -349,7 +428,17 @@ watch(
   async () => {
     await nextTick()
     const viewport = messageViewport.value
-    if (viewport) viewport.scrollTop = viewport.scrollHeight
+    if (!viewport) return
+    if (!messages.value.length) {
+      shouldAutoScroll.value = true
+      showScrollToBottom.value = false
+      return
+    }
+    if (shouldAutoScroll.value) {
+      scrollViewportToBottom()
+    } else if (!isNearViewportBottom(viewport)) {
+      showScrollToBottom.value = true
+    }
   },
   { deep: true },
 )
@@ -368,6 +457,8 @@ defineExpose({ focusInput })
 
 async function handleCreate() {
   try {
+    shouldAutoScroll.value = true
+    showScrollToBottom.value = false
     await newConversation()
     drawerVisible.value = false
   } catch {
@@ -376,6 +467,8 @@ async function handleCreate() {
 }
 
 async function handleSelect(id) {
+  shouldAutoScroll.value = true
+  showScrollToBottom.value = false
   await selectConversation(id)
   drawerVisible.value = false
 }
@@ -402,6 +495,8 @@ async function handleSend() {
   const startedConversationId = activeConversationId.value
   const startedIdentity = `${store.token || 'guest'}:${store.user?.roleCode || 'GUEST'}`
   input.value = ''
+  shouldAutoScroll.value = true
+  showScrollToBottom.value = false
   try {
     await sendStream(content)
   } catch {
@@ -951,6 +1046,13 @@ function handleKeydown(event) {
   white-space: normal;
 }
 
+.ai-inline-charts {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
 .ai-markdown :deep(p) {
   margin: 0 0 8px;
 }
@@ -1054,6 +1156,57 @@ function handleKeydown(event) {
 .ai-markdown :deep(a) {
   color: var(--hp-primary, #2563eb);
   text-decoration: underline;
+}
+
+.ai-markdown :deep(hr) {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--hp-border, #e2e8f0);
+}
+
+.ai-scroll-bottom-anchor {
+  position: sticky;
+  bottom: 4px;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+  pointer-events: none;
+}
+
+.ai-scroll-bottom-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--hp-primary, #2563eb);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ai-scroll-bottom-btn:hover {
+  background: var(--hp-primary-tint, #eff6ff);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.16);
+}
+
+.ai-scroll-bottom-btn:focus-visible {
+  outline: 2px solid var(--hp-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.ai-scroll-bottom-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .ai-retry {

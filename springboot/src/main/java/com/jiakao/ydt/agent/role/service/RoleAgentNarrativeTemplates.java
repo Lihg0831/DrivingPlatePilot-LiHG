@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.role.service;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactBundle;
 import com.jiakao.ydt.agent.role.facts.RoleAgentFactRows;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
@@ -152,21 +153,27 @@ public final class RoleAgentNarrativeTemplates {
             return EMPTY_SUMMARY;
         }
         StringBuilder summary = new StringBuilder("平台治理摘要：");
+        Set<String> seen = new HashSet<>();
         boolean first = true;
         for (RoleAgentFactRows.AggregateRow row : facts.aggregates()) {
-            if (row == null) {
+            if (row == null || "stale_threshold_days".equalsIgnoreCase(row.category())) {
                 continue;
             }
-            String category = adminCategory(row.category());
-            String status = statusLabel(row.value());
+            String label = AggregateLabelCatalog.displayAggregateNameForDashboard(row);
+            String metricValue = AggregateLabelCatalog.isRateValue(row.value())
+                    ? row.value().trim()
+                    : row.count() + "条";
+            String clause = label + metricValue;
+            if (!seen.add(clause)) {
+                continue;
+            }
             if (!first) {
                 summary.append("；");
             }
-            summary.append(category).append("为").append(status)
-                    .append(row.count()).append("项");
+            summary.append(clause);
             first = false;
         }
-        return first ? EMPTY_SUMMARY : summary.append("，仅展示驾校、教练和学员的聚合入驻报名事实").toString();
+        return first ? EMPTY_SUMMARY : summary.append("（平台聚合统计，不含个人明细）").toString();
     }
 
     private void appendCoverage(StringBuilder summary, String subject, long count) {
