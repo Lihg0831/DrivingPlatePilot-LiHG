@@ -81,9 +81,9 @@ public class HomeChatToolCatalog {
                         ALL_PUBLIC_ROLES,
                         LABEL_QUERY_PUBLIC_COACHES_AND_REVIEWS,
                         "正在查询公开教练评分与近期评价…",
-                        "查询平台公开的教练评分榜与脱敏后的近期学员真实评价，可按驾校名或教练名筛选。",
+                        "查询平台公开的教练评分榜、脱敏后的近期学员真实评价与评价趋势统计，可按驾校名或教练名筛选；询问评价趋势或评价趋势图时请将 includeTrend 设为 true。",
                         """
-                        {"type":"object","properties":{"schoolName":{"type":"string","maxLength":40,"description":"可选，驾校名称关键词"},"coachName":{"type":"string","maxLength":30,"description":"可选，教练姓名关键词"},"limit":{"type":"integer","minimum":1,"maximum":10,"description":"返回条数，默认5，最多10"}},"additionalProperties":false}
+                        {"type":"object","properties":{"schoolName":{"type":"string","maxLength":40,"description":"可选，驾校名称关键词"},"coachName":{"type":"string","maxLength":30,"description":"可选，教练姓名关键词"},"days":{"type":"integer","minimum":7,"maximum":365,"description":"可选，评价趋势统计最近天数，默认90（近3个月传90）"},"includeTrend":{"type":"boolean","description":"可选，当用户询问评价趋势、口碑走势或评价趋势图时设为true，自动在对话气泡内渲染可视化评价趋势图"},"limit":{"type":"integer","minimum":1,"maximum":10,"description":"返回条数，默认5，最多10"}},"additionalProperties":false}
                         """),
                 new HomeChatToolDefinition(
                         GET_MY_STUDENT_PROFILE,
@@ -99,7 +99,7 @@ public class HomeChatToolCatalog {
                         Set.of(Roles.STUDENT),
                         LABEL_GET_MY_WRONG_BOOK,
                         "正在查询你的错题本记录…",
-                        "查询当前登录学员本人的错题总数、顽固错题、薄弱章节及高频错题题干与解析摘要。",
+                        "查询当前登录学员本人的错题总数、顽固错题、薄弱章节及高频错题题干与解析摘要（仅限科目一、科目四理论题库错题；科目二、科目三实操练车问题切勿调用本工具）。",
                         """
                         {"type":"object","properties":{"subject":{"type":"integer","enum":[1,4],"description":"可选，1表示科目一，4表示科目四"},"chapter":{"type":"string","maxLength":40,"description":"可选，按章节名称关键词筛选"},"onlyStubborn":{"type":"boolean","description":"可选，为true时仅返回错2次及以上的顽固错题"},"limit":{"type":"integer","minimum":1,"maximum":10,"description":"返回明细条数，默认6，最多10"}},"additionalProperties":false}
                         """),
@@ -117,7 +117,7 @@ public class HomeChatToolCatalog {
                         Set.of(Roles.STUDENT),
                         LABEL_GET_MY_LEARNING_PROGRESS,
                         "正在查询你的练车预约、培训与报考进度…",
-                        "查询当前登录学员本人的练车预约安排、近期培训打卡学时以及科一至科四真实考试报名与通过/未通过成绩记录。",
+                        "查询当前登录学员本人的练车预约安排、近期科目二/科目三实操培训打卡学时与评语以及科一至科四真实考试报名与通过/未通过成绩记录。",
                         """
                         {"type":"object","properties":{"subject":{"type":"integer","enum":[1,2,3,4],"description":"可选，按科目1/2/3/4筛选"},"includeHistory":{"type":"boolean","description":"可选，是否包含历史预约与培训记录"}},"additionalProperties":false}
                         """),
@@ -162,18 +162,18 @@ public class HomeChatToolCatalog {
                         Set.of(Roles.SCHOOL),
                         LABEL_GET_SCHOOL_COACH_QUALITY,
                         "正在查询本校教练的评分、评价与带教负荷…",
-                        "查询本驾校教练的学员评价星级、在训学员量、近期带教签到、学员复考预警与脱敏差评摘要。",
+                        "查询本驾校教练的学员评价星级、在训学员量、近期带教签到、学员复考预警、脱敏差评摘要与本校评价趋势（设 includeTrend=true 自动渲染本校评价趋势图）。",
                         """
-                        {"type":"object","properties":{"coachName":{"type":"string","maxLength":30,"description":"可选，按本校教练姓名筛选"},"onlyAlert":{"type":"boolean","description":"可选，为true时仅返回存在预警项的教练"},"days":{"type":"integer","minimum":7,"maximum":365,"description":"统计最近天数，默认30"}},"additionalProperties":false}
+                        {"type":"object","properties":{"coachName":{"type":"string","maxLength":30,"description":"可选，按本校教练姓名筛选"},"onlyAlert":{"type":"boolean","description":"可选，为true时仅返回存在预警项的教练"},"days":{"type":"integer","minimum":7,"maximum":365,"description":"统计最近天数，默认30"},"includeTrend":{"type":"boolean","description":"可选，询问本校评价趋势或评价趋势图时设为true，自动渲染本校评价趋势图"}},"additionalProperties":false}
                         """),
                 new HomeChatToolDefinition(
                         GET_ADMIN_PLATFORM_METRICS,
                         Set.of(Roles.ADMIN),
                         LABEL_GET_ADMIN_PLATFORM_METRICS,
                         "正在查询平台脱敏运营与治理统计…",
-                        "查询全平台脱敏后的驾校、教练、学员规模、招生转化、入驻趋势、数据质量与 AI 治理聚合统计。",
+                        "查询全平台脱敏后的驾校、教练、学员规模、招生转化、入驻趋势、学员评价趋势（focus=reviews 自动渲染评价趋势图）、数据质量与 AI 治理聚合统计。",
                         """
-                        {"type":"object","properties":{"days":{"type":"integer","minimum":7,"maximum":365,"description":"统计最近天数，默认30"},"focus":{"type":"string","enum":["overview","onboarding","enrollment","data_quality","ai_governance"],"description":"关注维度：overview平台总览、onboarding入驻趋势、enrollment招生转化、data_quality数据质量、ai_governance AI治理"}},"additionalProperties":false}
+                        {"type":"object","properties":{"days":{"type":"integer","minimum":7,"maximum":365,"description":"统计最近天数，默认30（评价趋势建议90）"},"focus":{"type":"string","enum":["overview","onboarding","enrollment","data_quality","ai_governance","reviews"],"description":"关注维度：overview平台总览、onboarding入驻趋势、enrollment招生转化、data_quality数据质量、ai_governance AI治理、reviews全平台学员评价趋势与星级分布（自动附带评价趋势图）"}},"additionalProperties":false}
                         """)
         );
         this.definitions = List.copyOf(list);

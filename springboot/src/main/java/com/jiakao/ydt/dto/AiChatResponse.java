@@ -22,6 +22,7 @@ public class AiChatResponse {
     private String conversationTitle;
     private List<String> dataSources = List.of();
     private List<String> suggestions = List.of();
+    private List<AiReviewTrendVO> charts = List.of();
 
     public AiChatResponse(String reply, String model) {
         this(reply, model, List.of());
@@ -50,6 +51,10 @@ public class AiChatResponse {
 
     public void setSuggestions(List<String> suggestions) {
         this.suggestions = List.copyOf(suggestions == null ? List.of() : suggestions);
+    }
+
+    public void setCharts(List<AiReviewTrendVO> charts) {
+        this.charts = List.copyOf(charts == null ? List.of() : charts);
     }
 }
 

@@ -16,10 +16,18 @@ function sanitizeStringList(list, limit) {
     .slice(0, limit)
 }
 
+function sanitizeCharts(list) {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((item) => item && typeof item === 'object' && item.type === 'review_trend')
+    .slice(0, 2)
+}
+
 function sanitizeRow(row) {
   const hasDataSources = Object.prototype.hasOwnProperty.call(row, 'dataSources')
   const hasSuggestions = Object.prototype.hasOwnProperty.call(row, 'suggestions')
-  if (!hasDataSources && !hasSuggestions) return row
+  const hasCharts = Object.prototype.hasOwnProperty.call(row, 'charts')
+  if (!hasDataSources && !hasSuggestions && !hasCharts) return row
   const next = { ...row }
   if (hasDataSources) {
     const cleaned = Array.isArray(row.dataSources) ? sanitizeStringList(row.dataSources, 12) : []
@@ -30,6 +38,11 @@ function sanitizeRow(row) {
     const cleaned = Array.isArray(row.suggestions) ? sanitizeStringList(row.suggestions, 4) : []
     if (cleaned.length) next.suggestions = cleaned
     else delete next.suggestions
+  }
+  if (hasCharts) {
+    const cleaned = sanitizeCharts(row.charts)
+    if (cleaned.length) next.charts = cleaned
+    else delete next.charts
   }
   return next
 }

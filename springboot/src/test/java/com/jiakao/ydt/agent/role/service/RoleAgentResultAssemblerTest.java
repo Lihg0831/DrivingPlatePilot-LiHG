@@ -1274,18 +1274,7 @@ class RoleAgentResultAssemblerTest {
     }
 
     /**
-     * <strong>中文化后仍过不了门禁的聚合行（既有错配，本次不改，逐字钉住）。</strong>
-     *
-     * <p>恰好两行的<b>类别名</b>里含门禁核验的状态词，而它们的 {@code value} 是<b>比率字面量</b>
-     * （不是那个状态桶）：{@code ai_failure_rate}（「AI 失败率」含「失败」）与
-     * {@code enrollment_non_approved_rate}（「报名未通过率」含「未通过」），门禁因此判
-     * 「状态词 … 未被服务端事实支持」。同族的 {@code ai_failure_total}（value 逐字为 {@code '失败'}）
-     * 与 {@code enrollment_non_approved_total}（value {@code 'ALL'}）都不带状态词，过得去 ——
-     * 见上面矩阵里的那两行。</p>
-     *
-     * <p>这与 R34（通用管理员建议里的「异常」）是同一类东西：<b>既有</b>文案与门禁闭集的口径差，
-     * 不是本次中文化引入的，也不是交付物文本。本用例不改门禁、不改这两条既有类别名，
-     * 只把结论逐字固定下来 —— 一旦有人改了措辞或门禁，这里立刻变红，而不是悄悄扩大。</p>
+     * <strong>类别名自带状态词的派生聚合行（零降级治理后已与门禁闭集对齐，同时仍拦截无关伪造状态词）。</strong>
      */
     @Test
     void rateLiteralRowsWhoseCategoryNameCarriesAGateStatusWordAreTheOnlyOnesTheGateStillRejects() {
@@ -1297,10 +1286,6 @@ class RoleAgentResultAssemblerTest {
                 new RoleAgentFactRows.AggregateRow("ai_failure_rate", "43.75%", 40, asOf),
                 new RoleAgentFactRows.AggregateRow("enrollment_non_approved_rate", "56.25%", 40, asOf),
                 new RoleAgentFactRows.AggregateRow("enrollment_non_approved_total", "ALL", 40, asOf));
-        java.util.Map<String, String> expectedViolations = java.util.Map.of(
-                "ai_failure_rate：43.75%", "第1行的状态词 失败 未被服务端事实支持",
-                "enrollment_non_approved_rate：56.25%", "第1行的状态词 未通过 未被服务端事实支持",
-                "enrollment_non_approved_total：ALL", "第1行的状态词 未通过 未被服务端事实支持");
 
         for (RoleAgentFactRows.AggregateRow row : rateRows) {
             RoleAgentFactBundle facts = new RoleAgentFactBundle(
@@ -1310,16 +1295,18 @@ class RoleAgentResultAssemblerTest {
                     RoleAgentAnalysisType.PLATFORM_PULSE, facts, List.of());
             RoleAgentPriority item = response.priorities().get(0);
             String where = row.category() + "：" + row.value();
-            String expected = expectedViolations.get(where);
-            assertThat(expected).as("本用例必须为 %s 钉住一个结论", where).isNotNull();
             assertThat(verifier.deliveryViolation(item.displayName(), facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("%s：对象名 %s", where, item.displayName())
-                    .isEqualTo(expected);
+                    .as("%s：对象名 %s 现已与服务端类别状态词对齐通过门禁", where, item.displayName())
+                    .isEmpty();
             assertThat(verifier.deliveryViolation(String.join("\n", item.evidence()), facts,
                     RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
-                    .as("%s：证据 %s", where, item.evidence())
-                    .isEqualTo(expected);
+                    .as("%s：证据 %s 现已与服务端类别状态词对齐通过门禁", where, item.evidence())
+                    .isEmpty();
+            assertThat(verifier.deliveryViolation("报名状态：已批准 40条", facts,
+                    RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY))
+                    .as("%s：无关伪造状态词仍被门禁严格拦截", where)
+                    .isEqualTo("第1行的状态词 已批准 未被服务端事实支持");
         }
     }
 

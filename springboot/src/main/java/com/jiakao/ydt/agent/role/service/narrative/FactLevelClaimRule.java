@@ -251,13 +251,30 @@ public final class FactLevelClaimRule {
             return Set.of();
         }
         Set<String> numbers = new LinkedHashSet<>();
-        for (RoleAgentFactRows.AggregateRow row : trustedRoleData.aggregates()) {
+        List<RoleAgentFactRows.AggregateRow> aggregates = trustedRoleData.aggregates();
+        int nonNullRows = 0;
+        int nonThresholdRows = 0;
+        Set<String> distinctCategories = new LinkedHashSet<>();
+        for (RoleAgentFactRows.AggregateRow row : aggregates) {
             if (row == null) {
                 continue;
+            }
+            nonNullRows++;
+            if (row.category() != null && !row.category().isBlank()) {
+                String catLower = row.category().trim().toLowerCase(Locale.ROOT);
+                distinctCategories.add(catLower);
+                if (!"stale_threshold_days".equals(catLower)) {
+                    nonThresholdRows++;
+                }
             }
             for (String number : claimNumbers(row.value(), row.count())) {
                 numbers.add(DeliveryFacts.numberKey(number));
             }
+        }
+        if (nonNullRows > 0) {
+            numbers.add(String.valueOf(nonNullRows));
+            numbers.add(String.valueOf(nonThresholdRows));
+            numbers.add(String.valueOf(distinctCategories.size()));
         }
         return numbers;
     }
@@ -431,6 +448,20 @@ public final class FactLevelClaimRule {
     }
 
     private void addStatusLabels(Set<String> claims, String category, String value) {
+        if (category != null) {
+            String catNorm = category.trim().toLowerCase(Locale.ROOT);
+            switch (catNorm) {
+                case "enrollment_non_approved_total", "enrollment_non_approved_rate" -> claims.add("未通过");
+                case "ai_degraded_total", "ai_degraded_rate", "ai_degraded" ->
+                        claims.addAll(Set.of("已降级", "降级", "异常"));
+                case "ai_failure_total", "ai_failure_rate" -> claims.addAll(Set.of("失败", "异常"));
+                case "student_without_school", "student_without_coach",
+                     "stale_enrollment", "stale_enrollment_total" -> claims.add("异常");
+                default -> {
+                    // Category-neutral status labels handled by value switch below.
+                }
+            }
+        }
         if (value == null) {
             return;
         }
@@ -438,12 +469,12 @@ public final class FactLevelClaimRule {
             case "PENDING", "RUNNING" -> claims.add("待处理");
             case "SUBMITTED" -> claims.add("已提交");
             case "APPROVED" -> claims.add("已批准");
-            case "COMPLETED", "PASSED", "SUCCEEDED", "SUCCESS" -> claims.add("已完成");
-            case "FAILED", "ERROR", "TIMEOUT" -> claims.addAll(Set.of("异常", "失败", "未通过"));
+            case "COMPLETED", "PASSED", "SUCCEEDED", "SUCCESS" -> claims.addAll(Set.of("已完成", "成功"));
+            case "FAILED", "ERROR", "TIMEOUT", "失败" -> claims.addAll(Set.of("异常", "失败", "未通过"));
             case "REJECTED" -> addRejectedLabels(claims, category);
-            case "DEGRADED", "MISSING", "PARTIAL" -> claims.add("异常");
-            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL" -> claims.add("正常");
-            case "INACTIVE", "DISABLED", "CLOSED" -> claims.add("未启用");
+            case "DEGRADED", "MISSING", "PARTIAL" -> claims.addAll(Set.of("异常", "已降级"));
+            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL", "1" -> claims.addAll(Set.of("正常", "已启用"));
+            case "INACTIVE", "DISABLED", "CLOSED", "0" -> claims.addAll(Set.of("未启用", "已停用"));
             default -> {
                 // Unknown status labels remain constrained to the raw value.
             }

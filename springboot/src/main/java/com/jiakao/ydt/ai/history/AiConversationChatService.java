@@ -360,6 +360,7 @@ public class AiConversationChatService {
         response.setConversationTitle(persisted.title());
         response.setDataSources(persisted.dataSources());
         response.setSuggestions(persisted.suggestions());
+        response.setCharts(persisted.charts());
         return response;
     }
 

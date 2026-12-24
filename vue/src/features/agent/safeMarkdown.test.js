@@ -330,6 +330,25 @@ describe('renderSafeMarkdown 支持的子集', () => {
   it('accepts CRLF input', () => {
     expect(renderSafeMarkdown('# 标题\r\n\r\n正文')).toBe('<h1>标题</h1><p>正文</p>')
   })
+
+  it('renders Unicode/emoji symbol bullets as separate list items and thematic breaks as <hr>', () => {
+    const source = [
+      '🔹 科目二属于实操训练；  ',
+      '🔹 建议重点关注后视镜调校；  ',
+      '🔹 坡道起步稳住半联动。',
+      '',
+      '---',
+      '',
+      '✅ **错题总数**：38 题  ',
+      '✅ **顽固错题**：0 题',
+    ].join('\n')
+
+    const html = renderSafeMarkdown(source)
+    expect(html).toContain('<ul><li>科目二属于实操训练；</li><li>建议重点关注后视镜调校；</li><li>坡道起步稳住半联动。</li></ul>')
+    expect(html).toContain('<hr>')
+    expect(html).not.toContain('<p>---</p>')
+    expect(html).toContain('<br>')
+  })
 })
 
 /**

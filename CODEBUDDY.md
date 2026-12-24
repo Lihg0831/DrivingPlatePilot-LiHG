@@ -6,12 +6,14 @@
 
 1. `docs/项目重构计划书.md`（v1.6）
 2. `docs/refactor-specs/README.md`（v2.0）
-3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`、`docs/superpowers/evidence/2026-12-14-stage6-verification.md`、`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`、`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`、`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`、`docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`、`docs/superpowers/evidence/2026-12-22-homepage-ai-first-redesign-verification.md`、`docs/superpowers/evidence/2026-12-23-knowledge-base-p0-p1-verification.md`
+3. 已完成阶段验收证据：`docs/superpowers/evidence/2026-12-06-stage1-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2b-verification.md`、`docs/superpowers/evidence/2026-12-07-stage2a-verification.md`、`docs/superpowers/evidence/2026-12-09-stage3-verification.md`、`docs/superpowers/evidence/2026-12-09-agent-quality-baseline.md`、`docs/superpowers/evidence/2026-12-13-stage4-verification.md`、`docs/superpowers/evidence/2026-12-13-stage4-ab-report.md`、`docs/superpowers/evidence/2026-12-13-stage5-verification.md`、`docs/superpowers/evidence/2026-12-14-stage6-verification.md`、`docs/superpowers/evidence/2026-12-19-five-role-audit-fixes.md`、`docs/superpowers/evidence/2026-12-19-student-agent-v2-verification.md`、`docs/superpowers/evidence/2026-12-20-role-agents-alerts-zero-degradation-profile-verification.md`、`docs/superpowers/evidence/2026-12-20-home-readonly-chat-agent-verification.md`、`docs/superpowers/evidence/2026-12-22-homepage-ai-first-redesign-verification.md`、`docs/superpowers/evidence/2026-12-23-knowledge-base-p0-p1-verification.md`、`docs/superpowers/evidence/2026-12-24-six-ux-and-agent-fixes-verification.md`
 4. 已完成阶段规格与参考基线：`04-阶段3-观测与黄金评测.md`、`05-阶段4-Agent极速编排与角色通俗化视图.md`、`06-阶段5-依赖升级POC.md`、`07-阶段6-契约统一与结构收敛.md`（均为 v2.0）
 
 总计划负责路线和边界；SPEC 负责需求 ID、接口、数据、测试与验收。不要只读总计划就开始编码。
 
-## 当前状态（2026-12-23 更新）
+## 当前状态（2026-12-24 更新）
+
+- **2026-12-24 六项体验与 Agent 质量修复**（分支 `feat/six-ux-and-agent-fixes`，锚点 `post-six-ux-and-agent-fixes`，证据 `docs/superpowers/evidence/2026-12-24-six-ux-and-agent-fixes-verification.md`）：新增 `ReviewTrendService`/`AiReviewTrendVO` 与纯 SVG `ReviewTrendChart.vue`（首页 AI 气泡内嵌 + 工作台「学员评价趋势」卡片）；首页工具集仍为 13 个（评价趋势通过既有工具参数扩展，勿新增第 14 个）；`AiChatResponse.charts` 持久化在 `data_sources_json`（`BizAiMessage` 字段集被契约测试锁定，勿加列）；管理员 Agent 事实门禁误杀治理与 6 节中文兜底；均值/通过率最多两位小数；首页 AI 智能滚动与 Markdown 列表/分隔线修复。
 
 - **已完成阶段**：
   - **阶段 0（基线冻结与安全止血）**：已完成并经负责人签字验收（[2026-11-24-refactor-baseline.md](docs/superpowers/evidence/2026-11-24-refactor-baseline.md)）。回滚标签 `pre-agent-model-config`（`9625af3`）。

@@ -42,7 +42,7 @@
 export const SAFE_MARKDOWN_TAGS = Object.freeze([
   'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'strong', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'hr', 'br',
 ])
 
 /** 转义表：五个字符覆盖标签、属性与文本三种逃逸面。 */
@@ -97,8 +97,10 @@ const BLOCKQUOTE = /^&gt;\s?(.*)$/
  */
 const INDENTED_BLOCKQUOTE = /^(?:\t| {2,3})(\S.*)$/
 
-const UNORDERED_ITEM = /^ {0,3}[-*+]\s+(.*)$/
+const THEMATIC_BREAK = /^ {0,3}(?:-(?:\s*-){2,}|\*(?:\s*\*){2,}|_(?:\s*_){2,})\s*$/
+const UNORDERED_ITEM = /^ {0,3}(?:[-*+•·▪▫▸▹◆◇♦]|🔹|🔸)\s+(.*)$/u
 const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)]\s+(.*)$/
+const PARAGRAPH_LINE_START_EMOJI = /^(?:✅|❌|⏳|📊|📈|📉|📌|💡|⚠️|🎯|📝|🔍|👉)/u
 
 /**
  * 列表续行：**4 空格及以上**才是续行。
@@ -257,9 +259,10 @@ function startsNewBlock(lines, index) {
   return opensFence(line) !== null
     || HEADING.test(line)
     || BLOCKQUOTE.test(line)
+    || isTableStart(lines, index)
+    || THEMATIC_BREAK.test(line)
     || UNORDERED_ITEM.test(line)
     || ORDERED_ITEM.test(line)
-    || isTableStart(lines, index)
     || isIndentedBlockquote(line)
 }
 
@@ -393,7 +396,7 @@ function readList(lines, start) {
     const line = lines[index]
     const item = (ordered ? ORDERED_ITEM : UNORDERED_ITEM).exec(line)
     if (item) {
-      items.push(item[1])
+      items.push(item[1].trim())
       index += 1
       continue
     }
@@ -411,13 +414,24 @@ function readList(lines, start) {
 }
 
 function readParagraph(lines, start) {
-  const parts = []
+  const segments = []
   let index = start
   while (index < lines.length && !isBlank(lines[index]) && !startsNewBlock(lines, index)) {
-    parts.push(lines[index].trim())
+    const rawLine = lines[index]
+    const hardBreak = / {2,}$/.test(rawLine)
+    segments.push({ text: rawLine.trim(), hardBreak })
     index += 1
   }
-  return [`<p>${renderInline(parts.join(' '))}</p>`, index]
+  let innerHtml = ''
+  for (let i = 0; i < segments.length; i += 1) {
+    if (i > 0) {
+      const prev = segments[i - 1]
+      const curr = segments[i]
+      innerHtml += (prev.hardBreak || PARAGRAPH_LINE_START_EMOJI.test(curr.text)) ? '<br>' : ' '
+    }
+    innerHtml += renderInline(segments[i].text)
+  }
+  return [`<p>${innerHtml}</p>`, index]
 }
 
 function renderBlocks(lines) {
@@ -452,6 +466,11 @@ function renderBlocks(lines) {
       const [html, next] = readTable(lines, index)
       blocks.push(html)
       index = next
+      continue
+    }
+    if (THEMATIC_BREAK.test(line)) {
+      blocks.push('<hr>')
+      index += 1
       continue
     }
     if (UNORDERED_ITEM.test(line) || ORDERED_ITEM.test(line)) {

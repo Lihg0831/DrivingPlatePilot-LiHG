@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.graph.l2;
 
+import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.assembly.DegradationPolicy;
 import com.jiakao.ydt.agent.assembly.FactGate;
 import com.jiakao.ydt.agent.coach.CoachAuthorPromptV2;
@@ -115,6 +116,8 @@ public class L2GraphExecutionPipeline {
             "1", "2", "3", "7", "14", "30", "60", "70", "80", "85", "90", "100");
     private static final Set<String> SCHOOL_V2_DOMAIN_CONSTANTS = Set.of(
             "1", "2", "3", "3.5", "4", "4.0", "5", "12", "14", "18", "30", "40", "80", "90", "100");
+    private static final Set<String> ADMIN_DOMAIN_CONSTANTS = Set.of(
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14", "30", "60", "90", "100", "365");
     private static final Pattern PLAIN_GOAL_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final List<String> FACT_NAME_PREFIXES =
             List.of("学员", "教练", "老师", "家长", "校长", "驾校");
@@ -1524,11 +1527,14 @@ public class L2GraphExecutionPipeline {
                 contractVersion, sharedWritingContract,
                 focusOrGoal, periodDescription, factCutoffAt, scopeNote,
                 distilled, ragResult);
+        Set<String> roleAllowedNumbers = "ADMIN".equalsIgnoreCase(roleCode)
+                ? buildAdminAllowedNumbers(focusOrGoal, periodDays)
+                : Set.of();
         return invokeAuthorWithPrompt(
                 runId, definition, finalAuthor, roleCode, structuredMode,
                 StructuredAuthorContract.CONTRACT_V1, stablePrompt,
                 factBundle, knowledgeEvidence, periodDays,
-                Set.of(), Set.of(),
+                Set.of(), roleAllowedNumbers,
                 fallbackMarkdownSupplier, runModel, recorder, deadlineNanos);
     }
 
@@ -2595,8 +2601,23 @@ public class L2GraphExecutionPipeline {
                 budget.mockExamsPerWeek(), budget.targetSafeScore()).trim();
     }
 
+    private static Set<String> buildAdminAllowedNumbers(String focus, int periodDays) {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>(ADMIN_DOMAIN_CONSTANTS);
+        allowed.add(String.valueOf(periodDays));
+        if (focus != null && !focus.isBlank()) {
+            Matcher m = PLAIN_GOAL_NUMBER.matcher(focus);
+            while (m.find()) {
+                allowed.add(m.group());
+            }
+        }
+        return Set.copyOf(allowed);
+    }
+
     private String buildRoleFallbackMarkdown(
             String graphId, RoleAgentAnalysisType analysisType, RoleAgentFactBundle bundle) {
+        if (StructuredAuthorContract.ADMIN_GRAPH_ID.equals(graphId)) {
+            return buildAdminFallbackMarkdown(analysisType, bundle);
+        }
         String baseSummary = templates.summary(analysisType, bundle);
         List<StructuredAuthorContract.SectionSpec> specs = StructuredAuthorContract.sectionsFor(graphId);
         if (specs.isEmpty()) {
@@ -2615,6 +2636,142 @@ public class L2GraphExecutionPipeline {
             }
         }
         return sb.toString();
+    }
+
+    private String buildAdminFallbackMarkdown(
+            RoleAgentAnalysisType analysisType, RoleAgentFactBundle bundle) {
+        List<RoleAgentFactRows.AggregateRow> rows = bundle == null || bundle.aggregates() == null
+                ? List.of()
+                : bundle.aggregates().stream().filter(Objects::nonNull).toList();
+
+        List<String> scaleBullets = new ArrayList<>();
+        List<String> flowBullets = new ArrayList<>();
+        List<String> qualityBullets = new ArrayList<>();
+        List<String> aiBullets = new ArrayList<>();
+        List<String> highRisks = new ArrayList<>();
+        List<String> mediumRisks = new ArrayList<>();
+        Set<String> seenLabels = new LinkedHashSet<>();
+        Long staleThreshold = null;
+
+        for (RoleAgentFactRows.AggregateRow row : rows) {
+            String cat = row.category() == null ? "" : row.category().trim().toLowerCase(java.util.Locale.ROOT);
+            if ("stale_threshold_days".equals(cat)) {
+                staleThreshold = row.count();
+                continue;
+            }
+            String display = AggregateLabelCatalog.displayAggregateNameForDashboard(row);
+            String valText = AggregateLabelCatalog.isRateValue(row.value())
+                    ? row.value().trim()
+                    : row.count() + " 条";
+            String itemText = "**" + display + "**：" + valText;
+            if (!seenLabels.add(itemText)) {
+                continue;
+            }
+            if (cat.startsWith("ai_") || "rag_index_status".equals(cat)) {
+                aiBullets.add("- " + itemText);
+            } else if (cat.contains("without_") || cat.startsWith("stale_")) {
+                qualityBullets.add("- " + itemText);
+            } else if (cat.contains("school") || cat.contains("coach") || cat.contains("student_onboarding")
+                    || "user_count".equals(cat) || "question_count".equals(cat)) {
+                scaleBullets.add("- " + itemText);
+            } else {
+                flowBullets.add("- " + itemText);
+            }
+
+            if (row.count() > 0 && !AggregateLabelCatalog.isRateValue(row.value())) {
+                String upperVal = row.value() == null ? "" : row.value().trim().toUpperCase(java.util.Locale.ROOT);
+                if (cat.contains("without_") || cat.startsWith("stale_") || "ai_failure_total".equals(cat)
+                        || "FAILED".equals(upperVal) || "ERROR".equals(upperVal) || "MISSING".equals(upperVal)) {
+                    highRisks.add("- **高优先级** — " + display + "（" + row.count() + " 条）：需优先核查关联完整性或异常失败原因。");
+                } else if ("PENDING".equals(upperVal) || "REJECTED".equals(upperVal) || "DEGRADED".equals(upperVal)
+                        || "ai_degraded_total".equals(cat)) {
+                    mediumRisks.add("- **中优先级** — " + display + "（" + row.count() + " 条）：建议跟进审批流转或运行耗时波动。");
+                }
+            }
+        }
+
+        StringBuilder conclusion = new StringBuilder();
+        appendTopItems(conclusion, "平台规模与入驻", scaleBullets, 4);
+        appendTopItems(conclusion, "业务流转统计", flowBullets, 5);
+        appendTopItems(conclusion, "数据质量与 AI 概况", qualityBullets, 3);
+        appendTopItems(conclusion, "智能服务运行", aiBullets, 4);
+        if (conclusion.isEmpty()) {
+            conclusion.append("- 当前时间窗口内平台核心聚合指标已完成只读汇总，未发现异常个人明细外泄。");
+        }
+
+        StringBuilder riskSection = new StringBuilder();
+        highRisks.stream().limit(4).forEach(line -> riskSection.append(line).append('\n'));
+        mediumRisks.stream().limit(4).forEach(line -> riskSection.append(line).append('\n'));
+        if (riskSection.isEmpty()) {
+            riskSection.append("- **整体低风险**：当前统计周期内未检出高危孤儿数据或调用失败积压，各项平台指标处于可控区间。");
+        }
+
+        StringBuilder evidenceSection = new StringBuilder();
+        List<String> allEvidence = new ArrayList<>();
+        allEvidence.addAll(flowBullets);
+        allEvidence.addAll(qualityBullets);
+        allEvidence.addAll(aiBullets);
+        allEvidence.addAll(scaleBullets);
+        if (allEvidence.isEmpty()) {
+            evidenceSection.append("- 依据服务端平台级只读聚合统计视图生成。");
+        } else {
+            allEvidence.stream().limit(8).forEach(line -> evidenceSection.append(line).append('\n'));
+        }
+
+        String thresholdNote = staleThreshold != null ? "（长期滞留判定阈值为 " + staleThreshold + " 天）" : "";
+        String analysisLabel = analysisType == null ? "平台运营总览" : switch (analysisType) {
+            case DATA_QUALITY_REVIEW -> "数据质量检查";
+            case AI_GOVERNANCE_REVIEW -> "AI 治理检查";
+            default -> "平台运营总览";
+        };
+
+        return """
+                ## 治理结论
+
+                %s
+
+                ## 风险分级
+
+                %s
+
+                ## 证据来源
+
+                %s
+
+                ## 建议处置
+
+                1. 优先人工复核上方高优先级与中优先级聚合指标对应的业务积压记录%s，核对各驾校审批与带教归属进度。
+                2. 针对报名待处理、预约与报考状态分布，保持周期巡检与跨机构横向比对，及时排查流程滞留环节。
+                3. 结合「运行诊断可视化」面板持续观察 AI 调用耗时、Token 消耗与知识库索引就绪状态，保障服务稳定。
+
+                ## 数据覆盖范围
+
+                本次「%s」共覆盖 %d 条服务端只读平台聚合统计记录，严格采用脱敏汇总口径，不包含任何学员或教练个人隐私明细。
+
+                ## AI 治理检查中与本次编排自身相关的观察
+
+                本次分析采用 L2 确定性并发取证与结构化章节校验管线，全程仅读取服务端平台聚合事实，未执行任何写操作或状态变更。
+                """.formatted(
+                conclusion.toString().trim(),
+                riskSection.toString().trim(),
+                evidenceSection.toString().trim(),
+                thresholdNote,
+                analysisLabel,
+                rows.size()).trim();
+    }
+
+    private static void appendTopItems(StringBuilder sb, String groupLabel, List<String> bullets, int max) {
+        if (bullets == null || bullets.isEmpty()) {
+            return;
+        }
+        List<String> stripped = bullets.stream()
+                .limit(max)
+                .map(s -> s.startsWith("- ") ? s.substring(2) : s)
+                .toList();
+        if (!sb.isEmpty()) {
+            sb.append('\n');
+        }
+        sb.append("- **").append(groupLabel).append("**：").append(String.join("；", stripped)).append("。");
     }
 
     private boolean isStructuredAuthorEnabled() {

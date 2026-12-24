@@ -11,6 +11,8 @@ import com.jiakao.ydt.mapper.BizMockExamMapper;
 import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -79,9 +81,11 @@ public class MockExamStatsTool implements DrivingAgentTool {
         List<Integer> scores = scoredExams.stream()
                 .map(BizMockExam::getScore)
                 .toList();
-        double averageScore = scores.stream().mapToInt(Integer::intValue).average().orElse(0.0);
+        double averageScore = roundTwoDecimals(scores.stream().mapToInt(Integer::intValue).average().orElse(0.0));
         Integer latestScore = scores.isEmpty() ? null : scores.get(scores.size() - 1);
-        double passRate = scores.isEmpty() ? 0.0 : scores.stream().filter(score -> score >= 90).count() * 100.0 / scores.size();
+        double passRate = scores.isEmpty()
+                ? 0.0
+                : roundTwoDecimals(scores.stream().filter(score -> score >= 90).count() * 100.0 / scores.size());
 
         Integer highestScore = scores.isEmpty() ? null
                 : scores.stream().mapToInt(Integer::intValue).max().getAsInt();
@@ -232,6 +236,13 @@ public class MockExamStatsTool implements DrivingAgentTool {
         } catch (RuntimeException ignored) {
             return List.of();
         }
+    }
+
+    private static double roundTwoDecimals(double value) {
+        if (!Double.isFinite(value) || value == 0.0) {
+            return 0.0;
+        }
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     private String trend(List<Integer> scores) {

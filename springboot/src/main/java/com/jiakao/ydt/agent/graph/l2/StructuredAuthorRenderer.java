@@ -240,7 +240,7 @@ public class StructuredAuthorRenderer {
             // Full fact gate (v1 / role v2, includes FactPair paired key-value verification!)
             String deliveryViolation = verifier.deliveryViolation(
                     normalizedMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays,
-                    roleV2 ? safeBudgetNumbers : Set.of());
+                    safeBudgetNumbers);
             if (!deliveryViolation.isEmpty()) {
                 return RenderResult.failed(deliveryViolation);
             }
@@ -267,7 +267,7 @@ public class StructuredAuthorRenderer {
         }
 
         // Verify optional headline & plainActions (strip any ungrounded/forbidden items safely)
-        Set<String> dashboardAllowedNumbers = (studentV2 || roleV2) ? safeBudgetNumbers : Set.of();
+        Set<String> dashboardAllowedNumbers = safeBudgetNumbers;
         String safeHeadline = verifyDashboardText(
                 textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
                 dashboardAllowedNumbers);
@@ -366,7 +366,7 @@ public class StructuredAuthorRenderer {
             }
         }
 
-        Set<String> dashboardAllowedNumbers = (studentV2 || roleV2) ? safeBudgetNumbers : Set.of();
+        Set<String> dashboardAllowedNumbers = safeBudgetNumbers;
         String safeHeadline = verifyDashboardText(
                 textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
                 dashboardAllowedNumbers);
@@ -513,7 +513,7 @@ public class StructuredAuthorRenderer {
                                 "## " + spec.title() + "\n\n" + body)));
         Set<String> allowedBudget = studentV2
                 ? allowedBudgetForStudentV2Section(spec.key(), safeTimingNumbers, safeBudgetNumbers)
-                : (roleV2 ? safeBudgetNumbers : Set.of());
+                : safeBudgetNumbers;
         String violation = verifier.deliveryViolation(
                 sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, allowedBudget);
         if (!violation.isEmpty()) {

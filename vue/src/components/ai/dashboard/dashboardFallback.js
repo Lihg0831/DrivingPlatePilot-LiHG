@@ -43,9 +43,26 @@ function finiteNumberOrNull(value) {
   return null
 }
 
+function formatBoundedDecimal(num) {
+  if (num === null || !Number.isFinite(num)) return '—'
+  if (Number.isInteger(num)) return String(num)
+  return String(Number(num.toFixed(2)))
+}
+
 function rawNumberString(value) {
-  const num = finiteNumberOrNull(value)
-  return num === null ? '—' : String(num)
+  return formatBoundedDecimal(finiteNumberOrNull(value))
+}
+
+function normalizeMetricCardValue(value) {
+  if (value === null || value === undefined) return '—'
+  if (typeof value === 'number') return formatBoundedDecimal(value)
+  const text = String(value).trim()
+  if (!text) return '—'
+  if (/^[+-]?\d+\.\d{3,}$/.test(text)) {
+    const parsed = Number(text)
+    if (Number.isFinite(parsed)) return formatBoundedDecimal(parsed)
+  }
+  return text
 }
 
 function cleanString(value) {
@@ -135,7 +152,7 @@ function normalizeBackendDashboard(raw) {
       .map((item, idx) => ({
         key: item.key ? String(item.key) : `card-${idx}`,
         label: cleanString(item.label),
-        value: item.value === null || item.value === undefined ? '—' : String(item.value),
+        value: normalizeMetricCardValue(item.value),
         unit: cleanString(item.unit),
         tone: cleanString(item.tone) || 'neutral',
         hint: cleanString(item.hint),

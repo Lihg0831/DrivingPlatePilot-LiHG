@@ -700,4 +700,105 @@ describe('AiChatPanel', () => {
     expect(sources.text()).toContain('题目 42 · 交通法规')
     expect(sources.text()).not.toContain('题目 null')
   })
+
+  it('stops forcing scrollTop to bottom when user scrolls up during streaming and provides a scroll-to-bottom button', async () => {
+    let emitStreamEvent
+    let resolveStream
+    api.aiChatStream.mockImplementation((_payload, { onEvent }) => {
+      emitStreamEvent = onEvent
+      return new Promise((resolve) => {
+        resolveStream = resolve
+      })
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const viewport = wrapper.get('.ai-messages').element
+    let simulatedScrollHeight = 600
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, get: () => 300 })
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, get: () => simulatedScrollHeight })
+    viewport.scrollTop = 300
+
+    await wrapper.get('textarea').setValue('详细讲讲倒车入库技巧')
+    const sendButton = wrapper.findAll('button').find((button) => button.text().includes('发送'))
+    sendButton.trigger('click')
+    await flushPromises()
+
+    // First delta arrives while user is anchored at bottom -> follows automatically
+    simulatedScrollHeight = 720
+    emitStreamEvent({ event: 'delta', data: { content: '第一段：调整座椅与后视镜。\n\n' } })
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(720)
+    expect(wrapper.find('[data-testid="ai-scroll-to-bottom"]').exists()).toBe(false)
+
+    // User scrolls up to read the beginning of the answer
+    viewport.scrollTop = 80
+    viewport.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ai-scroll-to-bottom"]').exists()).toBe(true)
+
+    // Next delta arrives -> MUST NOT drag user down from scrollTop=80!
+    simulatedScrollHeight = 960
+    emitStreamEvent({ event: 'delta', data: { content: '第二段：控制离合器半联动车速。' } })
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(80)
+
+    // Clicking "回到底部" jumps to latest content and resumes auto-follow
+    await wrapper.get('[data-testid="ai-scroll-to-bottom"]').trigger('click')
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(960)
+    expect(wrapper.find('[data-testid="ai-scroll-to-bottom"]').exists()).toBe(false)
+
+    const finalResp = { turnId: 'turn-1', reply: '第一段：调整座椅与后视镜。\n\n第二段：控制离合器半联动车速。', model: 'qwen', sources: [] }
+    emitStreamEvent({ event: 'complete', data: finalResp })
+    resolveStream(finalResp)
+    await flushPromises()
+  })
+
+  it('renders inline ReviewTrendChart inside assistant bubble when streaming complete or history includes charts', async () => {
+    const trendPayload = {
+      type: 'review_trend',
+      title: '近 90 天学员评价趋势',
+      scopeLabel: '全平台学员评价',
+      windowDays: 90,
+      totalReviews: 12,
+      avgSchoolStars: 4.75,
+      avgCoachStars: 4.83,
+      positiveRatePct: 91.67,
+      lowStarCount: 1,
+      starDistribution: [{ stars: 5, count: 9, ratioPct: 75 }],
+      points: [
+        { label: '11-08', reviewCount: 5, avgSchoolStars: 4.8, avgCoachStars: 4.8, positiveRatePct: 100 },
+        { label: '12-08', reviewCount: 7, avgSchoolStars: 4.71, avgCoachStars: 4.86, positiveRatePct: 85.71 },
+      ],
+    }
+
+    api.aiChatStream.mockImplementationOnce(async (payload, { onEvent }) => {
+      const complete = {
+        turnId: payload.turnId,
+        reply: '为您展示近 90 天全平台评价趋势图与星级分布。',
+        model: 'qwen-plus',
+        sources: [],
+        dataSources: ['平台脱敏运营统计'],
+        charts: [trendPayload],
+      }
+      onEvent({ event: 'delta', data: { content: complete.reply } })
+      onEvent({ event: 'complete', data: complete })
+      return complete
+    })
+
+    const wrapper = mountPanel({ token: 'jwt-token', roleCode: 'ADMIN' })
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('能看看近3个月评价趋势图吗？')
+    const sendButton = wrapper.findAll('button').find((button) => button.text().includes('发送'))
+    await sendButton.trigger('click')
+    await flushPromises()
+
+    const chart = wrapper.get('[data-testid="ai-review-trend-chart"]')
+    expect(chart.text()).toContain('近 90 天学员评价趋势')
+    expect(chart.text()).toContain('4.75')
+    expect(chart.text()).toContain('91.67%')
+  })
 })

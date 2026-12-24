@@ -650,4 +650,49 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(api.reportExportUsers).toHaveBeenCalledTimes(1)
     expect(message.error).not.toHaveBeenCalled()
   })
+
+  it('renders pure-SVG student review trend card from reportDashboard payload without extra ECharts instances', async () => {
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 32,
+      mockAvgScore: 90.25,
+      enrollmentByStatus: { APPROVED: 12 },
+      appointmentByStatus: { COMPLETED: 18 },
+      examRegByStatus: { PASSED: 9 },
+      reviewTrend: {
+        type: 'review_trend',
+        title: '近 90 天学员评价趋势',
+        scopeLabel: '全平台学员评价',
+        windowDays: 90,
+        totalReviews: 16,
+        avgSchoolStars: 4.69,
+        avgCoachStars: 4.81,
+        positiveRatePct: 93.75,
+        lowStarCount: 1,
+        starDistribution: [
+          { stars: 5, count: 12, ratioPct: 75 },
+          { stars: 4, count: 3, ratioPct: 18.75 },
+          { stars: 3, count: 0, ratioPct: 0 },
+          { stars: 2, count: 1, ratioPct: 6.25 },
+          { stars: 1, count: 0, ratioPct: 0 },
+        ],
+        points: [
+          { label: '10-24', reviewCount: 5, avgSchoolStars: 4.6, avgCoachStars: 4.8, positiveRatePct: 100 },
+          { label: '11-23', reviewCount: 4, avgSchoolStars: 4.5, avgCoachStars: 4.75, positiveRatePct: 75 },
+          { label: '12-23', reviewCount: 7, avgSchoolStars: 4.86, avgCoachStars: 4.86, positiveRatePct: 100 },
+        ],
+      },
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+    await nextTick()
+
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    const trendCard = wrapper.get('[data-testid="dashboard-review-trend-card"]')
+    expect(trendCard.text()).toContain('学员评价趋势')
+    expect(trendCard.text()).toContain('16')
+    expect(trendCard.text()).toContain('4.69')
+    expect(trendCard.text()).toContain('93.75%')
+    expect(trendCard.find('[data-testid="ai-review-trend-chart"]').exists()).toBe(true)
+  })
 })

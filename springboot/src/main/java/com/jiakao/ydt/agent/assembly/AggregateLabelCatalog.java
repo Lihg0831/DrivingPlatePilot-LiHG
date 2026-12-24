@@ -40,6 +40,7 @@ public final class AggregateLabelCatalog {
             "open", "closed", "失败", "1", "0");
 
     private static final Pattern RATE_LITERAL = Pattern.compile("\\d{1,3}(?:\\.\\d{1,2})?%");
+    private static final Pattern SAFE_NUMERIC_LITERAL = Pattern.compile("\\d{1,4}(?:\\.\\d{1,2})?");
 
     private static final Map<String, String> AGGREGATE_CATEGORY_LABELS = Map.ofEntries(
             Map.entry("school_onboarding", "驾校入驻"),
@@ -166,7 +167,7 @@ public final class AggregateLabelCatalog {
         if (normalized.matches("subject[1-4]")) {
             return normalized.toUpperCase(Locale.ROOT);
         }
-        if (RATE_LITERAL.matcher(safe).matches()) {
+        if (RATE_LITERAL.matcher(safe).matches() || SAFE_NUMERIC_LITERAL.matcher(safe).matches()) {
             return safe;
         }
         return "异常状态";
