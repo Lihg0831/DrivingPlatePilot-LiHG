@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.IntegrationProperties;
@@ -16,6 +17,8 @@ import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +43,8 @@ public class AppointmentCommandService {
     private final SysCoachMapper coachMapper;
     private final BizTrainingMapper trainingMapper;
     private final IntegrationProperties integrationProperties;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Transactional(rollbackFor = Exception.class)
     public void create(SecurityUser u, AppointmentController.ApptBody body) {
@@ -74,6 +79,9 @@ public class AppointmentCommandService {
         a.setRemark(body.getRemark());
         if (appointmentMapper.insert(a) != 1) {
             throw new BusinessException("预约创建失败，请稍后重试");
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.appointmentChanged(st.getId(), body.getCoachId()));
         }
     }
 
@@ -136,6 +144,9 @@ public class AppointmentCommandService {
         } catch (RuntimeException ex) {
             log.error("自动生成培训记录失败，事务将回滚，appointmentId={}", a.getId(), ex);
             throw new BusinessException("自动生成培训记录失败，请稍后重试");
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.appointmentChanged(a.getStudentId(), a.getCoachId()));
         }
     }
 

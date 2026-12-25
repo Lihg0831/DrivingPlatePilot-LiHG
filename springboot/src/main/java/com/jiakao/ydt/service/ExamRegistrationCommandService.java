@@ -2,6 +2,7 @@ package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.alert.event.ExamResultRecordedEvent;
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.controller.ExamRegistrationController;
@@ -166,6 +167,9 @@ public class ExamRegistrationCommandService {
         if (currentStage < targetStage) {
             student.setLearningStage(targetStage);
             studentMapper.updateById(student);
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(ChatRelationshipEvent.studentStageChanged(studentId, targetStage));
+            }
         }
     }
 

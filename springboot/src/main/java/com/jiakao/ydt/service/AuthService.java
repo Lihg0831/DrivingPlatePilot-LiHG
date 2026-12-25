@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
@@ -21,8 +22,10 @@ import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.JwtUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +44,8 @@ public class AuthService {
     private final BizReviewMapper bizReviewMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public LoginResponse login(LoginRequest req) {
         SysUser u = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
@@ -116,6 +121,9 @@ public class AuthService {
         c.setUserId(u.getId());
         c.setSchoolId(req.getSchoolId());
         coachMapper.insert(c);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.coachCreated(req.getSchoolId(), c.getId(), u.getId()));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -146,6 +154,9 @@ public class AuthService {
 
         u.setSchoolId(s.getId());
         userMapper.updateById(u);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.schoolCreated(s.getId()));
+        }
     }
 
     private void assertUsernameAvailable(String username) {
