@@ -87,12 +87,14 @@
               tabindex="0"
               role="region"
               aria-label="近期评价"
-              :aria-roledescription="reviewPageCount > 1 ? '轮播' : undefined"
-              :data-active-index="activeReviewIndex"
-              :data-page-count="reviewPageCount"
+              :aria-roledescription="shouldLoopReviews ? '滚动列表' : undefined"
+              :data-scroll-mode="reviewScrollMode"
+              :data-scroll-state="reviewScrollState"
+              :data-scroll-offset="Math.round(reviewScrollOffset)"
+              :data-review-count="reviewCount"
               @mouseenter="pauseReview('hover')"
               @mouseleave="resumeReview('hover')"
-              @focusin="pauseReview('focus')"
+              @focusin="handleFocusIn"
               @focusout="handleFocusOut"
               @pointerdown="handlePointerDown"
               @pointerup="handlePointerRelease"
@@ -102,46 +104,111 @@
               @touchcancel="resumeReview('touch')"
               @keydown="handleCarouselKeydown"
             >
-              <div class="review-pages">
+              <div
+                ref="reviewViewportRef"
+                :class="['review-viewport', shouldLoopReviews ? 'is-looping' : 'is-static', { 'is-paused': shouldLoopReviews && isReviewPaused }]"
+                data-testid="review-viewport"
+                @mouseenter="pauseReview('hover')"
+                @wheel="handleReviewWheel"
+              >
                 <div
-                  v-for="(page, pageIndex) in reviewPages"
-                  :key="page.key"
-                  class="review-page"
-                  :data-testid="`review-page-${pageIndex}`"
-                  role="group"
-                  :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
-                  :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-                  :aria-label="`第 ${pageIndex + 1} 页评价，共 ${reviewPageCount} 页`"
-                  v-show="activeReviewIndex === pageIndex"
+                  class="review-track"
+                  data-testid="review-track"
+                  :style="reviewTrackStyle"
                 >
-                  <article
-                    v-for="reviewItem in page.items"
-                    :key="reviewItem.key"
-                    :data-testid="`review-slide-${reviewItem.index}`"
-                    class="review-item review-slide"
-                    :aria-hidden="activeReviewIndex === pageIndex ? 'false' : 'true'"
-                    :aria-current="activeReviewIndex === pageIndex ? 'true' : 'false'"
-                    :aria-label="`第 ${reviewItem.index + 1} 条评价，共 ${reviewCount} 条`"
+                  <div ref="reviewGroupRef" class="review-group" data-testid="review-group-primary">
+                    <article
+                      v-for="(reviewItem, index) in reviewItems"
+                      :key="reviewItem.key"
+                      :data-testid="`review-slide-${index}`"
+                      class="review-item review-slide"
+                      :aria-label="`第 ${index + 1} 条评价，共 ${reviewCount} 条`"
+                    >
+                      <div class="review-top">
+                        <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
+                        <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
+                        <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                        <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                        <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
+                      </div>
+                      <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                    </article>
+                  </div>
+
+                  <div
+                    v-if="shouldLoopReviews"
+                    class="review-group review-group--clone"
+                    data-testid="review-group-clone"
+                    aria-hidden="true"
                   >
-                    <div class="review-top">
-                      <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
-                      <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
-                      <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
-                      <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
-                      <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
-                    </div>
-                    <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
-                  </article>
+                    <article
+                      v-for="reviewItem in reviewItems"
+                      :key="`clone-${reviewItem.key}`"
+                      class="review-item review-slide"
+                    >
+                      <div class="review-top">
+                        <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
+                        <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
+                        <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                        <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                        <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
+                      </div>
+                      <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                    </article>
+                  </div>
                 </div>
               </div>
-              <div v-if="reviewPageCount > 1" class="review-controls">
-                <span class="review-page-indicator" aria-hidden="true">{{ activeReviewIndex + 1 }} / {{ reviewPageCount }}</span>
-                <button type="button" data-testid="review-prev" aria-label="上一页评价" @click="showPrevious">上一页</button>
-                <button type="button" data-testid="review-next" aria-label="下一页评价" @click="showNext">下一页</button>
+
+              <div v-if="shouldLoopReviews || (reviewReducedMotion && reviewOverflowsViewport)" class="review-controls">
+                <span class="review-stream-status" data-testid="review-stream-status">
+                  <span class="status-dot" :class="{ 'is-active': isAutoScrolling }" aria-hidden="true"></span>
+                  <span>{{ reviewStreamStatusText }}</span>
+                </span>
+                <div v-if="shouldLoopReviews" class="review-control-actions">
+                  <button
+                    type="button"
+                    data-testid="review-toggle-pause"
+                    class="review-control-btn review-control-btn--pause"
+                    @click="toggleManualPause"
+                  >
+                    <svg v-if="reviewUserPaused" class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <polygon points="7 5 19 12 7 19 7 5" />
+                    </svg>
+                    <svg v-else class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="6" y="5" width="4" height="14" rx="1" />
+                      <rect x="14" y="5" width="4" height="14" rx="1" />
+                    </svg>
+                    <span>{{ reviewUserPaused ? '继续滚动' : '暂停滚动' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="review-prev"
+                    class="review-control-btn"
+                    aria-label="向上滚动评价"
+                    @click="showPrevious"
+                  >
+                    <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M6 15l6-6 6 6" />
+                    </svg>
+                    <span>向上</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="review-next"
+                    class="review-control-btn"
+                    aria-label="向下滚动评价"
+                    @click="showNext"
+                  >
+                    <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                    <span>向下</span>
+                  </button>
+                </div>
               </div>
             </div>
           </StateBlock>
-          <p class="reviews-trust-note" aria-hidden="true">公开展示结业学员真实评分，鼠标悬停或键盘聚焦评价区时自动暂停轮播。</p>
+          <p class="reviews-trust-note" aria-hidden="true">公开展示结业学员真实评分，鼠标悬停、按住或键盘聚焦评价区时自动暂停滚动。</p>
         </div>
       </article>
     </div>
@@ -200,11 +267,16 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import StateBlock from './HomeStateBlock.vue'
 
-const REVIEW_PAGE_SIZE = 5
-const REVIEW_ROTATION_INTERVAL_MS = 8000
+const DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC = 26
+const REVIEW_STATIC_FALLBACK_THRESHOLD = 5
+const FALLBACK_CARD_HEIGHT_PX = 104
+const REVIEW_ITEM_GAP_PX = 10
+const STEP_GLIDE_DURATION_MS = 280
+const MAX_FRAME_DELTA_MS = 100
+const OVERFLOW_TOLERANCE_PX = 2
 
 const props = defineProps({
   schoolRank: { type: Array, default: () => [] }, coachRank: { type: Array, default: () => [] }, reviews: { type: Array, default: () => [] },
@@ -212,13 +284,30 @@ const props = defineProps({
   schoolError: { type: String, default: '' }, coachError: { type: String, default: '' }, reviewError: { type: String, default: '' },
   retrySchools: { type: Function, default: null }, retryCoaches: { type: Function, default: null }, retryReviews: { type: Function, default: null },
   retrySchoolDetail: { type: Function, default: null }, schoolDetail: { type: Object, default: null }, detailVisible: Boolean, detailLoading: Boolean, detailError: { type: String, default: '' },
-  reviewRotationIntervalMs: { type: Number, default: REVIEW_ROTATION_INTERVAL_MS },
+  reviewScrollSpeedPxPerSec: { type: Number, default: DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC },
 })
 const emit = defineEmits(['close-detail', 'open-school'])
 const schoolExpanded = ref(false); const coachExpanded = ref(false)
 const schoolPage = ref(1); const coachPage = ref(1)
 const pageSize = computed(() => 3)
-const activeReviewIndex = ref(0)
+
+function queryReducedMotionMedia() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null
+  return window.matchMedia('(prefers-reduced-motion: reduce)')
+}
+
+let reviewMotionQuery = queryReducedMotionMedia()
+const reviewViewportRef = ref(null)
+const reviewGroupRef = ref(null)
+const measuredViewportHeight = ref(0)
+const measuredGroupHeight = ref(0)
+const measuredStepHeight = ref(FALLBACK_CARD_HEIGHT_PX)
+const reviewScrollOffset = ref(0)
+const reviewUserPaused = ref(false)
+const reviewReducedMotion = ref(Boolean(reviewMotionQuery?.matches))
+const reviewDocumentHidden = ref(false)
+const reviewPauseRevision = ref(0)
+
 const reviewCount = computed(() => props.reviews.length)
 const REVIEW_FINGERPRINT_FIELDS = ['reviewerLabel', 'schoolName', 'coachName', 'schoolStars', 'coachStars', 'createTime', 'content']
 function hasReviewId(review) {
@@ -238,27 +327,68 @@ const reviewItems = computed(() => {
     return { review, key: `${baseKey}:${occurrence}` }
   })
 })
-const reviewPages = computed(() => {
-  const pages = []
-  for (let start = 0; start < reviewItems.value.length; start += REVIEW_PAGE_SIZE) {
-    const items = reviewItems.value.slice(start, start + REVIEW_PAGE_SIZE).map((item, offset) => ({
-      ...item,
-      index: start + offset,
-    }))
-    pages.push({ key: items.map(({ key }) => key).join('|'), items })
-  }
-  return pages
-})
-const reviewPageCount = computed(() => reviewPages.value.length)
 const reviewCollectionKey = computed(() => JSON.stringify(reviewItems.value.map(({ key }) => key)))
+
+const hasMeasuredGeometry = computed(() => measuredViewportHeight.value > 0 && measuredGroupHeight.value > 0)
+const reviewOverflowsViewport = computed(() => {
+  if (reviewCount.value <= 1) return false
+  if (hasMeasuredGeometry.value) {
+    return measuredGroupHeight.value > measuredViewportHeight.value + OVERFLOW_TOLERANCE_PX
+  }
+  return reviewCount.value > REVIEW_STATIC_FALLBACK_THRESHOLD
+})
+const shouldLoopReviews = computed(() => reviewOverflowsViewport.value && !reviewReducedMotion.value)
+const effectiveLoopHeight = computed(() => {
+  if (measuredGroupHeight.value > 0) return measuredGroupHeight.value
+  return Math.max(FALLBACK_CARD_HEIGHT_PX, reviewCount.value * FALLBACK_CARD_HEIGHT_PX)
+})
+const effectiveViewportHeight = computed(() => {
+  if (measuredViewportHeight.value > 0) return measuredViewportHeight.value
+  return Math.min(effectiveLoopHeight.value, REVIEW_STATIC_FALLBACK_THRESHOLD * FALLBACK_CARD_HEIGHT_PX)
+})
+
 const reviewPauseReasons = new Set()
 const activeReviewPointerIds = new Set()
 let reviewPointerListenersAttached = false
-const reviewReducedMotion = ref(false)
-let reviewTimer = null
-let reviewMotionQuery = null
+let lastReviewInteractionWasPointer = false
+let reviewRafId = null
+let lastFrameTimestamp = null
+let activeGlide = null
 let reviewMotionListener = null
 let reviewMotionListenerMode = null
+let reviewResizeObserver = null
+
+const isReviewPaused = computed(() => {
+  void reviewPauseRevision.value
+  return reviewUserPaused.value || reviewPauseReasons.size > 0 || reviewDocumentHidden.value
+})
+const isAutoScrolling = computed(() => {
+  const speed = Number(props.reviewScrollSpeedPxPerSec)
+  return shouldLoopReviews.value && !isReviewPaused.value && Number.isFinite(speed) && speed > 0
+})
+const reviewScrollMode = computed(() => (shouldLoopReviews.value ? 'marquee' : 'static'))
+const reviewScrollState = computed(() => {
+  if (!shouldLoopReviews.value) return 'static'
+  return isAutoScrolling.value ? 'scrolling' : 'paused'
+})
+const reviewStreamStatusText = computed(() => {
+  if (reviewReducedMotion.value && reviewOverflowsViewport.value) {
+    return `已按系统偏好关闭自动滚动 · 共 ${reviewCount.value} 条`
+  }
+  if (!shouldLoopReviews.value) {
+    return `共 ${reviewCount.value} 条评价`
+  }
+  return isAutoScrolling.value
+    ? `自动滚动中 · 共 ${reviewCount.value} 条`
+    : `已暂停 · 共 ${reviewCount.value} 条`
+})
+const reviewTrackStyle = computed(() => {
+  if (!shouldLoopReviews.value) return undefined
+  const rounded = Math.round(reviewScrollOffset.value * 100) / 100
+  const y = rounded === 0 ? '0px' : `${-rounded}px`
+  return { transform: `translate3d(0, ${y}, 0)` }
+})
+
 const schoolPageCount = computed(() => Math.max(1, Math.ceil(props.schoolRank.length / pageSize.value)))
 const coachPageCount = computed(() => Math.max(1, Math.ceil(props.coachRank.length / pageSize.value)))
 function paginationPages(total, current) {
@@ -272,27 +402,153 @@ const visibleSchools = computed(() => props.schoolRank.slice(schoolOffset.value,
 const visibleCoaches = computed(() => props.coachRank.slice(coachOffset.value, coachOffset.value + pageSize.value))
 watch(() => props.schoolRank.length, () => { schoolPage.value = Math.min(schoolPage.value, schoolPageCount.value) })
 watch(() => props.coachRank.length, () => { coachPage.value = Math.min(coachPage.value, coachPageCount.value) })
-function clampActiveReviewIndex() { activeReviewIndex.value = Math.min(activeReviewIndex.value, Math.max(0, reviewPageCount.value - 1)) }
-function preserveActiveReview(previousCollectionKey) {
-  if (reviewPageCount.value === 0) {
-    activeReviewIndex.value = 0
+
+function normalizeLoopOffset(offset, loopHeight = effectiveLoopHeight.value) {
+  if (!Number.isFinite(offset) || loopHeight <= 0) return 0
+  const mod = offset % loopHeight
+  return mod < 0 ? mod + loopHeight : mod
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3)
+}
+
+function cancelReviewRaf() {
+  if (reviewRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(reviewRafId)
+  }
+  reviewRafId = null
+  lastFrameTimestamp = null
+}
+
+function needsAnimationFrame() {
+  return Boolean(activeGlide) || isAutoScrolling.value
+}
+
+function syncReviewAnimation() {
+  if (!needsAnimationFrame()) {
+    cancelReviewRaf()
     return
   }
-  const previousKeys = previousCollectionKey ? JSON.parse(previousCollectionKey) : []
-  const previousPageStart = activeReviewIndex.value * REVIEW_PAGE_SIZE
-  const previousPageKeys = previousKeys.slice(previousPageStart, previousPageStart + REVIEW_PAGE_SIZE)
-  const nextActiveItemIndex = reviewItems.value.findIndex(({ key }) => previousPageKeys.includes(key))
-  if (nextActiveItemIndex >= 0) activeReviewIndex.value = Math.floor(nextActiveItemIndex / REVIEW_PAGE_SIZE)
-  else clampActiveReviewIndex()
+  if (reviewRafId === null && typeof requestAnimationFrame === 'function') {
+    lastFrameTimestamp = null
+    reviewRafId = requestAnimationFrame(stepReviewFrame)
+  }
 }
-function clearReviewTimer() { if (reviewTimer !== null) { clearInterval(reviewTimer); reviewTimer = null } }
+
+function stepReviewFrame(timestamp) {
+  reviewRafId = null
+  if (!needsAnimationFrame()) {
+    lastFrameTimestamp = null
+    return
+  }
+  if (lastFrameTimestamp === null) {
+    lastFrameTimestamp = timestamp
+    reviewRafId = requestAnimationFrame(stepReviewFrame)
+    return
+  }
+  const rawDelta = timestamp - lastFrameTimestamp
+  lastFrameTimestamp = timestamp
+  const deltaMs = Math.min(Math.max(0, rawDelta), MAX_FRAME_DELTA_MS)
+  const loopHeight = effectiveLoopHeight.value
+
+  if (activeGlide) {
+    activeGlide.elapsedMs += deltaMs
+    const progress = Math.min(1, activeGlide.elapsedMs / activeGlide.durationMs)
+    const nextRaw = activeGlide.startOffset + activeGlide.delta * easeOutCubic(progress)
+    reviewScrollOffset.value = activeGlide.wrap
+      ? normalizeLoopOffset(nextRaw, loopHeight)
+      : Math.max(0, Math.min(loopHeight, nextRaw))
+    if (progress >= 1) {
+      activeGlide = null
+    }
+  } else if (isAutoScrolling.value && loopHeight > 0) {
+    const speed = Number(props.reviewScrollSpeedPxPerSec)
+    const distance = (speed * deltaMs) / 1000
+    reviewScrollOffset.value = normalizeLoopOffset(reviewScrollOffset.value + distance, loopHeight)
+  }
+
+  if (needsAnimationFrame()) {
+    reviewRafId = requestAnimationFrame(stepReviewFrame)
+  } else {
+    lastFrameTimestamp = null
+  }
+}
+
+function measureReviewLayout() {
+  const viewport = reviewViewportRef.value
+  const group = reviewGroupRef.value
+  measuredViewportHeight.value = viewport ? viewport.clientHeight : 0
+  measuredGroupHeight.value = group ? group.offsetHeight : 0
+  const firstCard = group?.querySelector?.('.review-item')
+  const cardHeight = firstCard?.offsetHeight || 0
+  measuredStepHeight.value = cardHeight > 0 ? cardHeight + REVIEW_ITEM_GAP_PX : FALLBACK_CARD_HEIGHT_PX
+
+  if (!shouldLoopReviews.value) {
+    activeGlide = null
+    reviewScrollOffset.value = 0
+  } else if (measuredGroupHeight.value > 0 && reviewScrollOffset.value > measuredGroupHeight.value) {
+    reviewScrollOffset.value = normalizeLoopOffset(reviewScrollOffset.value, measuredGroupHeight.value)
+  }
+  syncReviewAnimation()
+}
+
+function disconnectResizeObserver() {
+  if (reviewResizeObserver) {
+    reviewResizeObserver.disconnect()
+    reviewResizeObserver = null
+  }
+}
+
+function reconnectResizeObserver() {
+  disconnectResizeObserver()
+  if (typeof ResizeObserver !== 'function') return
+  const viewport = reviewViewportRef.value
+  const group = reviewGroupRef.value
+  if (!viewport && !group) return
+  reviewResizeObserver = new ResizeObserver(() => {
+    measureReviewLayout()
+  })
+  if (viewport) reviewResizeObserver.observe(viewport)
+  if (group) reviewResizeObserver.observe(group)
+}
+
+function handleVisibilityChange() {
+  reviewDocumentHidden.value = typeof document !== 'undefined' && Boolean(document.hidden)
+  syncReviewAnimation()
+}
+
 function handleReviewMotionChange(event) {
-  reviewReducedMotion.value = Boolean(event.matches)
-  syncReviewTimer()
+  const nextReduced = Boolean(event.matches)
+  const prevReduced = reviewReducedMotion.value
+  reviewReducedMotion.value = nextReduced
+  if (nextReduced && !prevReduced) {
+    const currentOffset = reviewScrollOffset.value
+    activeGlide = null
+    reviewScrollOffset.value = 0
+    syncReviewAnimation()
+    nextTick(() => {
+      if (reviewViewportRef.value) {
+        reviewViewportRef.value.scrollTop = currentOffset
+      }
+    })
+  } else if (!nextReduced && prevReduced) {
+    const currentScrollTop = reviewViewportRef.value?.scrollTop || 0
+    if (reviewViewportRef.value) {
+      reviewViewportRef.value.scrollTop = 0
+    }
+    reviewScrollOffset.value = normalizeLoopOffset(currentScrollTop)
+    nextTick(() => {
+      measureReviewLayout()
+    })
+  } else {
+    syncReviewAnimation()
+  }
 }
+
 function setupReviewMotionPreference() {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-  reviewMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  if (!reviewMotionQuery) reviewMotionQuery = queryReducedMotionMedia()
+  if (!reviewMotionQuery) return
   reviewReducedMotion.value = Boolean(reviewMotionQuery.matches)
   reviewMotionListener = handleReviewMotionChange
   if (typeof reviewMotionQuery.addEventListener === 'function') {
@@ -303,6 +559,7 @@ function setupReviewMotionPreference() {
     reviewMotionListenerMode = 'listener'
   }
 }
+
 function cleanupReviewMotionPreference() {
   if (!reviewMotionQuery || !reviewMotionListener) return
   if (reviewMotionListenerMode === 'event' && typeof reviewMotionQuery.removeEventListener === 'function') {
@@ -314,61 +571,113 @@ function cleanupReviewMotionPreference() {
   reviewMotionListener = null
   reviewMotionListenerMode = null
 }
-function syncReviewTimer() {
-  clearReviewTimer()
-  if (reviewPageCount.value <= 1 || reviewPauseReasons.size > 0 || reviewReducedMotion.value) return
-  const interval = Number(props.reviewRotationIntervalMs)
-  if (!Number.isFinite(interval) || interval <= 0) return
-  reviewTimer = setInterval(() => {
-    activeReviewIndex.value = (activeReviewIndex.value + 1) % reviewPageCount.value
-  }, interval)
-}
-watch(reviewCollectionKey, (nextCollectionKey, previousCollectionKey) => {
+
+watch(reviewCollectionKey, () => {
   if (reviewCount.value === 0) {
     reviewPauseReasons.clear()
+    reviewUserPaused.value = false
+    reviewPauseRevision.value += 1
     clearReviewPointerTracking()
+    activeGlide = null
+    reviewScrollOffset.value = 0
+    measuredViewportHeight.value = 0
+    measuredGroupHeight.value = 0
+    disconnectResizeObserver()
+    cancelReviewRaf()
+    return
   }
-  preserveActiveReview(previousCollectionKey)
-  syncReviewTimer()
+  activeGlide = null
+  if (!shouldLoopReviews.value) {
+    reviewScrollOffset.value = 0
+  } else {
+    reviewScrollOffset.value = normalizeLoopOffset(reviewScrollOffset.value)
+  }
+  syncReviewAnimation()
+  nextTick(() => {
+    reconnectResizeObserver()
+    measureReviewLayout()
+  })
 })
+
+watch(() => props.reviewScrollSpeedPxPerSec, () => {
+  syncReviewAnimation()
+})
+
 onMounted(() => {
   setupReviewMotionPreference()
-  syncReviewTimer()
+  if (typeof document !== 'undefined') {
+    reviewDocumentHidden.value = Boolean(document.hidden)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+  reconnectResizeObserver()
+  measureReviewLayout()
 })
+
 onBeforeUnmount(() => {
   clearReviewPointerTracking()
-  clearReviewTimer()
+  activeGlide = null
+  cancelReviewRaf()
+  disconnectResizeObserver()
   cleanupReviewMotionPreference()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
 })
+
 function pauseReview(reason) {
-  reviewPauseReasons.add(reason)
-  syncReviewTimer()
+  if (!reviewPauseReasons.has(reason)) {
+    reviewPauseReasons.add(reason)
+    reviewPauseRevision.value += 1
+  }
+  syncReviewAnimation()
 }
+
 function resumeReview(reason) {
-  reviewPauseReasons.delete(reason)
-  syncReviewTimer()
+  if (reviewPauseReasons.delete(reason)) {
+    reviewPauseRevision.value += 1
+  }
+  syncReviewAnimation()
 }
+
+function toggleManualPause() {
+  if (!shouldLoopReviews.value) return
+  const nextPaused = !reviewUserPaused.value
+  reviewUserPaused.value = nextPaused
+  if (!nextPaused) {
+    let changed = false
+    if (reviewPauseReasons.delete('hover')) changed = true
+    if (reviewPauseReasons.delete('focus')) changed = true
+    if (changed) reviewPauseRevision.value += 1
+  }
+  syncReviewAnimation()
+}
+
 function attachReviewPointerListeners() {
   if (reviewPointerListenersAttached || typeof document === 'undefined') return
   document.addEventListener('pointerup', handlePointerRelease, true)
   document.addEventListener('pointercancel', handlePointerRelease, true)
   reviewPointerListenersAttached = true
 }
+
 function detachReviewPointerListeners() {
   if (!reviewPointerListenersAttached || typeof document === 'undefined') return
   document.removeEventListener('pointerup', handlePointerRelease, true)
   document.removeEventListener('pointercancel', handlePointerRelease, true)
   reviewPointerListenersAttached = false
 }
+
 function clearReviewPointerTracking() {
   activeReviewPointerIds.clear()
   detachReviewPointerListeners()
 }
+
 function handlePointerDown(event) {
+  lastReviewInteractionWasPointer = true
   activeReviewPointerIds.add(event.pointerId ?? 'unknown')
   pauseReview('pointer')
   attachReviewPointerListeners()
 }
+
 function handlePointerRelease(event) {
   if (activeReviewPointerIds.size === 0 && !reviewPauseReasons.has('pointer')) return
   if (event.pointerId === undefined || event.pointerId === null) activeReviewPointerIds.clear()
@@ -377,33 +686,98 @@ function handlePointerRelease(event) {
   detachReviewPointerListeners()
   resumeReview('pointer')
 }
+
+function handleFocusIn() {
+  if (lastReviewInteractionWasPointer) return
+  pauseReview('focus')
+}
+
 function handleFocusOut(event) {
-  if (!event.currentTarget.contains(event.relatedTarget)) resumeReview('focus')
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    lastReviewInteractionWasPointer = false
+    resumeReview('focus')
+  }
 }
+
+function startGlideTo(delta, { wrap = true } = {}) {
+  if (!shouldLoopReviews.value) return
+  const loopHeight = effectiveLoopHeight.value
+  const current = wrap ? normalizeLoopOffset(reviewScrollOffset.value, loopHeight) : reviewScrollOffset.value
+  if (typeof requestAnimationFrame !== 'function') {
+    reviewScrollOffset.value = wrap
+      ? normalizeLoopOffset(current + delta, loopHeight)
+      : Math.max(0, Math.min(loopHeight, current + delta))
+    return
+  }
+  activeGlide = {
+    startOffset: current,
+    delta,
+    elapsedMs: 0,
+    durationMs: STEP_GLIDE_DURATION_MS,
+    wrap,
+  }
+  syncReviewAnimation()
+}
+
 function showPrevious() {
-  if (reviewPageCount.value <= 1) return
-  activeReviewIndex.value = (activeReviewIndex.value - 1 + reviewPageCount.value) % reviewPageCount.value
+  if (!shouldLoopReviews.value) return
+  startGlideTo(-measuredStepHeight.value, { wrap: true })
 }
+
 function showNext() {
-  if (reviewPageCount.value <= 1) return
-  activeReviewIndex.value = (activeReviewIndex.value + 1) % reviewPageCount.value
+  if (!shouldLoopReviews.value) return
+  startGlideTo(measuredStepHeight.value, { wrap: true })
 }
+
+function handleReviewWheel(event) {
+  if (!shouldLoopReviews.value) return
+  const deltaY = Number(event.deltaY)
+  if (!Number.isFinite(deltaY) || deltaY === 0) return
+  const loopHeight = effectiveLoopHeight.value
+  if (loopHeight <= 0) return
+
+  const current = reviewScrollOffset.value
+  if (deltaY < 0 && current <= 0.5) {
+    return
+  }
+  if (deltaY > 0 && current >= loopHeight - 0.5) {
+    return
+  }
+
+  event.preventDefault()
+  activeGlide = null
+  const next = Math.max(0, Math.min(loopHeight, current + deltaY))
+  reviewScrollOffset.value = next
+}
+
 function handleCarouselKeydown(event) {
-  if (reviewPageCount.value <= 1) return
-  if (event.key === 'ArrowLeft') {
+  lastReviewInteractionWasPointer = false
+  if (!shouldLoopReviews.value) return
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
     event.preventDefault()
     showPrevious()
-  } else if (event.key === 'ArrowRight') {
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
     event.preventDefault()
     showNext()
   } else if (event.key === 'Home') {
     event.preventDefault()
-    activeReviewIndex.value = 0
+    startGlideTo(-reviewScrollOffset.value, { wrap: false })
   } else if (event.key === 'End') {
     event.preventDefault()
-    activeReviewIndex.value = reviewPageCount.value - 1
+    const target = Math.max(0, effectiveLoopHeight.value - effectiveViewportHeight.value)
+    startGlideTo(target - reviewScrollOffset.value, { wrap: false })
+  } else if (event.key === ' ' && !event.target?.closest?.('button, a, input, textarea, select')) {
+    event.preventDefault()
+    toggleManualPause()
   }
 }
+
+defineExpose({
+  reviewItems,
+  reviewCollectionKey,
+  reviewScrollOffset,
+  measureReviewLayout,
+})
 function toggleSchoolExpanded() { schoolExpanded.value = !schoolExpanded.value; schoolPage.value = 1 }
 function toggleCoachExpanded() { coachExpanded.value = !coachExpanded.value; coachPage.value = 1 }
 function retrySchools() { props.retrySchools?.() }
@@ -700,9 +1074,51 @@ h2 {
 
 /* Flex-fill review track: stretches cleanly to match left dual-ranking height without dead gap */
 .review-list { display: grid; gap: 12px; margin-top: 16px; }
-.review-carousel { display: grid; flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
-.review-pages { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline-end: 4px; }
-.review-page { display: grid; gap: 10px; }
+.review-carousel { display: grid; flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; border-radius: 14px; }
+.review-carousel:focus-visible { outline: 2px solid var(--hp-primary, #2563eb); outline-offset: 4px; }
+
+.review-viewport {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.review-viewport.is-looping {
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+
+.review-viewport.is-static {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
+}
+
+.review-track {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+.review-viewport.is-looping .review-track {
+  padding-block-start: 14px;
+}
+
+.review-viewport.is-static .review-track {
+  will-change: auto;
+}
+
+.review-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-viewport.is-looping .review-group {
+  padding-block-end: 10px;
+}
+
 .review-slide { min-width: 0; }
 
 .review-controls {
@@ -710,23 +1126,49 @@ h2 {
   grid-column: 1;
   grid-row: 2;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding-block-start: 12px;
   border-top: 1px solid var(--hp-border, #e5e7eb);
 }
 
-.review-page-indicator {
-  margin-inline-end: auto;
+.review-stream-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--hp-ink-muted, #64748b);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
+.status-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 999px;
+  background: var(--hp-border-control, #94a3b8);
+  flex-shrink: 0;
+  transition: background-color 180ms var(--hp-ease, ease), box-shadow 180ms var(--hp-ease, ease);
+}
+
+.status-dot.is-active {
+  background: var(--hp-primary, #2563eb);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.review-control-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .review-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-block-size: 30px;
-  padding: 0 12px;
+  padding: 0 11px;
   border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 8px;
   background: var(--hp-surface, #ffffff);
@@ -749,11 +1191,35 @@ h2 {
   outline-offset: 2px;
 }
 
+.control-icon {
+  inline-size: 13px;
+  block-size: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.review-control-btn--pause .control-icon polygon,
+.review-control-btn--pause .control-icon rect {
+  fill: currentColor;
+  stroke: none;
+}
+
 .review-item {
   padding: 14px 16px;
   border: 1px solid var(--hp-border, #e5e7eb);
   border-radius: 14px;
   background: #f8fafc;
+  transition: border-color 180ms var(--hp-ease, ease), background-color 180ms var(--hp-ease, ease), box-shadow 180ms var(--hp-ease, ease);
+}
+
+.review-item:hover {
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.06);
 }
 
 .review-top {

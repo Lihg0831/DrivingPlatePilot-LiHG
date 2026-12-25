@@ -129,7 +129,6 @@
           :school-rank="publicState.schoolRank.items"
           :coach-rank="publicState.coachRank.items"
           :reviews="publicState.reviews.items"
-          :review-rotation-interval-ms="1250"
           :school-loading="publicState.schoolRank.loading"
           :coach-loading="publicState.coachRank.loading"
           :review-loading="publicState.reviews.loading"
