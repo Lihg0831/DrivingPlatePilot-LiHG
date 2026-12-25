@@ -569,7 +569,12 @@ public class FactGroundedReportComposer {
         if (m == null) {
             return "";
         }
-        return (m.valueText() + m.unit()).trim();
+        String value = m.valueText();
+        String unit = m.unit();
+        if (unit.isEmpty() || value.endsWith(unit)) {
+            return value;
+        }
+        return (value + unit).trim();
     }
 
     private static String formatCitations(List<FactEntry> citedFacts) {
