@@ -162,9 +162,7 @@ describe('HomePage orchestration', () => {
     expect(api.reviewsPublicRecent).toHaveBeenCalledOnce()
   })
 
-  it('passes refreshed reviews to the carousel and keeps it interactive', async () => {
-    vi.useFakeTimers()
-    // 组件按 5 条/页分页，2 页（>=6 条）才会渲染 review-next 与自动轮播计时器
+  it('passes refreshed reviews to the marquee stream and keeps it interactive', async () => {
     const initialReviews = Array.from({ length: 6 }, (_, index) => ({
       id: index + 1,
       reviewerLabel: '初始学员',
@@ -186,8 +184,8 @@ describe('HomePage orchestration', () => {
       await flushPromises()
       const discovery = wrapper.findComponent(SchoolDiscoverySection)
       expect(discovery.props('reviews')).toEqual(initialReviews)
-      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('0')
-      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-page-count')).toBe('2')
+      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('marquee')
+      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-review-count')).toBe('6')
 
       await wrapper.get('#schools .reviews-panel header .text-button').trigger('click')
       await flushPromises()
@@ -199,21 +197,14 @@ describe('HomePage orchestration', () => {
       expect(discovery.text()).toContain('刷新后的学员')
       expect(discovery.get('[data-testid="review-slide-0"]').isVisible()).toBe(true)
 
-      // 组件按 5 条/页分页，刷新后分页控件仍可用（点击会让鼠标停留在评价区，组件据此保持暂停）
-      await discovery.get('[data-testid="review-prev"]').trigger('click')
-      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('1')
-
-      await discovery.get('[data-testid="review-next"]').trigger('click')
-      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('0')
-
-      // 指针离开后自动轮播恢复，并在两个页面之间继续轮转
-      await discovery.get('[data-testid="reviews-carousel"]').trigger('mouseleave')
-      vi.advanceTimersByTime(8000)
-      await nextTick()
-      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('0')
+      // 暂停/继续与上下步进控件在刷新后依然可用
+      const pauseToggle = discovery.get('[data-testid="review-toggle-pause"]')
+      await pauseToggle.trigger('click')
+      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-scroll-state')).toBe('paused')
+      await pauseToggle.trigger('click')
+      expect(discovery.get('[data-testid="reviews-carousel"]').attributes('data-scroll-state')).toBe('scrolling')
     } finally {
       wrapper.unmount()
-      vi.useRealTimers()
     }
   })
 

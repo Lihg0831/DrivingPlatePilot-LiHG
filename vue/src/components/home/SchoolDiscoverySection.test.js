@@ -20,23 +20,85 @@ function mountDiscovery(props = {}, options = {}) {
   })
 }
 
+function createReviews(count, prefix = '评价') {
+  return Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    reviewerLabel: `学员${index + 1}`,
+    schoolName: '安心驾校',
+    coachName: '李教练',
+    schoolStars: 5,
+    coachStars: 4.5,
+    createTime: '2026-12-01 10:00:00',
+    content: `${prefix}${index + 1}`,
+  }))
+}
+
+function createRafController() {
+  let nextId = 1
+  let now = 0
+  const callbacks = new Map()
+  const requestSpy = vi.fn((callback) => {
+    const id = nextId++
+    callbacks.set(id, callback)
+    return id
+  })
+  const cancelSpy = vi.fn((id) => {
+    callbacks.delete(id)
+  })
+  globalThis.requestAnimationFrame = requestSpy
+  globalThis.cancelAnimationFrame = cancelSpy
+  return {
+    requestSpy,
+    cancelSpy,
+    get pendingCount() {
+      return callbacks.size
+    },
+    step(deltaMs = 16) {
+      now += deltaMs
+      const batch = Array.from(callbacks.entries())
+      callbacks.clear()
+      for (const [, cb] of batch) {
+        cb(now)
+      }
+    },
+    runFrames(count, deltaMs = 16) {
+      for (let i = 0; i < count; i += 1) {
+        this.step(deltaMs)
+      }
+    },
+  }
+}
+
+function setElementGeometry(element, { clientHeight, offsetHeight }) {
+  if (clientHeight !== undefined) {
+    Object.defineProperty(element, 'clientHeight', { value: clientHeight, configurable: true })
+  }
+  if (offsetHeight !== undefined) {
+    Object.defineProperty(element, 'offsetHeight', { value: offsetHeight, configurable: true })
+  }
+}
+
 enableAutoUnmount(afterEach)
 
 let originalMatchMedia
-let originalSetInterval
-let originalClearInterval
+let originalRequestAnimationFrame
+let originalCancelAnimationFrame
+let originalResizeObserver
 
 beforeEach(() => {
   originalMatchMedia = globalThis.matchMedia
-  originalSetInterval = globalThis.setInterval
-  originalClearInterval = globalThis.clearInterval
+  originalRequestAnimationFrame = globalThis.requestAnimationFrame
+  originalCancelAnimationFrame = globalThis.cancelAnimationFrame
+  originalResizeObserver = globalThis.ResizeObserver
 })
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   globalThis.matchMedia = originalMatchMedia
-  globalThis.setInterval = originalSetInterval
-  globalThis.clearInterval = originalClearInterval
+  globalThis.requestAnimationFrame = originalRequestAnimationFrame
+  globalThis.cancelAnimationFrame = originalCancelAnimationFrame
+  globalThis.ResizeObserver = originalResizeObserver
 })
 
 describe('SchoolDiscoverySection', () => {
@@ -81,127 +143,573 @@ describe('SchoolDiscoverySection', () => {
     expect(wrapper.findAll('button').filter((button) => button.text() === '重试')).toHaveLength(1)
   })
 
-  it('handles an empty-to-single review transition without creating a timer or blank track', async () => {
-    vi.useFakeTimers()
+  it('handles an empty-to-single review transition without creating an animation loop or blank track', async () => {
+    const raf = createRafController()
     const wrapper = mountDiscovery({ reviews: [] })
 
     expect(wrapper.find('[data-testid="reviews-carousel"]').exists()).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
+    expect(raf.pendingCount).toBe(0)
 
     await wrapper.setProps({ reviews: [{ id: 1, content: '恢复后的评价' }] })
 
     expect(wrapper.find('[data-testid="reviews-carousel"]').exists()).toBe(true)
     expect(wrapper.find('.review-item').isVisible()).toBe(true)
     expect(wrapper.text()).toContain('恢复后的评价')
-    expect(vi.getTimerCount()).toBe(0)
+    expect(wrapper.find('[data-testid="review-group-clone"]').exists()).toBe(false)
+    expect(raf.pendingCount).toBe(0)
   })
 
-  it('handles a single-to-empty review transition without leaving a blank track or timer', async () => {
-    vi.useFakeTimers()
+  it('handles a single-to-empty review transition without leaving a blank track or animation frame', async () => {
+    const raf = createRafController()
     const wrapper = mountDiscovery({ reviews: [{ id: 1, content: '即将移除的评价' }] })
 
     expect(wrapper.find('[data-testid="reviews-carousel"]').exists()).toBe(true)
-    expect(vi.getTimerCount()).toBe(0)
+    expect(raf.pendingCount).toBe(0)
 
     await wrapper.setProps({ reviews: [] })
 
     expect(wrapper.find('[data-testid="reviews-carousel"]').exists()).toBe(false)
     expect(wrapper.findAll('.review-item')).toHaveLength(0)
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(vi.getTimerCount()).toBe(0)
+    expect(wrapper.vm.reviewScrollOffset).toBe(0)
+    expect(raf.pendingCount).toBe(0)
   })
 
-  it('review carousel shows the first page of reviews and advances after the default interval', async () => {
-    vi.useFakeTimers()
+  it('renders a seamless vertical marquee with an aria-hidden clone group and scrolls smoothly upward via requestAnimationFrame', async () => {
+    const raf = createRafController()
     const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 30,
     }, { attachTo: document.body })
 
     const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-    const visibleSlides = () => wrapper.findAll('.review-item').filter((slide) => slide.isVisible())
-    expect(carousel.attributes('data-page-count')).toBe('2')
-    expect(visibleSlides()).toHaveLength(5)
-    expect(visibleSlides()[0].text()).toContain('评价1')
+    const viewport = wrapper.get('[data-testid="review-viewport"]')
+    const track = wrapper.get('[data-testid="review-track"]')
+    const primaryGroup = wrapper.get('[data-testid="review-group-primary"]')
+    const cloneGroup = wrapper.get('[data-testid="review-group-clone"]')
 
-    vi.advanceTimersByTime(8000)
+    expect(carousel.attributes('data-scroll-mode')).toBe('marquee')
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(carousel.attributes('data-review-count')).toBe('8')
+    expect(viewport.classes()).toContain('is-looping')
+    expect(primaryGroup.findAll('.review-item')).toHaveLength(8)
+    expect(cloneGroup.attributes('aria-hidden')).toBe('true')
+    expect(cloneGroup.findAll('.review-item')).toHaveLength(8)
+    expect(wrapper.get('[data-testid="review-slide-0"]').attributes('aria-label')).toBe('第 1 条评价，共 8 条')
+    expect(wrapper.get('[data-testid="review-stream-status"]').text()).toContain('自动滚动中')
+    expect(wrapper.get('[data-testid="review-stream-status"]').text()).toContain('共 8 条')
+
+    // First frame establishes timestamp baseline, subsequent frames advance smoothly at 30px/s
+    raf.step(16)
+    raf.runFrames(10, 50) // 500ms at 30px/s = 15px
     await nextTick()
 
-    expect(carousel.attributes('data-active-index')).toBe('1')
-    expect(visibleSlides()).toHaveLength(1)
-    expect(visibleSlides()[0].text()).toContain('评价6')
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(15, 1)
+    expect(track.attributes('style')).toContain('translate3d(0, -15px, 0)')
+    expect(Number(carousel.attributes('data-scroll-offset'))).toBe(15)
   })
 
-  it('shows five reviews per page and advances by page', async () => {
-    vi.useFakeTimers()
+  it('wraps the scroll offset seamlessly modulo loop height without jumping back to zero early', async () => {
+    const raf = createRafController()
     const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 10 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
+      reviews: createReviews(6),
+      reviewScrollSpeedPxPerSec: 100,
     }, { attachTo: document.body })
 
-    const visibleSlides = () => wrapper.findAll('.review-item').filter((slide) => slide.isVisible())
-    expect(visibleSlides()).toHaveLength(5)
-    expect(visibleSlides()[0].text()).toContain('评价1')
-    expect(visibleSlides()[4].text()).toContain('评价5')
-
-    vi.advanceTimersByTime(8000)
+    setElementGeometry(wrapper.get('[data-testid="review-viewport"]').element, { clientHeight: 300 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 600 })
+    wrapper.vm.measureReviewLayout()
     await nextTick()
 
-    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('1')
-    expect(visibleSlides()).toHaveLength(5)
-    expect(visibleSlides()[0].text()).toContain('评价6')
-    expect(visibleSlides()[4].text()).toContain('评价10')
+    raf.step(16) // baseline
+    // Advance 6.5 seconds (in 100ms chunks, respecting max frame dt clamp) -> 650px mod 600px = 50px
+    raf.runFrames(65, 100)
+    await nextTick()
+
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(50, 1)
+    expect(wrapper.get('[data-testid="review-track"]').attributes('style')).toContain('translate3d(0, -50px, 0)')
   })
 
-  it('uses the configured interval when advancing review pages', async () => {
-    vi.useFakeTimers()
+  it('stays static without cloning or running animation when reviews fit inside the viewport', async () => {
+    const raf = createRafController()
     const wrapper = mountDiscovery({
-      reviewRotationIntervalMs: 3000,
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
+      reviews: createReviews(3),
+    }, { attachTo: document.body })
+
+    setElementGeometry(wrapper.get('[data-testid="review-viewport"]').element, { clientHeight: 480 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 310 })
+    wrapper.vm.measureReviewLayout()
+    await nextTick()
+
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    expect(carousel.attributes('data-scroll-mode')).toBe('static')
+    expect(carousel.attributes('data-scroll-state')).toBe('static')
+    expect(wrapper.get('[data-testid="review-viewport"]').classes()).toContain('is-static')
+    expect(wrapper.find('[data-testid="review-group-clone"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="review-toggle-pause"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="review-prev"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="review-next"]').exists()).toBe(false)
+    expect(raf.pendingCount).toBe(0)
+  })
+
+  it('starts looping when measured height overflows the viewport even with fewer than 6 long reviews', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(4, '这是一段内容较长的真实学员评价'),
+    }, { attachTo: document.body })
+
+    // Before layout measurement, 4 items default to static
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('static')
+
+    setElementGeometry(wrapper.get('[data-testid="review-viewport"]').element, { clientHeight: 360 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 520 })
+    wrapper.vm.measureReviewLayout()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('marquee')
+    expect(wrapper.find('[data-testid="review-group-clone"]').exists()).toBe(true)
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('pauses in place on hover and resumes from the exact same pixel offset on mouseleave', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 40,
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    raf.step(16) // baseline
+    raf.runFrames(10, 50) // 500ms -> 20px
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(20, 1)
+
+    await carousel.trigger('mouseenter')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    // Offset stays pinned at 20px while paused
+    raf.runFrames(10, 50)
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(20, 1)
+
+    // Resumes smoothly from 20px instead of resetting to 0
+    await carousel.trigger('mouseleave')
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    raf.step(16) // fresh baseline after resume
+    raf.runFrames(5, 50) // 250ms -> +10px = 30px
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(30, 1)
+  })
+
+  it('provides an accessible pause/resume toggle button without aria-pressed (WCAG 2.2.2) that stays paused after hover leaves', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 40,
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    const toggleBtn = wrapper.get('[data-testid="review-toggle-pause"]')
+
+    expect(toggleBtn.text()).toContain('暂停滚动')
+    expect(toggleBtn.attributes('aria-pressed')).toBeUndefined()
+
+    await carousel.trigger('mouseenter')
+    await toggleBtn.trigger('click')
+    expect(toggleBtn.text()).toContain('继续滚动')
+    expect(toggleBtn.attributes('aria-pressed')).toBeUndefined()
+
+    // Leaving hover must keep manual pause active
+    await carousel.trigger('mouseleave')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    // Clicking again resumes scrolling
+    await toggleBtn.trigger('click')
+    expect(toggleBtn.text()).toContain('暂停滚动')
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('resumes scrolling immediately when clicking continue while the pointer stays hovered over the controls', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 40,
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    const toggleBtn = wrapper.get('[data-testid="review-toggle-pause"]')
+
+    await carousel.trigger('mouseenter')
+    await toggleBtn.trigger('pointerdown', { pointerId: 1 })
+    await toggleBtn.trigger('focusin')
+    await toggleBtn.trigger('pointerup', { pointerId: 1 })
+    await toggleBtn.trigger('click')
+    expect(toggleBtn.text()).toContain('继续滚动')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+
+    // User clicks "继续滚动" while cursor is still hovering over the button
+    await toggleBtn.trigger('pointerdown', { pointerId: 2 })
+    await toggleBtn.trigger('pointerup', { pointerId: 2 })
+    await toggleBtn.trigger('click')
+
+    expect(toggleBtn.text()).toContain('暂停滚动')
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('does not leave the marquee stuck in focus pause after mouse-clicking step buttons and leaving the carousel', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 40,
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    const nextBtn = wrapper.get('[data-testid="review-next"]')
+
+    await carousel.trigger('mouseenter')
+    await nextBtn.trigger('pointerdown', { pointerId: 3 })
+    nextBtn.element.focus()
+    await nextBtn.trigger('focusin')
+    await nextBtn.trigger('pointerup', { pointerId: 3 })
+    await nextBtn.trigger('click')
+    raf.step(16)
+    raf.runFrames(20, 20)
+
+    await carousel.trigger('mouseleave')
+
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('keeps focus pause active when focus moves to an internal control and resumes after focus leaves', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+      reviewScrollSpeedPxPerSec: 40,
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    const nextBtn = wrapper.get('[data-testid="review-next"]')
+
+    carousel.element.focus()
+    await carousel.trigger('focusin')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    await carousel.trigger('focusout', { relatedTarget: nextBtn.element })
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    await carousel.trigger('focusout', { relatedTarget: null })
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it.each(['touchend', 'touchcancel'])('pauses touch interaction until %s', async (releaseEvent) => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    await carousel.trigger('touchstart')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    await carousel.trigger(releaseEvent)
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it.each(['pointerup', 'pointercancel'])('pauses pointer interaction until %s', async (releaseEvent) => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    await carousel.trigger('pointerdown')
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    await carousel.trigger(releaseEvent)
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('resumes pointer interaction when the pointer is released outside the carousel', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    await carousel.trigger('pointerdown', { pointerId: 17 })
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+
+    const externalPointerUp = new Event('pointerup', { bubbles: true })
+    Object.defineProperty(externalPointerUp, 'pointerId', { value: 17 })
+    document.dispatchEvent(externalPointerUp)
+    await nextTick()
+
+    expect(carousel.attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+  })
+
+  it('removes document pointer listeners when unmounted during pointer interaction', async () => {
+    createRafController()
+    const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener')
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    await carousel.trigger('pointerdown', { pointerId: 17 })
+    wrapper.unmount()
+
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('pointerup', expect.any(Function), true)
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function), true)
+  })
+
+  it('steps smoothly backward and forward with manual buttons while preserving pause reasons', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+    const prevBtn = wrapper.get('[data-testid="review-prev"]')
+    const nextBtn = wrapper.get('[data-testid="review-next"]')
+
+    setElementGeometry(wrapper.get('[data-testid="review-viewport"]').element, { clientHeight: 300 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 800 })
+    wrapper.vm.measureReviewLayout()
+    await nextTick()
+
+    await carousel.trigger('mouseenter')
+    expect(wrapper.vm.reviewScrollOffset).toBe(0)
+
+    await nextBtn.trigger('click')
+    raf.step(16)
+    raf.runFrames(20, 20) // complete glide (400ms > 280ms)
+    await nextTick()
+    const afterNext = wrapper.vm.reviewScrollOffset
+    expect(afterNext).toBeGreaterThan(50)
+    // Glide finishes and stops rAF because hover pause is still active
+    expect(carousel.attributes('data-scroll-state')).toBe('paused')
+    expect(raf.pendingCount).toBe(0)
+
+    await prevBtn.trigger('click')
+    raf.step(16)
+    raf.runFrames(20, 20)
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(0, 1)
+    expect(raf.pendingCount).toBe(0)
+  })
+
+  it('supports keyboard stepping, Home/End jumps, and Space pause toggling on the carousel region', async () => {
+    const raf = createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    setElementGeometry(wrapper.get('[data-testid="review-viewport"]').element, { clientHeight: 300 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 800 })
+    wrapper.vm.measureReviewLayout()
+    await nextTick()
+
+    carousel.element.focus()
+    await carousel.trigger('focusin')
+
+    await carousel.trigger('keydown', { key: 'ArrowDown' })
+    raf.step(16)
+    raf.runFrames(20, 20)
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeGreaterThan(50)
+
+    await carousel.trigger('keydown', { key: 'Home' })
+    raf.step(16)
+    raf.runFrames(20, 20)
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(0, 1)
+
+    await carousel.trigger('keydown', { key: 'End' })
+    raf.step(16)
+    raf.runFrames(20, 20)
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(500, 1)
+
+    await carousel.trigger('keydown', { key: ' ' })
+    expect(wrapper.get('[data-testid="review-toggle-pause"]').text()).toContain('继续滚动')
+  })
+
+  it('supports bounded wheel browsing inside the viewport without trapping page scroll at boundaries', async () => {
+    createRafController()
+    const wrapper = mountDiscovery({
+      reviews: createReviews(8),
+    }, { attachTo: document.body })
+
+    const viewport = wrapper.get('[data-testid="review-viewport"]')
+    setElementGeometry(viewport.element, { clientHeight: 300 })
+    setElementGeometry(wrapper.get('[data-testid="review-group-primary"]').element, { offsetHeight: 800 })
+    wrapper.vm.measureReviewLayout()
+    await nextTick()
+
+    // At offset 0, wheeling UP should NOT preventDefault so the homepage can scroll up freely
+    const upAtTop = new WheelEvent('wheel', { deltaY: -80, cancelable: true })
+    viewport.element.dispatchEvent(upAtTop)
+    expect(upAtTop.defaultPrevented).toBe(false)
+    expect(wrapper.vm.reviewScrollOffset).toBe(0)
+
+    // Wheeling DOWN from 0 moves smoothly inside the stream and prevents page jump
+    const downMid = new WheelEvent('wheel', { deltaY: 120, cancelable: true })
+    viewport.element.dispatchEvent(downMid)
+    expect(downMid.defaultPrevented).toBe(true)
+    expect(wrapper.vm.reviewScrollOffset).toBe(120)
+
+    // Wheeling DOWN past loopHeight clamps at loopHeight; subsequent wheel down releases to page
+    const downToEnd = new WheelEvent('wheel', { deltaY: 900, cancelable: true })
+    viewport.element.dispatchEvent(downToEnd)
+    expect(downToEnd.defaultPrevented).toBe(true)
+    expect(wrapper.vm.reviewScrollOffset).toBe(800)
+
+    const downPastEnd = new WheelEvent('wheel', { deltaY: 60, cancelable: true })
+    viewport.element.dispatchEvent(downPastEnd)
+    expect(downPastEnd.defaultPrevented).toBe(false)
+  })
+
+  it('respects prefers-reduced-motion dynamically and cleans up modern matchMedia listeners', async () => {
+    const raf = createRafController()
+    let mediaListener
+    const mediaQuery = {
+      matches: true,
+      addEventListener: vi.fn((_type, listener) => { mediaListener = listener }),
+      removeEventListener: vi.fn(),
+    }
+    globalThis.matchMedia = vi.fn(() => mediaQuery)
+    const reviews = createReviews(8)
+    const wrapper = mountDiscovery({ reviews })
+
+    expect(globalThis.matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)')
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('static')
+    expect(wrapper.find('[data-testid="review-group-clone"]').exists()).toBe(false)
+    expect(raf.pendingCount).toBe(0)
+
+    mediaQuery.matches = false
+    mediaListener({ matches: false })
+    await nextTick()
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('marquee')
+    expect(wrapper.find('[data-testid="review-group-clone"]').exists()).toBe(true)
+    expect(raf.pendingCount).toBeGreaterThan(0)
+
+    mediaQuery.matches = true
+    mediaListener({ matches: true })
+    await nextTick()
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-mode')).toBe('static')
+    expect(raf.pendingCount).toBe(0)
+
+    wrapper.unmount()
+    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith('change', mediaListener)
+  })
+
+  it('supports legacy matchMedia listeners and removes them on unmount', async () => {
+    const raf = createRafController()
+    let mediaListener
+    const mediaQuery = {
+      matches: true,
+      addListener: vi.fn((listener) => { mediaListener = listener }),
+      removeListener: vi.fn(),
+    }
+    globalThis.matchMedia = vi.fn(() => mediaQuery)
+    const wrapper = mountDiscovery({ reviews: createReviews(8) })
+
+    expect(mediaQuery.addListener).toHaveBeenCalledWith(mediaListener)
+    expect(raf.pendingCount).toBe(0)
+
+    mediaQuery.matches = false
+    mediaListener({ matches: false })
+    await nextTick()
+    expect(raf.pendingCount).toBeGreaterThan(0)
+
+    mediaQuery.matches = true
+    mediaListener({ matches: true })
+    await nextTick()
+    expect(raf.pendingCount).toBe(0)
+
+    wrapper.unmount()
+    expect(mediaQuery.removeListener).toHaveBeenCalledWith(mediaListener)
+  })
+
+  it('keeps the exact scroll offset for same-identity content-only prop updates', async () => {
+    const raf = createRafController()
+    const reviews = createReviews(8)
+    const wrapper = mountDiscovery({ reviews, reviewScrollSpeedPxPerSec: 40 }, { attachTo: document.body })
+    const originalCollectionKey = wrapper.vm.reviewCollectionKey
+
+    raf.step(16)
+    raf.runFrames(10, 50) // 20px
+    await nextTick()
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(20, 1)
+
+    await wrapper.setProps({
+      reviews: [
+        { ...reviews[0], content: '更新后的第一条评价' },
+        ...reviews.slice(1),
+      ],
     })
 
-    vi.advanceTimersByTime(2999)
-    await nextTick()
-    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('0')
-
-    vi.advanceTimersByTime(1)
-    await nextTick()
-    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('1')
+    expect(wrapper.vm.reviewCollectionKey).toBe(originalCollectionKey)
+    expect(wrapper.vm.reviewScrollOffset).toBeCloseTo(20, 1)
   })
 
-  it('review carousel keeps one review visible without an automatic timer', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: [{ id: 1, reviewerLabel: '甲同学', content: '唯一一条评价' }],
-    }, { attachTo: document.body })
+  it('assigns unique keys when id-less reviews have the same stable fingerprint', () => {
+    const duplicateReview = { reviewerLabel: '重复学员', content: '内容相同' }
+    const wrapper = mountDiscovery({ reviews: [duplicateReview, { ...duplicateReview }] })
+    const reviewKeys = wrapper.vm.reviewItems?.map(({ key }) => key)
 
-    expect(wrapper.text()).toContain('唯一一条评价')
-    expect(wrapper.find('.review-item').isVisible()).toBe(true)
-    expect(vi.getTimerCount()).toBe(0)
+    expect(reviewKeys).toHaveLength(2)
+    expect(new Set(reviewKeys).size).toBe(2)
+  })
 
-    vi.advanceTimersByTime(5000)
+  it('does not restart animation when reviews shrink during a pause, and resets pause reasons after empty recovery', async () => {
+    const raf = createRafController()
+    const reviews = createReviews(10)
+    const wrapper = mountDiscovery({ reviews })
+    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
+
+    await carousel.trigger('mouseenter')
+    expect(raf.pendingCount).toBe(0)
+
+    await wrapper.setProps({ reviews: reviews.slice(0, 7) })
+    expect(raf.pendingCount).toBe(0)
+
+    await wrapper.setProps({ reviews: [] })
+    await wrapper.setProps({ reviews: createReviews(8) })
     await nextTick()
 
-    expect(wrapper.text()).toContain('唯一一条评价')
-    expect(wrapper.find('.review-item').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-scroll-state')).toBe('scrolling')
+    expect(raf.pendingCount).toBeGreaterThan(0)
   })
 
-  it('review carousel uses a stable readable track that stretches without dead space (AC-UI-04)', () => {
-    const wrapper = mountDiscovery({
-      reviews: [
-        { id: 1, reviewerLabel: '甲同学', content: '短评价' },
-        { id: 2, reviewerLabel: '乙同学', content: '一条较长的评价内容，应该在自适应轨道内保持完整可读。' },
-      ],
-    }, { attachTo: document.body })
+  it('cancels animation frames, visibility listener, and ResizeObserver on unmount', () => {
+    const raf = createRafController()
+    const disconnectSpy = vi.fn()
+    globalThis.ResizeObserver = vi.fn(() => ({
+      observe: vi.fn(),
+      disconnect: disconnectSpy,
+    }))
+    const removeDocListenerSpy = vi.spyOn(document, 'removeEventListener')
+    const wrapper = mountDiscovery({ reviews: createReviews(8) })
 
-    const source = readFileSync('src/components/home/SchoolDiscoverySection.vue', 'utf8')
+    expect(raf.pendingCount).toBeGreaterThan(0)
+    wrapper.unmount()
 
-    expect(wrapper.find('.reviews-panel-inner').exists()).toBe(true)
-    expect(source).toMatch(/\.review-carousel\s*\{[^}]*display:\s*grid;[^}]*flex:\s*1;[^}]*min-height:\s*0;/)
-    expect(source).not.toMatch(/\.review-carousel\s*\{[^}]*(?:^|[;\s])height:\s*420px;/)
-    expect(source).toContain('.review-slide { min-width: 0; }')
-    expect(source).not.toMatch(/\.reviews-trust-note\s*\{[^}]*margin:\s*auto\s+0\s+0;/)
+    expect(raf.cancelSpy).toHaveBeenCalled()
+    expect(raf.pendingCount).toBe(0)
+    expect(disconnectSpy).toHaveBeenCalled()
+    expect(removeDocListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
   })
 
-  it('keeps long review metadata and content inside the bounded scrollable carousel track without inflating the grid row', () => {
+  it('uses a height-locked track with top/bottom mask fade on viewport and unclipped focus ring on parent carousel (AC-UI-04)', () => {
     const longReviewer = '甲同学甲同学甲同学甲同学甲同学甲同学'
     const longMetadata = '驾校名称很长很长很长很长很长很长 · 教练名称很长很长很长很长很长很长'
     const longContent = '这是一段很长的评价内容，用来确认窄屏下 reviewer、元数据和正文都能在受限高度的评价轨道内断行显示，而不会把页面横向或纵向撑开。'
@@ -215,519 +723,19 @@ describe('SchoolDiscoverySection', () => {
       }],
     }, { attachTo: document.body })
 
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
     const slide = wrapper.get('[data-testid="review-slide-0"]')
     const source = readFileSync('src/components/home/SchoolDiscoverySection.vue', 'utf8')
 
-    expect(carousel.classes()).toContain('review-carousel')
-    expect(slide.classes()).toContain('review-slide')
+    expect(wrapper.find('.reviews-panel-inner').exists()).toBe(true)
     expect(slide.text()).toContain(longReviewer)
     expect(slide.text()).toContain(longMetadata)
     expect(slide.text()).toContain(longContent)
+    expect(source).toMatch(/\.review-carousel\s*\{[^}]*display:\s*grid;[^}]*flex:\s*1;[^}]*min-height:\s*0;/)
+    expect(source).toMatch(/\.review-carousel:focus-visible\s*\{[^}]*outline:/)
+    expect(source).toMatch(/\.review-viewport\.is-looping\s*\{[^}]*mask-image:\s*linear-gradient/)
     expect(source).toMatch(/@media\s*\(min-width:\s*981px\)[\s\S]*\.reviews-panel-inner\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/)
-    expect(source).toMatch(/\.review-pages\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/)
     expect(source).toMatch(/\.review-top\s*>\s*\*\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/)
     expect(source).toMatch(/\.review-item p\s*\{[^}]*overflow-wrap:\s*anywhere;/)
-  })
-
-  it('keeps the timer deadline for same-identity content-only prop updates', async () => {
-    vi.useFakeTimers()
-    const reviews = [
-      { id: 1, reviewerLabel: '甲同学', content: '第一条评价' },
-      { id: 2, reviewerLabel: '乙同学', content: '第二条评价' },
-      { id: 3, reviewerLabel: '丙同学', content: '第三条评价' },
-      { id: 4, reviewerLabel: '丁同学', content: '第四条评价' },
-      { id: 5, reviewerLabel: '戊同学', content: '第五条评价' },
-      { id: 6, reviewerLabel: '己同学', content: '第六条评价' },
-    ]
-    const wrapper = mountDiscovery({ reviews }, { attachTo: document.body })
-    const originalCollectionKey = wrapper.vm.reviewCollectionKey
-
-    vi.advanceTimersByTime(7000)
-    await wrapper.setProps({
-      reviews: [
-        { ...reviews[0], content: '更新后的第一条评价' },
-        reviews[1],
-        reviews[2],
-        reviews[3],
-        reviews[4],
-        reviews[5],
-      ],
-    })
-
-    expect(wrapper.vm.reviewCollectionKey).toBe(originalCollectionKey)
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    vi.advanceTimersByTime(1000)
-    await nextTick()
-
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-  })
-
-  it('preserves the active no-id review when same-length data reorders', async () => {
-    vi.useFakeTimers()
-    const firstReview = { reviewerLabel: '甲同学', content: '第一条无编号评价' }
-    const secondReview = { reviewerLabel: '乙同学', content: '第二条无编号评价' }
-    const thirdReview = { reviewerLabel: '丙同学', content: '第三条无编号评价' }
-    const fourthReview = { reviewerLabel: '丁同学', content: '第四条无编号评价' }
-    const fifthReview = { reviewerLabel: '戊同学', content: '第五条无编号评价' }
-    const sixthReview = { reviewerLabel: '己同学', content: '第六条无编号评价' }
-    const seventhReview = { reviewerLabel: '庚同学', content: '第七条无编号评价' }
-    const eighthReview = { reviewerLabel: '辛同学', content: '第八条无编号评价' }
-    const ninthReview = { reviewerLabel: '壬同学', content: '第九条无编号评价' }
-    const tenthReview = { reviewerLabel: '癸同学', content: '第十条无编号评价' }
-    const eleventhReview = { reviewerLabel: '子同学', content: '第十一条无编号评价' }
-    const twelfthReview = { reviewerLabel: '丑同学', content: '第十二条无编号评价' }
-    const thirteenthReview = { reviewerLabel: '寅同学', content: '第十三条无编号评价' }
-    const wrapper = mountDiscovery({
-      reviews: [
-        firstReview, secondReview, thirdReview, fourthReview, fifthReview, sixthReview, seventhReview,
-        eighthReview, ninthReview, tenthReview, eleventhReview, twelfthReview, thirteenthReview,
-      ],
-    })
-
-    await wrapper.get('[data-testid="review-next"]').trigger('click')
-    const activeReviewKey = wrapper.vm.reviewItems[5].key
-
-    await wrapper.setProps({
-      reviews: [
-        secondReview, thirdReview, fourthReview, firstReview, twelfthReview, ninthReview, seventhReview,
-        eighthReview, fifthReview, tenthReview, eleventhReview, sixthReview, thirteenthReview,
-      ],
-    })
-
-    // 无 id 评价按字段指纹识别，重排后原评价依然唯一存在，且仍停留在第 2 页
-    expect(wrapper.vm.reviewItems.map(({ key }) => key).filter((key) => key === activeReviewKey)).toHaveLength(1)
-    expect(wrapper.vm.reviewItems.findIndex(({ key }) => key === activeReviewKey)).toBe(11)
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-    expect(wrapper.vm.reviewPages[1].items.map(({ index }) => index)).toEqual([5, 6, 7, 8, 9])
-    // 新顺序中索引 5 换成「壬同学」，被跟踪的「己同学」移动到索引 11
-    expect(wrapper.get('[data-testid="review-slide-5"]').text()).toContain('第九条无编号评价')
-    expect(wrapper.get('[data-testid="review-slide-11"]').text()).toContain('第六条无编号评价')
-  })
-
-  it('assigns unique keys when id-less reviews have the same stable fingerprint', () => {
-    const duplicateReview = { reviewerLabel: '重复学员', content: '内容相同' }
-    const wrapper = mountDiscovery({ reviews: [duplicateReview, { ...duplicateReview }] })
-    const reviewKeys = wrapper.vm.reviewItems?.map(({ key }) => key)
-
-    expect(reviewKeys).toHaveLength(2)
-    expect(new Set(reviewKeys).size).toBe(2)
-  })
-
-  it('keeps a valid index through same-length replacement, empty data, and recovery', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    })
-    const next = wrapper.get('[data-testid="review-next"]')
-
-    await next.trigger('click')
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-
-    await wrapper.setProps({ reviews: [{ id: 21, content: '替换一' }, { id: 22, content: '替换二' }, { id: 23, content: '替换三' }, { id: 24, content: '替换四' }, { id: 25, content: '替换五' }, { id: 26, content: '替换六' }] })
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-
-    await wrapper.setProps({ reviews: [] })
-    expect(wrapper.find('[data-testid="reviews-carousel"]').exists()).toBe(false)
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(vi.getTimerCount()).toBe(0)
-
-    await wrapper.setProps({ reviews: [{ id: 31, content: '恢复评价一' }, { id: 32, content: '恢复评价二' }] })
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(vi.getTimerCount()).toBe(0)
-
-    await wrapper.setProps({ reviews: [{ id: 41, content: '再次恢复一' }, { id: 42, content: '再次恢复二' }, { id: 43, content: '再次恢复三' }, { id: 44, content: '再次恢复四' }, { id: 45, content: '再次恢复五' }, { id: 46, content: '再次恢复六' }] })
-    expect(vi.getTimerCount()).toBe(1)
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-  })
-
-  it('review carousel clamps to the first page and clears its timer when reviews shrink to one', async () => {
-    vi.useFakeTimers()
-    const reviews = [
-      { id: 1, reviewerLabel: '甲同学', content: '第一条评价' },
-      { id: 2, reviewerLabel: '乙同学', content: '第二条评价' },
-      { id: 3, reviewerLabel: '丙同学', content: '第三条评价' },
-      { id: 4, reviewerLabel: '丁同学', content: '第四条评价' },
-      { id: 5, reviewerLabel: '戊同学', content: '第五条评价' },
-      { id: 6, reviewerLabel: '己同学', content: '第六条评价' },
-    ]
-    const wrapper = mountDiscovery({ reviews }, { attachTo: document.body })
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(wrapper.vm.activeReviewIndex).toBe(1)
-
-    await wrapper.setProps({ reviews: [reviews[0]] })
-
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(vi.getTimerCount()).toBe(0)
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(wrapper.get('[data-testid="review-slide-0"]').isVisible()).toBe(true)
-  })
-
-  it('respects reduced motion changes, cleans up the modern listener, and clamps after a shrink', async () => {
-    vi.useFakeTimers()
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
-    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
-    let mediaListener
-    const mediaQuery = {
-      matches: true,
-      addEventListener: vi.fn((_type, listener) => { mediaListener = listener }),
-      removeEventListener: vi.fn(),
-    }
-    globalThis.matchMedia = vi.fn(() => mediaQuery)
-    const reviews = [
-      { id: 1, content: '第一条评价' },
-      { id: 2, content: '第二条评价' },
-      { id: 3, content: '第三条评价' },
-      { id: 4, content: '第四条评价' },
-      { id: 5, content: '第五条评价' },
-      { id: 6, content: '第六条评价' },
-    ]
-    const wrapper = mountDiscovery({ reviews })
-
-    expect(globalThis.matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)')
-    expect(setIntervalSpy).not.toHaveBeenCalled()
-    await wrapper.get('[data-testid="review-next"]').trigger('click')
-    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('1')
-
-    mediaQuery.matches = false
-    mediaListener({ matches: false })
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1)
-
-    await wrapper.setProps({ reviews: [reviews[0]] })
-    expect(wrapper.vm.activeReviewIndex).toBe(0)
-    expect(wrapper.get('[data-testid="review-slide-0"]').isVisible()).toBe(true)
-    expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
-    expect(vi.getTimerCount()).toBe(0)
-
-    mediaQuery.matches = true
-    mediaListener({ matches: true })
-    expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
-
-    wrapper.unmount()
-    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith('change', mediaListener)
-  })
-
-  it('supports legacy matchMedia listeners and removes them on unmount', () => {
-    vi.useFakeTimers()
-    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
-    let mediaListener
-    const mediaQuery = {
-      matches: true,
-      addListener: vi.fn((listener) => { mediaListener = listener }),
-      removeListener: vi.fn(),
-    }
-    globalThis.matchMedia = vi.fn(() => mediaQuery)
-    const wrapper = mountDiscovery({
-      reviews: [
-        { id: 1, content: '第一条评价' },
-        { id: 2, content: '第二条评价' },
-        { id: 3, content: '第三条评价' },
-        { id: 4, content: '第四条评价' },
-        { id: 5, content: '第五条评价' },
-        { id: 6, content: '第六条评价' },
-      ],
-    })
-
-    expect(mediaQuery.addListener).toHaveBeenCalledWith(mediaListener)
-    expect(setIntervalSpy).not.toHaveBeenCalled()
-
-    mediaQuery.matches = false
-    mediaListener({ matches: false })
-    expect(setIntervalSpy).toHaveBeenCalledTimes(1)
-
-    mediaQuery.matches = true
-    mediaListener({ matches: true })
-    expect(vi.getTimerCount()).toBe(0)
-
-    wrapper.unmount()
-    expect(mediaQuery.removeListener).toHaveBeenCalledWith(mediaListener)
-  })
-
-  it('exposes accessible carousel semantics and hides navigation for a single page', () => {
-    const wrapper = mountDiscovery({
-      reviews: [
-        { id: 1, reviewerLabel: '甲同学', content: '第一条评价' },
-        { id: 2, reviewerLabel: '乙同学', content: '第二条评价' },
-        { id: 3, reviewerLabel: '丙同学', content: '第三条评价' },
-        { id: 4, reviewerLabel: '丁同学', content: '第四条评价' },
-        { id: 5, reviewerLabel: '戊同学', content: '第五条评价' },
-        { id: 6, reviewerLabel: '己同学', content: '第六条评价' },
-      ],
-    })
-
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-    expect(carousel.attributes('data-page-count')).toBe('2')
-    expect(wrapper.get('[data-testid="review-prev"]').attributes('aria-label')).toBe('上一页评价')
-    expect(wrapper.get('[data-testid="review-next"]').attributes('aria-label')).toBe('下一页评价')
-    expect(wrapper.findAll('.review-page').filter((page) => page.isVisible())).toHaveLength(1)
-
-    const singlePageWrapper = mountDiscovery({
-      reviews: [
-        { id: 1, content: '第一条评价' },
-        { id: 2, content: '第二条评价' },
-      ],
-    })
-    expect(singlePageWrapper.get('[data-testid="reviews-carousel"]').attributes('data-page-count')).toBe('1')
-    expect(singlePageWrapper.find('[data-testid="review-prev"]').exists()).toBe(false)
-    expect(singlePageWrapper.find('[data-testid="review-next"]').exists()).toBe(false)
-
-    const singleReviewWrapper = mountDiscovery({ reviews: [{ id: 1, content: '唯一一条评价' }] })
-    expect(singleReviewWrapper.get('[data-testid="reviews-carousel"]').attributes('aria-roledescription')).toBeUndefined()
-    expect(singleReviewWrapper.find('[data-testid="review-prev"]').exists()).toBe(false)
-    expect(singleReviewWrapper.find('[data-testid="review-next"]').exists()).toBe(false)
-    expect(singleReviewWrapper.find('.review-item').isVisible()).toBe(true)
-  })
-
-  it('exposes only the active page to assistive technology and marks the current page', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-
-    const slides = wrapper.findAll('.review-slide')
-    expect(slides[0].attributes('aria-hidden')).toBe('false')
-    expect(slides[0].attributes('aria-current')).toBe('true')
-    expect(slides[0].attributes('aria-label')).toBe('第 1 条评价，共 6 条')
-    expect(slides[5].attributes('aria-hidden')).toBe('true')
-    expect(slides[5].attributes('aria-current')).toBe('false')
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-
-    expect(wrapper.findAll('.review-slide')[5].attributes('aria-hidden')).toBe('false')
-    expect(wrapper.findAll('.review-slide')[5].attributes('aria-current')).toBe('true')
-    expect(wrapper.findAll('.review-slide')[0].attributes('aria-hidden')).toBe('true')
-    expect(wrapper.findAll('.review-slide')[0].attributes('aria-current')).toBe('false')
-  })
-
-  it('pauses on hover and resumes only after hover leaves', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('mouseenter')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger('mouseleave')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it('keeps focus pause active when focus moves to an internal control and resumes after focus leaves', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-    const next = wrapper.get('[data-testid="review-next"]')
-    carousel.element.focus()
-
-    await carousel.trigger('focusin')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger('focusout', { relatedTarget: next.element })
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger('focusout', { relatedTarget: null })
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it.each([
-    ['ArrowLeft', 2],
-    ['ArrowRight', 1],
-    ['Home', 0],
-    ['End', 2],
-  ])('supports %s keyboard navigation on the carousel region', async (key, expectedIndex) => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 13 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-    carousel.element.focus()
-
-    await carousel.trigger('focusin')
-    await carousel.trigger('keydown', { key })
-    expect(carousel.attributes('data-active-index')).toBe(String(expectedIndex))
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe(String(expectedIndex))
-  })
-
-  it.each(['touchend', 'touchcancel'])('pauses touch interaction until %s', async (releaseEvent) => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('touchstart')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger(releaseEvent)
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it.each(['pointerup', 'pointercancel'])('pauses pointer interaction until %s', async (releaseEvent) => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('pointerdown')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger(releaseEvent)
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it('resumes pointer interaction when the pointer is released outside the carousel', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    }, { attachTo: document.body })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('pointerdown', { pointerId: 17 })
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    const externalPointerUp = new Event('pointerup', { bubbles: true })
-    Object.defineProperty(externalPointerUp, 'pointerId', { value: 17 })
-    document.dispatchEvent(externalPointerUp)
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it('removes document pointer listeners when unmounted during pointer interaction', async () => {
-    vi.useFakeTimers()
-    const removeEventListenerSpy = vi.spyOn(document, 'removeEventListener')
-    const wrapper = mountDiscovery({
-      reviews: [
-        { id: 1, content: '第一条评价' },
-        { id: 2, content: '第二条评价' },
-      ],
-    })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('pointerdown', { pointerId: 17 })
-    wrapper.unmount()
-
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('pointerup', expect.any(Function), true)
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function), true)
-  })
-
-  it('keeps pause reasons while manually switching review pages', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-    const next = wrapper.get('[data-testid="review-next"]')
-    const previous = wrapper.get('[data-testid="review-prev"]')
-
-    await carousel.trigger('mouseenter')
-    await next.trigger('click')
-    expect(carousel.attributes('data-active-index')).toBe('1')
-    expect(document.activeElement).not.toBe(next.element)
-
-    await previous.trigger('click')
-    expect(carousel.attributes('data-active-index')).toBe('0')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-  })
-
-  it('does not restart the timer when review data shrinks during a pause', async () => {
-    vi.useFakeTimers()
-    const reviews = Array.from({ length: 11 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` }))
-    const wrapper = mountDiscovery({ reviews })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('mouseenter')
-    await wrapper.setProps({ reviews: reviews.slice(0, 7) })
-    expect(vi.getTimerCount()).toBe(0)
-
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('0')
-
-    await carousel.trigger('mouseleave')
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(carousel.attributes('data-active-index')).toBe('1')
-  })
-
-  it('resets pause reasons when reviews disappear and return during a pause', async () => {
-    vi.useFakeTimers()
-    const reviews = Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` }))
-    const wrapper = mountDiscovery({ reviews })
-    const carousel = wrapper.get('[data-testid="reviews-carousel"]')
-
-    await carousel.trigger('mouseenter')
-    expect(vi.getTimerCount()).toBe(0)
-
-    await wrapper.setProps({ reviews: [] })
-    await wrapper.setProps({ reviews })
-
-    expect(vi.getTimerCount()).toBe(1)
-    vi.advanceTimersByTime(8000)
-    await nextTick()
-    expect(wrapper.get('[data-testid="reviews-carousel"]').attributes('data-active-index')).toBe('1')
-  })
-
-  it('clears the active timer and media listener on unmount', () => {
-    vi.useFakeTimers()
-    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
-    let mediaListener
-    const mediaQuery = {
-      matches: false,
-      addEventListener: vi.fn((_type, listener) => { mediaListener = listener }),
-      removeEventListener: vi.fn(),
-    }
-    globalThis.matchMedia = vi.fn(() => mediaQuery)
-    const wrapper = mountDiscovery({
-      reviews: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, content: `评价${index + 1}` })),
-    })
-
-    expect(mediaQuery.addEventListener).toHaveBeenCalledWith('change', mediaListener)
-    expect(vi.getTimerCount()).toBe(1)
-
-    wrapper.unmount()
-
-    expect(clearIntervalSpy).toHaveBeenCalledTimes(1)
-    expect(vi.getTimerCount()).toBe(0)
-    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith('change', mediaListener)
   })
 
   it('renders every school detail and coach rating field in the dialog', () => {
