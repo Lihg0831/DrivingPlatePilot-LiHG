@@ -104,6 +104,8 @@ public class AiAgentProperties {
         private String studentReportVersion = STUDENT_REPORT_V1;
         private String coachReportVersion = REPORT_V1;
         private String schoolReportVersion = REPORT_V1;
+        private String adminReportVersion = REPORT_V1;
+        private boolean factGroundedInsightsEnabled = false;
         private ModelTiering modelTiering = new ModelTiering();
 
         public String effectiveStudentReportVersion() {
@@ -128,6 +130,14 @@ public class AiAgentProperties {
 
         public boolean isSchoolV2Enabled() {
             return REPORT_V2.equals(effectiveSchoolReportVersion());
+        }
+
+        public String effectiveAdminReportVersion() {
+            return normalizeReportVersion(adminReportVersion);
+        }
+
+        public boolean isAdminV2Enabled() {
+            return REPORT_V2.equals(effectiveAdminReportVersion());
         }
 
         private static String normalizeReportVersion(String raw) {
