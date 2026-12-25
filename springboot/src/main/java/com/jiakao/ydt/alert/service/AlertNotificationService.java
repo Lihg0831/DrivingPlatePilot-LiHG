@@ -41,6 +41,7 @@ public class AlertNotificationService {
 
     public static final String TYPE_MONITOR_ALERT = "MONITOR_ALERT";
     public static final String TYPE_ACTION_REMINDER = "ACTION_REMINDER";
+    public static final String TYPE_PLATFORM_FEEDBACK = "PLATFORM_FEEDBACK";
 
     public static final String STATUS_UNREAD = "UNREAD";
     public static final String STATUS_READ = "READ";
@@ -360,6 +361,43 @@ public class AlertNotificationService {
             }
         }
         return true;
+    }
+
+    /**
+     * 平台个人化反馈双向通知入库与 SSE 实时推送（支持 ADMIN 与三类提交角色）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public BizAlertNotification publishPlatformFeedbackAlert(
+            Long recipientUserId,
+            String recipientRole,
+            Long senderUserId,
+            String senderRole,
+            Long schoolId,
+            String title,
+            String content,
+            String actionPath,
+            String severity) {
+        if (recipientUserId == null || recipientUserId <= 0) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        BizAlertNotification n = new BizAlertNotification();
+        n.setSchoolId(schoolId);
+        n.setRecipientUserId(recipientUserId);
+        n.setRecipientRole(recipientRole == null ? Roles.ADMIN : recipientRole);
+        n.setSenderUserId(senderUserId);
+        n.setSenderRole(senderRole == null ? "SYSTEM" : senderRole);
+        n.setAlertType(TYPE_PLATFORM_FEEDBACK);
+        n.setRuleCode("PLATFORM_FEEDBACK");
+        n.setSeverity(normalizeSeverity(severity));
+        n.setTitle(sanitize(title, 128));
+        n.setContent(sanitize(content, 512));
+        n.setActionPath(actionPath);
+        n.setStatus(STATUS_UNREAD);
+        n.setCreateTime(now);
+        notificationMapper.insert(n);
+        sseHub.publishAlert(recipientUserId, n);
+        return n;
     }
 
     private void pushUnreadRefresh(SecurityUser su) {
