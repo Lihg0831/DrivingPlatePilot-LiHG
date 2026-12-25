@@ -5,10 +5,12 @@ import com.jiakao.ydt.chat.dto.ChatConversationSettingsRequest;
 import com.jiakao.ydt.chat.dto.ChatConversationVO;
 import com.jiakao.ydt.chat.dto.ChatMemberVO;
 import com.jiakao.ydt.chat.dto.ChatMessageVO;
+import com.jiakao.ydt.chat.dto.ChatSuggestionsVO;
 import com.jiakao.ydt.chat.dto.GuestInquiryRequest;
 import com.jiakao.ydt.chat.dto.SendMessageRequest;
 import com.jiakao.ydt.chat.model.ChatConstants;
 import com.jiakao.ydt.chat.model.ChatIdentity;
+import com.jiakao.ydt.chat.service.ChatContextSuggestionService;
 import com.jiakao.ydt.chat.service.ChatConversationService;
 import com.jiakao.ydt.chat.service.ChatGroupGovernanceService;
 import com.jiakao.ydt.chat.service.ChatIdentityResolver;
@@ -44,6 +46,7 @@ public class ChatConversationController {
     private final ChatConversationService conversationService;
     private final ChatMessageService messageService;
     private final ChatGroupGovernanceService groupGovernanceService;
+    private final ChatContextSuggestionService suggestionService;
     private final ObjectProvider<ChatPresenceLookup> presenceLookupProvider;
 
     @GetMapping("/contacts")
@@ -132,5 +135,15 @@ public class ChatConversationController {
     public R<List<ChatMemberVO>> listMembers(@PathVariable Long id, HttpServletRequest request) {
         ChatIdentity actor = identityResolver.resolveRequired(request);
         return R.ok(groupGovernanceService.listGroupMembers(actor, id));
+    }
+
+    @PostMapping("/conversations/{id}/suggestions")
+    public R<ChatSuggestionsVO> suggestions(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Long> body,
+            HttpServletRequest request) {
+        ChatIdentity actor = identityResolver.resolveRequired(request);
+        Long replyToMsgId = body == null ? null : body.get("replyToMsgId");
+        return R.ok(suggestionService.suggest(actor, id, replyToMsgId));
     }
 }
