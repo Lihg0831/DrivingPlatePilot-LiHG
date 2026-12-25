@@ -58,6 +58,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -81,6 +82,7 @@ public class HomeChatReadRepository {
 
     public static final int DEFAULT_MAX_TOOL_CHARS = 1500;
     public static final int RAG_MAX_TOOL_CHARS = 2000;
+    public static final int TREND_MAX_TOOL_CHARS = 2400;
     private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final ObjectMapper objectMapper;
@@ -307,7 +309,13 @@ public class HomeChatReadRepository {
         String schoolName = clampString(textArg(args, "schoolName"), 40);
         String coachName = clampString(textArg(args, "coachName"), 30);
         int limit = clampInt(intArg(args, "limit"), 1, 10, 5);
-        boolean includeTrend = args.path("includeTrend").asBoolean(false) || args.has("days");
+        boolean includeTrend = args.has("includeTrend")
+                ? args.path("includeTrend").asBoolean(false)
+                : args.has("days");
+        boolean withTrend = includeTrend && reviewTrendService != null;
+        int coachLimit = withTrend ? Math.min(limit, 5) : limit;
+        int reviewLimit = withTrend ? Math.min(limit, 3) : Math.min(limit, 8);
+        int reviewContentMax = withTrend ? 45 : 80;
 
         List<CoachRankCardVO> coaches = safeList(coachMapper.selectCoachPublicRankings()).stream()
                 .filter(Objects::nonNull)
@@ -315,7 +323,7 @@ public class HomeChatReadRepository {
                         || containsIgnoreCase(c.getSchoolName(), schoolName)
                         || containsIgnoreCase(c.getSchoolShortName(), schoolName))
                 .filter(c -> coachName.isEmpty() || containsIgnoreCase(c.getCoachName(), coachName))
-                .limit(limit)
+                .limit(coachLimit)
                 .toList();
 
         List<Map<String, Object>> coachItems = new ArrayList<>();
@@ -332,7 +340,7 @@ public class HomeChatReadRepository {
                 .filter(Objects::nonNull)
                 .filter(r -> schoolName.isEmpty() || containsIgnoreCase(r.getSchoolName(), schoolName))
                 .filter(r -> coachName.isEmpty() || containsIgnoreCase(r.getCoachName(), coachName))
-                .limit(Math.min(limit, 8))
+                .limit(reviewLimit)
                 .toList();
 
         List<Map<String, Object>> reviewItems = new ArrayList<>();
@@ -343,19 +351,21 @@ public class HomeChatReadRepository {
             row.put("schoolStars", r.getSchoolStars());
             row.put("coachStars", r.getCoachStars());
             row.put("reviewer", safeText(r.getReviewerLabel()));
-            row.put("content", clampString(safeText(r.getContent()), 80));
+            row.put("content", clampString(safeText(r.getContent()), reviewContentMax));
             reviewItems.add(row);
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("coaches", coachItems);
-        out.put("recentReviews", reviewItems);
-        if (includeTrend && reviewTrendService != null) {
+        if (withTrend) {
             int days = clampInt(intArg(args, "days"), 7, 365, 90);
             AiReviewTrendVO trend = reviewTrendService.buildPublicTrend(schoolName, coachName, days, now);
             out.put("reviewTrend", summarizeReviewTrend(trend));
-            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+            out.put("coaches", coachItems);
+            out.put("recentReviews", reviewItems);
+            return ReadResult.withChart(toSanitizedJson(out, TREND_MAX_TOOL_CHARS), trend);
         }
+        out.put("coaches", coachItems);
+        out.put("recentReviews", reviewItems);
         if (coachItems.isEmpty() && reviewItems.isEmpty()) {
             out.put("message", "当前未查到符合条件的公开教练或评价记录");
         }
@@ -466,11 +476,11 @@ public class HomeChatReadRepository {
         }
         out.put("examCount", stats.examCount());
         if (stats.hasHistory()) {
-            out.put("averageScore", Math.round(stats.averageScore() * 100.0) / 100.0);
+            out.put("averageScore", round2(stats.averageScore()));
             out.put("latestScore", stats.latestScore());
             out.put("highestScore", stats.highestScore());
             out.put("lowestScore", stats.lowestScore());
-            out.put("passRatePct", Math.round(stats.passRate() * 100.0) / 100.0);
+            out.put("passRatePct", round2(stats.passRate()));
             out.put("recentPassStreak", stats.recentPassStreak());
             out.put("trend", stats.trend());
             out.put("recentScores", stats.recentScores());
@@ -860,6 +870,7 @@ public class HomeChatReadRepository {
         }
         String coachName = clampString(textArg(args, "coachName"), 30);
         boolean onlyAlert = args.path("onlyAlert").asBoolean(false);
+        boolean withTrend = args.path("includeTrend").asBoolean(false) && reviewTrendService != null;
         int days = clampInt(intArg(args, "days"), 7, 365, 30);
 
         SchoolCoachQualityFacts.Snapshot snapshot = schoolCoachQualityCollector.collectForSchool(
@@ -867,10 +878,12 @@ public class HomeChatReadRepository {
         SchoolCoachMonitorEngine.MonitorReport report = schoolCoachMonitorEngine.evaluate(
                 snapshot, RoleAgentAnalysisType.OPERATIONS_PULSE);
 
+        int coachLimit = withTrend ? 5 : 15;
+        int reasonMax = withTrend ? 45 : 70;
         List<Map<String, Object>> coaches = report.findings().stream()
                 .filter(f -> !onlyAlert || f.isUnqualified())
                 .filter(f -> coachName.isEmpty() || containsIgnoreCase(f.coach().displayName(), coachName))
-                .limit(15)
+                .limit(coachLimit)
                 .map(f -> {
                     SchoolCoachQualityFacts.CoachPortrait c = f.coach();
                     Map<String, Object> m = new LinkedHashMap<>();
@@ -882,9 +895,9 @@ public class HomeChatReadRepository {
                     m.put("stalledStudents", c.stalledStudentCount());
                     m.put("repeatExamStudents", c.repeatExamStudentCount());
                     if (!f.combinedReason().isBlank()) {
-                        m.put("reason", clampString(f.combinedReason(), 70));
+                        m.put("reason", clampString(f.combinedReason(), reasonMax));
                     }
-                    if (!c.recentLowStarSnippets().isEmpty()) {
+                    if (!withTrend && !c.recentLowStarSnippets().isEmpty()) {
                         m.put("lowStarSnippets", c.recentLowStarSnippets().stream().limit(2).toList());
                     }
                     return m;
@@ -896,13 +909,14 @@ public class HomeChatReadRepository {
         out.put("alertCoachCount", report.alertCoachCount());
         out.put("schoolAverageStars", report.schoolAverageStars());
         out.put("unassignedStudentCount", snapshot.unassignedStudentCount());
-        out.put("coaches", coaches);
-        if (args.path("includeTrend").asBoolean(false) && reviewTrendService != null) {
+        if (withTrend) {
             AiReviewTrendVO trend = reviewTrendService.buildScopedTrend(
                     scope.schoolId(), "本校学员评价", coachName, days, now);
             out.put("reviewTrend", summarizeReviewTrend(trend));
-            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+            out.put("coaches", coaches);
+            return ReadResult.withChart(toSanitizedJson(out, TREND_MAX_TOOL_CHARS), trend);
         }
+        out.put("coaches", coaches);
         return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
     }
 
@@ -925,7 +939,7 @@ public class HomeChatReadRepository {
             out.put("focus", "reviews");
             out.put("reviewTrend", summarizeReviewTrend(trend));
             out.put("chartNote", "系统已在对话气泡内自动渲染可视化评价趋势图，请直接解读以上真实学员评价数据，切勿混淆报名审核状态");
-            return ReadResult.withChart(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), trend);
+            return ReadResult.withChart(toSanitizedJson(out, TREND_MAX_TOOL_CHARS), trend);
         }
 
         RoleAgentAnalysisType analysisType = switch (focus) {
@@ -1162,6 +1176,13 @@ public class HomeChatReadRepository {
         return rows == null ? List.of() : rows;
     }
 
+    private static double round2(double value) {
+        if (!Double.isFinite(value)) {
+            return 0.0;
+        }
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
     private Map<String, Object> summarizeReviewTrend(AiReviewTrendVO trend) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("title", trend.title());
@@ -1173,6 +1194,15 @@ public class HomeChatReadRepository {
         summary.put("positiveRatePct", trend.positiveRatePct());
         summary.put("lowStarCount", trend.lowStarCount());
         summary.put("chartAttached", true);
+        if (trend.starDistribution() != null && !trend.starDistribution().isEmpty()) {
+            summary.put("starDistribution", trend.starDistribution().stream().map(sb -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("stars", sb.stars());
+                m.put("count", sb.count());
+                m.put("ratioPct", sb.ratioPct());
+                return m;
+            }).toList());
+        }
         summary.put("points", trend.points().stream().map(pt -> {
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("period", pt.label());

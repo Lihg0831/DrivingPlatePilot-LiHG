@@ -323,6 +323,9 @@ public class SchoolCoachMonitorEngine {
 
     private static String formatNum(Double d) {
         if (d == null) return "暂无";
-        return d == Math.floor(d) ? String.valueOf(d.intValue()) : String.valueOf(d);
+        return java.math.BigDecimal.valueOf(d)
+                .setScale(2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+                .toPlainString();
     }
 }

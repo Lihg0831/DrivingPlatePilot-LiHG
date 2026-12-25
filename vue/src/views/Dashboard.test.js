@@ -170,7 +170,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(statCards[0].text()).toContain('学员总数')
     expect(statCards[0].text()).toContain('48')
     expect(statCards[1].text()).toContain('模拟考试均分')
-    expect(statCards[1].text()).toContain('92.3')
+    expect(statCards[1].text()).toContain('92.34')
     expect(statCards[2].text()).toContain('招生与预约总量')
     expect(statCards[2].text()).toContain('30')
     expect(statCards[3].text()).toContain('考场报考总量')

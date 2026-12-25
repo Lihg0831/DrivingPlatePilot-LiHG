@@ -1106,4 +1106,45 @@ describe('useAiChatSession', () => {
     })
     expect(session.errorMessage.value).toBe('')
   })
+
+  it('hydrates and persists review_trend charts across guest stream and authenticated history reload', async () => {
+    const sampleChart = {
+      type: 'review_trend',
+      title: '近 90 天学员评价趋势',
+      scopeLabel: '全平台公开评价',
+      windowDays: 90,
+      totalReviews: 8,
+      avgSchoolStars: 4.75,
+      avgCoachStars: 4.88,
+      positiveRatePct: 87.5,
+      lowStarCount: 1,
+      starDistribution: [{ stars: 5, count: 7, ratioPct: 87.5 }],
+      points: [{ label: '12-08', reviewCount: 8, avgSchoolStars: 4.75, avgCoachStars: 4.88, positiveRatePct: 87.5 }],
+    }
+
+    api.aiChatStream.mockImplementationOnce(async (_payload, { onEvent }) => {
+      onEvent({
+        event: 'complete',
+        data: { reply: '为您展示评价趋势图。', model: 'qwen-plus', sources: [], charts: [sampleChart] },
+      })
+      return { reply: '为您展示评价趋势图。', model: 'qwen-plus', sources: [], charts: [sampleChart] }
+    })
+
+    const guest = useAiChatSession({ token: ref(''), roleCode: ref('') })
+    await guest.sendStream('看看评价趋势图')
+    expect(guest.messages.value[1].charts).toEqual([sampleChart])
+    expect(storage.saveGuestChat).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ role: 'assistant', charts: [sampleChart] }),
+    ]))
+
+    api.aiConversations.mockResolvedValueOnce({ items: [{ id: 15, title: '趋势' }], total: 1 })
+    api.aiConversationMessages.mockResolvedValueOnce({
+      items: [{ id: 2, role: 'assistant', content: '历史趋势图', charts: [sampleChart] }],
+      hasMore: false,
+      nextBeforeId: null,
+    })
+    const auth = useAiChatSession({ token: ref('jwt'), roleCode: ref('ADMIN') })
+    await auth.resetForIdentity()
+    expect(auth.messages.value[0].charts).toEqual([sampleChart])
+  })
 })

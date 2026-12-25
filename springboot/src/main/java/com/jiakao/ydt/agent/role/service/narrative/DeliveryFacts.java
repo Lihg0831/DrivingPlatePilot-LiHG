@@ -51,7 +51,19 @@ final class DeliveryFacts {
             "阶段", "档案", "本人", "自身", "日常", "整体", "重点", "薄弱", "名下", "在训",
             "结业", "复考", "挂科", "评价", "反馈", "带教", "排期", "表现", "水平", "人数",
             "比例", "名单", "群体", "能力", "心态", "时间", "计划", "方案", "练习", "学习",
-            "通过", "未过", "达标", "停滞", "预警", "提醒");
+            "通过", "未过", "达标", "停滞", "预警", "提醒",
+            "团队", "队伍", "师资", "评分", "星级", "差评", "好评", "负荷", "负载", "排班",
+            "分配", "督导", "整改", "质量", "管理", "工作", "沟通", "出勤", "考勤", "数量",
+            "规模", "个人", "指导", "辅导", "教学", "考核", "考评", "培训", "签到", "履职",
+            "服务", "口碑", "生源", "分布", "对比", "汇总", "状态", "情况", "问题", "短板",
+            "瓶颈", "隐患", "进展", "推进", "练车", "约考", "报考", "考试", "补考", "实考",
+            "模考", "学时", "投诉", "满意", "回访", "跟进", "分类", "分层", "分组", "绑定",
+            "滞留", "流失", "活跃", "新人", "新手", "在籍", "在册", "结构", "占比", "总数",
+            "姓名", "运营", "内部", "层面", "课程", "入驻", "审批", "审核", "排行", "排名",
+            "资源", "统计", "范围", "平台", "机构", "主体", "账号", "台账", "全体", "全部",
+            "各科", "同科", "单科", "临考", "考前", "考后", "近期", "本周", "本月", "后续",
+            "诊断", "多维", "画像", "定位", "拆解", "综述", "总览", "概况", "明细", "清单",
+            "列表", "报告", "措施", "指引", "帮扶", "培育", "约车", "合格");
 
     private static final Set<String> NAME_COMPOUND_WORDS = buildNameCompoundWords();
 
@@ -87,7 +99,13 @@ final class DeliveryFacts {
             "(?<!\\d)(?:0?[1-9]|1[0-2])\\s*月\\s*(?:0?[1-9]|[12]\\d|3[01])\\s*日?"
                     + "|(?<!\\d)(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\\d|3[01])(?!\\d)");
     private static final Pattern ORDINAL_UNIT = Pattern.compile(
-            "第\\s*\\d{1,2}\\s*[阶段步天次轮遍套组]");
+            "第\\s*\\d{1,2}\\s*[阶段步天次轮遍套组节章项条类级周]");
+    private static final Pattern STRUCTURAL_META_COUNT = Pattern.compile(
+            "(?<!\\d)[1-9]\\s*(?:大|类|级|个)(?:维度|层面|方向|模块|章节|板块|步骤|阶段|方面|重点|治理章节|风险(?:分级|分层|等级)?)");
+    private static final Pattern STRUCTURAL_ROUND = Pattern.compile(
+            "(?<!\\d)[1-3]\\s*轮(?:编排|合成|校验|复盘|巡检|跟进|复练|谈话|结构化|作者|只读)");
+    private static final Pattern TOP_K_RANK = Pattern.compile(
+            "(?i)(?<![A-Za-z])top\\s*[1-9]\\b");
     private static final Pattern CONSECUTIVE_SMALL = Pattern.compile(
             "连续\\s*[1-5]\\s*[次天遍轮]");
     private static final Pattern STUBBORN_THRESHOLD = Pattern.compile(
@@ -266,6 +284,10 @@ final class DeliveryFacts {
         masked = CLAUSE_REFERENCE.matcher(masked).replaceAll(" ");
         masked = SHORT_MONTH_DAY.matcher(masked).replaceAll(" ");
         masked = ORDINAL_UNIT.matcher(masked).replaceAll(" ");
+        masked = STRUCTURAL_META_COUNT.matcher(masked).replaceAll(" ");
+        masked = STRUCTURAL_ROUND.matcher(masked).replaceAll(" ");
+        masked = TOP_K_RANK.matcher(masked).replaceAll(" ");
+        masked = SUBJECT.matcher(masked).replaceAll(" ");
         masked = CONSECUTIVE_SMALL.matcher(masked).replaceAll(" ");
         masked = STUBBORN_THRESHOLD.matcher(masked).replaceAll(" ");
         masked = maskAnalysisWindows(masked, analysisPeriodDays);

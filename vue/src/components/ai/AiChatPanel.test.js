@@ -801,4 +801,54 @@ describe('AiChatPanel', () => {
     expect(chart.text()).toContain('4.75')
     expect(chart.text()).toContain('91.67%')
   })
+
+  it('does not falsely pause auto-scroll when an async scroll event fires after microtasks while streaming grows scrollHeight', async () => {
+    let emitStreamEvent
+    let resolveStream
+    api.aiChatStream.mockImplementation((_payload, { onEvent }) => {
+      emitStreamEvent = onEvent
+      return new Promise((resolve) => {
+        resolveStream = resolve
+      })
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const viewport = wrapper.get('.ai-messages').element
+    let simulatedScrollHeight = 600
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, get: () => 300 })
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, get: () => simulatedScrollHeight })
+    viewport.scrollTop = 300
+
+    await wrapper.get('textarea').setValue('流式滚动竞态测试')
+    const sendButton = wrapper.findAll('button').find((button) => button.text().includes('发送'))
+    sendButton.trigger('click')
+    await flushPromises()
+
+    // First delta scrolls viewport programmatically to 720
+    simulatedScrollHeight = 720
+    emitStreamEvent({ event: 'delta', data: { content: '第一行流式内容\n\n' } })
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(720)
+
+    // Real-browser race: before the async macrotask `scroll` fires for scrollTop=720,
+    // layout grows scrollHeight to 920 -> remaining = 920 - 720 - 300? Make scrollHeight=1100 so remaining > 48px!
+    simulatedScrollHeight = 1100
+    viewport.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+
+    // MUST stay anchored (no false-positive "回到底部" popup when user did not scroll upward)
+    expect(wrapper.find('[data-testid="ai-scroll-to-bottom"]').exists()).toBe(false)
+
+    // Next delta continues following automatically
+    emitStreamEvent({ event: 'delta', data: { content: '第二行流式内容' } })
+    await flushPromises()
+    expect(viewport.scrollTop).toBe(1100)
+
+    const finalResp = { turnId: 'turn-race', reply: '第一行流式内容\n\n第二行流式内容', model: 'qwen', sources: [] }
+    emitStreamEvent({ event: 'complete', data: finalResp })
+    resolveStream(finalResp)
+    await flushPromises()
+  })
 })

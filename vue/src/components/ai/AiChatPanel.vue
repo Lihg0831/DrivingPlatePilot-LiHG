@@ -169,7 +169,7 @@
               >
                 <ReviewTrendChart
                   v-for="(chart, chartIndex) in message.charts"
-                  :key="`${chart.type || 'chart'}-${chart.scopeLabel || chartIndex}`"
+                  :key="`${chart.type || 'chart'}-${chart.scopeLabel || ''}-${chart.windowDays || ''}-${chartIndex}`"
                   :chart="chart"
                 />
               </div>
@@ -302,7 +302,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Clock, Delete, Menu, Plus, Promotion } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowUpRight, MessageSquareText, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
@@ -337,6 +337,8 @@ const shouldAutoScroll = ref(true)
 const showScrollToBottom = ref(false)
 const AUTO_SCROLL_THRESHOLD_PX = 48
 let programmaticScrolling = false
+let programmaticScrollFrame = null
+let lastScrollTop = 0
 const authenticated = computed(() => Boolean(store.token))
 const isHero = computed(() => props.variant === 'hero')
 
@@ -377,21 +379,57 @@ function isNearViewportBottom(viewport) {
   return remaining <= AUTO_SCROLL_THRESHOLD_PX
 }
 
+function cancelProgrammaticLock() {
+  if (programmaticScrollFrame !== null) {
+    if (typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(programmaticScrollFrame)
+    } else {
+      clearTimeout(programmaticScrollFrame)
+    }
+    programmaticScrollFrame = null
+  }
+  programmaticScrolling = false
+}
+
 function scrollViewportToBottom() {
   const viewport = messageViewport.value
   if (!viewport) return
+  cancelProgrammaticLock()
   programmaticScrolling = true
   viewport.scrollTop = viewport.scrollHeight
+  lastScrollTop = viewport.scrollTop
   showScrollToBottom.value = false
-  queueMicrotask(() => {
-    programmaticScrolling = false
-  })
+  if (typeof requestAnimationFrame === 'function') {
+    programmaticScrollFrame = requestAnimationFrame(() => {
+      programmaticScrollFrame = null
+      programmaticScrolling = false
+    })
+  } else {
+    programmaticScrollFrame = setTimeout(() => {
+      programmaticScrollFrame = null
+      programmaticScrolling = false
+    }, 0)
+  }
 }
 
 function handleViewportScroll() {
-  if (programmaticScrolling) return
   const viewport = messageViewport.value
   if (!viewport) return
+  const currentTop = viewport.scrollTop
+  const scrolledUp = currentTop < lastScrollTop
+  if (programmaticScrolling) {
+    if (!scrolledUp) {
+      lastScrollTop = currentTop
+      return
+    }
+    cancelProgrammaticLock()
+  }
+  // Ignore delayed layout-growth scroll events during streaming when the user has not scrolled upward
+  if (shouldAutoScroll.value && sending.value && !scrolledUp) {
+    lastScrollTop = currentTop
+    return
+  }
+  lastScrollTop = currentTop
   const nearBottom = isNearViewportBottom(viewport)
   shouldAutoScroll.value = nearBottom
   if (nearBottom && showScrollToBottom.value) {
@@ -402,6 +440,10 @@ function handleViewportScroll() {
     showScrollToBottom.value = true
   }
 }
+
+onBeforeUnmount(() => {
+  cancelProgrammaticLock()
+})
 
 async function jumpToBottom() {
   const hadFocus = typeof document !== 'undefined' && document.activeElement === scrollToBottomBtnRef.value

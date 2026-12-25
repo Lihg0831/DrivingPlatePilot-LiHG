@@ -16,7 +16,7 @@
         class="bar-row"
       >
         <div class="bar-label-wrap">
-          <span class="bar-label">{{ row.label }}</span>
+          <span class="bar-label" :title="row.label">{{ row.label }}</span>
           <span
             v-if="row.toneLabel"
             class="bar-tone-tag"
@@ -183,7 +183,7 @@ const sectionAriaLabel = computed(() => {
 
 .bar-row {
   display: grid;
-  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
 }

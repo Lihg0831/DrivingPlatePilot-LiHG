@@ -271,7 +271,7 @@ const maxScoreText = computed(() => {
 const avgScoreText = computed(() => {
   if (!validScores.value.length) return '—'
   const total = validScores.value.reduce((acc, score) => acc + score, 0)
-  const avg = Number((total / validScores.value.length).toFixed(1))
+  const avg = Number((total / validScores.value.length).toFixed(2))
   return `${avg} 分`
 })
 

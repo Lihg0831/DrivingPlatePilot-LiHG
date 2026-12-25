@@ -47,6 +47,24 @@ function sanitizeRow(row) {
   return next
 }
 
+function rowBudgetSize(row) {
+  let size = row.content.length
+  if (Array.isArray(row.charts) && row.charts.length) {
+    try {
+      size += JSON.stringify(row.charts).length
+    } catch {
+      size += 1024
+    }
+  }
+  if (Array.isArray(row.dataSources) && row.dataSources.length) {
+    size += row.dataSources.join(',').length + 32
+  }
+  if (Array.isArray(row.suggestions) && row.suggestions.length) {
+    size += row.suggestions.join(',').length + 32
+  }
+  return size
+}
+
 function bounded(messages) {
   const source = Array.isArray(messages) ? messages : []
   const rows = source.filter(valid).map(sanitizeRow).slice(-MAX_MESSAGES)
@@ -54,9 +72,10 @@ function bounded(messages) {
   const kept = []
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index]
-    if (used + row.content.length > MAX_CHARS) continue
+    const size = rowBudgetSize(row)
+    if (used + size > MAX_CHARS) continue
     kept.unshift(row)
-    used += row.content.length
+    used += size
   }
   return kept
 }

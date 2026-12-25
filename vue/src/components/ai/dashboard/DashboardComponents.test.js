@@ -257,6 +257,30 @@ describe('SimpleBarChart.vue', () => {
     })
     expect(wrapper.get('[data-testid="bar-chart-empty"]').text()).toBe('暂无薄弱章节数据')
   })
+
+  it('allocates wider label track with tooltip for Chinese status labels + warning badges and normalizes percentage decimals in fallback', () => {
+    const wrapper = mount(SimpleBarChart, {
+      props: {
+        title: '平台核心指标分布',
+        items: [{ label: '报名状态：待处理', value: 17, unit: '条', tone: 'warning' }],
+      },
+    })
+    const labelEl = wrapper.get('.bar-label')
+    expect(labelEl.attributes('title')).toBe('报名状态：待处理')
+    expect(simpleBarChartSource).toContain('minmax(120px, 210px)')
+
+    const normalized = toAgentDashboardView({
+      dashboard: {
+        statusBadge: { level: 'ATTENTION', headline: '概览' },
+        metricCards: [
+          { key: 'rate', label: '模拟通过率', value: '42.8571428571%', tone: 'warning' },
+          { key: 'avg', label: '模拟平均分', value: '86.5714285714', unit: '分', tone: 'warning' },
+        ],
+      },
+    }, 'STUDENT')
+    expect(normalized.metricCards[0].value).toBe('42.86%')
+    expect(normalized.metricCards[1].value).toBe('86.57')
+  })
 })
 
 describe('RiskSegmentBar.vue', () => {

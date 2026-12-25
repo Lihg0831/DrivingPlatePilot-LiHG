@@ -471,3 +471,22 @@ describe('escapeHtml', () => {
     expect(escapeHtml('')).toBe('')
   })
 })
+
+describe('extended symbol bullets and emoji paragraph breaks', () => {
+  it('renders circle, square, and arrow bullets as <ul><li> and breaks before bare warning emoji', () => {
+    const html = renderSafeMarkdown([
+      '● 第一项要点',
+      '■ 第二项要点',
+      '➤ 第三项要点',
+      '',
+      '前一句说明',
+      '⚠ 特别注意：请提前熟悉考场路线',
+    ].join('\n'))
+
+    expect(html).toContain('<ul>')
+    expect(html).toContain('<li>第一项要点</li>')
+    expect(html).toContain('<li>第二项要点</li>')
+    expect(html).toContain('<li>第三项要点</li>')
+    expect(html).toContain('<br>⚠ 特别注意')
+  })
+})

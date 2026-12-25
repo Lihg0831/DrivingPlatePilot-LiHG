@@ -58,9 +58,10 @@ function normalizeMetricCardValue(value) {
   if (typeof value === 'number') return formatBoundedDecimal(value)
   const text = String(value).trim()
   if (!text) return '—'
-  if (/^[+-]?\d+\.\d{3,}$/.test(text)) {
-    const parsed = Number(text)
-    if (Number.isFinite(parsed)) return formatBoundedDecimal(parsed)
+  const longDecimalMatch = /^([+-]?\d+\.\d{3,})(%?)$/.exec(text)
+  if (longDecimalMatch) {
+    const parsed = Number(longDecimalMatch[1])
+    if (Number.isFinite(parsed)) return `${formatBoundedDecimal(parsed)}${longDecimalMatch[2]}`
   }
   return text
 }
