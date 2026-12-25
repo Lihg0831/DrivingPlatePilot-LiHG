@@ -393,7 +393,11 @@ const enrollmentTotal = computed(() => sumStatusMap(data.enrollmentByStatus))
 const appointmentTotal = computed(() => sumStatusMap(data.appointmentByStatus))
 const examRegTotal = computed(() => sumStatusMap(data.examRegByStatus))
 const enrollmentAndAppointmentTotal = computed(() => enrollmentTotal.value + appointmentTotal.value)
-const formattedAvgScore = computed(() => Number(data.mockAvgScore ?? 0).toFixed(1))
+const formattedAvgScore = computed(() => {
+  const num = Number(data.mockAvgScore ?? 0)
+  if (!Number.isFinite(num)) return '0'
+  return String(Number(num.toFixed(2)))
+})
 const effectiveReviewTrend = computed(() => (
   data.reviewTrend && typeof data.reviewTrend === 'object'
     ? data.reviewTrend

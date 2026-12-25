@@ -48,7 +48,8 @@
       <div class="rt-svg-wrap">
         <svg
           class="rt-svg"
-          :viewBox="`0 0 ${VIEW_W} ${VIEW_H}`"
+          :viewBox="`0 0 ${viewW} ${VIEW_H}`"
+          :style="svgMinWidthStyle"
           role="img"
           :aria-label="ariaSummary"
         >
@@ -56,7 +57,7 @@
             v-for="tick in STAR_TICKS"
             :key="tick.star"
             :x1="PAD_L"
-            :x2="VIEW_W - PAD_R"
+            :x2="viewW - PAD_R"
             :y1="tick.y"
             :y2="tick.y"
             class="rt-grid-line"
@@ -73,6 +74,7 @@
           </text>
 
           <g v-for="bucket in plottedBuckets" :key="bucket.key">
+            <title v-if="bucket.fullLabel !== bucket.label">{{ bucket.fullLabel }}</title>
             <rect
               data-testid="review-trend-bar"
               :x="bucket.barX"
@@ -92,6 +94,7 @@
               {{ bucket.reviewCount }}条
             </text>
             <text
+              data-testid="review-trend-x-label"
               :x="bucket.x"
               :y="AXIS_Y"
               text-anchor="middle"
@@ -162,13 +165,13 @@
 <script setup>
 import { computed } from 'vue'
 
-const VIEW_W = 500
+const BASE_VIEW_W = 500
 const VIEW_H = 176
 const PAD_L = 36
 const PAD_R = 18
 const PAD_T = 18
 const PAD_B = 26
-const PLOT_W = VIEW_W - PAD_L - PAD_R
+const MIN_DENSE_STEP = 46
 const PLOT_H = VIEW_H - PAD_T - PAD_B
 const PLOT_BOTTOM = VIEW_H - PAD_B
 const AXIS_Y = VIEW_H - 8
@@ -226,17 +229,42 @@ const scopeLabel = computed(() => (
 
 const totalReviews = computed(() => Math.max(0, Math.trunc(toFiniteNumber(props.chart?.totalReviews, 0))))
 
+function formatAxisLabel(rawLabel, dense) {
+  const clean = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : ''
+  if (!clean) return ''
+  if (dense) {
+    const ymMatch = /^(\d{4})-(\d{2})$/.exec(clean)
+    if (ymMatch) {
+      return `${ymMatch[1].slice(2)}/${ymMatch[2]}`
+    }
+  }
+  return clean
+}
+
 const rawPoints = computed(() => (
   Array.isArray(props.chart?.points)
     ? props.chart.points.filter((item) => item && typeof item === 'object')
     : []
 ))
 
+const viewW = computed(() => {
+  const count = rawPoints.value.length
+  if (count <= 8) return BASE_VIEW_W
+  return Math.max(BASE_VIEW_W, PAD_L + PAD_R + count * MIN_DENSE_STEP)
+})
+
+const plotW = computed(() => viewW.value - PAD_L - PAD_R)
+
+const svgMinWidthStyle = computed(() => (
+  viewW.value > BASE_VIEW_W ? { minWidth: `${Math.min(viewW.value, 640)}px` } : undefined
+))
+
 const plottedBuckets = computed(() => {
   const list = rawPoints.value
   if (!list.length) return []
+  const dense = list.length > 8
   const maxCount = Math.max(1, ...list.map((item) => Math.max(0, toFiniteNumber(item.reviewCount, 0))))
-  const step = PLOT_W / list.length
+  const step = plotW.value / list.length
   const barWidth = round1(Math.max(14, Math.min(34, step * 0.44)))
   const maxBarHeight = PLOT_H * 0.62
 
@@ -247,9 +275,11 @@ const plottedBuckets = computed(() => {
     const barY = round1(PLOT_BOTTOM - barHeight)
     const avgSchool = toFiniteNumber(item.avgSchoolStars, 0)
     const avgCoach = toFiniteNumber(item.avgCoachStars, 0)
+    const fullLabel = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : `#${idx + 1}`
     return {
-      key: `${item.label || idx}-${idx}`,
-      label: typeof item.label === 'string' && item.label.trim() ? item.label.trim() : `#${idx + 1}`,
+      key: `${fullLabel}-${idx}`,
+      fullLabel,
+      label: formatAxisLabel(fullLabel, dense) || fullLabel,
       reviewCount: count,
       x,
       barX: round1(x - barWidth / 2),
@@ -340,8 +370,8 @@ const ariaSummary = computed(() => {
 .rt-scope-pill {
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(37, 99, 235, 0.1);
-  color: #2563eb;
+  background: var(--ws-primary-soft, rgba(59, 130, 246, 0.14));
+  color: var(--ws-primary, #2563eb);
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -474,7 +504,7 @@ const ariaSummary = computed(() => {
 }
 
 .rt-dot {
-  stroke: #ffffff;
+  stroke: var(--card, var(--ws-surface, #ffffff));
   stroke-width: 1.5;
 }
 

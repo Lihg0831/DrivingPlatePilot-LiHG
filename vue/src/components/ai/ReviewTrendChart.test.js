@@ -79,4 +79,46 @@ describe('ReviewTrendChart (pure SVG zero-dependency)', () => {
     expect(wrapper.find('[data-testid="review-trend-empty"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('暂无学员评价记录')
   })
+
+  it('widens viewBox and compacts monthly X-axis labels for 13-month 365-day windows without overlap and uses dark-safe CSS tokens', () => {
+    const monthlyPoints = [
+      '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+      '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
+    ].map((label, idx) => ({
+      label,
+      reviewCount: idx % 3 === 0 ? 0 : idx + 1,
+      avgSchoolStars: idx % 3 === 0 ? 0 : 4.5,
+      avgCoachStars: idx % 3 === 0 ? 0 : 4.8,
+      positiveRatePct: idx % 3 === 0 ? 0 : 90,
+    }))
+
+    const wrapper = mount(ReviewTrendChart, {
+      props: {
+        chart: {
+          ...sampleTrend,
+          title: '近 365 天学员评价趋势',
+          windowDays: 365,
+          totalReviews: 50,
+          points: monthlyPoints,
+        },
+      },
+    })
+
+    const svg = wrapper.get('svg.rt-svg')
+    const [, , viewW] = svg.attributes('viewBox').split(' ').map(Number)
+    expect(viewW).toBeGreaterThan(500)
+
+    const xLabels = wrapper.findAll('[data-testid="review-trend-x-label"]')
+    expect(xLabels).toHaveLength(13)
+    const xs = xLabels.map((el) => Number(el.attributes('x')))
+    for (let i = 1; i < xs.length; i += 1) {
+      expect(xs[i] - xs[i - 1]).toBeGreaterThanOrEqual(42)
+    }
+    expect(xLabels[0].text()).toBe('25/12')
+    expect(xLabels[1].text()).toBe('26/01')
+
+    const source = readFileSync('src/components/ai/ReviewTrendChart.vue', 'utf8')
+    expect(source).toMatch(/\.rt-dot\s*\{[^}]*stroke:\s*var\(/)
+    expect(source).toMatch(/\.rt-scope-pill\s*\{[^}]*color:\s*var\(/)
+  })
 })

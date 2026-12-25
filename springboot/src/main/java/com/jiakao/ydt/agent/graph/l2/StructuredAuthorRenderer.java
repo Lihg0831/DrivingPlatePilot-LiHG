@@ -1,8 +1,10 @@
 package com.jiakao.ydt.agent.graph.l2;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.jiakao.ydt.agent.assembly.ChapterSanitizer;
 import com.jiakao.ydt.agent.dashboard.BusinessDashboardView;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphResultAssembler;
@@ -44,6 +46,13 @@ public class StructuredAuthorRenderer {
 
     private static final List<String> FORBIDDEN_DASHBOARD_PHRASES = List.of(
             "数据不足", "缺失项", "数据覆盖范围与缺失项", "张三", "李四", "王五", "20240510", "biz_", "sys_");
+
+    private static final ObjectMapper LENIENT_JSON_MAPPER = JsonMapper.builder()
+            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+            .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+            .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+            .build();
 
     private final ObjectMapper objectMapper;
     private final RoleAgentNarrativeVerifier verifier;
@@ -217,19 +226,19 @@ public class StructuredAuthorRenderer {
 
         boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
                 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
-        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
+        boolean adminGraph = StructuredAuthorContract.ADMIN_GRAPH_ID.equals(graphId);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
 
-        if (studentV2) {
-            // Section-scoped dual-domain verification: each section only receives its authorized budget whitelist
+        if (studentV2 || adminGraph) {
+            // Section-scoped verification: data sections stay strictly grounded in DB facts
             for (StructuredAuthorContract.SectionSpec spec : contract) {
                 String sectionMarkdown = AgentGraphResultAssembler.normalizeDeliveryStructure(
                         RoleAgentSensitiveDataPolicy.readableTableNames(
                                 RoleAgentSensitiveDataPolicy.redactModelText(
                                         "## " + spec.title() + "\n\n" + bodyByKey.get(spec.key()))));
-                Set<String> sectionBudget = allowedBudgetForStudentV2Section(
-                        spec.key(), safeTimingNumbers, safeBudgetNumbers);
+                Set<String> sectionBudget = allowedNumbersForSection(
+                        graphId, effectiveVersion, spec.key(), safeTimingNumbers, safeBudgetNumbers);
                 String sectionViolation = verifier.deliveryViolation(
                         sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, sectionBudget);
                 if (!sectionViolation.isEmpty()) {
@@ -301,49 +310,63 @@ public class StructuredAuthorRenderer {
         if (rawOutput == null || rawOutput.isBlank()) {
             return PerSectionRenderResult.structuralFailed("结构化输出为空");
         }
-        JsonNode root;
-        try {
-            root = objectMapper.readTree(unwrapJsonEnvelope(rawOutput));
-        } catch (JsonProcessingException ex) {
-            return PerSectionRenderResult.structuralFailed("结构化输出不是合法 JSON");
-        }
-        if (root == null || !root.isObject()) {
-            return PerSectionRenderResult.structuralFailed("结构化输出顶层必须是 JSON 对象");
-        }
-        JsonNode sectionsNode = root.get("sections");
-        if (sectionsNode == null || !sectionsNode.isArray() || sectionsNode.isEmpty()) {
-            return PerSectionRenderResult.structuralFailed("结构化输出缺少非空 sections 数组");
-        }
-
         Map<String, StructuredAuthorContract.SectionSpec> allowedByKey = new LinkedHashMap<>();
+        Map<String, StructuredAuthorContract.SectionSpec> allowedByTitle = new LinkedHashMap<>();
         for (StructuredAuthorContract.SectionSpec spec : contract) {
             allowedByKey.put(spec.key(), spec);
+            allowedByTitle.put(spec.title().trim(), spec);
         }
 
         Map<String, String> parsedBodies = new LinkedHashMap<>();
-        for (int i = 0; i < sectionsNode.size(); i++) {
-            JsonNode item = sectionsNode.get(i);
-            if (item == null || !item.isObject()) {
-                continue;
-            }
-            String key = textField(item, "key").trim();
-            if (key.isEmpty() || !allowedByKey.containsKey(key) || parsedBodies.containsKey(key)) {
-                continue;
-            }
-            String body = cleanSectionMarkdown(textField(item, "markdown"));
-            if (!body.isBlank()) {
-                parsedBodies.put(key, body);
+        JsonNode root = tryReadJsonLenient(rawOutput);
+        if (root != null && root.isObject()) {
+            JsonNode sectionsNode = root.get("sections");
+            if (sectionsNode != null && sectionsNode.isArray()) {
+                for (int i = 0; i < sectionsNode.size(); i++) {
+                    JsonNode item = sectionsNode.get(i);
+                    if (item == null || !item.isObject()) {
+                        continue;
+                    }
+                    String key = textField(item, "key").trim();
+                    StructuredAuthorContract.SectionSpec matched = allowedByKey.get(key);
+                    if (matched == null) {
+                        String title = textField(item, "title").trim();
+                        matched = allowedByTitle.get(title);
+                    }
+                    if (matched == null || parsedBodies.containsKey(matched.key())) {
+                        continue;
+                    }
+                    String body = cleanSectionMarkdown(textField(item, "markdown"));
+                    if (!body.isBlank()) {
+                        parsedBodies.put(matched.key(), body);
+                    }
+                }
             }
         }
         if (parsedBodies.isEmpty()) {
+            // Resilient Markdown fallback: if the LLM skipped JSON wrapping and emitted canonical ## headings,
+            // extract matching contract sections and run every section through the exact same strict fact gate.
+            Map<String, String> markdownBodies = extractMarkdownSections(rawOutput, allowedByTitle);
+            if (!markdownBodies.isEmpty()) {
+                parsedBodies.putAll(markdownBodies);
+            }
+        }
+        if (parsedBodies.isEmpty()) {
+            if (root == null) {
+                return PerSectionRenderResult.structuralFailed("结构化输出不是合法 JSON");
+            }
+            if (!root.isObject()) {
+                return PerSectionRenderResult.structuralFailed("结构化输出顶层必须是 JSON 对象");
+            }
+            JsonNode sectionsNode = root.get("sections");
+            if (sectionsNode == null || !sectionsNode.isArray() || sectionsNode.isEmpty()) {
+                return PerSectionRenderResult.structuralFailed("结构化输出缺少非空 sections 数组");
+            }
             return PerSectionRenderResult.structuralFailed("结构化输出未包含任何有效契约章节");
         }
 
         RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
-        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
-                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
-        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
         List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
@@ -357,7 +380,7 @@ public class StructuredAuthorRenderer {
                 continue;
             }
             String sectionViolation = verifySingleSection(
-                    spec, body, studentV2, roleV2, trustedFacts, effectiveKnowledge,
+                    graphId, effectiveVersion, spec, body, trustedFacts, effectiveKnowledge,
                     analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
             if (sectionViolation.isEmpty()) {
                 validSections.put(spec.key(), body);
@@ -366,13 +389,19 @@ public class StructuredAuthorRenderer {
             }
         }
 
-        Set<String> dashboardAllowedNumbers = safeBudgetNumbers;
-        String safeHeadline = verifyDashboardText(
-                textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
-                dashboardAllowedNumbers);
-        List<String> safePlainActions = verifyPlainActions(
-                root.get("plainActions"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
-                dashboardAllowedNumbers);
+        Set<String> dashboardAllowedNumbers = StructuredAuthorContract.ADMIN_GRAPH_ID.equals(graphId)
+                ? safeTimingNumbers
+                : safeBudgetNumbers;
+        String safeHeadline = root != null && root.isObject()
+                ? verifyDashboardText(
+                        textField(root, "headline"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                        dashboardAllowedNumbers)
+                : "";
+        List<String> safePlainActions = root != null && root.isObject()
+                ? verifyPlainActions(
+                        root.get("plainActions"), trustedFacts, effectiveKnowledge, analysisPeriodDays,
+                        dashboardAllowedNumbers)
+                : List.of();
 
         return new PerSectionRenderResult(
                 true, "", validSections, failedViolations, safeHeadline, safePlainActions);
@@ -400,53 +429,57 @@ public class StructuredAuthorRenderer {
         List<StructuredAuthorContract.SectionSpec> contract =
                 StructuredAuthorContract.sectionsFor(graphId, effectiveVersion);
         Map<String, StructuredAuthorContract.SectionSpec> specByKey = new LinkedHashMap<>();
+        Map<String, StructuredAuthorContract.SectionSpec> specByTitle = new LinkedHashMap<>();
         for (StructuredAuthorContract.SectionSpec spec : contract) {
             specByKey.put(spec.key(), spec);
+            specByTitle.put(spec.title().trim(), spec);
         }
-        JsonNode root;
-        try {
-            root = objectMapper.readTree(unwrapJsonEnvelope(rawRetryOutput));
-        } catch (JsonProcessingException ex) {
-            return Map.of();
-        }
-        if (root == null || !root.isObject()) {
-            return Map.of();
-        }
-        JsonNode sectionsNode = root.get("sections");
-        if (sectionsNode == null || !sectionsNode.isArray()) {
-            return Map.of();
-        }
+        JsonNode root = tryReadJsonLenient(rawRetryOutput);
         RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge =
                 knowledgeEvidence == null ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY : knowledgeEvidence;
-        boolean studentV2 = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
-                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
-        boolean roleV2 = !studentV2 && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(effectiveVersion);
         Set<String> safeTimingNumbers = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
         Set<String> safeBudgetNumbers = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
         List<RoleAgentNarrativeVerifier.FactPair> pairs = RoleAgentNarrativeVerifier.extractFactPairs(trustedFacts);
 
+        Map<String, String> candidateBodies = new LinkedHashMap<>();
+        if (root != null && root.isObject() && root.get("sections") != null && root.get("sections").isArray()) {
+            for (JsonNode item : root.get("sections")) {
+                if (item == null || !item.isObject()) {
+                    continue;
+                }
+                String key = textField(item, "key").trim();
+                StructuredAuthorContract.SectionSpec spec = specByKey.get(key);
+                if (spec == null) {
+                    spec = specByTitle.get(textField(item, "title").trim());
+                }
+                if (spec == null || !targetKeys.contains(spec.key()) || candidateBodies.containsKey(spec.key())) {
+                    continue;
+                }
+                String body = cleanSectionMarkdown(textField(item, "markdown"));
+                if (!body.isBlank()) {
+                    candidateBodies.put(spec.key(), body);
+                }
+            }
+        } else {
+            Map<String, String> mdBodies = extractMarkdownSections(rawRetryOutput, specByTitle);
+            mdBodies.forEach((k, v) -> {
+                if (targetKeys.contains(k) && !v.isBlank()) {
+                    candidateBodies.put(k, v);
+                }
+            });
+        }
+
         Map<String, String> repaired = new LinkedHashMap<>();
-        for (JsonNode item : sectionsNode) {
-            if (item == null || !item.isObject()) {
-                continue;
-            }
-            String key = textField(item, "key").trim();
-            if (!targetKeys.contains(key) || repaired.containsKey(key)) {
-                continue;
-            }
-            StructuredAuthorContract.SectionSpec spec = specByKey.get(key);
+        for (Map.Entry<String, String> entry : candidateBodies.entrySet()) {
+            StructuredAuthorContract.SectionSpec spec = specByKey.get(entry.getKey());
             if (spec == null) {
                 continue;
             }
-            String body = cleanSectionMarkdown(textField(item, "markdown"));
-            if (body.isBlank()) {
-                continue;
-            }
             String violation = verifySingleSection(
-                    spec, body, studentV2, roleV2, trustedFacts, effectiveKnowledge,
+                    graphId, effectiveVersion, spec, entry.getValue(), trustedFacts, effectiveKnowledge,
                     analysisPeriodDays, safeTimingNumbers, safeBudgetNumbers, pairs);
             if (violation.isEmpty()) {
-                repaired.put(key, body);
+                repaired.put(spec.key(), entry.getValue());
             }
         }
         return repaired;
@@ -497,10 +530,10 @@ public class StructuredAuthorRenderer {
     }
 
     private String verifySingleSection(
+            String graphId,
+            String contractVersion,
             StructuredAuthorContract.SectionSpec spec,
             String body,
-            boolean studentV2,
-            boolean roleV2,
             RoleAgentFactBundle trustedFacts,
             RoleAgentNarrativeVerifier.KnowledgeEvidence effectiveKnowledge,
             Integer analysisPeriodDays,
@@ -511,9 +544,8 @@ public class StructuredAuthorRenderer {
                 RoleAgentSensitiveDataPolicy.readableTableNames(
                         RoleAgentSensitiveDataPolicy.redactModelText(
                                 "## " + spec.title() + "\n\n" + body)));
-        Set<String> allowedBudget = studentV2
-                ? allowedBudgetForStudentV2Section(spec.key(), safeTimingNumbers, safeBudgetNumbers)
-                : safeBudgetNumbers;
+        Set<String> allowedBudget = allowedNumbersForSection(
+                graphId, contractVersion, spec.key(), safeTimingNumbers, safeBudgetNumbers);
         String violation = verifier.deliveryViolation(
                 sectionMarkdown, trustedFacts, effectiveKnowledge, analysisPeriodDays, allowedBudget);
         if (!violation.isEmpty()) {
@@ -529,6 +561,76 @@ public class StructuredAuthorRenderer {
             }
         }
         return "";
+    }
+
+    static Set<String> allowedNumbersForSection(
+            String graphId,
+            String contractVersion,
+            String sectionKey,
+            Set<String> diagnosticTimingNumbers,
+            Set<String> planBudgetNumbers) {
+        Set<String> safeTiming = diagnosticTimingNumbers == null ? Set.of() : diagnosticTimingNumbers;
+        Set<String> safeBudget = planBudgetNumbers == null ? Set.of() : planBudgetNumbers;
+        if (StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId)
+                && StructuredAuthorContract.CONTRACT_V2.equalsIgnoreCase(contractVersion)) {
+            return allowedBudgetForStudentV2Section(sectionKey, safeTiming, safeBudget);
+        }
+        if (StructuredAuthorContract.ADMIN_GRAPH_ID.equals(graphId)) {
+            if ("governance_conclusion".equals(sectionKey)
+                    || "risk_levels".equals(sectionKey)
+                    || "evidence_sources".equals(sectionKey)) {
+                return safeTiming;
+            }
+            return safeBudget;
+        }
+        return safeBudget;
+    }
+
+    private JsonNode tryReadJsonLenient(String rawOutput) {
+        String candidate = unwrapJsonEnvelope(rawOutput);
+        try {
+            return objectMapper.readTree(candidate);
+        } catch (JsonProcessingException ignored) {
+            try {
+                return LENIENT_JSON_MAPPER.readTree(candidate);
+            } catch (JsonProcessingException ignoredAgain) {
+                return null;
+            }
+        }
+    }
+
+    private static Map<String, String> extractMarkdownSections(
+            String rawOutput,
+            Map<String, StructuredAuthorContract.SectionSpec> allowedByTitle) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (rawOutput == null || rawOutput.isBlank() || allowedByTitle.isEmpty()) {
+            return out;
+        }
+        String currentKey = "";
+        StringBuilder body = new StringBuilder();
+        for (String line : rawOutput.replace("\r\n", "\n").split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("## ")) {
+                if (!currentKey.isEmpty() && !body.toString().isBlank()) {
+                    out.putIfAbsent(currentKey, body.toString().trim());
+                }
+                String heading = trimmed.substring(3).strip();
+                StructuredAuthorContract.SectionSpec spec = allowedByTitle.get(heading);
+                currentKey = spec == null ? "" : spec.key();
+                body.setLength(0);
+                continue;
+            }
+            if (!currentKey.isEmpty()) {
+                if (body.length() > 0) {
+                    body.append('\n');
+                }
+                body.append(line);
+            }
+        }
+        if (!currentKey.isEmpty() && !body.toString().isBlank()) {
+            out.putIfAbsent(currentKey, body.toString().trim());
+        }
+        return out;
     }
 
     private static String repairStudentTrailingPunctuation(String graphId, String markdown) {

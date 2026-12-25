@@ -113,11 +113,12 @@ public class L2GraphExecutionPipeline {
     private static final int MAX_GOAL_CODE_POINTS = 200;
     private static final Set<String> STUDENT_V2_DOMAIN_CONSTANTS = Set.of("90", "95", "100", "45", "2");
     private static final Set<String> COACH_V2_DOMAIN_CONSTANTS = Set.of(
-            "1", "2", "3", "7", "14", "30", "60", "70", "80", "85", "90", "100");
+            "7", "14", "30", "85", "90", "100");
     private static final Set<String> SCHOOL_V2_DOMAIN_CONSTANTS = Set.of(
-            "1", "2", "3", "3.5", "4", "4.0", "5", "12", "14", "18", "30", "40", "80", "90", "100");
-    private static final Set<String> ADMIN_DOMAIN_CONSTANTS = Set.of(
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "14", "30", "60", "90", "100", "365");
+            "3.5", "4", "4.0", "12", "14", "18", "30", "40", "90", "100");
+    private static final Set<String> ADMIN_META_CONSTANTS = Set.of(
+            "7", "14", "30", "60", "90");
+    private static final long MIN_TRANSIENT_RETRY_BUDGET_MS = 5_000L;
     private static final Pattern PLAIN_GOAL_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final List<String> FACT_NAME_PREFIXES =
             List.of("学员", "教练", "老师", "家长", "校长", "驾校");
@@ -1109,7 +1110,7 @@ public class L2GraphExecutionPipeline {
             }
         }
         for (String st : seenExamStatuses) {
-            aggregates.add(new RoleAgentFactRows.AggregateRow("exam_status", st, 1, asOf));
+            aggregates.add(new RoleAgentFactRows.AggregateRow("coach_exam_status_present", st, 1, asOf));
         }
 
         return new RoleAgentFactBundle(
@@ -1275,10 +1276,20 @@ public class L2GraphExecutionPipeline {
         StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildSchoolV2AuthorPrompt(
                 structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled);
 
+        List<String> reviewSnippetCitations = snapshot.coaches().stream()
+                .filter(Objects::nonNull)
+                .flatMap(c -> c.recentLowStarSnippets().stream())
+                .filter(s -> s != null && !s.isBlank())
+                .distinct()
+                .toList();
+        RoleAgentNarrativeVerifier.KnowledgeEvidence schoolReviewEvidence = reviewSnippetCitations.isEmpty()
+                ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
+                : new RoleAgentNarrativeVerifier.KnowledgeEvidence(reviewSnippetCitations);
+
         AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
                 runId, definition, finalAuthor, roleCode, structuredMode,
                 StructuredAuthorContract.CONTRACT_V2, stablePrompt,
-                factBundle, RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, periodDays,
+                factBundle, schoolReviewEvidence, periodDays,
                 Set.of(), SCHOOL_V2_DOMAIN_CONSTANTS,
                 () -> buildSchoolV2FallbackMarkdown(snapshot, report),
                 runModel, recorder, deadlineNanos);
@@ -1419,9 +1430,11 @@ public class L2GraphExecutionPipeline {
                         "coach_theory_pass_rate", BigDecimal.valueOf(c.theoryPassRate()).stripTrailingZeros().toPlainString() + "%", c.theoryMockAttempts(), asOf));
             }
         }
-        // Provide exam_status token FAILED/PASSED so natural Chinese "未通过"/"通过" passes StatusClaimRule
-        aggregates.add(new RoleAgentFactRows.AggregateRow("exam_status", "FAILED", report.totalRepeatExamStudents(), asOf));
-        aggregates.add(new RoleAgentFactRows.AggregateRow("exam_status", "PASSED", 0, asOf));
+        // Authorize natural Chinese "未通过"/"通过" via non-FactPair presence category to avoid count collisions
+        aggregates.add(new RoleAgentFactRows.AggregateRow(
+                "school_exam_status_present", "FAILED", report.totalRepeatExamStudents(), asOf));
+        aggregates.add(new RoleAgentFactRows.AggregateRow(
+                "school_exam_status_present", "PASSED", 0, asOf));
 
         return new RoleAgentFactBundle(
                 analysisType == null ? RoleAgentAnalysisType.OPERATIONS_PULSE : analysisType,
@@ -1527,14 +1540,17 @@ public class L2GraphExecutionPipeline {
                 contractVersion, sharedWritingContract,
                 focusOrGoal, periodDescription, factCutoffAt, scopeNote,
                 distilled, ragResult);
-        Set<String> roleAllowedNumbers = "ADMIN".equalsIgnoreCase(roleCode)
-                ? buildAdminAllowedNumbers(focusOrGoal, periodDays)
+        Set<String> roleDataNumbers = "ADMIN".equalsIgnoreCase(roleCode)
+                ? buildAdminDataAllowedNumbers(focusOrGoal, periodDays)
+                : Set.of();
+        Set<String> roleMetaNumbers = "ADMIN".equalsIgnoreCase(roleCode)
+                ? buildAdminMetaAllowedNumbers(focusOrGoal, periodDays)
                 : Set.of();
         return invokeAuthorWithPrompt(
                 runId, definition, finalAuthor, roleCode, structuredMode,
                 StructuredAuthorContract.CONTRACT_V1, stablePrompt,
                 factBundle, knowledgeEvidence, periodDays,
-                Set.of(), roleAllowedNumbers,
+                roleDataNumbers, roleMetaNumbers,
                 fallbackMarkdownSupplier, runModel, recorder, deadlineNanos);
     }
 
@@ -1575,23 +1591,47 @@ public class L2GraphExecutionPipeline {
         publishAuthorStarted(runId, roleCode, definition.graphId(), finalAuthor.name());
         String authorSpanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
         String authorSpanErr = "";
+        boolean retried = false;
         try {
             ChatResponse firstResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
             recorder.markFirstFeedbackIfUnset();
             rawDraft = extractText(firstResp);
+            if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
+                retried = true;
+                ChatResponse retryBlankResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+                rawDraft = extractText(retryBlankResp);
+            }
         } catch (RuntimeException ex) {
             ClassifiedFailure classified = FailureClassifier.classify(ex);
-            authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-            authorSpanErr = classified.spanErrorCategory();
-            failureKind = resolveL2FailureKind(classified);
-            failureReason = resolveL2FailureReason(classified);
-            log.warn("l2_author_first_call_failed graphId={} errorType={}",
-                    definition.graphId(), ex.getClass().getSimpleName());
+            if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
+                retried = true;
+                log.warn("l2_author_first_call_transient_retry graphId={} category={} errorType={}",
+                        definition.graphId(), classified.category(), ex.getClass().getSimpleName());
+                try {
+                    ChatResponse retryResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+                    recorder.markFirstFeedbackIfUnset();
+                    rawDraft = extractText(retryResp);
+                } catch (RuntimeException retryEx) {
+                    ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
+                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    authorSpanErr = retryClassified.spanErrorCategory();
+                    failureKind = resolveL2FailureKind(retryClassified);
+                    failureReason = resolveL2FailureReason(retryClassified);
+                    log.warn("l2_author_transient_retry_failed graphId={} errorType={}",
+                            definition.graphId(), retryEx.getClass().getSimpleName());
+                }
+            } else {
+                authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                authorSpanErr = classified.spanErrorCategory();
+                failureKind = resolveL2FailureKind(classified);
+                failureReason = resolveL2FailureReason(classified);
+                log.warn("l2_author_first_call_failed graphId={} errorType={}",
+                        definition.graphId(), ex.getClass().getSimpleName());
+            }
         } finally {
             recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 作者首次合成");
         }
 
-        boolean retried = false;
         StructuredAuthorRenderer.RenderResult renderResult = null;
         String violation = "";
         String verifySpanSummary = "L2 校验通过";
@@ -1682,10 +1722,9 @@ public class L2GraphExecutionPipeline {
                                     definition.graphId(), authorContractVersion, mergedValid,
                                     safeHeadline, safePlainActions);
                             violation = renderResult.valid() ? "" : renderResult.violationReason();
-                        } else if (!"ADMIN".equalsIgnoreCase(roleCode)
-                                && !mergedValid.isEmpty()
+                        } else if (!mergedValid.isEmpty()
                                 && missingKeys.size() <= contract.size() / 2) {
-                            // Tier 2 (ZD-07): non-admin minority section failure -> surgical deterministic patch
+                            // Tier 2 (Unified All-Role Hybrid Authoring): minority section failure -> surgical deterministic patch
                             Map<String, String> fallbackSections = splitMarkdownIntoSections(
                                     definition.graphId(), authorContractVersion, fallbackMarkdownSupplier.get());
                             boolean allPatched = true;
@@ -1715,7 +1754,7 @@ public class L2GraphExecutionPipeline {
                                 renderResult = StructuredAuthorRenderer.RenderResult.failed(violation);
                             }
                         } else {
-                            // Tier 3 (ZD-07/ZD-08): 0 valid, majority failed, or ADMIN strict policy -> DEGRADED
+                            // Tier 3: catastrophic failure (0 valid or majority failed after retry) -> DEGRADED
                             violation = !structuralErr.isBlank()
                                     ? structuralErr
                                     : (!remainingFailures.isEmpty()
@@ -2601,8 +2640,22 @@ public class L2GraphExecutionPipeline {
                 budget.mockExamsPerWeek(), budget.targetSafeScore()).trim();
     }
 
-    private static Set<String> buildAdminAllowedNumbers(String focus, int periodDays) {
-        LinkedHashSet<String> allowed = new LinkedHashSet<>(ADMIN_DOMAIN_CONSTANTS);
+    private static boolean isTransientProviderFailure(ClassifiedFailure classified) {
+        if (classified == null) {
+            return false;
+        }
+        return classified.category() == FailureCategory.PROVIDER_TIMEOUT
+                || classified.category() == FailureCategory.PROVIDER_RATE_LIMIT
+                || classified.category() == FailureCategory.INTERNAL;
+    }
+
+    private static boolean canRetryTransientAuthor(long deadlineNanos) {
+        Duration remaining = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        return remaining.toMillis() >= MIN_TRANSIENT_RETRY_BUDGET_MS;
+    }
+
+    private static Set<String> buildAdminDataAllowedNumbers(String focus, int periodDays) {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>();
         allowed.add(String.valueOf(periodDays));
         if (focus != null && !focus.isBlank()) {
             Matcher m = PLAIN_GOAL_NUMBER.matcher(focus);
@@ -2613,12 +2666,24 @@ public class L2GraphExecutionPipeline {
         return Set.copyOf(allowed);
     }
 
+    private static Set<String> buildAdminMetaAllowedNumbers(String focus, int periodDays) {
+        LinkedHashSet<String> allowed = new LinkedHashSet<>(ADMIN_META_CONSTANTS);
+        allowed.addAll(buildAdminDataAllowedNumbers(focus, periodDays));
+        return Set.copyOf(allowed);
+    }
+
     private String buildRoleFallbackMarkdown(
             String graphId, RoleAgentAnalysisType analysisType, RoleAgentFactBundle bundle) {
         if (StructuredAuthorContract.ADMIN_GRAPH_ID.equals(graphId)) {
             return buildAdminFallbackMarkdown(analysisType, bundle);
         }
         String baseSummary = templates.summary(analysisType, bundle);
+        if (StructuredAuthorContract.COACH_GRAPH_ID.equals(graphId)) {
+            return buildCoachV1FallbackMarkdown(bundle, baseSummary);
+        }
+        if (StructuredAuthorContract.SCHOOL_GRAPH_ID.equals(graphId)) {
+            return buildSchoolV1FallbackMarkdown(bundle, baseSummary);
+        }
         List<StructuredAuthorContract.SectionSpec> specs = StructuredAuthorContract.sectionsFor(graphId);
         if (specs.isEmpty()) {
             return baseSummary;
@@ -2629,13 +2694,73 @@ public class L2GraphExecutionPipeline {
                 sb.append("\n\n");
             }
             sb.append("## ").append(specs.get(i).title()).append("\n\n");
-            if (i == 0) {
-                sb.append(baseSummary).append("。");
-            } else {
-                sb.append("本次分析已基于服务端只读事实降级汇总，建议人工复核对应业务记录并持续观察。");
-            }
+            sb.append(i == 0 ? baseSummary + "。" : "请结合服务端实时业务事实逐项核对并按常规周期持续观察。");
         }
         return sb.toString();
+    }
+
+    private static String buildCoachV1FallbackMarkdown(RoleAgentFactBundle bundle, String baseSummary) {
+        StringBuilder groups = new StringBuilder();
+        if (bundle != null && bundle.studentRisks() != null && !bundle.studentRisks().isEmpty()) {
+            bundle.studentRisks().stream().filter(Objects::nonNull).limit(8).forEach(row -> {
+                groups.append("- **").append(row.displayName()).append("**：");
+                if (row.latestMockScore() != null) {
+                    groups.append("最近模拟 ").append(row.latestMockScore()).append(" 分");
+                } else {
+                    groups.append("当前处于学习阶段 ").append(row.learningStage() == null ? "在训" : row.learningStage());
+                }
+                groups.append("，建议人工复核近期练车与模拟表现。\n");
+            });
+        }
+        if (groups.isEmpty()) {
+            groups.append("- 当前名下在训学员已按服务端实时统计纳入常规跟进队列，请优先关注模考分数偏低与临考学员。");
+        }
+        return """
+                ## 本期教学重点
+
+                %s。
+
+                ## 按优先级排序的学员分组建议
+
+                %s
+
+                ## 每个重点对应的训练动作
+
+                - **理论巩固组**：督促错题积压或模拟成绩未稳达标的学员优先清理错题本，再完成全真模拟检验。
+                - **实操与复考组**：针对临考或近期实考受阻学员，复盘易失分点并合理安排考前强化练车。
+
+                ## 复习节奏
+
+                按常规周度节奏持续核对名下学员的模拟成绩走势、预约出勤与培训记录，动态调整带教重点。
+                """.formatted(baseSummary, groups.toString().trim()).trim();
+    }
+
+    private static String buildSchoolV1FallbackMarkdown(RoleAgentFactBundle bundle, String baseSummary) {
+        StringBuilder issues = new StringBuilder();
+        if (bundle != null && bundle.coachLoads() != null && !bundle.coachLoads().isEmpty()) {
+            bundle.coachLoads().stream().filter(Objects::nonNull).limit(8).forEach(row -> issues
+                    .append("- **").append(row.displayName()).append("**：在训学员 ")
+                    .append(row.studentCount()).append(" 名、待办预约 ")
+                    .append(row.upcomingAppointmentCount()).append(" 项、培训记录 ")
+                    .append(row.trainingCount()).append(" 次，建议核对排班负荷与教学反馈。\n"));
+        }
+        if (issues.isEmpty()) {
+            issues.append("- 结合本校招生审批、教练负荷与学员评价聚合指标，优先复核待处理积压与低评分反馈。");
+        }
+        int aggCount = bundle == null || bundle.aggregates() == null ? 0 : bundle.aggregates().size();
+        return """
+                ## 运营结论
+
+                %s。
+
+                ## 优先级问题清单
+
+                %s
+
+                ## 数据覆盖范围
+
+                本次分析基于本校服务端只读运营聚合统计（覆盖 %d 条聚合指标与在职教练负荷/评价记录），不含敏感个人隐私明细。
+                """.formatted(baseSummary, issues.toString().trim(), aggCount).trim();
     }
 
     private String buildAdminFallbackMarkdown(

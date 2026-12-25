@@ -232,7 +232,7 @@ class L2GraphExecutionPipelineTest {
     }
 
     @Test
-    void adminRoleStillMarksDegradedWhenEvenOneSectionRequiresFallbackPatch() {
+    void adminRoleSurgicallyPatchesSingleFailingSectionWithoutDegradingAndRecordsAuditTrace() {
         String oneBadAdmin = validAdminJson().replace(
                 "中风险：待处理12条，需关注流转进度。",
                 "中风险：虚构999条平台故障，需关注流转进度。");
@@ -247,9 +247,15 @@ class L2GraphExecutionPipelineTest {
                 AgentGraphRequest.forRole("admin_governance_graph", "ADMIN_GOVERNANCE", "PLATFORM_PULSE", "平台治理", 30));
 
         assertThat(model.calls()).hasSize(2);
-        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_DEGRADED);
-        assertThat(exec.degraded()).isTrue();
-        assertThat(exec.roleResponse().degraded()).isTrue();
+        assertThat(exec.graphResult().status()).isEqualTo(AgentGraphResult.STATUS_COMPLETED);
+        assertThat(exec.degraded()).isFalse();
+        assertThat(exec.roleResponse().degraded()).isFalse();
+        assertThat(exec.roleResponse().delivery())
+                .doesNotContain("999", "888", AgentGraphResult.DEGRADE_LABEL)
+                .contains("平台已批准35条", "## 风险分级");
+        assertThat(exec.recorder().spanEvents().stream()
+                .map(e -> e.summary() == null ? "" : e.summary())
+                .anyMatch(s -> s.contains("section_patched=risk_levels"))).isTrue();
     }
 
     @Test

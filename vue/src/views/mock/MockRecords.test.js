@@ -166,6 +166,23 @@ describe('MockRecords Precision Zinc Studio workspace (WsMockRecords)', () => {
     expect(cards[3].text()).toContain('94 分')
   })
 
+  it('formats fractional average score up to 2 decimal places without trailing zeros', async () => {
+    api.mockRecords.mockResolvedValueOnce({
+      records: [
+        { id: 1, subject: 1, score: 90, correctCount: 90, totalCount: 100, durationSec: 60 },
+        { id: 2, subject: 1, score: 86, correctCount: 86, totalCount: 100, durationSec: 60 },
+        { id: 3, subject: 1, score: 84, correctCount: 84, totalCount: 100, durationSec: 60 },
+      ],
+      total: 3,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const cards = wrapper.findAll('[data-slot="ws-stat-card"]')
+    expect(cards[3].text()).toContain('86.67 分')
+  })
+
   it('silently refreshes records on KeepAlive onActivated without flashing loading skeleton', async () => {
     const refreshDeferred = deferred()
     api.mockRecords

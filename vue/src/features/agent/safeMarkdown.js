@@ -98,9 +98,9 @@ const BLOCKQUOTE = /^&gt;\s?(.*)$/
 const INDENTED_BLOCKQUOTE = /^(?:\t| {2,3})(\S.*)$/
 
 const THEMATIC_BREAK = /^ {0,3}(?:-(?:\s*-){2,}|\*(?:\s*\*){2,}|_(?:\s*_){2,})\s*$/
-const UNORDERED_ITEM = /^ {0,3}(?:[-*+•·▪▫▸▹◆◇♦]|🔹|🔸)\s+(.*)$/u
+const UNORDERED_ITEM = /^ {0,3}(?:[-*+•·▪▫▸▹◆◇♦●○■□➤]|🔹|🔸)\s+(.*)$/u
 const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)]\s+(.*)$/
-const PARAGRAPH_LINE_START_EMOJI = /^(?:✅|❌|⏳|📊|📈|📉|📌|💡|⚠️|🎯|📝|🔍|👉)/u
+const PARAGRAPH_LINE_START_EMOJI = /^(?:✅|❌|⏳|📊|📈|📉|📌|💡|⚠️?|🎯|📝|🔍|👉)/u
 
 /**
  * 列表续行：**4 空格及以上**才是续行。

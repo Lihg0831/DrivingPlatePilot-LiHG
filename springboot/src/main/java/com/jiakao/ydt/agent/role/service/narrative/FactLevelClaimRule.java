@@ -28,7 +28,11 @@ public final class FactLevelClaimRule {
 
     private static final String EXAM_STATUS_CATEGORY = "exam_status";
     private static final Set<String> EXAM_STATUS_CATEGORIES =
-            Set.of(EXAM_STATUS_CATEGORY, "latestexamstatus");
+            Set.of(EXAM_STATUS_CATEGORY, "latestexamstatus",
+                    "coach_exam_status_present", "school_exam_status_present");
+    private static final Set<String> ONBOARDING_STATUS_CATEGORIES =
+            Set.of("school_onboarding", "coach_onboarding", "student_onboarding",
+                    "user_status", "account_status");
 
     private static final Set<String> ACTION_WORDS = Set.of(
             "提交", "审批", "批准", "安排", "预约", "分配", "通知", "发送", "修改状态", "变更状态",
@@ -167,7 +171,7 @@ public final class FactLevelClaimRule {
             if (row == null) {
                 continue;
             }
-            addStatusLabels(tokens, row.category(), row.value());
+            addStatusLabels(tokens, row.category(), row.value(), row.count());
             if (row.value() != null && !row.value().isBlank()) {
                 tokens.add(DeliveryFacts.normalizeText(row.value()));
             }
@@ -238,7 +242,7 @@ public final class FactLevelClaimRule {
         facts.aggregates().stream().filter(Objects::nonNull)
                 .map(row -> {
                     Set<String> claims = claimValues(row.category(), row.value(), row.count());
-                    addStatusLabels(claims, row.category(), row.value());
+                    addStatusLabels(claims, row.category(), row.value(), row.count());
                     return new FactRow(null, row.category(), claims,
                             claimNumbers(row.value(), row.count()), Set.of());
                 })
@@ -448,15 +452,33 @@ public final class FactLevelClaimRule {
     }
 
     private void addStatusLabels(Set<String> claims, String category, String value) {
+        addStatusLabels(claims, category, value, null);
+    }
+
+    private void addStatusLabels(Set<String> claims, String category, String value, Long count) {
+        boolean nonZeroAnomaly = isNonZeroAnomaly(value, count);
         if (category != null) {
             String catNorm = category.trim().toLowerCase(Locale.ROOT);
             switch (catNorm) {
                 case "enrollment_non_approved_total", "enrollment_non_approved_rate" -> claims.add("未通过");
-                case "ai_degraded_total", "ai_degraded_rate", "ai_degraded" ->
-                        claims.addAll(Set.of("已降级", "降级", "异常"));
-                case "ai_failure_total", "ai_failure_rate" -> claims.addAll(Set.of("失败", "异常"));
+                case "ai_degraded_total", "ai_degraded_rate", "ai_degraded" -> {
+                    claims.addAll(Set.of("已降级", "降级"));
+                    if (nonZeroAnomaly) {
+                        claims.add("异常");
+                    }
+                }
+                case "ai_failure_total", "ai_failure_rate" -> {
+                    claims.add("失败");
+                    if (nonZeroAnomaly) {
+                        claims.add("异常");
+                    }
+                }
                 case "student_without_school", "student_without_coach",
-                     "stale_enrollment", "stale_enrollment_total" -> claims.add("异常");
+                     "stale_enrollment", "stale_enrollment_total" -> {
+                    if (nonZeroAnomaly) {
+                        claims.add("异常");
+                    }
+                }
                 default -> {
                     // Category-neutral status labels handled by value switch below.
                 }
@@ -473,12 +495,42 @@ public final class FactLevelClaimRule {
             case "FAILED", "ERROR", "TIMEOUT", "失败" -> claims.addAll(Set.of("异常", "失败", "未通过"));
             case "REJECTED" -> addRejectedLabels(claims, category);
             case "DEGRADED", "MISSING", "PARTIAL" -> claims.addAll(Set.of("异常", "已降级"));
-            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL", "1" -> claims.addAll(Set.of("正常", "已启用"));
-            case "INACTIVE", "DISABLED", "CLOSED", "0" -> claims.addAll(Set.of("未启用", "已停用"));
+            case "ACTIVE", "READY", "OPEN", "ENABLED", "INDEXED", "NORMAL" -> claims.addAll(Set.of("正常", "已启用"));
+            case "INACTIVE", "DISABLED", "CLOSED" -> claims.addAll(Set.of("未启用", "已停用"));
+            case "1" -> {
+                if (isOnboardingStatusCategory(category)) {
+                    claims.addAll(Set.of("正常", "已启用"));
+                }
+            }
+            case "0" -> {
+                if (isOnboardingStatusCategory(category)) {
+                    claims.addAll(Set.of("未启用", "已停用"));
+                }
+            }
             default -> {
                 // Unknown status labels remain constrained to the raw value.
             }
         }
+    }
+
+    private static boolean isOnboardingStatusCategory(String category) {
+        return category != null
+                && ONBOARDING_STATUS_CATEGORIES.contains(category.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isNonZeroAnomaly(String value, Long count) {
+        if (value != null) {
+            String trimmed = value.trim();
+            if (trimmed.endsWith("%")) {
+                try {
+                    return new BigDecimal(trimmed.substring(0, trimmed.length() - 1).trim())
+                            .compareTo(BigDecimal.ZERO) > 0;
+                } catch (NumberFormatException ignored) {
+                    // Fall through to count check.
+                }
+            }
+        }
+        return count == null || count > 0L;
     }
 
     private void addRejectedLabels(Set<String> claims, String category) {

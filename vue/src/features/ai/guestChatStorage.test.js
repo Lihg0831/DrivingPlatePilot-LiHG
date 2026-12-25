@@ -98,4 +98,59 @@ describe('guestChatStorage', () => {
     expect(restored[0].dataSources).toBeUndefined()
     expect(restored[0].suggestions).toBeUndefined()
   })
+
+  it('persists sanitized review_trend charts and counts chart payload size within the 64000 char budget', () => {
+    const validChart = {
+      type: 'review_trend',
+      title: '近 90 天学员评价趋势',
+      scopeLabel: '全平台公开评价',
+      windowDays: 90,
+      totalReviews: 12,
+      avgSchoolStars: 4.75,
+      avgCoachStars: 4.83,
+      positiveRatePct: 91.67,
+      lowStarCount: 1,
+      starDistribution: [{ stars: 5, count: 10, ratioPct: 83.33 }],
+      points: Array.from({ length: 6 }, (_, i) => ({
+        label: `11-0${i + 1}`,
+        reviewCount: 2,
+        avgSchoolStars: 4.8,
+        avgCoachStars: 4.8,
+        positiveRatePct: 100,
+      })),
+    }
+
+    saveGuestChat([
+      {
+        id: 1,
+        role: 'assistant',
+        content: '附趋势图',
+        charts: [validChart, { type: 'unknown_chart' }, null],
+      },
+    ])
+    const restored = loadGuestChat()
+    expect(restored[0].charts).toHaveLength(1)
+    expect(restored[0].charts[0].title).toBe('近 90 天学员评价趋势')
+
+    // Large repeated chart messages must be bounded so total persisted JSON stays within budget
+    const bigChart = {
+      ...validChart,
+      points: Array.from({ length: 40 }, (_, i) => ({
+        label: `2026-01-${String(i + 1).padStart(2, '0')}`,
+        reviewCount: i + 1,
+        avgSchoolStars: 4.5,
+        avgCoachStars: 4.6,
+        positiveRatePct: 90,
+      })),
+    }
+    const bloatedRows = Array.from({ length: 25 }, (_, id) => ({
+      id,
+      role: 'assistant',
+      content: '简短回答',
+      charts: [bigChart, bigChart],
+    }))
+    saveGuestChat(bloatedRows)
+    const rawStored = localStorage.getItem('ydt.ai.guest.v1') || ''
+    expect(rawStored.length).toBeLessThanOrEqual(66000)
+  })
 })

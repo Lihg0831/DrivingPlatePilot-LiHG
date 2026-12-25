@@ -19,13 +19,13 @@ public final class StatusClaimRule implements NarrativeRule {
     private static final Pattern NEGATED_STATUS_CHINESE = Pattern.compile(
             "无|非|未|是否|没有|不存在|未见|未发现|未出现|不属|并非|排除|无法判断|无法确定|难以判断|尚不明确");
     private static final Pattern ADVISORY_PREVENTION_CHINESE = Pattern.compile(
-            "避免|防止|预防|减少|降低|以免|杜绝|克服|担心|害怕|不怕");
+            "避免|防止|预防|减少|降低|以免|杜绝|克服|担心|害怕|不怕|排查|核查|定位|复核|复盘|追踪|监控|监测|防范|警惕|应对|改善|缓解");
     private static final Pattern IDIOMATIC_NORMAL_AFTER = Pattern.compile(
-            "^(?:节奏|范围|水平|现象|复习|发挥|心态|学习|作息|备考|波动|规律|进度|练车|练习)");
+            "^\\s*(?:节奏|范围|水平|现象|复习|发挥|心态|学习|作息|备考|波动|规律|进度|练车|练习|推进|运转|运行|开展|跟进|带教|教学|运营|流转|出勤|表现|训练|审核|审批|秩序|服务|使用|响应|执行)");
     private static final Pattern IDIOMATIC_NORMAL_BEFORE = Pattern.compile(
-            "(?:保持|维持|属于|属|很|十分|完全|恢复|回归|趋于)$");
+            "(?:保持|维持|属于|属|很|十分|完全|恢复|回归|趋于|整体|运行|推进|运转|出勤|教学|带教|运营|表现|训练|进展)\\s*$");
     private static final Pattern IDIOMATIC_COMPLETED_STUDY = Pattern.compile(
-            "^[^，。；！？、\\s]{0,8}(?:模拟|练习|复习|刷题|学习|题|套|次|轮|遍|阶段|基础)");
+            "^[^，。；！？、]{0,10}(?:模拟|练习|复习|刷题|学习|题|套|次|轮|遍|阶段|基础|培训|练车|学时|实操|备考|复盘|整理|汇总|采集|核查|分析|统计)");
 
     @Override
     public String ruleId() {
