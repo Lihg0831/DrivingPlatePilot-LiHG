@@ -68,6 +68,7 @@ public class TracedChatModel implements ChatModel {
     private final ChatModel delegate;
     private final String modelName;
     private final AgentModelProvider provider;
+    private final String baseUrl;
     private final AgentModelInvoker invoker;
 
     /**
@@ -108,14 +109,26 @@ public class TracedChatModel implements ChatModel {
 
     public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
                            TrajectoryStructuredLogger structuredLogger) {
-        this(delegate, modelName, provider, AgentModelInvoker.DEADLINE_AWARE, structuredLogger);
+        this(delegate, modelName, provider, null, AgentModelInvoker.DEADLINE_AWARE, structuredLogger);
+    }
+
+    public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
+                           String baseUrl, TrajectoryStructuredLogger structuredLogger) {
+        this(delegate, modelName, provider, baseUrl, AgentModelInvoker.DEADLINE_AWARE, structuredLogger);
     }
 
     public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
                            AgentModelInvoker invoker, TrajectoryStructuredLogger structuredLogger) {
+        this(delegate, modelName, provider, null, invoker, structuredLogger);
+    }
+
+    public TracedChatModel(ChatModel delegate, String modelName, AgentModelProvider provider,
+                           String baseUrl, AgentModelInvoker invoker,
+                           TrajectoryStructuredLogger structuredLogger) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.modelName = Objects.requireNonNull(modelName, "modelName");
         this.provider = provider == null ? AgentModelProvider.DASHSCOPE_NATIVE : provider;
+        this.baseUrl = baseUrl == null || baseUrl.isBlank() ? null : baseUrl.trim();
         this.invoker = invoker == null ? AgentModelInvoker.DEADLINE_AWARE : invoker;
         this.structuredLogger = structuredLogger;
     }
@@ -571,6 +584,16 @@ public class TracedChatModel implements ChatModel {
         return provider;
     }
 
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public boolean isDashScopeCompatibleEndpoint() {
+        return provider == AgentModelProvider.OPENAI_COMPATIBLE
+                && baseUrl != null
+                && baseUrl.toLowerCase(java.util.Locale.ROOT).contains("dashscope.aliyuncs.com");
+    }
+
     public ChatModel getDelegate() {
         return delegate;
     }
@@ -603,6 +626,18 @@ public class TracedChatModel implements ChatModel {
         }
         else if (source instanceof DashScopeChatOptions dashScope) {
             pinned = DashScopeChatOptions.fromOptions(dashScope);
+            if (dashScope.getResponseFormat() != null) {
+                pinned.setResponseFormat(dashScope.getResponseFormat());
+            }
+            if (dashScope.getEnableThinking() != null) {
+                pinned.setEnableThinking(dashScope.getEnableThinking());
+            }
+            if (dashScope.getThinkingBudget() != null) {
+                pinned.setThinkingBudget(dashScope.getThinkingBudget());
+            }
+            if (dashScope.getExtraBody() != null && !dashScope.getExtraBody().isEmpty()) {
+                pinned.setExtraBody(new LinkedHashMap<>(dashScope.getExtraBody()));
+            }
         }
         else if (source instanceof ToolCallingChatOptions toolCalling) {
             pinned = new DashScopeChatOptions();
@@ -625,6 +660,12 @@ public class TracedChatModel implements ChatModel {
         else if (source instanceof OpenAiChatOptions openAi) {
             pinned = OpenAiChatOptions.fromOptions(openAi);
             copyToolCallingFields(openAi, pinned);
+            if (openAi.getResponseFormat() != null) {
+                pinned.setResponseFormat(openAi.getResponseFormat());
+            }
+            if (openAi.getExtraBody() != null && !openAi.getExtraBody().isEmpty()) {
+                pinned.setExtraBody(new LinkedHashMap<>(openAi.getExtraBody()));
+            }
         }
         else if (source instanceof ToolCallingChatOptions toolCalling) {
             pinned = new OpenAiChatOptions();

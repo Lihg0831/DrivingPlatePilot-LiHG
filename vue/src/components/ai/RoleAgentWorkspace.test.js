@@ -46,6 +46,7 @@ vi.mock('@/api/ai', () => ({
 
 import RoleAgentWorkspace from './RoleAgentWorkspace.vue'
 import workspaceSource from './RoleAgentWorkspace.vue?raw'
+import { resetGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 const stubs = {
   ElTag: { template: '<span><slot /></span>' },
   ElAlert: { template: '<div><slot /><span>{{ title }}</span></div>', props: ['title'] },
@@ -133,6 +134,7 @@ enableAutoUnmount(afterEach)
 
 describe('RoleAgentWorkspace', () => {
   beforeEach(() => {
+    resetGlobalAgentRunTracker()
     mocks.route = reactive({ query: { analysisType: 'PLATFORM_PULSE', periodDays: '90' } })
     mocks.store = reactive({
       token: 'coach-token',
@@ -331,6 +333,7 @@ describe('RoleAgentWorkspace', () => {
 describe('RoleAgentWorkspace graph entrances', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    resetGlobalAgentRunTracker()
     mocks.route = reactive({ query: { analysisType: 'PLATFORM_PULSE', periodDays: '90' } })
     mocks.store = reactive({
       token: 'coach-token',
@@ -345,6 +348,7 @@ describe('RoleAgentWorkspace graph entrances', () => {
   })
 
   afterEach(() => {
+    resetGlobalAgentRunTracker()
     vi.useRealTimers()
   })
 

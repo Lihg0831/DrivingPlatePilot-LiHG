@@ -63,7 +63,8 @@ final class DeliveryFacts {
             "资源", "统计", "范围", "平台", "机构", "主体", "账号", "台账", "全体", "全部",
             "各科", "同科", "单科", "临考", "考前", "考后", "近期", "本周", "本月", "后续",
             "诊断", "多维", "画像", "定位", "拆解", "综述", "总览", "概况", "明细", "清单",
-            "列表", "报告", "措施", "指引", "帮扶", "培育", "约车", "合格");
+            "列表", "报告", "措施", "指引", "帮扶", "培育", "约车", "合格",
+            "报名", "约课", "退费", "排课", "在职");
 
     private static final Set<String> NAME_COMPOUND_WORDS = buildNameCompoundWords();
 
@@ -368,6 +369,92 @@ final class DeliveryFacts {
             start = end + 1;
         }
         return names;
+    }
+
+    private static final String GROUNDED_NAME_FOLLOWERS =
+            "和与及的在近已未无有被将把是为等对从向因需应可均也都还仍再先曾正";
+
+    private static final Set<String> GROUNDED_PLACEHOLDER_NAMES = Set.of(
+            "张三", "李四", "王五", "赵六", "钱七", "孙八", "周九", "吴十");
+
+    static List<String> unknownNameCandidatesForGrounded(String text, Set<String> knownEntityNames) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        Set<String> normalizedKnown = new LinkedHashSet<>();
+        Map<String, Integer> maxSuffixByPrefix = new LinkedHashMap<>();
+        maxSuffixByPrefix.put("学员", 2);
+        maxSuffixByPrefix.put("教练", 2);
+        if (knownEntityNames != null) {
+            for (String rawName : knownEntityNames) {
+                String norm = normalizeName(rawName);
+                if (norm.isEmpty()) {
+                    continue;
+                }
+                normalizedKnown.add(norm);
+                int len = suffixLengthOf(rawName.trim());
+                if (len > 0) {
+                    for (String prefix : NAME_PREFIXES) {
+                        if (rawName.trim().startsWith(prefix)) {
+                            maxSuffixByPrefix.merge(prefix, Math.max(2, Math.min(len, 4)), Math::max);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        List<String> unknown = new ArrayList<>();
+        String normalizedText = text.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, Integer> entry : maxSuffixByPrefix.entrySet()) {
+            String prefix = entry.getKey();
+            int maxLen = entry.getValue();
+            Pattern pattern = Pattern.compile(Pattern.quote(prefix) + "[\\p{IsHan}]{2," + maxLen + "}");
+            Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                String candidate = matcher.group();
+                String normCandidate = candidate.toLowerCase(Locale.ROOT);
+                if (normalizedKnown.contains(normCandidate)
+                        || matchesLongerKnownName(normalizedText, matcher.start(), normalizedKnown)) {
+                    continue;
+                }
+                String suffixOnwards = normalizedText.substring(matcher.start() + prefix.length());
+                if (startsBusinessCompound(suffixOnwards)) {
+                    continue;
+                }
+                String suffix = candidate.substring(prefix.length());
+                if (!GROUNDED_PLACEHOLDER_NAMES.contains(suffix)
+                        && isPartOfLongerNonBoundaryWord(text, matcher.end())) {
+                    continue;
+                }
+                if (isFollowedByLabelOrQuantity(text, matcher.end(), candidate)) {
+                    continue;
+                }
+                unknown.add(candidate);
+            }
+        }
+        return unknown;
+    }
+
+    private static boolean matchesLongerKnownName(
+            String normalizedText, int startIndex, Set<String> normalizedKnown) {
+        for (String known : normalizedKnown) {
+            if (normalizedText.startsWith(known, startIndex)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPartOfLongerNonBoundaryWord(String cell, int endIndex) {
+        if (cell == null || endIndex <= 0 || endIndex >= cell.length()) {
+            return false;
+        }
+        int codePoint = cell.codePointAt(endIndex);
+        if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) {
+            return false;
+        }
+        char ch = (char) codePoint;
+        return GROUNDED_NAME_FOLLOWERS.indexOf(ch) < 0;
     }
 
     static boolean isAscii(String value) {

@@ -1,5 +1,7 @@
 package com.jiakao.ydt.agent.graph.l2;
 
+import com.jiakao.ydt.agent.admin.AdminGovernanceMonitorEngine;
+import com.jiakao.ydt.agent.admin.AdminGovernanceReport;
 import com.jiakao.ydt.agent.assembly.AggregateLabelCatalog;
 import com.jiakao.ydt.agent.assembly.DegradationPolicy;
 import com.jiakao.ydt.agent.assembly.FactGate;
@@ -7,6 +9,12 @@ import com.jiakao.ydt.agent.coach.CoachAuthorPromptV2;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailCollector;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.coach.CoachStudentMonitorEngine;
+import com.jiakao.ydt.agent.graph.l2.grounded.FactCatalog;
+import com.jiakao.ydt.agent.graph.l2.grounded.FactCatalogBuilders;
+import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedAuthorOptions;
+import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedPromptFactory;
+import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedReportComposer;
+import com.jiakao.ydt.agent.graph.l2.grounded.InsightSafetyGate;
 import com.jiakao.ydt.agent.school.SchoolAuthorPromptV2;
 import com.jiakao.ydt.agent.school.SchoolCoachMonitorEngine;
 import com.jiakao.ydt.agent.school.SchoolCoachQualityCollector;
@@ -72,6 +80,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -141,9 +150,54 @@ public class L2GraphExecutionPipeline {
     private final CoachStudentMonitorEngine coachMonitorEngine;
     private final SchoolCoachQualityCollector schoolQualityCollector;
     private final SchoolCoachMonitorEngine schoolMonitorEngine;
+    private final AdminGovernanceMonitorEngine adminMonitorEngine;
+    private final FactGroundedPromptFactory factGroundedPromptFactory;
+    private final InsightSafetyGate insightSafetyGate;
+    private final FactGroundedReportComposer factGroundedReportComposer;
     private final StablePrefixPromptBuilder promptBuilder = new StablePrefixPromptBuilder();
 
     @Autowired
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            ObjectProvider<RagSearchService> ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            ObjectProvider<AgentRunEventHub> eventHub,
+            ObjectProvider<StudentDiagnosticEngine> diagnosticEngine,
+            ObjectProvider<StudentPlanBudgetCalculator> budgetCalculator,
+            ObjectProvider<CoachStudentDetailCollector> coachDetailCollector,
+            ObjectProvider<CoachStudentMonitorEngine> coachMonitorEngine,
+            ObjectProvider<SchoolCoachQualityCollector> schoolQualityCollector,
+            ObjectProvider<SchoolCoachMonitorEngine> schoolMonitorEngine,
+            ObjectProvider<AdminGovernanceMonitorEngine> adminMonitorEngine,
+            ObjectProvider<FactGroundedPromptFactory> factGroundedPromptFactory,
+            ObjectProvider<InsightSafetyGate> insightSafetyGate,
+            ObjectProvider<FactGroundedReportComposer> factGroundedReportComposer) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler,
+                ragSearchService == null ? null : ragSearchService.getIfAvailable(),
+                verifier, templates,
+                eventHub == null ? null : eventHub.getIfAvailable(),
+                diagnosticEngine == null ? null : diagnosticEngine.getIfAvailable(),
+                budgetCalculator == null ? null : budgetCalculator.getIfAvailable(),
+                coachDetailCollector == null ? null : coachDetailCollector.getIfAvailable(),
+                coachMonitorEngine == null ? null : coachMonitorEngine.getIfAvailable(),
+                schoolQualityCollector == null ? null : schoolQualityCollector.getIfAvailable(),
+                schoolMonitorEngine == null ? null : schoolMonitorEngine.getIfAvailable(),
+                adminMonitorEngine == null ? null : adminMonitorEngine.getIfAvailable(),
+                factGroundedPromptFactory == null ? null : factGroundedPromptFactory.getIfAvailable(),
+                insightSafetyGate == null ? null : insightSafetyGate.getIfAvailable(),
+                factGroundedReportComposer == null ? null : factGroundedReportComposer.getIfAvailable());
+    }
+
     public L2GraphExecutionPipeline(
             AiAgentProperties properties,
             DeterministicFactCollector deterministicFactCollector,
@@ -174,7 +228,8 @@ public class L2GraphExecutionPipeline {
                 coachDetailCollector == null ? null : coachDetailCollector.getIfAvailable(),
                 coachMonitorEngine == null ? null : coachMonitorEngine.getIfAvailable(),
                 schoolQualityCollector == null ? null : schoolQualityCollector.getIfAvailable(),
-                schoolMonitorEngine == null ? null : schoolMonitorEngine.getIfAvailable());
+                schoolMonitorEngine == null ? null : schoolMonitorEngine.getIfAvailable(),
+                null, null, null, null);
     }
 
     public L2GraphExecutionPipeline(
@@ -375,6 +430,36 @@ public class L2GraphExecutionPipeline {
             CoachStudentMonitorEngine coachMonitorEngine,
             SchoolCoachQualityCollector schoolQualityCollector,
             SchoolCoachMonitorEngine schoolMonitorEngine) {
+        this(properties, deterministicFactCollector, conditionalKnowledgeSearchNode,
+                toolResultProjector, structuredAuthorRenderer, businessDashboardAssembler,
+                roleResultAssembler, ragContextAssembler, ragSearchService, verifier, templates,
+                eventHub, diagnosticEngine, budgetCalculator, coachDetailCollector, coachMonitorEngine,
+                schoolQualityCollector, schoolMonitorEngine, null, null, null, null);
+    }
+
+    public L2GraphExecutionPipeline(
+            AiAgentProperties properties,
+            DeterministicFactCollector deterministicFactCollector,
+            ConditionalKnowledgeSearchNode conditionalKnowledgeSearchNode,
+            ToolResultProjector toolResultProjector,
+            StructuredAuthorRenderer structuredAuthorRenderer,
+            BusinessDashboardAssembler businessDashboardAssembler,
+            RoleAgentResultAssembler roleResultAssembler,
+            RagContextAssembler ragContextAssembler,
+            RagSearchService ragSearchService,
+            RoleAgentNarrativeVerifier verifier,
+            RoleAgentNarrativeTemplates templates,
+            AgentRunEventHub eventHub,
+            StudentDiagnosticEngine diagnosticEngine,
+            StudentPlanBudgetCalculator budgetCalculator,
+            CoachStudentDetailCollector coachDetailCollector,
+            CoachStudentMonitorEngine coachMonitorEngine,
+            SchoolCoachQualityCollector schoolQualityCollector,
+            SchoolCoachMonitorEngine schoolMonitorEngine,
+            AdminGovernanceMonitorEngine adminMonitorEngine,
+            FactGroundedPromptFactory factGroundedPromptFactory,
+            InsightSafetyGate insightSafetyGate,
+            FactGroundedReportComposer factGroundedReportComposer) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.deterministicFactCollector = Objects.requireNonNull(deterministicFactCollector, "deterministicFactCollector");
         this.conditionalKnowledgeSearchNode = Objects.requireNonNull(conditionalKnowledgeSearchNode, "conditionalKnowledgeSearchNode");
@@ -393,6 +478,12 @@ public class L2GraphExecutionPipeline {
         this.coachMonitorEngine = coachMonitorEngine == null ? new CoachStudentMonitorEngine() : coachMonitorEngine;
         this.schoolQualityCollector = schoolQualityCollector;
         this.schoolMonitorEngine = schoolMonitorEngine == null ? new SchoolCoachMonitorEngine() : schoolMonitorEngine;
+        this.adminMonitorEngine = adminMonitorEngine == null ? new AdminGovernanceMonitorEngine() : adminMonitorEngine;
+        this.factGroundedPromptFactory = factGroundedPromptFactory == null
+                ? new FactGroundedPromptFactory() : factGroundedPromptFactory;
+        this.insightSafetyGate = insightSafetyGate == null ? new InsightSafetyGate() : insightSafetyGate;
+        this.factGroundedReportComposer = factGroundedReportComposer == null
+                ? new FactGroundedReportComposer() : factGroundedReportComposer;
     }
 
     public record L2Outcome(
@@ -634,25 +725,42 @@ public class L2GraphExecutionPipeline {
                 ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
                 : new RoleAgentNarrativeVerifier.KnowledgeEvidence(ragResult.snippets());
 
-        // V2 Distillation (portrait + diagnostic + plan budget + RAG + caveats)
-        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectStudentFacts(
-                snapshot, diagnostic, budget, prefs, ragResult);
+        AuthorOutcome authorOutcome;
+        if (isFactGroundedEnabled()) {
+            FactCatalog catalog = FactCatalogBuilders.forStudent(
+                    subject, snapshot, diagnostic, budget, prefs, sanitizedGoal, ragResult);
+            StablePrefixPromptBuilder.StablePrefixPrompt fgPrompt = factGroundedPromptFactory.buildPrompt(
+                    catalog,
+                    formatStudentCustomRequest(sanitizedGoal, prefs),
+                    "仅限当前登录学员本人的只读练习、错题、收藏标记、报考与练车记录",
+                    ragResult.snippets(),
+                    studentReportStyleHint(prefs));
+            authorOutcome = invokeFactGroundedAuthor(
+                    runId, definition, finalAuthor, "STUDENT", catalog, fgPrompt,
+                    sanitized -> factGroundedReportComposer.composeStudentV2(
+                            subject, snapshot, diagnostic, budget, prefs, sanitizedGoal, catalog, sanitized),
+                    runModel, recorder, deadlineNanos);
+        } else {
+            // V2 Distillation (portrait + diagnostic + plan budget + RAG + caveats)
+            ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectStudentFacts(
+                    snapshot, diagnostic, budget, prefs, ragResult);
 
-        boolean structuredMode = isStructuredAuthorEnabled()
-                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
-        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildStudentV2AuthorPrompt(
-                structuredMode, sanitizedGoal, prefs, factCutoffAt, distilled, ragResult);
+            boolean structuredMode = isStructuredAuthorEnabled()
+                    && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildStudentV2AuthorPrompt(
+                    structuredMode, sanitizedGoal, prefs, factCutoffAt, distilled, ragResult);
 
-        Set<String> diagnosisAllowedNumbers = buildStudentV2DiagnosisNumbers(diagnostic, snapshot);
-        Set<String> effectiveBudgetNumbers = buildStudentV2BudgetNumbers(budget, sanitizedGoal);
+            Set<String> diagnosisAllowedNumbers = buildStudentV2DiagnosisNumbers(diagnostic, snapshot);
+            Set<String> effectiveBudgetNumbers = buildStudentV2BudgetNumbers(budget, sanitizedGoal);
 
-        AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
-                runId, definition, finalAuthor, "STUDENT", structuredMode,
-                StructuredAuthorContract.CONTRACT_V2, stablePrompt,
-                factBundle, knowledgeEvidence, periodDays,
-                diagnosisAllowedNumbers, effectiveBudgetNumbers,
-                () -> buildStudentV2FallbackMarkdown(subject, snapshot, diagnostic, budget, prefs, sanitizedGoal),
-                runModel, recorder, deadlineNanos);
+            authorOutcome = invokeAuthorWithPrompt(
+                    runId, definition, finalAuthor, "STUDENT", structuredMode,
+                    StructuredAuthorContract.CONTRACT_V2, stablePrompt,
+                    factBundle, knowledgeEvidence, periodDays,
+                    diagnosisAllowedNumbers, effectiveBudgetNumbers,
+                    () -> buildStudentV2FallbackMarkdown(subject, snapshot, diagnostic, budget, prefs, sanitizedGoal),
+                    runModel, recorder, deadlineNanos);
+        }
 
         BusinessDashboardView dashboard = businessDashboardAssembler.assembleStudentV2(
                 snapshot, diagnostic, budget, prefs, subject, authorOutcome.headline(), authorOutcome.plainActions());
@@ -757,6 +865,15 @@ public class L2GraphExecutionPipeline {
         // Assemble deterministic baseline once and push instant KPI & chart preview over SSE (<100ms)
         RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
                 runId, roleScope, analysisType, bundle, snapshot.steps());
+
+        if (roleScope.agentType() == RoleAgentType.ADMIN_GOVERNANCE
+                && isAdminV2Enabled()
+                && isFactGroundedEnabled()) {
+            return executeAdminV2FactGrounded(
+                    runId, roleScope, analysisType, focus, periodDays, definition, finalAuthor,
+                    snapshot, bundle, baseline, runModel, recorder, deadlineNanos);
+        }
+
         publishDashboardPreview(runId, roleCode, definition.graphId(),
                 businessDashboardAssembler.assembleRole(
                         roleScope.agentType(), analysisType, bundle, baseline, "", List.of()));
@@ -908,20 +1025,32 @@ public class L2GraphExecutionPipeline {
                 ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
                 : new RoleAgentNarrativeVerifier.KnowledgeEvidence(ragResult.snippets());
 
-        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectCoachV2Facts(
-                snapshot, report, analysisType, ragResult);
-        boolean structuredMode = isStructuredAuthorEnabled()
-                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
-        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildCoachV2AuthorPrompt(
-                structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled, ragResult);
+        AuthorOutcome authorOutcome;
+        if (isFactGroundedEnabled()) {
+            FactCatalog catalog = FactCatalogBuilders.forCoach(
+                    analysisType, snapshot, report, focus, ragResult);
+            StablePrefixPromptBuilder.StablePrefixPrompt fgPrompt = factGroundedPromptFactory.buildPrompt(
+                    catalog, focus, roleScope.scopeLabel(), ragResult.snippets(), "");
+            authorOutcome = invokeFactGroundedAuthor(
+                    runId, definition, finalAuthor, roleCode, catalog, fgPrompt,
+                    sanitized -> factGroundedReportComposer.composeCoachV2(snapshot, report, catalog, sanitized),
+                    runModel, recorder, deadlineNanos);
+        } else {
+            ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectCoachV2Facts(
+                    snapshot, report, analysisType, ragResult);
+            boolean structuredMode = isStructuredAuthorEnabled()
+                    && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildCoachV2AuthorPrompt(
+                    structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled, ragResult);
 
-        AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
-                runId, definition, finalAuthor, roleCode, structuredMode,
-                StructuredAuthorContract.CONTRACT_V2, stablePrompt,
-                factBundle, knowledgeEvidence, periodDays,
-                Set.of(), COACH_V2_DOMAIN_CONSTANTS,
-                () -> buildCoachV2FallbackMarkdown(snapshot, report),
-                runModel, recorder, deadlineNanos);
+            authorOutcome = invokeAuthorWithPrompt(
+                    runId, definition, finalAuthor, roleCode, structuredMode,
+                    StructuredAuthorContract.CONTRACT_V2, stablePrompt,
+                    factBundle, knowledgeEvidence, periodDays,
+                    Set.of(), COACH_V2_DOMAIN_CONSTANTS,
+                    () -> buildCoachV2FallbackMarkdown(snapshot, report),
+                    runModel, recorder, deadlineNanos);
+        }
 
         boolean anyDegraded = authorOutcome.degraded();
         BusinessDashboardView dashboard = businessDashboardAssembler.assembleCoachV2(
@@ -1269,30 +1398,41 @@ public class L2GraphExecutionPipeline {
         publishDashboardPreview(runId, roleCode, definition.graphId(),
                 businessDashboardAssembler.assembleSchoolV2(snapshot, report, analysisType, "", List.of()));
 
-        ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectSchoolV2Facts(
-                snapshot, report, analysisType);
-        boolean structuredMode = isStructuredAuthorEnabled()
-                && StructuredAuthorContract.isSupportedGraph(definition.graphId());
-        StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildSchoolV2AuthorPrompt(
-                structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled);
+        AuthorOutcome authorOutcome;
+        if (isFactGroundedEnabled()) {
+            FactCatalog catalog = FactCatalogBuilders.forSchool(analysisType, snapshot, report, focus);
+            StablePrefixPromptBuilder.StablePrefixPrompt fgPrompt = factGroundedPromptFactory.buildPrompt(
+                    catalog, focus, roleScope.scopeLabel(), List.of(), "");
+            authorOutcome = invokeFactGroundedAuthor(
+                    runId, definition, finalAuthor, roleCode, catalog, fgPrompt,
+                    sanitized -> factGroundedReportComposer.composeSchoolV2(snapshot, report, catalog, sanitized),
+                    runModel, recorder, deadlineNanos);
+        } else {
+            ToolResultProjector.DistilledFacts distilled = toolResultProjector.projectSchoolV2Facts(
+                    snapshot, report, analysisType);
+            boolean structuredMode = isStructuredAuthorEnabled()
+                    && StructuredAuthorContract.isSupportedGraph(definition.graphId());
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt = buildSchoolV2AuthorPrompt(
+                    structuredMode, focus, effectiveCutoff, roleScope.scopeLabel(), distilled);
 
-        List<String> reviewSnippetCitations = snapshot.coaches().stream()
-                .filter(Objects::nonNull)
-                .flatMap(c -> c.recentLowStarSnippets().stream())
-                .filter(s -> s != null && !s.isBlank())
-                .distinct()
-                .toList();
-        RoleAgentNarrativeVerifier.KnowledgeEvidence schoolReviewEvidence = reviewSnippetCitations.isEmpty()
-                ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
-                : new RoleAgentNarrativeVerifier.KnowledgeEvidence(reviewSnippetCitations);
+            List<String> reviewSnippetCitations = snapshot.coaches().stream()
+                    .filter(Objects::nonNull)
+                    .flatMap(c -> c.recentLowStarSnippets().stream())
+                    .filter(s -> s != null && !s.isBlank())
+                    .distinct()
+                    .toList();
+            RoleAgentNarrativeVerifier.KnowledgeEvidence schoolReviewEvidence = reviewSnippetCitations.isEmpty()
+                    ? RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY
+                    : new RoleAgentNarrativeVerifier.KnowledgeEvidence(reviewSnippetCitations);
 
-        AuthorOutcome authorOutcome = invokeAuthorWithPrompt(
-                runId, definition, finalAuthor, roleCode, structuredMode,
-                StructuredAuthorContract.CONTRACT_V2, stablePrompt,
-                factBundle, schoolReviewEvidence, periodDays,
-                Set.of(), SCHOOL_V2_DOMAIN_CONSTANTS,
-                () -> buildSchoolV2FallbackMarkdown(snapshot, report),
-                runModel, recorder, deadlineNanos);
+            authorOutcome = invokeAuthorWithPrompt(
+                    runId, definition, finalAuthor, roleCode, structuredMode,
+                    StructuredAuthorContract.CONTRACT_V2, stablePrompt,
+                    factBundle, schoolReviewEvidence, periodDays,
+                    Set.of(), SCHOOL_V2_DOMAIN_CONSTANTS,
+                    () -> buildSchoolV2FallbackMarkdown(snapshot, report),
+                    runModel, recorder, deadlineNanos);
+        }
 
         boolean anyDegraded = authorOutcome.degraded();
         BusinessDashboardView dashboard = businessDashboardAssembler.assembleSchoolV2(
@@ -2030,12 +2170,17 @@ public class L2GraphExecutionPipeline {
                     .append(titleByKey.getOrDefault(key, key)).append("）：").append(reason).append('\n'));
             retryUser.append("请仅输出合法 JSON：{\"sections\": [{\"key\": \"...\", \"title\": \"...\", \"markdown\": \"...\"}]}，")
                     .append("所有数字逐字照抄服务端事实并保持键值成对匹配，仅使用只读动作。\n");
+            boolean studentGraph = StructuredAuthorContract.STUDENT_GRAPH_ID.equals(graphId);
             if (diagnosticTimingNumbers != null && !diagnosticTimingNumbers.isEmpty()) {
-                retryUser.append("诊断节（diagnosis_overview）允许引用的时效与考纲数字：")
+                retryUser.append(studentGraph
+                                ? "诊断节（diagnosis_overview）允许引用的时效与考纲数字："
+                                : "允许引用的客观口径数字：")
                         .append(String.join(", ", diagnosticTimingNumbers)).append('\n');
             }
             if (planBudgetNumbers != null && !planBudgetNumbers.isEmpty()) {
-                retryUser.append("规划与行动节允许引用的计划预算数字（weakness_breakdown 节严禁引用）：")
+                retryUser.append(studentGraph
+                                ? "规划与行动节允许引用的计划预算数字（weakness_breakdown 节严禁引用）："
+                                : "允许引用的辅助口径数字：")
                         .append(String.join(", ", planBudgetNumbers)).append('\n');
             }
             if (!factDigest.isBlank()) {
@@ -2897,6 +3042,309 @@ public class L2GraphExecutionPipeline {
             sb.append('\n');
         }
         sb.append("- **").append(groupLabel).append("**：").append(String.join("；", stripped)).append("。");
+    }
+
+    private boolean isFactGroundedEnabled() {
+        AiAgentProperties.Graph graph = properties.getGraph();
+        return graph != null && graph.isFactGroundedInsightsEnabled();
+    }
+
+    private boolean isAdminV2Enabled() {
+        AiAgentProperties.Graph graph = properties.getGraph();
+        return graph != null && graph.isAdminV2Enabled();
+    }
+
+    private static String studentReportStyleHint(StudentPreferences prefs) {
+        if (prefs == null || prefs.reportStyle() == null || prefs.reportStyle().isBlank()) {
+            return "";
+        }
+        return switch (prefs.reportStyle().trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "CONCISE" -> "精简干练，直接给重点结论与高频行动。";
+            case "ENCOURAGING" -> "温暖鼓励，肯定进步并给出清晰正向抓手。";
+            default -> "清晰详实，讲透薄弱成因与可执行练习动作。";
+        };
+    }
+
+    private L2Outcome executeAdminV2FactGrounded(
+            long runId,
+            AgentScope roleScope,
+            RoleAgentAnalysisType analysisType,
+            String focus,
+            int periodDays,
+            AgentGraphDefinition definition,
+            AgentGraphDefinition.Expert finalAuthor,
+            DeterministicFactSnapshot.RoleFactsSnapshot snapshot,
+            RoleAgentFactBundle bundle,
+            RoleAgentAnalysisResponse baseline,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos) {
+        String roleCode = definition.roleCode();
+        AdminGovernanceReport adminReport = adminMonitorEngine.evaluate(analysisType, bundle, periodDays);
+        publishDashboardPreview(runId, roleCode, definition.graphId(),
+                businessDashboardAssembler.assembleAdminV2(analysisType, bundle, adminReport, "", List.of()));
+
+        FactCatalog catalog = FactCatalogBuilders.forAdmin(analysisType, bundle, adminReport, focus);
+        StablePrefixPromptBuilder.StablePrefixPrompt fgPrompt = factGroundedPromptFactory.buildPrompt(
+                catalog, focus, roleScope.scopeLabel(), List.of(), "");
+
+        AuthorOutcome authorOutcome = invokeFactGroundedAuthor(
+                runId, definition, finalAuthor, roleCode, catalog, fgPrompt,
+                sanitized -> factGroundedReportComposer.composeAdmin(
+                        analysisType, bundle, adminReport, catalog, sanitized),
+                runModel, recorder, deadlineNanos);
+
+        boolean anyDegraded = snapshot.degraded() || authorOutcome.degraded();
+        BusinessDashboardView dashboard = businessDashboardAssembler.assembleAdminV2(
+                analysisType, bundle, adminReport, authorOutcome.headline(), authorOutcome.plainActions());
+
+        String summary = !authorOutcome.headline().isBlank()
+                ? authorOutcome.headline() : dashboard.statusBadge().headline();
+        String resultState = anyDegraded && "ANALYZED".equals(baseline.resultState())
+                ? "PARTIAL" : baseline.resultState();
+        List<String> caveats = mergeCaveats(baseline.dataCaveats(), snapshot.degraded());
+
+        RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
+                baseline.runId(),
+                baseline.agentType(),
+                baseline.analysisType(),
+                resultState,
+                baseline.degraded() || anyDegraded,
+                baseline.scopeLabel(),
+                baseline.generatedAt(),
+                summary,
+                baseline.priorities(),
+                baseline.recommendations(),
+                null,
+                caveats,
+                baseline.sources(),
+                baseline.steps(),
+                baseline.situation(),
+                baseline.facts(),
+                baseline.coverage(),
+                baseline.warnings(),
+                authorOutcome.delivery(),
+                authorOutcome.graphResult().orchestration(),
+                dashboard);
+
+        String reasonCode = resolveReasonCode(anyDegraded, authorOutcome, snapshot.degraded(), false);
+        return new L2Outcome(authorOutcome.graphResult(), authorOutcome.assembly(), bundle,
+                null, response, reasonCode);
+    }
+
+    private AuthorOutcome invokeFactGroundedAuthor(
+            long runId,
+            AgentGraphDefinition definition,
+            AgentGraphDefinition.Expert finalAuthor,
+            String roleCode,
+            FactCatalog catalog,
+            StablePrefixPromptBuilder.StablePrefixPrompt stablePrompt,
+            java.util.function.Function<InsightSafetyGate.SanitizedInsights, String> reportComposerFn,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            long deadlineNanos) {
+        Duration remaining = AgentGraphExecutionService.remainingFor(System.nanoTime(), deadlineNanos);
+        recorder.useRunContext(authorRunContextFor(definition, finalAuthor.name(), remaining));
+        recorder.beginTurn(1);
+        recorder.useOutputKey(finalAuthor.outputKey());
+
+        AgentGraphGuardrail guardrail = AgentGraphGuardrail.of(definition, recorder);
+        AgentModelCallScope authorScope = new AgentModelCallScope(
+                definition.graphId(), roleCode, finalAuthor.name(),
+                AgentTrajectoryEvent.MODEL, recorder, guardrail);
+
+        List<Message> baseMessages = List.of(
+                new SystemMessage(stablePrompt.staticSystemPrefix()),
+                new UserMessage(stablePrompt.dynamicUserSuffix()));
+        ChatOptions structuredOptions = FactGroundedAuthorOptions.buildStructuredOptions(
+                runModel.getProvider(), runModel.getModelName(), runModel.isDashScopeCompatibleEndpoint());
+        ChatOptions plainOptions = FactGroundedAuthorOptions.buildPlainFallbackOptions(
+                runModel.getProvider(), runModel.getModelName());
+
+        String rawDraft = "";
+        String failureKind = "";
+        String failureReason = "";
+        boolean retried = false;
+        boolean usedPlainOptions = false;
+
+        AgentTrajectoryRecorder.SpanHandle authorSpan = recorder.beginSpan(
+                AgentTrajectoryEvent.SPAN_FINAL_AUTHOR, finalAuthor.name(), "", "L2 轻量洞察合成");
+        publishAuthorStarted(runId, roleCode, definition.graphId(), finalAuthor.name());
+        String authorSpanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
+        String authorSpanErr = "";
+
+        try {
+            ChatResponse firstResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
+            recorder.markFirstFeedbackIfUnset();
+            rawDraft = extractText(firstResp);
+            if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
+                retried = true;
+                usedPlainOptions = true;
+                ChatResponse retryBlankResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
+                rawDraft = extractText(retryBlankResp);
+            }
+        } catch (RuntimeException ex) {
+            if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)
+                    && canRetryTransientAuthor(deadlineNanos)) {
+                retried = true;
+                usedPlainOptions = true;
+                log.warn("l2_fact_grounded_http400_strip_options_retry graphId={} model={} errorType={}",
+                        definition.graphId(), runModel.getModelName(), ex.getClass().getSimpleName());
+                try {
+                    ChatResponse plainResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
+                    recorder.markFirstFeedbackIfUnset();
+                    rawDraft = extractText(plainResp);
+                } catch (RuntimeException retryEx) {
+                    ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
+                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    authorSpanErr = retryClassified.spanErrorCategory();
+                    failureKind = resolveL2FailureKind(retryClassified);
+                    failureReason = resolveL2FailureReason(retryClassified);
+                }
+            } else {
+                ClassifiedFailure classified = FailureClassifier.classify(ex);
+                if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
+                    retried = true;
+                    log.warn("l2_fact_grounded_transient_retry graphId={} category={} errorType={}",
+                            definition.graphId(), classified.category(), ex.getClass().getSimpleName());
+                    try {
+                        ChatResponse retryResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
+                        recorder.markFirstFeedbackIfUnset();
+                        rawDraft = extractText(retryResp);
+                    } catch (RuntimeException retryEx) {
+                        ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
+                        authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                        authorSpanErr = retryClassified.spanErrorCategory();
+                        failureKind = resolveL2FailureKind(retryClassified);
+                        failureReason = resolveL2FailureReason(retryClassified);
+                    }
+                } else {
+                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    authorSpanErr = classified.spanErrorCategory();
+                    failureKind = resolveL2FailureKind(classified);
+                    failureReason = resolveL2FailureReason(classified);
+                }
+            }
+        } finally {
+            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 轻量洞察合成");
+        }
+
+        InsightSafetyGate.SanitizedInsights sanitized = null;
+        String violation = "";
+
+        if (failureKind.isEmpty()) {
+            publishStage(runId, roleCode, definition.graphId(),
+                    AgentRunSseEvent.STAGE_VERIFYING, finalAuthor.name(), null);
+            AgentTrajectoryRecorder.SpanHandle verifySpan = recorder.beginSpan(
+                    AgentTrajectoryEvent.SPAN_VERIFY, finalAuthor.name(), "", "L2 分层安全门禁与骨架回填");
+            try {
+                sanitized = insightSafetyGate.parseAndSanitize(rawDraft, catalog);
+                if (!sanitized.hasUsableContent() && !retried && canRetryTransientAuthor(deadlineNanos)) {
+                    retried = true;
+                    List<Message> retryMessages = List.of(
+                            new SystemMessage(stablePrompt.staticSystemPrefix()),
+                            new UserMessage(stablePrompt.dynamicUserSuffix()),
+                            new UserMessage("上一版输出未包含有效且通过安全校验的结构化洞察 JSON，请仅返回一个合法 JSON 对象，"
+                                    + "包含 headline、focusAnswer、至少 1 条通过安全红线的 insights（严禁写操作自执行声明、敏感隐私、SQL、虚构人名）"
+                                    + "以及 plainActions。"));
+                    try {
+                        ChatResponse retryResp = runModel.call(
+                                new Prompt(retryMessages, usedPlainOptions ? plainOptions : structuredOptions),
+                                authorScope);
+                        String retryRaw = extractText(retryResp);
+                        if (!retryRaw.isBlank()) {
+                            sanitized = insightSafetyGate.parseAndSanitize(retryRaw, catalog);
+                        }
+                    } catch (RuntimeException retryEx) {
+                        log.warn("l2_fact_grounded_verify_retry_failed graphId={} errorType={}",
+                                definition.graphId(), retryEx.getClass().getSimpleName());
+                    }
+                }
+
+                if (sanitized != null && sanitized.hasUsableContent()) {
+                    String summary = (sanitized.repairedItemsCount() > 0 || sanitized.droppedFactIdsCount() > 0)
+                            ? "L2 分层安全门禁通过（repaired_items=" + sanitized.repairedItemsCount()
+                            + ", dropped_fact_ids=" + sanitized.droppedFactIdsCount() + "）"
+                            : "L2 分层安全门禁通过";
+                    recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_SUCCEEDED, "", summary);
+                } else {
+                    violation = (sanitized != null && !sanitized.parseError().isBlank())
+                            ? sanitized.parseError()
+                            : "未产出通过安全门禁的有效洞察条目";
+                    recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_FAILED, "VALIDATION",
+                            "L2 分层安全门禁未通过，触发降级");
+                }
+            } catch (RuntimeException ex) {
+                ClassifiedFailure classified = FailureClassifier.classify(ex);
+                recorder.endSpan(verifySpan, AgentTrajectoryEvent.SPAN_FAILED,
+                        classified.spanErrorCategory(), "L2 安全门禁异常");
+                failureKind = resolveL2FailureKind(classified);
+                failureReason = resolveL2FailureReason(classified);
+            }
+        }
+
+        boolean degraded = !failureKind.isEmpty() || sanitized == null || !sanitized.hasUsableContent();
+        String finalDelivery;
+        String headline = "";
+        List<String> plainActions = List.of();
+        String guardrailTripped = "";
+        String degradedReason = "";
+        String factConstraint = "";
+
+        if (!degraded) {
+            finalDelivery = reportComposerFn.apply(sanitized);
+            headline = sanitized.headline();
+            plainActions = sanitized.plainActions();
+            AgentModelCallScope finalizeScope = new AgentModelCallScope(
+                    definition.graphId(), roleCode, finalAuthor.name(),
+                    AgentTrajectoryEvent.FINALIZE, recorder, guardrail);
+            runModel.recordFinalize(finalizeScope, finalDelivery);
+        } else {
+            if (!failureKind.isEmpty()) {
+                guardrailTripped = failureKind;
+                degradedReason = failureReason;
+            } else {
+                guardrailTripped = AgentGraphResultAssembler.DELIVERY_FACT_CONSTRAINT;
+                factConstraint = violation.isBlank() ? "未产出通过安全门禁的有效洞察条目" : violation;
+                degradedReason = templates.deliveryFactConstraintFallback(factConstraint);
+            }
+            String fallbackBody = reportComposerFn.apply(InsightSafetyGate.SanitizedInsights.empty(degradedReason));
+            finalDelivery = AgentGraphResult.DEGRADE_LABEL + degradedReason + "\n\n" + fallbackBody;
+            recorder.recordDegraded(
+                    AgentTrajectoryEvent.FINALIZE, finalAuthor.name(), runModel.getModelName(),
+                    "", finalDelivery, guardrailTripped);
+        }
+
+        long promptTokens = recorder.providerPromptTokens();
+        long completionTokens = recorder.providerCompletionTokens();
+        long totalTokens = promptTokens + completionTokens + recorder.estimatedTokens();
+
+        AgentOrchestration orchestration = new AgentOrchestration(
+                definition.graphId(),
+                roleCode,
+                1,
+                recorder.llmCallCount(),
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                finalAuthor.name(),
+                guardrailTripped,
+                degraded,
+                degradedReason);
+
+        AgentGraphResult graphResult = new AgentGraphResult(
+                definition.graphId(),
+                degraded ? AgentGraphResult.STATUS_DEGRADED : AgentGraphResult.STATUS_COMPLETED,
+                finalDelivery,
+                orchestration,
+                recorder.events());
+
+        AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                graphResult, AgentCompatibilityFormatter.Narrative.empty(), retried, factConstraint);
+
+        return new AuthorOutcome(
+                graphResult, assembly, finalDelivery, headline, plainActions,
+                degraded, guardrailTripped, degradedReason);
     }
 
     private boolean isStructuredAuthorEnabled() {

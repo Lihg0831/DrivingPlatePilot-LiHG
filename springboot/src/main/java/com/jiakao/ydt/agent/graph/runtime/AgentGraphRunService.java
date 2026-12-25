@@ -547,6 +547,7 @@ public class AgentGraphRunService {
                     raw,
                     modelSnapshot.modelName(),
                     modelSnapshot.provider(),
+                    modelSnapshot.baseUrl(),
                     structuredLogger);
         }
         return this.tracedChatModel;

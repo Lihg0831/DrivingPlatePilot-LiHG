@@ -210,10 +210,11 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import * as vueRouter from 'vue-router'
 import { History } from 'lucide-vue-next'
 
+import { aiAgentRun } from '@/api/ai'
 import AdminRunDiagnostics from '@/components/ai/diagnostics/AdminRunDiagnostics.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
@@ -226,11 +227,26 @@ import {
   parseWorkspaceQuery,
   resolveWorkspace,
 } from '@/features/role-agent/catalog'
+import {
+  publishRunDetailPayload,
+  resetGlobalAgentRunTracker,
+  useGlobalAgentRunTracker,
+} from '@/features/agent/useGlobalAgentRunTracker'
 import { useAgentRunSession } from '@/features/agent/useAgentRunSession'
 import { useUserStore } from '@/stores/user'
 
-const route = useRoute()
+function resolveOptionalRouter() {
+  try {
+    return typeof vueRouter.useRouter === 'function' ? vueRouter.useRouter() : null
+  } catch {
+    return null
+  }
+}
+
+const route = vueRouter.useRoute()
+const router = resolveOptionalRouter()
 const store = useUserStore()
+const globalTracker = useGlobalAgentRunTracker()
 const analysisType = ref('')
 const periodDays = ref(365)
 const focus = ref('')
@@ -264,6 +280,11 @@ const pageKey = computed(() => `role-agent:${identityKey.value}`)
 const session = useAgentRunSession({
   agentType: () => agentType.value,
   pageKey: () => pageKey.value,
+  trackGlobal: true,
+  title: () => selectedAnalysis.value?.title || '智能助手分析',
+  originPath: () => '/app/intelligent-assistant',
+  roleCode: () => roleCode.value,
+  identityKey: () => identityKey.value,
   // 终态（成功/降级/失败）都让历史列表重新拉取一次。
   onHistoryRefresh: () => {
     historyRefresh.value += 1
@@ -382,6 +403,7 @@ watch(
       activeResultView.value = 'report'
       historyDrawerOpen.value = false
       session.stop()
+      resetGlobalAgentRunTracker()
     }
     historyRefresh.value += 1
 
@@ -406,9 +428,76 @@ watch(
     analysisType.value = parsed?.analysisType || ''
     periodDays.value = parsed?.periodDays || 365
     focus.value = parsed?.focus || ''
+    void consumeTargetRunIfAny()
   },
   { deep: true },
 )
+
+async function openTargetRun(runId, preloadedDetail = null) {
+  const numericId = Number(runId)
+  if (!Number.isInteger(numericId) || numericId <= 0) return
+  const expectedEpoch = identityEpoch.value
+  let detail = preloadedDetail
+  if (!detail) {
+    try {
+      detail = await aiAgentRun(numericId)
+    } catch {
+      return
+    }
+  }
+  if (expectedEpoch !== identityEpoch.value || !detail) return
+  runEpoch.value = identityEpoch.value
+  const status = String(detail.status || '').trim().toUpperCase()
+  const payload = publishRunDetailPayload(detail)
+  if (status === 'FAILED' && Object.keys(payload).length === 0) {
+    historyResult.value = null
+    shownResult.value = null
+    selectedResultRunId.value = null
+    selectedFailedRunId.value = numericId
+    activeResultView.value = 'report'
+    historyDrawerOpen.value = false
+    historyFailure.value = detail.errorMessage || '任务执行失败'
+  } else if (Object.keys(payload).length > 0) {
+    historyFailure.value = ''
+    selectedFailedRunId.value = null
+    activeResultView.value = 'report'
+    historyDrawerOpen.value = false
+    selectedResultRunId.value = numericId
+    historyResult.value = payload
+  }
+  historyRefresh.value += 1
+}
+
+function clearRunIdQueryParam() {
+  if (!route?.query?.runId || typeof router?.replace !== 'function') return
+  const nextQuery = { ...route.query }
+  delete nextQuery.runId
+  void router.replace({ path: route.path, query: nextQuery })
+}
+
+async function consumeTargetRunIfAny() {
+  const pending = globalTracker.consumePendingOpenRun(agentType.value, identityKey.value)
+  if (pending?.runId) {
+    clearRunIdQueryParam()
+    await openTargetRun(pending.runId, pending.detail)
+    return
+  }
+  const queryRunId = Number(route?.query?.runId)
+  if (Number.isInteger(queryRunId) && queryRunId > 0) {
+    clearRunIdQueryParam()
+    await openTargetRun(queryRunId, null)
+  }
+}
+
+onMounted(() => {
+  void consumeTargetRunIfAny()
+})
+
+onActivated(() => {
+  runEpoch.value = identityEpoch.value
+  void session.restore()
+  void consumeTargetRunIfAny()
+})
 
 function resetPeriodForAnalysis() {
   const analysis = ANALYSES[analysisType.value]

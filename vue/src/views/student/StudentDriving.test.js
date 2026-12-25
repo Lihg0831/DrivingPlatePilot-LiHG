@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 
 import panelSource from '@/components/DrivingAgentPanel.vue?raw'
+import { resetGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import StudentDriving from './StudentDriving.vue'
 
 const api = vi.hoisted(() => ({
@@ -123,6 +124,7 @@ async function advancePoll() {
 // 整个文件只注册一次自动卸载（@vue/test-utils 不允许重复调用）；两个 describe 的 wrapper
 // 都必须在测试结束后卸载，才能让面板的 onScopeDispose → session.stop() 生效。
 afterEach(() => {
+  resetGlobalAgentRunTracker()
   document.body.innerHTML = ''
 })
 enableAutoUnmount(afterEach)

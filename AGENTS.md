@@ -24,6 +24,7 @@
    - 首次启动登录过期刷屏修复 & AI 知识库 P0 + P1 完整版改造：`docs/superpowers/evidence/2026-12-23-knowledge-base-p0-p1-verification.md`（已全量验收合并，覆盖过期 JWT 静默清理/401 防抖、真增量异步题库索引、PDF/DOCX/MD/TXT 通用文档双集合管理、在线召回测试、题库写路径联动与 `RAG_EMBEDDING` 加密模型治理，含 `AC-KB-01`–`AC-KB-10` 与 `V20261223`/`R20261223` 迁移演练）
    - 六项体验与 Agent 质量修复（评价趋势图双端、管理员 Agent 防降级、均值两位小数、我的学车页精简、首页 AI 排版/滚动/实操幻觉）：`docs/superpowers/evidence/2026-12-24-six-ux-and-agent-fixes-verification.md`（已全量验收合并，零数据库迁移，后端 1587 / 前端 1151 tests 全绿）
    - 全登录角色零降级架构升级与自检修复：`docs/superpowers/evidence/2026-12-25-all-role-zero-degradation-and-audit-fixes-verification.md`（已全量验收合并，零数据库迁移，后端 1597 / 前端 1158 tests 与 `-Xmx448m` 黄金集 `v1` 双模式 104/104 全绿）
+   - 全四角色 Fact-ID 锚定轻量写作架构与全站后台无中断弹窗通知：`docs/superpowers/evidence/2026-12-25-fact-grounded-agent-v2-and-background-notify-verification.md`（已全量验收合并，零数据库迁移，后端 1616 / 前端 1160 tests、`-Xmx448m` 黄金集 `v1` 双模式 104/104 与真实 DashScope `qwen-plus` 四角色在线冒烟 4/4 零降级全绿）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -52,6 +53,7 @@
   - `post-knowledge-base-p0-p1`（首次启动过期令牌刷屏修复 + AI 知识库 P0/P1 完整版改造 `feat/knowledge-base-p0-p1` `--no-ff` 合并至 `main` 锚点）
   - `post-six-ux-and-agent-fixes`（2026-12-24 六项体验与 Agent 质量修复 `feat/six-ux-and-agent-fixes` `--no-ff` 合并至 `main` 锚点；首页 AI 与工作台新增纯 SVG 评价趋势图，`biz_ai_message.data_sources_json` 兼容承载 `charts`，无迁移）
   - `post-all-role-zero-degradation-fixes`（2026-12-25 全登录角色零降级架构升级与自检修复 `fix/all-role-zero-degradation-and-audit-fixes` `--no-ff` 合并至 `main` 锚点；四角色统一分节事实门禁、宽容解析、瞬时重试与单节确定性修补，同步修复评价趋势截断、365 天 13 月图防重叠、流式滚动竞态、条形图标签截断与两位小数统一，无迁移）
+  - `post-fact-grounded-agent-v2`（2026-12-25 全四角色 Fact-ID 锚定轻量写作架构与全站后台无中断弹窗通知 `feat/fact-grounded-agent-v2-and-background-notify` `--no-ff` 合并至 `main` 锚点；新增管理员 v2 分域监测引擎、四角色统一 `FactCatalog`/分层安全门禁 `InsightSafetyGate`/确定性骨架回填渲染器 `FactGroundedReportComposer`、双协议 JSON Mode + 推理模型适配 + HTTP 400 自动降级重试、`AI_AGENT_FACT_GROUNDED_INSIGHTS_ENABLED` 一键回退，以及前端 App 级 `useGlobalAgentRunTracker`、`AgentRunNotificationHost` 全站完成弹窗直达与侧边栏运行呼吸点；真实 `qwen-plus` 四角色冒烟 4/4 零降级、无迁移）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：

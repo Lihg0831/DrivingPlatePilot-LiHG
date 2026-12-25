@@ -3,6 +3,7 @@ import { nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DrivingAgentPanel from './DrivingAgentPanel.vue'
+import { resetGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import {
   computePresetExamDate,
   storageKeyForUser,
@@ -54,6 +55,7 @@ describe('DrivingAgentPanel.vue personalization & v2 dashboard integration', () 
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    resetGlobalAgentRunTracker()
     store.user = { id: 42, username: 'stu42', roleCode: 'STUDENT' }
     agentApi.aiRecentAgentRun.mockResolvedValue({ items: [], total: 0 })
     agentApi.aiAgentRuns.mockResolvedValue({ items: [], total: 0 })
@@ -63,6 +65,7 @@ describe('DrivingAgentPanel.vue personalization & v2 dashboard integration', () 
   })
 
   afterEach(() => {
+    resetGlobalAgentRunTracker()
     localStorage.clear()
   })
 

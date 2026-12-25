@@ -165,6 +165,47 @@ public final class NarrativeVerifier {
         return DeliveryFacts.isTableSeparator(line);
     }
 
+    /**
+     * Fact-Grounded 分层安全门禁桥接：仅复用写操作自执行声明规则与虚构人名规则，
+     * 不触发整篇数字一致/键值成对/状态词字符级拒杀。
+     */
+    public static String factGroundedSafetyViolation(String text, Set<String> knownEntityNames) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        WriteOperationImperativeRule writeRule = new WriteOperationImperativeRule();
+        DeliveryFacts emptyFacts = DeliveryFacts.of(
+                List.of(), RoleAgentNarrativeVerifier.KnowledgeEvidence.EMPTY, Set.of(), List.of());
+        String[] lines = text.split("\r?\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String stripped = DeliveryFacts.stripMarkdownStructure(lines[i]);
+            if (stripped.isBlank() || DeliveryFacts.isTableSeparator(stripped)) {
+                continue;
+            }
+            NarrativeRuleContext ctx = new NarrativeRuleContext(
+                    stripped, i + 1, null, null, emptyFacts, DeliveryFacts.STATUS_WORDS, null);
+            RuleResult writeRes = writeRule.evaluate(ctx);
+            if (!writeRes.passed()) {
+                return writeRes.violationMessage();
+            }
+            List<String> unknownNames = DeliveryFacts.unknownNameCandidatesForGrounded(stripped, knownEntityNames);
+            if (!unknownNames.isEmpty()) {
+                return "第" + (i + 1) + "行的姓名 " + unknownNames.get(0) + " 不在服务端事实中";
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 复用 {@link DeliveryFacts#numbersIn} 抽取需要核验的业务数值（已排除日期、序数、阶段、周期等自然中文表达）。
+     */
+    public static Set<String> numbersInText(String text, Integer analysisPeriodDays) {
+        if (text == null || text.isBlank()) {
+            return Set.of();
+        }
+        return DeliveryFacts.numbersIn(text, analysisPeriodDays);
+    }
+
     private String lineViolation(
             String line,
             int lineNumber,

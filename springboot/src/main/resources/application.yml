@@ -155,6 +155,8 @@ ai:
       student-report-version: ${AI_AGENT_STUDENT_REPORT_VERSION:v2}
       coach-report-version: ${AI_AGENT_COACH_REPORT_VERSION:v2}
       school-report-version: ${AI_AGENT_SCHOOL_REPORT_VERSION:v2}
+      admin-report-version: ${AI_AGENT_ADMIN_REPORT_VERSION:v2}
+      fact-grounded-insights-enabled: ${AI_AGENT_FACT_GROUNDED_INSIGHTS_ENABLED:true}
       model-tiering:
         enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:false}
         router-models:

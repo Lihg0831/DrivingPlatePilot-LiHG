@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchMe } from '@/api/auth'
+import { resetGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import { isJwtExpired } from '@/utils/jwt'
 import { resetOfficialInfoCache } from '@/utils/officialInfoCache'
 
@@ -24,6 +25,11 @@ export const useUserStore = defineStore('user', () => {
   const isStudent = computed(() => roleCode.value === 'STUDENT')
 
   function setAuth(t, u) {
+    const prevId = user.value?.id ?? user.value?.userId ?? ''
+    const nextId = u?.id ?? u?.userId ?? ''
+    if (prevId && nextId && String(prevId) !== String(nextId)) {
+      resetGlobalAgentRunTracker()
+    }
     token.value = t
     user.value = u
     localStorage.setItem('ydt_token', t)
@@ -38,6 +44,7 @@ export const useUserStore = defineStore('user', () => {
     user.value = null
     localStorage.removeItem('ydt_token')
     resetOfficialInfoCache()
+    resetGlobalAgentRunTracker()
   }
 
   async function loadProfile(config) {
