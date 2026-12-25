@@ -3,10 +3,12 @@ package com.jiakao.ydt.chat.controller;
 import com.jiakao.ydt.chat.dto.ChatMessageVO;
 import com.jiakao.ydt.chat.dto.ForwardMessageRequest;
 import com.jiakao.ydt.chat.dto.GroupReadDetailVO;
+import com.jiakao.ydt.chat.dto.PinnedEssenceToggleVO;
 import com.jiakao.ydt.chat.dto.ReactionSummaryVO;
 import com.jiakao.ydt.chat.dto.ReadReceiptVO;
 import com.jiakao.ydt.chat.dto.SendMessageRequest;
 import com.jiakao.ydt.chat.model.ChatIdentity;
+import com.jiakao.ydt.chat.service.ChatGroupGovernanceService;
 import com.jiakao.ydt.chat.service.ChatIdentityResolver;
 import com.jiakao.ydt.chat.service.ChatMessageService;
 import com.jiakao.ydt.common.R;
@@ -31,6 +33,7 @@ public class ChatMessageController {
 
     private final ChatIdentityResolver identityResolver;
     private final ChatMessageService messageService;
+    private final ChatGroupGovernanceService groupGovernanceService;
 
     @GetMapping("/conversations/{id}/messages")
     public R<List<ChatMessageVO>> listMessages(
@@ -106,6 +109,13 @@ public class ChatMessageController {
     public R<GroupReadDetailVO> groupReadDetails(@PathVariable Long msgId, HttpServletRequest request) {
         ChatIdentity actor = identityResolver.resolveRequired(request);
         return R.ok(messageService.getGroupReadDetails(actor, msgId));
+    }
+
+    @PostMapping("/messages/{msgId}/essence/toggle")
+    @PreAuthorize("isAuthenticated()")
+    public R<PinnedEssenceToggleVO> toggleEssence(@PathVariable Long msgId, HttpServletRequest request) {
+        ChatIdentity actor = identityResolver.resolveRequired(request);
+        return R.ok(groupGovernanceService.togglePinnedEssence(actor, msgId));
     }
 
     @PostMapping("/messages/{msgId}/forward")
