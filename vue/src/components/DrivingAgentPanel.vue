@@ -382,7 +382,9 @@
         <AgentRunHistory
           agent-type="STUDENT_DRIVING"
           :refresh-key="historyRefreshKey"
+          :active-run-id="displayRunId"
           @select="restoreHistoryResult"
+          @select-run="selectHistoryRun"
           @select-failed="showHistoryFailure"
           @retry="retryRun"
         />
@@ -392,9 +394,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import * as vueRouter from 'vue-router'
 import { ChevronDown, ChevronUp, Loader2, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 
+import { aiAgentRun } from '@/api/ai'
 import AgentRunHistory from '@/components/ai/AgentRunHistory.vue'
 import AgentDashboardResult from '@/components/ai/dashboard/AgentDashboardResult.vue'
 import { hasAgentReportPayload } from '@/components/ai/dashboard/dashboardFallback'
@@ -426,8 +430,36 @@ import {
   resetStudentPreferences,
   saveStudentPreferences,
 } from '@/features/agent/studentPreferences'
+import {
+  publishRunDetailPayload,
+  resetGlobalAgentRunTracker,
+  useGlobalAgentRunTracker,
+} from '@/features/agent/useGlobalAgentRunTracker'
 import { STUDENT_DRIVING_AGENT_TYPE, useAgentRunSession } from '@/features/agent/useAgentRunSession'
 import { useUserStore } from '@/stores/user'
+
+function resolveOptionalRoute() {
+  try {
+    if (vueRouter.routeLocationKey) {
+      return inject(vueRouter.routeLocationKey, null)
+    }
+    return typeof vueRouter.useRoute === 'function' ? vueRouter.useRoute() : null
+  } catch {
+    return null
+  }
+}
+
+function resolveOptionalRouter() {
+  try {
+    return typeof vueRouter.useRouter === 'function' ? vueRouter.useRouter() : null
+  } catch {
+    return null
+  }
+}
+
+const route = resolveOptionalRoute()
+const router = resolveOptionalRouter()
+const globalTracker = useGlobalAgentRunTracker()
 
 const DEFAULT_LOADING_LABEL = '正在整理你的学习数据，请稍候…'
 const STUDY_PACE_CHOICES = [
@@ -439,6 +471,10 @@ const userStore = useUserStore()
 const userPrefsKey = computed(() => {
   const user = userStore.user
   return user?.id ?? user?.userId ?? user?.username ?? ''
+})
+const studentIdentityKey = computed(() => {
+  const identity = userPrefsKey.value || 'anonymous'
+  return `${userStore.token || 'anonymous'}:${identity}:STUDENT`
 })
 
 function getTodayStr() {
@@ -463,8 +499,16 @@ function persistPreferences() {
   assignPreferences(saved)
 }
 
-watch(userPrefsKey, (nextKey) => {
+watch(userPrefsKey, (nextKey, prevKey) => {
   assignPreferences(loadStudentPreferences(nextKey, getTodayStr()))
+  if (prevKey !== undefined && String(prevKey) !== String(nextKey)) {
+    historyResult.value = null
+    historyFailure.value = ''
+    selectedResultRunId.value = null
+    shownResult.value = null
+    session.stop()
+    resetGlobalAgentRunTracker()
+  }
 })
 
 function isCountdownPresetActive(days) {
@@ -538,10 +582,16 @@ const windowDaysModel = computed({
 const historyRefreshKey = ref(0)
 const historyResult = ref(null)
 const historyFailure = ref('')
+const selectedResultRunId = ref(null)
 
 const session = useAgentRunSession({
   agentType: STUDENT_DRIVING_AGENT_TYPE,
   pageKey: 'student-driving',
+  trackGlobal: true,
+  title: () => (form.subject === 4 ? '科目四驾考练习建议' : '科目一驾考练习建议'),
+  originPath: () => '/app/my-driving',
+  roleCode: () => 'STUDENT',
+  identityKey: () => studentIdentityKey.value,
   onHistoryRefresh: () => {
     historyRefreshKey.value += 1
   },
@@ -576,11 +626,15 @@ watch(
     if (payload === undefined) return
     historyResult.value = null
     historyFailure.value = ''
+    selectedResultRunId.value = null
     shownResult.value = payload
   },
   { immediate: true },
 )
 const result = computed(() => historyResult.value || shownResult.value)
+const displayRunId = computed(() => (
+  historyResult.value ? selectedResultRunId.value : session.activeRunId.value
+))
 const failureMessage = computed(() => historyFailure.value || errorMessage.value || '')
 const mainState = computed(() => {
   if (isActive.value) return 'loading'
@@ -666,18 +720,86 @@ async function retryRun() {
 function restoreHistoryResult(historyPayload) {
   if (session.isActive.value) return
   historyFailure.value = ''
+  if (!historyPayload) selectedResultRunId.value = null
   historyResult.value = historyPayload || null
+}
+
+function selectHistoryRun(runId) {
+  if (session.isActive.value) return
+  selectedResultRunId.value = runId ?? null
 }
 
 function showHistoryFailure(detail) {
   if (session.isActive.value) return
   historyResult.value = null
   shownResult.value = null
+  selectedResultRunId.value = null
   historyFailure.value = detail?.errorMessage || '历史任务执行失败'
 }
 
+async function openTargetRun(runId, preloadedDetail = null) {
+  const numericId = Number(runId)
+  if (!Number.isInteger(numericId) || numericId <= 0) return
+  let detail = preloadedDetail
+  if (!detail) {
+    try {
+      detail = await aiAgentRun(numericId)
+    } catch {
+      return
+    }
+  }
+  if (!detail) return
+  const status = String(detail.status || '').trim().toUpperCase()
+  const payload = publishRunDetailPayload(detail)
+  if (status === 'FAILED' && Object.keys(payload).length === 0) {
+    historyResult.value = null
+    shownResult.value = null
+    selectedResultRunId.value = null
+    historyFailure.value = detail.errorMessage || '任务执行失败'
+  } else if (Object.keys(payload).length > 0) {
+    historyFailure.value = ''
+    selectedResultRunId.value = numericId
+    historyResult.value = payload
+  }
+  historyRefreshKey.value += 1
+}
+
+function clearRunIdQueryParam() {
+  if (!route?.query?.runId || typeof router?.replace !== 'function') return
+  const nextQuery = { ...route.query }
+  delete nextQuery.runId
+  void router.replace({ path: route.path, query: nextQuery })
+}
+
+async function consumeTargetRunIfAny() {
+  const pending = globalTracker.consumePendingOpenRun(STUDENT_DRIVING_AGENT_TYPE, studentIdentityKey.value)
+  if (pending?.runId) {
+    clearRunIdQueryParam()
+    await openTargetRun(pending.runId, pending.detail)
+    return
+  }
+  const queryRunId = Number(route?.query?.runId)
+  if (Number.isInteger(queryRunId) && queryRunId > 0) {
+    clearRunIdQueryParam()
+    await openTargetRun(queryRunId, null)
+  }
+}
+
+watch(
+  () => route?.query?.runId,
+  () => {
+    void consumeTargetRunIfAny()
+  },
+)
+
 onMounted(() => {
   void session.restore()
+  void consumeTargetRunIfAny()
+})
+
+onActivated(() => {
+  void session.restore()
+  void consumeTargetRunIfAny()
 })
 </script>
 

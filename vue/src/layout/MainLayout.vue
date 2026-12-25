@@ -105,6 +105,14 @@
                       aria-hidden="true"
                     />
                     <span :class="effectiveCollapsed ? 'sr-only' : 'truncate'">{{ item.title }}</span>
+                    <span
+                      v-if="hasRunningTask && runningOriginPath === item.path"
+                      data-testid="agent-bg-running-dot"
+                      class="ws-agent-running-dot"
+                      :class="effectiveCollapsed ? 'ws-agent-running-dot--collapsed' : 'ml-auto'"
+                      title="后台分析进行中"
+                      aria-label="后台分析进行中"
+                    />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right" :side-offset="10">
@@ -461,6 +469,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import AlertCenterDrawer from '@/components/workspace/AlertCenterDrawer.vue'
 import UserProfileDialog from '@/components/workspace/UserProfileDialog.vue'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
+import { useGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 import { useRoutePrewarm } from '@/features/workspace/useRoutePrewarm'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
@@ -533,6 +542,7 @@ const {
   startAlertConnection,
   stopAlertConnection,
 } = useAlertCenter()
+const { hasRunningTask, runningOriginPath } = useGlobalAgentRunTracker()
 
 const user = computed(() => store.user)
 const userDisplayName = computed(() => user.value?.nickname || user.value?.username || '工作台成员')
@@ -808,6 +818,34 @@ function logout() {
 
 .ws-skip-link:focus {
   top: 12px;
+}
+
+.ws-agent-running-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--ws-primary, #2563eb);
+  box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55);
+  animation: wsAgentDotPulse 1.6s ease-out infinite;
+  flex-shrink: 0;
+}
+
+.ws-agent-running-dot--collapsed {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+}
+
+@keyframes wsAgentDotPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+  }
 }
 
 .ws-sidebar {

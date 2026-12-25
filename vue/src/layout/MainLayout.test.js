@@ -7,6 +7,10 @@ import { appChildRoutes } from '@/router/routes'
 import { ROLE_LABELS } from '@/utils/labelMaps'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
+import {
+  resetGlobalAgentRunTracker,
+  useGlobalAgentRunTracker,
+} from '@/features/agent/useGlobalAgentRunTracker'
 
 const mocks = vi.hoisted(() => ({
   route: null,
@@ -26,6 +30,12 @@ vi.mock('vue-router', async (importOriginal) => ({
 
 vi.mock('@/stores/user', () => ({
   useUserStore: () => mocks.store,
+}))
+
+vi.mock('@/api/ai', () => ({
+  aiAgentRun: vi.fn().mockResolvedValue({ id: 777, status: 'RUNNING' }),
+  aiRecentAgentRun: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  streamAgentRunEvents: vi.fn(() => new Promise(() => {})),
 }))
 
 vi.mock('@/api/alerts', () => ({
@@ -636,5 +646,37 @@ describe('MainLayout mobile navigation', () => {
     mockExamItem.click()
     await nextTick()
     expect(mocks.router.push).toHaveBeenCalledWith('/app/mock-exam')
+  })
+
+  it('AC-BG-02: displays breathing pulse indicator on sidebar entry while a background agent run is active', async () => {
+    resetGlobalAgentRunTracker()
+    mobileViewport = false
+    mocks.store.user = { id: 9, nickname: '管理员', roleCode: 'ADMIN' }
+    mocks.route.path = '/app/schools'
+    mocks.route.fullPath = '/app/schools'
+    mocks.route.meta = { title: '驾校管理', group: '平台与治理' }
+
+    const layoutWrapper = mountLayout()
+    expect(layoutWrapper.find('[data-testid="agent-bg-running-dot"]').exists()).toBe(false)
+
+    const tracker = useGlobalAgentRunTracker()
+    const pendingTrack = tracker.trackRun({
+      runId: 777,
+      agentType: 'ADMIN_GOVERNANCE',
+      roleCode: 'ADMIN',
+      title: '平台运营总览',
+      originPath: '/app/intelligent-assistant',
+      identityKey: 'test-token:9:ADMIN',
+      streamEvents: null,
+    })
+    await nextTick()
+
+    const assistantItem = layoutWrapper.find('[data-testid="menu-item"][data-index="/app/intelligent-assistant"]')
+    expect(assistantItem.find('[data-testid="agent-bg-running-dot"]').exists()).toBe(true)
+
+    resetGlobalAgentRunTracker()
+    await pendingTrack.catch(() => {})
+    await nextTick()
+    expect(layoutWrapper.find('[data-testid="agent-bg-running-dot"]').exists()).toBe(false)
   })
 })
