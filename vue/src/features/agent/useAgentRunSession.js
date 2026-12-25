@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, readonly, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, readonly, ref, watch } from 'vue'
 
 import {
   aiAgentRun,
@@ -9,7 +9,8 @@ import {
   runRoleAgentAnalysis,
 } from '@/api/ai'
 import { DETAIL_RUN_KEYS } from '@/features/agent/runDetailKeys'
-import { useAgentRunEvents } from '@/features/agent/useAgentRunEvents'
+import { AGENT_PROGRESS_STAGE, useAgentRunEvents } from '@/features/agent/useAgentRunEvents'
+import { useGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 
 /**
  * 页面单活动任务、1 秒轮询与刷新恢复（设计 §9.3）。
@@ -172,11 +173,17 @@ export function useAgentRunSession(options = {}) {
   const agentTypeOption = options.agentType
   const agentType = readOption(agentTypeOption, undefined)
   const pageKeyOption = options.pageKey ?? agentTypeOption
+  const trackGlobal = Boolean(options.trackGlobal)
+  const titleOption = options.title
+  const originPathOption = options.originPath
+  const roleCodeOption = options.roleCode
+  const identityKeyOption = options.identityKey
   const pollMs =
     Number.isFinite(options.pollMs) && options.pollMs > 0 ? options.pollMs : DEFAULT_POLL_MS
   const onHistoryRefresh =
     typeof options.onHistoryRefresh === 'function' ? options.onHistoryRefresh : null
   const entrances = entrancesFor(agentType)
+  const globalTracker = trackGlobal ? useGlobalAgentRunTracker() : null
 
   /** 恢复查询要用的**当前** agentType（页面就地换角色时会变）。 */
   function resolvedAgentType() {
@@ -188,6 +195,22 @@ export function useAgentRunSession(options = {}) {
     return readOption(pageKeyOption, resolvedAgentType() ?? 'agent-run')
   }
 
+  function resolvedTitle() {
+    return readOption(titleOption, '')
+  }
+
+  function resolvedOriginPath() {
+    return readOption(originPathOption, '')
+  }
+
+  function resolvedRoleCode() {
+    return readOption(roleCodeOption, '')
+  }
+
+  function resolvedIdentityKey() {
+    return readOption(identityKeyOption, '')
+  }
+
   const activeRunId = ref(null)
   const mode = ref(null)
   const status = ref(RUN_STATUS.IDLE)
@@ -195,6 +218,13 @@ export function useAgentRunSession(options = {}) {
   const result = ref(null)
   const error = ref(null)
   const recoveryCount = ref(0)
+  const globalProgressLabel = ref('')
+  const globalProgressStage = ref(AGENT_PROGRESS_STAGE.IDLE)
+  const globalProgressEvents = ref([])
+  const globalDashboardPreview = ref(null)
+  const globalSseConnected = ref(false)
+  const globalSseFallback = ref(false)
+  let lastRefreshedGlobalRunId = null
 
   /** 同步与异步共享的活动判定：只有 RUNNING 期间两个入口都被锁住。 */
   const isActive = computed(() => status.value === RUN_STATUS.RUNNING)
@@ -221,6 +251,57 @@ export function useAgentRunSession(options = {}) {
   let sessionToken = 0
   // 页面卸载标记：置位后不再武装定时器，也不接受任何在途响应改写状态。
   let stopped = false
+
+  function mirrorGlobalRun(gRun, emitRefreshOnTerminal = false) {
+    if (!gRun) return false
+    activeRunId.value = gRun.runId
+    mode.value = RUN_MODE.ASYNC
+    status.value = gRun.status
+    result.value = gRun.result ?? null
+    error.value = gRun.error ?? null
+    globalProgressLabel.value = gRun.progressLabel || ''
+    globalProgressStage.value = gRun.progressStage || AGENT_PROGRESS_STAGE.IDLE
+    globalProgressEvents.value = Array.isArray(gRun.progressEvents) ? gRun.progressEvents : []
+    globalDashboardPreview.value = gRun.dashboardPreview || null
+    globalSseConnected.value = Boolean(gRun.sseConnected)
+    globalSseFallback.value = Boolean(gRun.sseFallback)
+
+    if (
+      emitRefreshOnTerminal
+      && isTerminalRunStatus(gRun.status)
+      && lastRefreshedGlobalRunId !== gRun.runId
+      && onHistoryRefresh
+      && !stopped
+    ) {
+      lastRefreshedGlobalRunId = gRun.runId
+      try {
+        onHistoryRefresh({
+          pageKey: resolvedPageKey(),
+          agentType: resolvedAgentType(),
+          runId: gRun.runId,
+          status: gRun.status,
+        })
+      } catch {
+        // 页面回调失败不能改变运行状态机的结果。
+      }
+    }
+    return true
+  }
+
+  let stopGlobalWatch = null
+  if (trackGlobal && globalTracker) {
+    stopGlobalWatch = watch(
+      () => globalTracker.activeRun.value,
+      (gRun) => {
+        if (stopped || !gRun) return
+        const currentAgent = resolvedAgentType()
+        const currentId = resolvedIdentityKey()
+        if (currentAgent && gRun.agentType && gRun.agentType !== currentAgent) return
+        if (currentId && gRun.identityKey && gRun.identityKey !== currentId) return
+        mirrorGlobalRun(gRun, true)
+      },
+    )
+  }
 
   function beginAttempt() {
     stopped = false
@@ -364,9 +445,27 @@ export function useAgentRunSession(options = {}) {
         }
         if (!isCurrentAttempt(token)) return response
         activeRunId.value = runId
-        await pollOnce()
-        if (isCurrentAttempt(token) && isActive.value) {
-          void runEvents.connect(runId)
+        if (trackGlobal && globalTracker) {
+          lastRefreshedGlobalRunId = null
+          await globalTracker.trackRun({
+            runId,
+            agentType: resolvedAgentType(),
+            roleCode: resolvedRoleCode(),
+            title: resolvedTitle(),
+            originPath: resolvedOriginPath(),
+            identityKey: resolvedIdentityKey(),
+            pollMs,
+            streamEvents: options.streamEvents,
+          })
+          if (isCurrentAttempt(token)) {
+            const synced = globalTracker.syncSessionState(resolvedAgentType(), resolvedIdentityKey())
+            if (synced) mirrorGlobalRun(synced, true)
+          }
+        } else {
+          await pollOnce()
+          if (isCurrentAttempt(token) && isActive.value) {
+            void runEvents.connect(runId)
+          }
         }
       } else {
         // 同步响应的 data 一定是结果对象：空响应是契约偏差，不能伪装成一次成功。
@@ -406,6 +505,13 @@ export function useAgentRunSession(options = {}) {
   async function restore() {
     if (isActive.value) return null
     const token = beginAttempt()
+    if (trackGlobal && globalTracker) {
+      const existing = globalTracker.syncSessionState(resolvedAgentType(), resolvedIdentityKey())
+      if (existing) {
+        mirrorGlobalRun(existing, false)
+        return existing
+      }
+    }
     recoveryCount.value += 1
     try {
       error.value = null
@@ -441,9 +547,26 @@ export function useAgentRunSession(options = {}) {
       result.value = null
       error.value = null
       runEvents.reset()
-      await pollOnce()
-      if (isCurrentAttempt(token) && isActive.value) {
-        void runEvents.connect(runId)
+      if (trackGlobal && globalTracker) {
+        await globalTracker.trackRun({
+          runId,
+          agentType: resolvedAgentType(),
+          roleCode: resolvedRoleCode(),
+          title: latest.title || resolvedTitle(),
+          originPath: resolvedOriginPath(),
+          identityKey: resolvedIdentityKey(),
+          pollMs,
+          streamEvents: options.streamEvents,
+        })
+        if (isCurrentAttempt(token)) {
+          const synced = globalTracker.syncSessionState(resolvedAgentType(), resolvedIdentityKey())
+          if (synced) mirrorGlobalRun(synced, true)
+        }
+      } else {
+        await pollOnce()
+        if (isCurrentAttempt(token) && isActive.value) {
+          void runEvents.connect(runId)
+        }
       }
       return latest
     } finally {
@@ -475,24 +598,44 @@ export function useAgentRunSession(options = {}) {
     mode.value = null
     error.value = null
     runEvents.reset()
+    globalProgressLabel.value = ''
+    globalProgressStage.value = AGENT_PROGRESS_STAGE.IDLE
+    globalProgressEvents.value = []
+    globalDashboardPreview.value = null
+    globalSseConnected.value = false
+    globalSseFallback.value = false
+    lastRefreshedGlobalRunId = null
   }
 
-  if (getCurrentScope()) onScopeDispose(stop)
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      stop()
+      if (stopGlobalWatch) {
+        stopGlobalWatch()
+        stopGlobalWatch = null
+      }
+    })
+  }
 
-  /**
-   * 返回契约（Task 19 页面实现的依据；状态字段是只读引用，页面不得直接写）：
-   * - isActive：同步/异步共享的活动判定（status === 'RUNNING'）；终态只有 SUCCEEDED/DEGRADED/FAILED。
-   * - recovering：恢复查询进行中；页面应把 `isActive || recovering` 作为两个入口共同的禁用条件。
-   * - error：最近一次失败文案；**瞬时轮询失败时 isActive 仍为 true**，因此锁与结果判定必须看
-   *   isActive/status，不能只看 error（下一次成功轮询会清空 error）。
-   * - pageKey / agentType：构造时的取值（传 getter 时按当时的当前值求值）。它们只用于前端
-   *   会话身份与 onHistoryRefresh 回调；**恢复查询与提交时刻读取的是当前值**（见 resolved* 系列），
-   *   后端列表接口只接受 agentType/status/pageSize，身份由服务端从登录主体推导，
-   *   pageKey 不会发给服务端。
-   * - mode：终态后保留"最后一次提交走的入口"，因此 retry(payload) 会从同一入口重新提交；
-   *   需要总是异步时请直接调用 submitAsync。
-   * - stop()：仅供页面卸载/离开调用；调用后再次 submit/restore 会重新启用本会话。
-   */
+  const exposedProgressLabel = computed(() => (
+    trackGlobal ? globalProgressLabel.value : runEvents.progressLabel.value
+  ))
+  const exposedProgressStage = computed(() => (
+    trackGlobal ? globalProgressStage.value : runEvents.stage.value
+  ))
+  const exposedProgressEvents = computed(() => (
+    trackGlobal ? globalProgressEvents.value : runEvents.events.value
+  ))
+  const exposedDashboardPreview = computed(() => (
+    trackGlobal ? globalDashboardPreview.value : runEvents.dashboardPreview.value
+  ))
+  const exposedSseConnected = computed(() => (
+    trackGlobal ? globalSseConnected.value : runEvents.connected.value
+  ))
+  const exposedSseFallback = computed(() => (
+    trackGlobal ? globalSseFallback.value : runEvents.fallbackActive.value
+  ))
+
   return {
     pageKey: resolvedPageKey(),
     agentType: resolvedAgentType(),
@@ -505,12 +648,12 @@ export function useAgentRunSession(options = {}) {
     error: readonly(error),
     isActive,
     recovering,
-    progressLabel: runEvents.progressLabel,
-    progressStage: runEvents.stage,
-    progressEvents: runEvents.events,
-    dashboardPreview: runEvents.dashboardPreview,
-    sseConnected: runEvents.connected,
-    sseFallback: runEvents.fallbackActive,
+    progressLabel: exposedProgressLabel,
+    progressStage: exposedProgressStage,
+    progressEvents: exposedProgressEvents,
+    dashboardPreview: exposedDashboardPreview,
+    sseConnected: exposedSseConnected,
+    sseFallback: exposedSseFallback,
     submitSync,
     submitAsync,
     restore,
