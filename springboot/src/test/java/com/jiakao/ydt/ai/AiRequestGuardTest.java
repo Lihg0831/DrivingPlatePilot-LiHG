@@ -164,4 +164,33 @@ class AiRequestGuardTest {
         assertThatThrownBy(() -> guard.checkSuggestions(unknown, null))
                 .hasMessageContaining("未授权");
     }
+
+    @Test
+    void enforcesPkg3VenueCoachAndChatCopilotRateLimitsIndependently() {
+        AiRateLimitProperties props = new AiRateLimitProperties();
+        props.setEnabled(true);
+        props.setWindowSeconds(60);
+        props.setVenueTipsRequestsPerWindow(1);
+        props.setCoachCopilotRequestsPerWindow(2);
+        props.setChatCopilotRequestsPerWindow(1);
+        AiRequestGuard pkg3Guard = new AiRequestGuard(props);
+
+        SecurityUser coach = new SecurityUser(601L, "coach", "", "COACH", 1L, true);
+
+        assertThatThrownBy(() -> pkg3Guard.checkVenueTips(null)).hasMessageContaining("未登录");
+        assertThatThrownBy(() -> pkg3Guard.checkCoachCopilot(null)).hasMessageContaining("未登录");
+        assertThatThrownBy(() -> pkg3Guard.checkChatCopilot(null)).hasMessageContaining("未登录");
+
+        assertThatCode(() -> pkg3Guard.checkVenueTips(coach)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg3Guard.checkVenueTips(coach)).hasMessageContaining("过于频繁");
+
+        // Independent bucket: coachCopilot still has full quota
+        assertThatCode(() -> pkg3Guard.checkCoachCopilot(coach)).doesNotThrowAnyException();
+        assertThatCode(() -> pkg3Guard.checkCoachCopilot(coach)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg3Guard.checkCoachCopilot(coach)).hasMessageContaining("过于频繁");
+
+        // Independent bucket: chatCopilot still has full quota
+        assertThatCode(() -> pkg3Guard.checkChatCopilot(coach)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg3Guard.checkChatCopilot(coach)).hasMessageContaining("过于频繁");
+    }
 }

@@ -171,6 +171,33 @@ public class AiRequestGuard {
                 "口碑刷新请求过于频繁，请稍后重试");
     }
 
+    public void checkVenueTips(SecurityUser user) {
+        requireUser(user);
+        checkRate(
+                "venue-tips",
+                "user:" + user.getId(),
+                properties.getVenueTipsRequestsPerWindow(),
+                "考场避坑清单请求过于频繁，请稍后重试");
+    }
+
+    public void checkCoachCopilot(SecurityUser user) {
+        requireUser(user);
+        checkRate(
+                "coach-copilot",
+                "user:" + user.getId(),
+                properties.getCoachCopilotRequestsPerWindow(),
+                "教练 AI 助手请求过于频繁，请稍后重试");
+    }
+
+    public void checkChatCopilot(SecurityUser user) {
+        requireUser(user);
+        checkRate(
+                "chat-copilot",
+                "user:" + user.getId(),
+                properties.getChatCopilotRequestsPerWindow(),
+                "对话 AI 助手请求过于频繁，请稍后重试");
+    }
+
     private void rejectMalformedAuthenticatedUser(SecurityUser user) {
         if (user != null && user.getId() == null) {
             throw new BusinessException(401, "登录状态无效");

@@ -31,4 +31,7 @@ public class AiRateLimitProperties {
     private int examReviewRequestsPerWindow = 15;
     private int guestSmartDrillRequestsPerWindow = 10;
     private int reviewInsightRefreshRequestsPerWindow = 3;
+    private int venueTipsRequestsPerWindow = 15;
+    private int coachCopilotRequestsPerWindow = 20;
+    private int chatCopilotRequestsPerWindow = 20;
 }
