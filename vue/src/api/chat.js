@@ -34,8 +34,10 @@ export const chatListContacts = () =>
 export const chatListConversations = () =>
   request.get('/chat/conversations', guestAwareConfig())
 
-export const chatOpenDirect = (targetUserId) =>
-  request.post('/chat/conversations/direct', { targetUserId })
+export const chatOpenDirect = (targetUserId, config) =>
+  config
+    ? request.post('/chat/conversations/direct', { targetUserId }, config)
+    : request.post('/chat/conversations/direct', { targetUserId })
 
 export const chatOpenGuestInquiry = ({ schoolId, coachId = null, sendContextCard = true }) =>
   request.post('/chat/conversations/guest-inquiry', { schoolId, coachId, sendContextCard }, guestAwareConfig())
@@ -61,8 +63,8 @@ export const chatListMessagesAround = (convId, msgId, radius = 15) =>
 export const chatSearchMessages = (convId, params = {}) =>
   request.get(`/chat/conversations/${convId}/messages/search`, guestAwareConfig({ params }))
 
-export const chatSendMessage = (convId, payload) =>
-  request.post(`/chat/conversations/${convId}/messages`, payload, guestAwareConfig())
+export const chatSendMessage = (convId, payload, config = {}) =>
+  request.post(`/chat/conversations/${convId}/messages`, payload, guestAwareConfig(config))
 
 export const chatRecallMessage = (msgId) =>
   request.post(`/chat/messages/${msgId}/recall`, {}, guestAwareConfig())
@@ -70,8 +72,8 @@ export const chatRecallMessage = (msgId) =>
 export const chatToggleReaction = (msgId, emoji) =>
   request.post(`/chat/messages/${msgId}/reactions/toggle`, { emoji }, guestAwareConfig())
 
-export const chatToggleEssence = (msgId) =>
-  request.post(`/chat/messages/${msgId}/essence/toggle`, {})
+export const chatToggleEssence = (msgId, config = {}) =>
+  request.post(`/chat/messages/${msgId}/essence/toggle`, {}, config)
 
 export const chatMarkRead = (convId, lastReadMsgId = null) =>
   request.post(`/chat/conversations/${convId}/read`, lastReadMsgId ? { lastReadMsgId } : {}, guestAwareConfig())

@@ -53,7 +53,25 @@
           </footer>
         </article>
       </div>
+
+      <aside class="lighting-prewarm-card" aria-label="科目三模拟灯光预热">
+        <div class="lighting-prewarm-copy">
+          <span class="lighting-prewarm-badge">实操预热 · 162 号令</span>
+          <div class="lighting-prewarm-text">
+            <h3>科三语音考官模拟灯光盲测</h3>
+            <p>免费支持 5 题全真随机盲测与 12 题专项强化，语音播报 / 静音文字双模式，5 秒限时判分。</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="lighting-prewarm-action"
+          data-testid="open-home-lighting-sim"
+          @click="openLightingSimulator"
+        >🔊 开始模拟灯光盲测</button>
+      </aside>
     </div>
+
+    <Subject3LightingSimulatorDialog ref="lightingSimRef" v-model:open="lightingSimOpen" />
 
     <Teleport v-if="focusedExam && canTeleport" to="body">
       <div ref="dialogRef" tabindex="-1" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
@@ -88,6 +106,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MockExamPanel from '@/components/MockExamPanel.vue'
+import Subject3LightingSimulatorDialog from '@/components/exam/Subject3LightingSimulatorDialog.vue'
 
 const props = defineProps({
   persona: { type: Object, default: () => ({ kind: 'GUEST' }) },
@@ -99,6 +118,8 @@ const exams = [
   { subject: 4, label: '理论 · 04', title: '科目四', questions: 50, description: '安全文明驾驶常识与应急处置' },
 ]
 const focusedExam = ref(null)
+const lightingSimOpen = ref(false)
+const lightingSimRef = ref(null)
 const sectionRef = ref(null)
 const examContentRef = ref(null)
 const dialogRef = ref(null)
@@ -206,7 +227,19 @@ function replaceFocusedExam(nextExam, token) {
   return isPromiseLike(abandoned) ? abandoned.then(apply) : apply(abandoned)
 }
 
+function closeLightingSimulatorSilently() {
+  if (!lightingSimOpen.value) return
+  lightingSimRef.value?.stopAndCleanup?.({ restoreFocus: false })
+  lightingSimOpen.value = false
+}
+
+function openLightingSimulator() {
+  if (focusedExam.value) return
+  lightingSimOpen.value = true
+}
+
 function openPractice(subject, options = {}) {
+  closeLightingSimulatorSilently()
   return enqueueOperation((token) => {
     if (focusedExam.value == null && typeof document !== 'undefined') openerElement = document.activeElement
     const wrongBook = options.wrongBook === true || options.mode === 'WRONG_BOOK'
@@ -223,6 +256,7 @@ function openPractice(subject, options = {}) {
   })
 }
 function openSimulation(subject) {
+  closeLightingSimulatorSilently()
   return enqueueOperation((token) => {
     if (focusedExam.value == null && typeof document !== 'undefined') openerElement = document.activeElement
     const payload = { subject, guest: guest.value, mode: 'SIMULATION' }
@@ -417,6 +451,7 @@ function restoreBackground() {
 
 onBeforeUnmount(() => {
   disposed = true
+  lightingSimOpen.value = false
   operationSequence += 1
   pendingAbandon = null
   abandonDecision = null
@@ -650,6 +685,73 @@ button:focus-visible {
   border-color: var(--hp-primary-line, #bfdbfe);
   background: var(--hp-primary-tint, #eff6ff);
   color: var(--hp-primary, #2563eb);
+}
+
+.lighting-prewarm-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  margin-block-start: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--hp-primary-tint, #eff6ff) 0%, var(--hp-surface, #ffffff) 72%);
+}
+
+.lighting-prewarm-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-inline-size: 0;
+  flex: 1 1 320px;
+}
+
+.lighting-prewarm-badge {
+  padding: 4px 10px;
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 999px;
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-primary, #2563eb);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lighting-prewarm-text {
+  min-inline-size: 0;
+  flex: 1 1 220px;
+}
+
+.lighting-prewarm-text h3 {
+  margin: 0;
+  color: var(--hp-ink, #0f172a);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.lighting-prewarm-text p {
+  margin: 3px 0 0;
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.lighting-prewarm-action {
+  border: 1px solid var(--hp-primary, #2563eb);
+  background: var(--hp-surface, #ffffff);
+  color: var(--hp-primary, #2563eb);
+  min-block-size: 40px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.lighting-prewarm-action:hover:not(:disabled) {
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
 }
 
 .focused-exam {

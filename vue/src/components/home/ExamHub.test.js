@@ -666,4 +666,57 @@ describe('ExamHub', () => {
     expect(reopenedPanel.classList.contains('focused-exam-panel--setup')).toBe(true)
     expect(source).toMatch(/\.focused-exam-panel--setup\s*\{[^}]*inline-size:\s*min\(92vw,\s*540px\)/)
   })
+
+  it('renders Subject3 lighting pre-warm card outside .exam-grid and closes lighting dialog when opening practice or simulation (#6B)', async () => {
+    document.body.style.overflow = ''
+    const wrapper = mountHub({ attachTo: document.body, props: { persona: { kind: 'GUEST' } } })
+    wrappers.push(wrapper)
+
+    const examContent = wrapper.get('[data-testid="exam-content"]').element
+    const examGrid = wrapper.get('.exam-grid').element
+    const triggerBtn = wrapper.get('[data-testid="open-home-lighting-sim"]')
+    expect(examContent.contains(triggerBtn.element)).toBe(true)
+    expect(examGrid.contains(triggerBtn.element)).toBe(false)
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+
+    // Open lighting simulator
+    await triggerBtn.trigger('click')
+    await nextTick()
+    const lightDialog = document.body.querySelector('[data-testid="lighting-simulator-dialog"]')
+    expect(lightDialog).not.toBeNull()
+    expect(lightDialog.hasAttribute('data-ws-portal')).toBe(true)
+    expect(lightDialog.style.zIndex).toBe('1000')
+
+    // Opening practice closes lighting simulator first (no stacked dialogs) and keeps scroll lock clean
+    await wrapper.vm.openPractice(1)
+    await nextTick()
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="lighting-simulator-dialog"]')).toBeNull()
+    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await wrapper.vm.closeExam()
+    await nextTick()
+    await nextTick()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+
+    // Reopen lighting simulator, then openSimulation closes it cleanly
+    await triggerBtn.trigger('click')
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="lighting-simulator-dialog"]')).not.toBeNull()
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await wrapper.vm.openSimulation(4)
+    await nextTick()
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="lighting-simulator-dialog"]')).toBeNull()
+    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await wrapper.vm.closeExam()
+    await nextTick()
+    await nextTick()
+    expect(document.body.style.overflow).toBe('')
+  })
 })

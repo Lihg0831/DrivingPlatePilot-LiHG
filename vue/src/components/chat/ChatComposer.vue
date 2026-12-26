@@ -95,9 +95,116 @@
         </div>
       </div>
 
+      <!-- AI Reply Draft Preview Strip (#8A, strictly role="region", never role="dialog") -->
+      <div
+        v-if="aiDraftOpen"
+        role="region"
+        aria-label="AI 拟答复草稿"
+        data-testid="composer-ai-draft-panel"
+        class="px-3.5 py-2.5 bg-indigo-50/75 dark:bg-indigo-950/35 border-b border-indigo-200/80 dark:border-indigo-900/60 space-y-2 text-xs"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-semibold text-indigo-700 dark:text-indigo-300">✨ AI 专业答复草稿</span>
+            <span
+              v-if="aiDraftResult?.contextMode"
+              class="rounded-full bg-white/80 dark:bg-slate-900/70 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 text-[10.5px] text-indigo-700 dark:text-indigo-300"
+            >
+              {{ aiContextModeLabel(aiDraftResult.contextMode) }}
+            </span>
+            <span
+              v-if="aiDraftResult?.source"
+              class="text-[10.5px] text-slate-500 dark:text-slate-400"
+            >
+              {{ aiDraftResult.source === 'LLM' ? 'AI 生成' : '标准话术' }}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1">
+            <button
+              v-for="t in AI_DRAFT_TONES"
+              :key="t.value"
+              type="button"
+              :data-testid="`composer-ai-tone-${t.value}`"
+              :disabled="aiDraftLoading"
+              class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+              :class="aiDraftTone === t.value
+                ? 'border-indigo-600 bg-indigo-600 text-white'
+                : 'border-indigo-200 dark:border-indigo-800 bg-white/80 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-indigo-400'"
+              @click="selectAiDraftTone(t.value)"
+            >
+              {{ t.label }}
+            </button>
+            <button
+              type="button"
+              data-testid="composer-ai-draft-close"
+              aria-label="关闭 AI 拟答复草稿"
+              class="ml-1 px-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              @click="closeAiDraft"
+            >✕</button>
+          </div>
+        </div>
+
+        <div v-if="aiDraftLoading" data-testid="composer-ai-draft-loading" class="text-slate-500 dark:text-slate-400 py-1">
+          正在结合上下文与合规信息拟定专业答复…
+        </div>
+
+        <div v-else-if="aiDraftError" data-testid="composer-ai-draft-error" class="flex items-center justify-between gap-2 text-rose-600 dark:text-rose-400">
+          <span>{{ aiDraftError }}</span>
+          <button
+            type="button"
+            data-testid="composer-ai-draft-retry"
+            class="shrink-0 rounded-md border border-rose-300 dark:border-rose-800 px-2 py-0.5 text-[11px] hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+            @click="fetchAiDraft"
+          >重试</button>
+        </div>
+
+        <template v-else-if="aiDraftResult">
+          <p
+            data-testid="composer-ai-draft-text"
+            class="rounded-lg border border-indigo-200/70 dark:border-indigo-800/60 bg-white dark:bg-slate-900/80 p-2.5 text-[12.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap"
+          >
+            {{ aiDraftResult.draftText }}
+          </p>
+
+          <div
+            v-if="(aiDraftResult.referencedFacts || []).length || (aiDraftResult.ragEvidence || []).length"
+            data-testid="composer-ai-draft-facts"
+            class="flex flex-wrap items-center gap-1.5 text-[10.5px]"
+          >
+            <span class="text-slate-500 dark:text-slate-400">参考依据：</span>
+            <span
+              v-for="(fact, idx) in aiDraftResult.referencedFacts || []"
+              :key="`f-${idx}`"
+              class="rounded-full bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800 px-2 py-0.5 text-slate-600 dark:text-slate-300"
+            >{{ fact }}</span>
+            <span
+              v-for="(doc, idx) in aiDraftResult.ragEvidence || []"
+              :key="`r-${idx}`"
+              class="rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-blue-700 dark:text-blue-300"
+            >📚 {{ doc }}</span>
+          </div>
+
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              data-testid="composer-ai-draft-regenerate"
+              class="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11.5px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
+              @click="fetchAiDraft"
+            >换一版</button>
+            <button
+              type="button"
+              data-testid="composer-ai-draft-apply"
+              class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1 text-[11.5px] font-semibold text-white cursor-pointer"
+              @click="applyAiDraft"
+            >填入输入框</button>
+          </div>
+        </template>
+      </div>
+
       <!-- Toolbar -->
       <div ref="toolbarRef" class="px-3 pt-2 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
+        <div class="flex flex-wrap items-center gap-1">
           <button
             type="button"
             data-testid="composer-emoji-btn"
@@ -116,6 +223,15 @@
             class="min-w-7 min-h-7 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 cursor-pointer"
             @click="showMentionPicker = !showMentionPicker; showEmojiPicker = false"
           >@提及</button>
+
+          <button
+            v-if="canUseAiReplyDraft"
+            type="button"
+            data-testid="composer-ai-draft-btn"
+            class="min-w-7 min-h-7 px-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 dark:text-blue-300 text-xs font-medium cursor-pointer"
+            :aria-expanded="aiDraftOpen"
+            @click="openAndFetchAiDraft"
+          >✨ AI 拟答复</button>
 
           <button
             v-if="canSendEnrollInvite"
@@ -165,6 +281,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ChatEmojiStickerPopover from './ChatEmojiStickerPopover.vue'
 
 const props = defineProps({
+  conversationId: { type: [Number, String], default: null },
+  isGuest: { type: Boolean, default: false },
   readOnly: { type: Boolean, default: false },
   sending: { type: Boolean, default: false },
   isGroup: { type: Boolean, default: false },
@@ -177,6 +295,12 @@ const props = defineProps({
   suggestions: { type: Object, default: () => ({ perspective: 'ASKER', suggestions: [] }) },
   suggestionsLoading: { type: Boolean, default: false },
 })
+
+const AI_DRAFT_TONES = Object.freeze([
+  { value: 'PROFESSIONAL', label: '专业热情' },
+  { value: 'CONCISE', label: '简洁高效' },
+  { value: 'WARM', label: '温和安抚' },
+])
 
 const emit = defineEmits([
   'send-text',
@@ -196,7 +320,86 @@ const showEmojiPicker = ref(false)
 const showMentionPicker = ref(false)
 const mentionAll = ref(false)
 const selectedMentionIds = ref([])
+const aiDraftOpen = ref(false)
+const aiDraftTone = ref('PROFESSIONAL')
+const aiDraftLoading = ref(false)
+const aiDraftError = ref('')
+const aiDraftResult = ref(null)
+let aiDraftSeq = 0
+let disposed = false
 let lastTypingSentAt = 0
+
+const canUseAiReplyDraft = computed(() =>
+  !props.readOnly
+  && !props.isGuest
+  && (props.userRole === 'SCHOOL' || props.userRole === 'COACH'),
+)
+
+function aiContextModeLabel(mode) {
+  return {
+    INTERNAL_COLLAB: '校内协同',
+    SCHOOL_EXTERNAL: '对外招生咨询',
+    COACH_STUDENT: '带教沟通',
+  }[mode] || ''
+}
+
+function closeAiDraft() {
+  aiDraftSeq += 1
+  aiDraftOpen.value = false
+  aiDraftLoading.value = false
+  aiDraftError.value = ''
+  aiDraftResult.value = null
+}
+
+async function fetchAiDraft() {
+  if (!canUseAiReplyDraft.value || props.conversationId == null) return
+  const convId = props.conversationId
+  const seq = ++aiDraftSeq
+  aiDraftOpen.value = true
+  aiDraftLoading.value = true
+  aiDraftError.value = ''
+
+  try {
+    // Dynamic import avoids pulling request.js -> vue-router during top-level test module load
+    const { chatAiReplyDraft } = await import('@/api/copilot')
+    const payload = { tone: aiDraftTone.value }
+    if (props.quoteDraft?.id) {
+      payload.replyToMsgId = props.quoteDraft.id
+    }
+    const res = await chatAiReplyDraft(convId, payload, { silentError: true })
+    if (disposed || seq !== aiDraftSeq || props.conversationId !== convId || props.readOnly) return
+    aiDraftResult.value = res && typeof res === 'object' ? res : null
+  } catch (err) {
+    if (disposed || seq !== aiDraftSeq || props.conversationId !== convId || props.readOnly) return
+    aiDraftError.value = err?.displayMessage || err?.message || 'AI 拟答复暂不可用，请稍后重试'
+  } finally {
+    if (!disposed && seq === aiDraftSeq) {
+      aiDraftLoading.value = false
+    }
+  }
+}
+
+function openAndFetchAiDraft() {
+  closePopovers()
+  void fetchAiDraft()
+}
+
+function selectAiDraftTone(nextTone) {
+  if (aiDraftTone.value === nextTone && aiDraftResult.value) return
+  aiDraftTone.value = nextTone
+  void fetchAiDraft()
+}
+
+function setDraft(text) {
+  draft.value = String(text ?? '')
+  textareaRef.value?.focus?.()
+}
+
+function applyAiDraft() {
+  if (!aiDraftResult.value?.draftText) return
+  setDraft(aiDraftResult.value.draftText)
+  closeAiDraft()
+}
 
 const mentionableMembers = computed(() => {
   if (props.currentUserId == null || props.currentUserId === '') return props.members
@@ -258,7 +461,16 @@ watch(
   },
 )
 
+watch(
+  [() => props.conversationId, () => props.readOnly],
+  () => {
+    closeAiDraft()
+  },
+)
+
 onBeforeUnmount(() => {
+  disposed = true
+  aiDraftSeq += 1
   detachPopoverListeners()
 })
 
@@ -340,4 +552,6 @@ function submitText() {
   showMentionPicker.value = false
   emit('typing', false)
 }
+
+defineExpose({ setDraft })
 </script>

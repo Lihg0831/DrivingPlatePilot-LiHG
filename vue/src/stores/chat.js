@@ -373,8 +373,8 @@ export const useChatStore = defineStore('chat', () => {
     return chatToggleReaction(msgId, emoji)
   }
 
-  async function toggleEssence(msgId) {
-    const res = await chatToggleEssence(msgId)
+  async function toggleEssence(msgId, config) {
+    const res = config ? await chatToggleEssence(msgId, config) : await chatToggleEssence(msgId)
     if (res?.conversationId) {
       const list = messagesByConv.value[res.conversationId] || []
       messagesByConv.value = {

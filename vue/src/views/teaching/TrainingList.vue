@@ -336,21 +336,58 @@
                 />
               </div>
 
-              <div class="space-y-1.5 sm:col-span-2">
-                <Label for="training-content">培训内容</Label>
+              <div class="space-y-2 sm:col-span-2">
+                <TrainingCommentAiHelper
+                  :subject-type="form.subjectType"
+                  :student-id="form.studentId"
+                  :score="form.score"
+                  :duration-hours="form.durationHours"
+                  :reset-generation="expandRequestId"
+                  @apply-comment="handleApplyAiComment"
+                />
+
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="training-content">培训内容</Label>
+                  <span
+                    data-testid="training-content-counter"
+                    class="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {{ (form.content || '').length }} / 512
+                  </span>
+                </div>
                 <Textarea
                   id="training-content"
                   v-model="form.content"
-                  rows="2"
+                  rows="3"
+                  maxlength="512"
                   data-testid="training-field-content"
                   placeholder="例如：倒车入库、侧方位停车与坡道起步综合练习"
                 />
+
+                <div
+                  v-if="canSyncImToStudent"
+                  data-testid="training-sync-im-box"
+                  class="rounded-lg border border-border bg-muted/35 px-3 py-2 space-y-1"
+                >
+                  <label class="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      v-model="syncImToStudent"
+                      type="checkbox"
+                      data-testid="training-sync-im-checkbox"
+                      class="accent-blue-600"
+                    />
+                    <span>保存后同步将课堂评语发给学员（站内 IM）</span>
+                  </label>
+                  <p v-if="syncImToStudent && (aiImDraft || form.content)" class="pl-5 text-[11px] text-muted-foreground line-clamp-2">
+                    将发送：{{ (aiImDraft || form.content || '').trim() }}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
+            <Button type="button" variant="outline" :disabled="submitting" @click="handleDialogOpenChange(false)">
               取消
             </Button>
             <Button
@@ -376,7 +413,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { AlertCircle, Clock, Download, Loader2, Plus, Search } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
@@ -386,8 +423,10 @@ import {
   trainingCreate,
   trainingsPage,
 } from '@/api/biz'
+import { chatOpenDirect, chatSendMessage } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import TrainingCommentAiHelper from '@/components/teaching/TrainingCommentAiHelper.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -474,6 +513,13 @@ function preventElPopperDismiss(event) {
   }
 }
 
+function makeTrainingClientMsgId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `train-${crypto.randomUUID()}`
+  }
+  return `train-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
+}
+
 const store = useUserStore()
 const canAdd = computed(() => store.isAdmin || store.isSchool || store.isCoach)
 const loading = ref(false)
@@ -491,6 +537,9 @@ const optionsLoading = ref(false)
 const optionsError = ref('')
 const submitting = ref(false)
 const form = reactive(createEmptyForm())
+const syncImToStudent = ref(false)
+const aiImDraft = ref('')
+const expandRequestId = ref(0)
 
 let latestLoadId = 0
 let latestOptionsLoadId = 0
@@ -519,11 +568,35 @@ const formattedPageHours = computed(() => {
 
 const formDurationMinutes = computed(() => toDurationMinutes(form.durationHours) ?? 0)
 
+const selectedStudent = computed(() => {
+  if (form.studentId === null || form.studentId === undefined || form.studentId === '') return null
+  return studentOpts.value.find((s) => s.id === form.studentId) || null
+})
+
+const canSyncImToStudent = computed(() => Boolean(store.isCoach && selectedStudent.value?.userId))
+
 const selectedStudentLabel = computed(() => {
   if (form.studentId === null || form.studentId === undefined || form.studentId === '') return ''
-  const matched = studentOpts.value.find((s) => s.id === form.studentId)
-  return matched ? formatStudentOptionLabel(matched) : `学员#${form.studentId}`
+  return selectedStudent.value ? formatStudentOptionLabel(selectedStudent.value) : `学员#${form.studentId}`
 })
+
+watch(
+  [() => form.studentId, () => form.subjectType],
+  () => {
+    aiImDraft.value = ''
+    if (!canSyncImToStudent.value) {
+      syncImToStudent.value = false
+    }
+  },
+)
+
+function handleApplyAiComment(result) {
+  if (!result) return
+  if (typeof result.content === 'string' && result.content.trim()) {
+    form.content = result.content.trim().slice(0, 512)
+  }
+  aiImDraft.value = typeof result.imMessageDraft === 'string' ? result.imMessageDraft.trim() : ''
+}
 
 const filteredStudents = computed(() => {
   const kw = studentKeyword.value.trim().toLowerCase()
@@ -588,10 +661,16 @@ async function loadOptions() {
 function resetForm() {
   Object.assign(form, createEmptyForm())
   studentKeyword.value = ''
+  syncImToStudent.value = false
+  aiImDraft.value = ''
+  expandRequestId.value += 1
 }
 
 function handleDialogOpenChange(open) {
-  if (!open) resetForm()
+  if (!open) {
+    dlg.value = false
+    resetForm()
+  }
 }
 
 async function openDlg() {
@@ -643,11 +722,40 @@ async function save() {
   if (store.isCoach) {
     delete payload.coachId
   }
+  const shouldSyncIm = Boolean(store.isCoach && syncImToStudent.value && selectedStudent.value?.userId)
+  const targetStudentUserId = selectedStudent.value?.userId ?? null
+  const imText = String(aiImDraft.value || form.content || '').trim()
+
   submitting.value = true
   try {
     await trainingCreate(payload)
     if (disposed) return
-    ElMessage.success('已保存')
+    syncImToStudent.value = false
+    aiImDraft.value = ''
+    if (shouldSyncIm && targetStudentUserId && imText) {
+      try {
+        const conv = await chatOpenDirect(targetStudentUserId, { silentError: true })
+        if (!conv?.id) throw new Error('未能打开学员私聊会话')
+        await chatSendMessage(
+          conv.id,
+          {
+            clientMsgId: makeTrainingClientMsgId(),
+            msgType: 'TEXT',
+            content: imText,
+          },
+          { silentError: true },
+        )
+        if (!disposed) {
+          ElMessage.success('培训已保存，并已同步发送课堂评语给学员')
+        }
+      } catch {
+        if (!disposed) {
+          ElMessage.warning('培训已保存，但站内 IM 同步发送失败，可在消息中心手动联系学员')
+        }
+      }
+    } else {
+      ElMessage.success('已保存')
+    }
     dlg.value = false
     await load()
   } catch (err) {
@@ -691,6 +799,10 @@ onDeactivated(() => {
   if (dlg.value) {
     dlg.value = false
     resetForm()
+  } else {
+    syncImToStudent.value = false
+    aiImDraft.value = ''
+    expandRequestId.value += 1
   }
   latestOptionsLoadId += 1
   optionsLoading.value = false
@@ -722,5 +834,9 @@ defineExpose({
   loading,
   loadError,
   query,
+  syncImToStudent,
+  aiImDraft,
+  expandRequestId,
+  selectedStudent,
 })
 </script>
