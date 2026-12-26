@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
@@ -10,8 +11,10 @@ import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +29,8 @@ public class SchoolCommandService {
     private final SysSchoolMapper schoolMapper;
     private final SysUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Transactional(rollbackFor = Exception.class)
     @Caching(evict = {
@@ -64,6 +69,9 @@ public class SchoolCommandService {
         schoolMapper.insert(s);
         u.setSchoolId(s.getId());
         userMapper.updateById(u);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.schoolCreated(s.getId()));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -76,5 +84,8 @@ public class SchoolCommandService {
         school.setId(id);
         school.setUserId(null);
         schoolMapper.updateById(school);
+        if (eventPublisher != null && school.getStatus() != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.schoolStatusChanged(id, school.getStatus()));
+        }
     }
 }

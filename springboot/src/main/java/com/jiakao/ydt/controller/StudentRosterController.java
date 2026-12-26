@@ -1,5 +1,6 @@
 package com.jiakao.ydt.controller;
 
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -11,6 +12,8 @@ import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,6 +31,8 @@ public class StudentRosterController {
 
     private final SysStudentMapper studentMapper;
     private final SysCoachMapper coachMapper;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @PatchMapping("/students/{studentRowId}/learning-stage")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL','COACH')")
@@ -54,6 +59,9 @@ public class StudentRosterController {
         }
         st.setLearningStage(stage);
         studentMapper.updateById(st);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.studentStageChanged(st.getId(), stage));
+        }
         return R.ok();
     }
 }

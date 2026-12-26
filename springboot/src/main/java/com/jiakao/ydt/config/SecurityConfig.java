@@ -77,6 +77,20 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/ai/chat/suggestions/initial").permitAll()
                         .requestMatchers(HttpMethod.POST, "/mock-exams/public/start", "/mock-exams/public/check", "/mock-exams/public/submit",
                                 "/mock-exams/public/progress", "/ai/chat", "/ai/chat/stream").permitAll()
+                        // Multi-role IM: WS handshake enforces one-time ticket; guest-capable REST endpoints enforce JWT or X-Guest-Token inside ChatIdentityResolver
+                        .requestMatchers("/ws/chat").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/chat/guest/session", "/chat/ws-ticket",
+                                "/chat/conversations/guest-inquiry",
+                                "/chat/conversations/*/messages",
+                                "/chat/conversations/*/read",
+                                "/chat/conversations/*/suggestions",
+                                "/chat/messages/*/recall",
+                                "/chat/messages/*/reactions/toggle").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/chat/conversations",
+                                "/chat/conversations/*/messages",
+                                "/chat/conversations/*/messages/around/*",
+                                "/chat/conversations/*/messages/search").permitAll()
+                        .requestMatchers(HttpMethod.PATCH, "/chat/conversations/*/settings").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

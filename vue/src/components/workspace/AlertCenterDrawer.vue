@@ -154,7 +154,7 @@
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span class="text-[11px] text-[var(--ws-ink-muted)]">
-              {{ item.status === 'HANDLED' ? '已发提醒处理' : (item.alertType === 'MONITOR_ALERT' ? '系统实时监测' : '督促提醒') }}
+              {{ item.status === 'HANDLED' ? '已发提醒处理' : formatAlertType(item.alertType) }}
             </span>
             <div class="flex flex-wrap items-center gap-1.5">
               <button
@@ -213,11 +213,13 @@ import {
 import { Switch } from '@/components/ui/switch'
 import RemindDialog from '@/components/workspace/RemindDialog.vue'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
+import { formatAlertType } from '@/utils/labelMaps'
 
 const TYPE_FILTERS = [
   { value: 'ALL', label: '全部类型' },
   { value: 'MONITOR_ALERT', label: '系统预警' },
   { value: 'ACTION_REMINDER', label: '督促提醒' },
+  { value: 'PLATFORM_FEEDBACK', label: '平台反馈' },
 ]
 
 const props = defineProps({

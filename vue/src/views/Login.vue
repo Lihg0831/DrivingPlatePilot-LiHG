@@ -134,7 +134,9 @@ import { ClipboardCheck, Layers, MessageSquareText } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import heroImage from '@/assets/imgs/home-hero.jpg'
 import { login } from '@/api/auth'
+import { chatClaimGuest } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
+import { clearGuestIdentity, loadGuestIdentity } from '@/features/chat/guestChatIdentity'
 import { useUserStore } from '@/stores/user'
 import { defaultWorkspacePath } from '@/router'
 
@@ -161,6 +163,17 @@ async function onSubmit() {
   try {
     const res = await login(form)
     store.setAuth(res.token, res.user)
+    if (res.user?.roleCode === 'STUDENT') {
+      const savedGuest = loadGuestIdentity()
+      if (savedGuest?.guestToken) {
+        try {
+          await chatClaimGuest(savedGuest.guestToken)
+          clearGuestIdentity()
+        } catch {
+          // ignore expired or already-claimed guest sessions silently
+        }
+      }
+    }
     ElMessage.success('登录成功')
     const redirect = route.query.redirect || defaultWorkspacePath(res.user?.roleCode)
     router.push(redirect)

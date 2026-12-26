@@ -145,6 +145,7 @@
           :detail-error="detailError"
           @open-school="openSchool"
           @close-detail="detailVisible = false"
+          @inquire-school="handleInquireSchool"
         />
       </div>
 
@@ -163,6 +164,7 @@
           :submitting="enrollSubmitting"
           :review-submitting="reviewSubmitting"
           :identity-reset-key="identityResetKey"
+          :initial-school-id="initialEnrollSchoolId"
           :submit-enrollment="submitEnrollment"
           :load-coaches="loadCoaches"
           :submit-review="submitReview"
@@ -188,19 +190,24 @@
       </div>
       <span class="footer-note">公开信息仅供选择参考，具体培训安排以驾校通知为准。</span>
     </footer>
+
+    <GuestInquiryWidget v-if="!store.token" ref="guestInquiryWidgetRef" />
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, unref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import BrandMark from '@/components/BrandMark.vue'
+import GuestInquiryWidget from '@/components/chat/GuestInquiryWidget.vue'
 import HomeHero from '@/components/home/HomeHero.vue'
 import LearningFlowSection from '@/components/home/LearningFlowSection.vue'
 import ExamHub from '@/components/home/ExamHub.vue'
 import HomeAiSection from '@/components/home/HomeAiSection.vue'
 import SchoolDiscoverySection from '@/components/home/SchoolDiscoverySection.vue'
 import EnrollmentSection from '@/components/home/EnrollmentSection.vue'
+import { chatOpenGuestInquiry } from '@/api/chat'
 import { useUserStore } from '@/stores/user'
 import {
   coachesPublicBySchool,
@@ -226,6 +233,11 @@ const store = useUserStore()
 const homeRootRef = ref(null)
 const examHub = ref(null)
 const homeAiSection = ref(null)
+const guestInquiryWidgetRef = ref(null)
+const initialEnrollSchoolId = computed(() => {
+  const raw = Number(route.query?.enrollSchoolId)
+  return Number.isFinite(raw) && raw > 0 ? raw : null
+})
 const { activeSection, scrolled, setActiveSection } = useHomeMotion(homeRootRef)
 const { launchWorkspace } = useWorkspacePortal()
 const enrollment = ref(null)
@@ -501,6 +513,25 @@ async function openSchool(id) {
   detailSchoolId.value = id; detailVisible.value = true
   await loadSchoolDetail(id)
 }
+async function handleInquireSchool({ schoolId = null, coachId = null } = {}) {
+  detailVisible.value = false
+  if (!store.token) {
+    await guestInquiryWidgetRef.value?.openSchoolInquiry({ schoolId, coachId })
+    return
+  }
+  if (isStudent()) {
+    try {
+      const conv = await chatOpenGuestInquiry({ schoolId, coachId, sendContextCard: true })
+      if (conv?.id) {
+        await router.push({ path: '/app/messages', query: { convId: String(conv.id) } })
+      }
+    } catch (err) {
+      ElMessage.warning(err?.message || '暂无法发起该驾校咨询')
+    }
+    return
+  }
+  ElMessage.info('请前往工作台「消息中心」进行内部沟通')
+}
 async function retrySchoolDetail() {
   if (detailSchoolId.value == null) return
   await loadSchoolDetail(detailSchoolId.value)
@@ -612,7 +643,7 @@ onMounted(async () => {
   await publicLoad
   if (studentLoad) await studentLoad
   await nextTick()
-  if (route.query.scroll === 'enroll') scrollTo('enroll')
+  if (route.query.scroll === 'enroll' || route.query.enrollSchoolId) scrollTo('enroll')
 })
 onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch() })
 </script>

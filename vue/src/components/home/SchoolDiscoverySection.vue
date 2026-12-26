@@ -59,6 +59,15 @@
                   <strong>{{ coach.coachName || coach.name || '未命名教练' }}</strong>
                   <small>{{ coach.schoolName || '驾校待补充' }} · <span class="rating-stars" :style="starStyle(coach.ratingAvg ?? coach.rating ?? coach.score)" :aria-label="`${formatRating(coach.ratingAvg ?? coach.rating ?? coach.score)} 分`">★★★★★</span> {{ formatRating(coach.ratingAvg ?? coach.rating ?? coach.score) }} 分 · {{ coach.ratingCount ?? coach.reviewCount ?? 0 }} 条评价</small>
                 </div>
+                <button
+                  v-if="coach.coachId || coach.id"
+                  type="button"
+                  class="inquire-btn"
+                  :data-testid="`coach-rank-inquire-${coach.coachId || coach.id}`"
+                  @click="inquireSchool(coach.schoolId ?? null, coach.coachId || coach.id)"
+                >
+                  咨询报班
+                </button>
               </li>
             </ol>
             <nav v-if="coachExpanded && coachPageCount > 1" class="ranking-pagination" aria-label="教练榜单分页">
@@ -237,6 +246,15 @@
             <span class="rating-stars" :style="starStyle(schoolDetail.ratingAvg)">★★★★★</span>
             <strong>{{ formatRating(schoolDetail.ratingAvg) }}</strong>
             <small>{{ schoolDetail.ratingCount ?? 0 }} 条评价</small>
+            <button
+              v-if="schoolDetail.id"
+              type="button"
+              class="detail-inquire-btn"
+              data-testid="school-detail-inquire-btn"
+              @click="inquireSchool(schoolDetail.id, null)"
+            >
+              在线咨询驾校
+            </button>
           </div>
         </div>
         <div class="detail-grid">
@@ -257,6 +275,15 @@
               <strong>{{ coach.coachName || coach.nickname || coach.name || coach.username || '未命名教练' }}</strong>
               <span>{{ coach.specialty || '综合教学' }}</span>
               <small><span class="rating-stars" :style="starStyle(coach.ratingAvg)">★★★★★</span> {{ formatRating(coach.ratingAvg) }} 分 · {{ coach.ratingCount ?? 0 }} 条评价</small>
+              <button
+                v-if="schoolDetail.id && (coach.coachId || coach.id)"
+                type="button"
+                class="inquire-btn coach-card-inquire-btn"
+                :data-testid="`school-detail-coach-inquire-${coach.coachId || coach.id}`"
+                @click="inquireSchool(schoolDetail.id, coach.coachId || coach.id)"
+              >
+                咨询报班
+              </button>
             </div>
           </div>
           <p v-else class="detail-muted">暂无教练信息</p>
@@ -286,7 +313,7 @@ const props = defineProps({
   retrySchoolDetail: { type: Function, default: null }, schoolDetail: { type: Object, default: null }, detailVisible: Boolean, detailLoading: Boolean, detailError: { type: String, default: '' },
   reviewScrollSpeedPxPerSec: { type: Number, default: DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC },
 })
-const emit = defineEmits(['close-detail', 'open-school'])
+const emit = defineEmits(['close-detail', 'open-school', 'inquire-school'])
 const schoolExpanded = ref(false); const coachExpanded = ref(false)
 const schoolPage = ref(1); const coachPage = ref(1)
 const pageSize = computed(() => 3)
@@ -786,6 +813,9 @@ function retryReviews() { props.retryReviews?.() }
 function retrySchoolDetail() { props.retrySchoolDetail?.() }
 function openDetail(id) {
   emit('open-school', id)
+}
+function inquireSchool(schoolId, coachId = null) {
+  emit('inquire-school', { schoolId: schoolId ?? null, coachId: coachId ?? null })
 }
 function rankMedalClass(rank) {
   if (rank === 1) return 'rank-gold'
@@ -1475,6 +1505,49 @@ h2 {
     display: flex;
     flex-direction: column;
   }
+}
+
+.inquire-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.inquire-btn:hover {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.detail-inquire-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.detail-inquire-btn:hover {
+  background: #1d4ed8;
+}
+
+.coach-card-inquire-btn {
+  margin-top: 6px;
+  align-self: flex-start;
 }
 
 @media (max-width: 980px) {

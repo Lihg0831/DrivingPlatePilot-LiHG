@@ -25,6 +25,7 @@
    - 六项体验与 Agent 质量修复（评价趋势图双端、管理员 Agent 防降级、均值两位小数、我的学车页精简、首页 AI 排版/滚动/实操幻觉）：`docs/superpowers/evidence/2026-12-24-six-ux-and-agent-fixes-verification.md`（已全量验收合并，零数据库迁移，后端 1587 / 前端 1151 tests 全绿）
    - 全登录角色零降级架构升级与自检修复：`docs/superpowers/evidence/2026-12-25-all-role-zero-degradation-and-audit-fixes-verification.md`（已全量验收合并，零数据库迁移，后端 1597 / 前端 1158 tests 与 `-Xmx448m` 黄金集 `v1` 双模式 104/104 全绿）
    - 全四角色 Fact-ID 锚定轻量写作架构与全站后台无中断弹窗通知：`docs/superpowers/evidence/2026-12-25-fact-grounded-agent-v2-and-background-notify-verification.md`（已全量验收合并，零数据库迁移，后端 1616 / 前端 1160 tests、`-Xmx448m` 黄金集 `v1` 双模式 104/104 与真实 DashScope `qwen-plus` 四角色在线冒烟 4/4 零降级全绿）
+   - 多角色实时双向通信（类微信 IM）与平台个人化通知反馈：`docs/superpowers/evidence/2026-12-25-multi-role-im-and-feedback-verification.md`（覆盖 `AC-IM-01`–`AC-IM-08`、`V20261225`/`R20261225` MySQL 8 实库正反向演练与 17 版本全链 11/11 零漂移、独立整分支代码审查修复、后端 1664 / 前端 94 文件 1177 tests 与 Vite 4859 模块构建全绿）
 5. 已完成阶段参考基线（v2.0）：
    - 阶段 6 参考基线：`docs/refactor-specs/07-阶段6-契约统一与结构收敛.md`（`BusinessDashboardView` + `AdminDiagnosticView` 双层视图契约统一 + 巨型类拆分 + 债务退役）
    - 阶段 5 参考基线：`docs/refactor-specs/06-阶段5-依赖升级POC.md`（Boot `3.5.16` + Spring AI `1.1.2` + SAA `1.1.2.4-security-fix` 升级基线与 L1 并行图前置条件）
@@ -32,7 +33,7 @@
    - 阶段 3 参考基线：`docs/refactor-specs/04-阶段3-观测与黄金评测.md`（观测账本、黄金评测集 `v1`、管理员纯 SVG/CSS 可视化诊断台、非管理员隐藏技术块）
 6. 阶段 1 运维手册：`docs/ops/agent-model-key-rotation-runbook.md`
 
-## 当前状态（2026-12-25 刷新）
+## 当前状态（2026-12-26 刷新）
 
 - 主干分支：`main`；远程仓库 `origin` 为 `https://github.com/Lihg0831/DrivingPlatePilot-LiHG.git`（旧库地址保留为 `upstream-old`）。
 - 回滚锚点标签：
@@ -54,6 +55,7 @@
   - `post-six-ux-and-agent-fixes`（2026-12-24 六项体验与 Agent 质量修复 `feat/six-ux-and-agent-fixes` `--no-ff` 合并至 `main` 锚点；首页 AI 与工作台新增纯 SVG 评价趋势图，`biz_ai_message.data_sources_json` 兼容承载 `charts`，无迁移）
   - `post-all-role-zero-degradation-fixes`（2026-12-25 全登录角色零降级架构升级与自检修复 `fix/all-role-zero-degradation-and-audit-fixes` `--no-ff` 合并至 `main` 锚点；四角色统一分节事实门禁、宽容解析、瞬时重试与单节确定性修补，同步修复评价趋势截断、365 天 13 月图防重叠、流式滚动竞态、条形图标签截断与两位小数统一，无迁移）
   - `post-fact-grounded-agent-v2`（2026-12-25 全四角色 Fact-ID 锚定轻量写作架构与全站后台无中断弹窗通知 `feat/fact-grounded-agent-v2-and-background-notify` `--no-ff` 合并至 `main` 锚点；新增管理员 v2 分域监测引擎、四角色统一 `FactCatalog`/分层安全门禁 `InsightSafetyGate`/确定性骨架回填渲染器 `FactGroundedReportComposer`、双协议 JSON Mode + 推理模型适配 + HTTP 400 自动降级重试、`AI_AGENT_FACT_GROUNDED_INSIGHTS_ENABLED` 一键回退，以及前端 App 级 `useGlobalAgentRunTracker`、`AgentRunNotificationHost` 全站完成弹窗直达与侧边栏运行呼吸点；真实 `qwen-plus` 四角色冒烟 4/4 零降级、无迁移）
+  - `post-multi-role-im-and-feedback`（计划锚点，分支 `feat/multi-role-im-and-feedback`：2026-12-26 多角色类微信实时双向通信与平台个人化通知反馈系统；新增 `V20261225`/`R20261225` 7 张 `utf8mb4_unicode_ci` 表、`spring-boot-starter-websocket` 一次性 Ticket 鉴权、五角色权限矩阵与游客咨询教练路由驾校/登录后认领、两类固定业务群自动同步与群主置顶群精华（上限 5 条且新成员可见）、Native Emoji + 24 枚内置原创 SVG 表情包、服务端校验引用/撤回/表态/已读回执/搜索/白名单转发、4 类防伪造业务卡片、双视角引用感知上下文推荐、平台个人化服务通知反馈与提醒中心联动及全站消息入口/首页浮窗/错题问教练/约车联系闭环；本地开发阶段已废除 448MB 内存硬约束；MySQL 8 Flyway 17 版本全链 11/11 零漂移，后端 1664 / 前端 1177 tests 全绿）
 - **阶段 0（SPEC-00）已验收通过并签字**：T0-3（5/5 实跑冒烟）、T0-6（MySQL 8 备份与临时库恢复演练）均通过；T0-4 结论已确认为「本地演示/已使用新 Key，接受风险不清理 Git 历史」。
 - **阶段 1（SPEC-01：四角色 Agent 动态模型管理）已全部完成并 `--no-ff` 合并至 `main`（`32bc29e`）且推送 `origin`**（后端 1252 tests、前端 58 文件 / 770 tests）。
 - **阶段 2B（SPEC-02B：应用架构与运维清债）已全部完成并 `--no-ff` 合并至 `main`（`e12625c`）且推送 `origin`**：

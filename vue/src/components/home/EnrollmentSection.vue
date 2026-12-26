@@ -177,6 +177,7 @@ import { computed, reactive, ref, watch } from 'vue'
 
 const props = defineProps({
   persona: { type: Object, default: () => ({ kind: 'GUEST' }) }, enrollment: { type: Object, default: null }, schools: { type: [Array, Object], default: () => [] }, coaches: { type: Array, default: () => [] }, coachLoading: Boolean, coachError: { type: String, default: '' }, studentLoading: Boolean, studentError: { type: String, default: '' }, retryStudent: { type: Function, default: null }, retrySchools: { type: Function, default: null }, submitting: Boolean, reviewSubmitting: Boolean, identityResetKey: { type: [Number, String], default: 0 },
+  initialSchoolId: { type: [Number, String], default: null },
   submitEnrollment: { type: Function, default: null }, loadCoaches: { type: Function, default: null }, submitReview: { type: Function, default: null },
 })
 const emit = defineEmits(['login', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai'])
@@ -223,6 +224,21 @@ watch(() => props.identityResetKey, () => {
   formError.value = ''
   reviewError.value = ''
 })
+
+watch(
+  [() => props.initialSchoolId, () => schoolItems.value.length, () => props.enrollment?.enrolled],
+  () => {
+    const targetId = Number(props.initialSchoolId)
+    if (!Number.isFinite(targetId) || targetId <= 0) return
+    if (props.enrollment?.enrolled || form.schoolId) return
+    const matched = schoolItems.value.find((s) => Number(s?.id) === targetId)
+    if (matched) {
+      form.schoolId = matched.id
+      void handleSchoolChange(matched.id)
+    }
+  },
+  { immediate: true },
+)
 
 async function handleSchoolChange(value) { form.coachId = null; formError.value = ''; emit('school-change', value); await props.loadCoaches?.(value) }
 function retrySchools() {

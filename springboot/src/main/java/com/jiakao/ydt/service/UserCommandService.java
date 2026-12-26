@@ -2,6 +2,7 @@ package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.alert.event.StudentCoachAssignedEvent;
+import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
@@ -80,6 +81,9 @@ public class UserCommandService {
         c.setSpecialty(body.getSpecialty());
         c.setIntro(body.getIntro());
         coachMapper.insert(c);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.coachCreated(schoolId, c.getId(), u.getId()));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -132,6 +136,9 @@ public class UserCommandService {
         u.setStatus(status);
         u.setTokenVersion(nextVersion);
         userMapper.updateById(u);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(ChatRelationshipEvent.userStatusChanged(id, status));
+        }
     }
 
     private void checkUsername(String username) {

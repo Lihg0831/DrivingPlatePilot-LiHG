@@ -1,0 +1,923 @@
+package com.jiakao.ydt.chat.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.chat.dto.ChatMessageVO;
+import com.jiakao.ydt.chat.dto.GroupReadDetailVO;
+import com.jiakao.ydt.chat.dto.ReactionSummaryVO;
+import com.jiakao.ydt.chat.dto.ReadReceiptVO;
+import com.jiakao.ydt.chat.dto.SendMessageRequest;
+import com.jiakao.ydt.chat.entity.BizChatConversation;
+import com.jiakao.ydt.chat.entity.BizChatMessage;
+import com.jiakao.ydt.chat.entity.BizChatMessageReaction;
+import com.jiakao.ydt.chat.entity.BizChatParticipant;
+import com.jiakao.ydt.chat.mapper.BizChatConversationMapper;
+import com.jiakao.ydt.chat.mapper.BizChatMessageMapper;
+import com.jiakao.ydt.chat.mapper.BizChatMessageReactionMapper;
+import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
+import com.jiakao.ydt.chat.model.ChatConstants;
+import com.jiakao.ydt.chat.model.ChatIdentity;
+import com.jiakao.ydt.chat.model.ChatStickerCatalog;
+import com.jiakao.ydt.chat.model.ChatWsFrame;
+import com.jiakao.ydt.chat.model.ParticipantType;
+import com.jiakao.ydt.chat.ws.ChatReadMarker;
+import com.jiakao.ydt.chat.ws.ChatRealtimeBroadcaster;
+import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.SysUserMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+public class ChatMessageService implements ChatReadMarker {
+
+    public static final int MAX_TEXT_CODE_POINTS = 1000;
+    public static final int GUEST_MAX_TEXT_CODE_POINTS = 500;
+    public static final int QUOTE_PREVIEW_CODE_POINTS = 60;
+    public static final int CONV_PREVIEW_CODE_POINTS = 80;
+    public static final long RECALL_WINDOW_SECONDS = 120L;
+    public static final int MAX_FORWARD_TARGETS = 5;
+
+    private final BizChatConversationMapper conversationMapper;
+    private final BizChatParticipantMapper participantMapper;
+    private final BizChatMessageMapper messageMapper;
+    private final BizChatMessageReactionMapper reactionMapper;
+    private final SysUserMapper userMapper;
+    private final ChatConversationService conversationService;
+    private final ChatPermissionService permissionService;
+    private final ChatGuestSessionService guestSessionService;
+    private final ChatForwardPolicy forwardPolicy;
+    private final ChatRealtimeBroadcaster broadcaster;
+    private final ObjectMapper objectMapper;
+    private final ChatBusinessCardBuilder businessCardBuilder;
+
+    @Autowired
+    public ChatMessageService(
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            BizChatMessageReactionMapper reactionMapper,
+            SysUserMapper userMapper,
+            ChatConversationService conversationService,
+            ChatPermissionService permissionService,
+            ChatGuestSessionService guestSessionService,
+            ChatForwardPolicy forwardPolicy,
+            ChatRealtimeBroadcaster broadcaster,
+            ObjectMapper objectMapper,
+            ObjectProvider<ChatBusinessCardBuilder> businessCardBuilderProvider) {
+        this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
+                conversationService, permissionService, guestSessionService, forwardPolicy,
+                broadcaster, objectMapper,
+                businessCardBuilderProvider == null ? null : businessCardBuilderProvider.getIfAvailable());
+    }
+
+    public ChatMessageService(
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            BizChatMessageReactionMapper reactionMapper,
+            SysUserMapper userMapper,
+            ChatConversationService conversationService,
+            ChatPermissionService permissionService,
+            ChatGuestSessionService guestSessionService,
+            ChatForwardPolicy forwardPolicy,
+            ChatRealtimeBroadcaster broadcaster,
+            ObjectMapper objectMapper,
+            ChatBusinessCardBuilder businessCardBuilder) {
+        this.conversationMapper = conversationMapper;
+        this.participantMapper = participantMapper;
+        this.messageMapper = messageMapper;
+        this.reactionMapper = reactionMapper;
+        this.userMapper = userMapper;
+        this.conversationService = conversationService;
+        this.permissionService = permissionService;
+        this.guestSessionService = guestSessionService;
+        this.forwardPolicy = forwardPolicy;
+        this.broadcaster = broadcaster;
+        this.objectMapper = objectMapper;
+        this.businessCardBuilder = businessCardBuilder;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendMessage(ChatIdentity actor, Long convId, SendMessageRequest req, String clientIp) {
+        if (req == null) {
+            throw new BusinessException(400, "消息内容不能为空");
+        }
+        BizChatConversation conv = conversationMapper.selectById(convId);
+        if (conv == null) {
+            throw new BusinessException(404, "会话不存在");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        permissionService.assertCanSendMessage(actor, conv, self);
+
+        if (actor.isGuest()) {
+            guestSessionService.assertMessageRateLimit(actor.guestSessionId(), clientIp);
+        }
+
+        String clientMsgId = (req.clientMsgId() == null || req.clientMsgId().isBlank())
+                ? UUID.randomUUID().toString()
+                : req.clientMsgId().trim();
+        if (clientMsgId.length() > 64) {
+            clientMsgId = clientMsgId.substring(0, 64);
+        }
+
+        String msgType = (req.msgType() == null || req.msgType().isBlank())
+                ? ChatConstants.MSG_TEXT
+                : req.msgType().trim().toUpperCase();
+
+        String content = null;
+        String payloadJson = null;
+        String previewText;
+
+        if (ChatConstants.MSG_TEXT.equals(msgType)) {
+            if (req.content() == null || req.content().trim().isEmpty()) {
+                throw new BusinessException(400, "消息正文不能为空");
+            }
+            content = req.content();
+            int maxCp = actor.isGuest() ? GUEST_MAX_TEXT_CODE_POINTS : MAX_TEXT_CODE_POINTS;
+            if (content.codePointCount(0, content.length()) > maxCp) {
+                throw new BusinessException(400, "单条消息不能超过 " + maxCp + " 字");
+            }
+            previewText = truncateCodePoints(content.replaceAll("\\s+", " ").trim(), CONV_PREVIEW_CODE_POINTS);
+        } else if (ChatConstants.MSG_STICKER.equals(msgType)) {
+            Map<String, Object> p = req.payload() == null ? Map.of() : req.payload();
+            String packCode = p.get("packCode") == null ? null : String.valueOf(p.get("packCode"));
+            String stickerCode = p.get("stickerCode") == null ? null : String.valueOf(p.get("stickerCode"));
+            ChatStickerCatalog.StickerDef def = ChatStickerCatalog.findSticker(packCode, stickerCode);
+            if (def == null) {
+                throw new BusinessException(400, "不支持的表情包编码");
+            }
+            payloadJson = toJson(Map.of(
+                    "packCode", def.packCode(),
+                    "stickerCode", def.stickerCode(),
+                    "label", def.label()
+            ));
+            content = "[" + def.label() + "]";
+            previewText = "[表情包] " + def.label();
+        } else if (ChatConstants.CARD_MSG_TYPES.contains(msgType)) {
+            if (businessCardBuilder == null) {
+                throw new BusinessException(503, "业务卡片服务暂不可用");
+            }
+            ChatBusinessCardBuilder.BuiltCard built = businessCardBuilder.buildCard(actor, conv, msgType, req.payload());
+            payloadJson = built.payloadJson();
+            content = built.previewText();
+            previewText = truncateCodePoints(built.previewText(), CONV_PREVIEW_CODE_POINTS);
+        } else {
+            throw new BusinessException(400, "不支持的消息类型：" + msgType);
+        }
+
+        // Mentions (group only)
+        boolean mentionAll = Boolean.TRUE.equals(req.mentionAll());
+        List<Long> mentionUserIds = req.mentionUserIds() == null ? List.of()
+                : req.mentionUserIds().stream().filter(Objects::nonNull).distinct().limit(30).toList();
+        if (mentionAll) {
+            if (!ChatConstants.isGroupType(conv.getConvType())
+                    || !ChatConstants.MEMBER_ROLE_OWNER.equals(self.getMemberRole())) {
+                throw new BusinessException(403, "仅群主可在固定业务群内 @所有人");
+            }
+        }
+        if (!ChatConstants.isGroupType(conv.getConvType())) {
+            mentionUserIds = List.of();
+        }
+
+        // Server-verified quote
+        Long replyToMsgId = req.replyToMsgId();
+        String replySnapshotJson = null;
+        if (replyToMsgId != null) {
+            BizChatMessage quoted = messageMapper.selectById(replyToMsgId);
+            if (quoted == null || !Objects.equals(quoted.getConversationId(), convId)) {
+                throw new BusinessException(403, "无权引用其他会话或不存在的消息");
+            }
+            if (quoted.getRecalled() != null && quoted.getRecalled() == 1) {
+                throw new BusinessException(400, "原消息已撤回，无法引用");
+            }
+            if (!isMessageVisibleToParticipant(quoted, self)) {
+                throw new BusinessException(403, "无权引用不可见的历史消息");
+            }
+            String qSummary = quoted.getContent() != null && !quoted.getContent().isBlank()
+                    ? truncateCodePoints(quoted.getContent().replaceAll("\\s+", " ").trim(), QUOTE_PREVIEW_CODE_POINTS)
+                    : "[" + quoted.getMsgType() + "]";
+            replySnapshotJson = toJson(Map.of(
+                    "msgId", quoted.getId(),
+                    "senderName", quoted.getSenderNameSnapshot() == null ? "" : quoted.getSenderNameSnapshot(),
+                    "msgType", quoted.getMsgType(),
+                    "summary", qSummary
+            ));
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        BizChatMessage entity = new BizChatMessage();
+        entity.setConversationId(convId);
+        entity.setClientMsgId(clientMsgId);
+        entity.setSenderIdentityType(actor.type().name());
+        entity.setSenderUserId(actor.isUser() ? actor.userId() : null);
+        entity.setSenderGuestSessionId(actor.isGuest() ? actor.guestSessionId() : null);
+        entity.setSenderRole(actor.roleCode());
+        entity.setSenderNameSnapshot(actor.displayName());
+        entity.setMsgType(msgType);
+        entity.setContent(content);
+        entity.setPayloadJson(payloadJson);
+        entity.setReplyToMsgId(replyToMsgId);
+        entity.setReplySnapshotJson(replySnapshotJson);
+        entity.setMentionUserIdsJson(mentionUserIds.isEmpty() ? null : toJson(mentionUserIds));
+        entity.setMentionAll(mentionAll ? 1 : 0);
+        entity.setIsPinnedEssence(0);
+        entity.setRecalled(0);
+        entity.setCreateTime(now);
+
+        try {
+            messageMapper.insert(entity);
+        } catch (DuplicateKeyException ex) {
+            BizChatMessage existing = messageMapper.selectOne(new LambdaQueryWrapper<BizChatMessage>()
+                    .eq(BizChatMessage::getConversationId, convId)
+                    .eq(BizChatMessage::getClientMsgId, clientMsgId));
+            if (existing != null) {
+                return toMessageVOs(conv, self, actor, List.of(existing)).get(0);
+            }
+            throw ex;
+        }
+
+        // Update conversation summary
+        conv.setLastMsgId(entity.getId());
+        conv.setLastMsgPreview(previewText);
+        conv.setLastMsgTime(now);
+        conv.setUpdateTime(now);
+        conversationMapper.updateById(conv);
+
+        // Update participants unread / mentionUnread / sender read watermark
+        List<BizChatParticipant> participants = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, convId)
+                .eq(BizChatParticipant::getMembershipStatus, ChatConstants.MEMBERSHIP_ACTIVE));
+        Set<Long> mentionedSet = new HashSet<>(mentionUserIds);
+        String senderKey = actor.identityKey();
+        for (BizChatParticipant p : participants) {
+            String key = ChatRealtimeBroadcaster.toIdentityKey(p);
+            if (senderKey.equals(key)) {
+                p.setLastReadMsgId(entity.getId());
+                p.setUnreadCount(0);
+                p.setMentionUnreadCount(0);
+            } else {
+                p.setUnreadCount((p.getUnreadCount() == null ? 0 : p.getUnreadCount()) + 1);
+                if (mentionAll || (ParticipantType.USER.name().equals(p.getIdentityType()) && mentionedSet.contains(p.getUserId()))) {
+                    p.setMentionUnreadCount((p.getMentionUnreadCount() == null ? 0 : p.getMentionUnreadCount()) + 1);
+                }
+            }
+            p.setUpdateTime(now);
+            participantMapper.updateById(p);
+        }
+
+        ChatMessageVO senderVo = toMessageVOs(conv, self, actor, List.of(entity), participants).get(0);
+        broadcastNewMessagePerRecipient(convId, senderKey, senderVo, previewText, now, participants);
+        return senderVo;
+    }
+
+    private void broadcastNewMessagePerRecipient(
+            Long convId,
+            String senderKey,
+            ChatMessageVO senderVo,
+            String previewText,
+            LocalDateTime now,
+            List<BizChatParticipant> participants) {
+        for (BizChatParticipant p : participants) {
+            String targetKey = ChatRealtimeBroadcaster.toIdentityKey(p);
+            boolean isMineForTarget = senderKey.equals(targetKey);
+            ChatMessageVO perTargetVo = new ChatMessageVO(
+                    senderVo.id(), senderVo.conversationId(), senderVo.clientMsgId(),
+                    senderVo.senderIdentityType(), senderVo.senderUserId(), senderVo.senderGuestSessionId(),
+                    senderVo.senderIdentityKey(), senderVo.senderRole(), senderVo.senderName(),
+                    isMineForTarget, senderVo.msgType(), senderVo.content(), senderVo.payload(),
+                    senderVo.replyToMsgId(), senderVo.replySnapshot(), senderVo.replyRecalled(),
+                    senderVo.mentionUserIds(), senderVo.mentionAll(),
+                    senderVo.pinnedEssence(), senderVo.pinnedEssenceBy(), senderVo.pinnedEssenceAt(),
+                    senderVo.recalled(), senderVo.recalledAt(), senderVo.reactions(),
+                    senderVo.readCount(), senderVo.totalReaders(), senderVo.createTime()
+            );
+            broadcaster.sendToIdentity(targetKey, ChatWsFrame.of("MSG_NEW", convId, Map.of(
+                    "message", perTargetVo,
+                    "lastMsgPreview", previewText,
+                    "lastMsgTime", now.toString(),
+                    "unreadCount", p.getUnreadCount() == null ? 0 : p.getUnreadCount(),
+                    "mentionUnreadCount", p.getMentionUnreadCount() == null ? 0 : p.getMentionUnreadCount()
+            )));
+        }
+    }
+
+    public List<ChatMessageVO> listMessages(ChatIdentity actor, Long convId, Long beforeId, Long afterId, int limit) {
+        BizChatConversation conv = conversationMapper.selectById(convId);
+        if (conv == null) {
+            throw new BusinessException(404, "会话不存在");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        long minVisibleExclusive = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
+        Long maxVisibleInclusive = ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(self.getMembershipStatus())
+                ? (self.getLeftAtMsgId() == null ? 0L : self.getLeftAtMsgId())
+                : null;
+
+        LambdaQueryWrapper<BizChatMessage> q = new LambdaQueryWrapper<BizChatMessage>()
+                .eq(BizChatMessage::getConversationId, convId)
+                .gt(BizChatMessage::getId, minVisibleExclusive);
+        if (maxVisibleInclusive != null) {
+            q.le(BizChatMessage::getId, maxVisibleInclusive);
+        }
+        if (afterId != null) {
+            q.gt(BizChatMessage::getId, afterId)
+                    .orderByAsc(BizChatMessage::getId)
+                    .last("LIMIT " + safeLimit);
+            List<BizChatMessage> rows = messageMapper.selectList(q);
+            return toMessageVOs(conv, self, actor, rows);
+        }
+        if (beforeId != null) {
+            q.lt(BizChatMessage::getId, beforeId);
+        }
+        q.orderByDesc(BizChatMessage::getId).last("LIMIT " + safeLimit);
+        List<BizChatMessage> rows = new ArrayList<>(messageMapper.selectList(q));
+        Collections.reverse(rows);
+        return toMessageVOs(conv, self, actor, rows);
+    }
+
+    public List<ChatMessageVO> listMessagesAround(ChatIdentity actor, Long convId, Long targetMsgId, int radius) {
+        BizChatConversation conv = conversationMapper.selectById(convId);
+        if (conv == null) {
+            throw new BusinessException(404, "会话不存在");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        long minExclusive = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
+        Long maxInclusive = ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(self.getMembershipStatus())
+                ? (self.getLeftAtMsgId() == null ? 0L : self.getLeftAtMsgId())
+                : null;
+        if (targetMsgId == null || (maxInclusive != null && targetMsgId > maxInclusive)) {
+            throw new BusinessException(403, "无权查看该历史消息范围");
+        }
+        BizChatMessage center = messageMapper.selectById(targetMsgId);
+        if (center == null || !Objects.equals(center.getConversationId(), convId)
+                || !isMessageVisibleToParticipant(center, self)) {
+            throw new BusinessException(403, "目标消息不存在或无权查看");
+        }
+
+        int safeRadius = Math.max(5, Math.min(30, radius));
+        LambdaQueryWrapper<BizChatMessage> beforeQ = new LambdaQueryWrapper<BizChatMessage>()
+                .eq(BizChatMessage::getConversationId, convId)
+                .gt(BizChatMessage::getId, minExclusive)
+                .lt(BizChatMessage::getId, targetMsgId)
+                .orderByDesc(BizChatMessage::getId)
+                .last("LIMIT " + safeRadius);
+        List<BizChatMessage> before = new ArrayList<>(messageMapper.selectList(beforeQ));
+        Collections.reverse(before);
+
+        LambdaQueryWrapper<BizChatMessage> afterQ = new LambdaQueryWrapper<BizChatMessage>()
+                .eq(BizChatMessage::getConversationId, convId)
+                .gt(BizChatMessage::getId, Math.max(minExclusive, targetMsgId));
+        if (maxInclusive != null) {
+            afterQ.le(BizChatMessage::getId, maxInclusive);
+        }
+        afterQ.orderByAsc(BizChatMessage::getId).last("LIMIT " + safeRadius);
+        List<BizChatMessage> after = messageMapper.selectList(afterQ);
+
+        List<BizChatMessage> combined = new ArrayList<>(before.size() + 1 + after.size());
+        for (BizChatMessage m : before) {
+            if (isMessageVisibleToParticipant(m, self)) {
+                combined.add(m);
+            }
+        }
+        combined.add(center);
+        for (BizChatMessage m : after) {
+            if (isMessageVisibleToParticipant(m, self)) {
+                combined.add(m);
+            }
+        }
+        return toMessageVOs(conv, self, actor, combined);
+    }
+
+    public List<ChatMessageVO> searchMessages(
+            ChatIdentity actor, Long convId, String keyword, Long senderUserId, boolean cardsOnly, int limit) {
+        BizChatConversation conv = conversationMapper.selectById(convId);
+        if (conv == null) {
+            throw new BusinessException(404, "会话不存在");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        long minExclusive = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
+        Long maxInclusive = ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(self.getMembershipStatus())
+                ? (self.getLeftAtMsgId() == null ? 0L : self.getLeftAtMsgId())
+                : null;
+        int safeLimit = Math.max(1, Math.min(50, limit));
+
+        LambdaQueryWrapper<BizChatMessage> q = new LambdaQueryWrapper<BizChatMessage>()
+                .eq(BizChatMessage::getConversationId, convId)
+                .eq(BizChatMessage::getRecalled, 0)
+                .gt(BizChatMessage::getId, minExclusive);
+        if (maxInclusive != null) {
+            q.le(BizChatMessage::getId, maxInclusive);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            q.like(BizChatMessage::getContent, keyword.trim());
+        }
+        if (senderUserId != null) {
+            q.eq(BizChatMessage::getSenderUserId, senderUserId);
+        }
+        if (cardsOnly) {
+            q.in(BizChatMessage::getMsgType, ChatConstants.CARD_MSG_TYPES);
+        }
+        q.orderByDesc(BizChatMessage::getId).last("LIMIT " + safeLimit);
+        return toMessageVOs(conv, self, actor, messageMapper.selectList(q));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void recallMessage(ChatIdentity actor, Long msgId) {
+        BizChatMessage msg = messageMapper.selectById(msgId);
+        if (msg == null) {
+            throw new BusinessException(404, "消息不存在");
+        }
+        conversationService.requireParticipant(actor, msg.getConversationId());
+        boolean isSender = actor.type().name().equals(msg.getSenderIdentityType())
+                && ((actor.isUser() && Objects.equals(actor.userId(), msg.getSenderUserId()))
+                || (actor.isGuest() && Objects.equals(actor.guestSessionId(), msg.getSenderGuestSessionId())));
+        if (!isSender) {
+            throw new BusinessException(403, "仅可撤回自己发送的消息");
+        }
+        if (msg.getRecalled() != null && msg.getRecalled() == 1) {
+            return;
+        }
+        if (msg.getCreateTime() != null
+                && Duration.between(msg.getCreateTime(), LocalDateTime.now()).getSeconds() > RECALL_WINDOW_SECONDS) {
+            throw new BusinessException(400, "发送超过 2 分钟的消息不支持撤回");
+        }
+
+        boolean wasEssence = msg.getIsPinnedEssence() != null && msg.getIsPinnedEssence() == 1;
+        LocalDateTime now = LocalDateTime.now();
+        msg.setRecalled(1);
+        msg.setRecalledAt(now);
+        msg.setIsPinnedEssence(0);
+        msg.setPinnedEssenceAt(null);
+        msg.setPinnedEssenceBy(null);
+        messageMapper.updateById(msg);
+
+        BizChatConversation conv = conversationMapper.selectById(msg.getConversationId());
+        if (conv != null && Objects.equals(conv.getLastMsgId(), msg.getId())) {
+            conv.setLastMsgPreview(actor.displayName() + " 撤回了一条消息");
+            conv.setUpdateTime(now);
+            conversationMapper.updateById(conv);
+        }
+
+        broadcaster.broadcastToActiveMembers(msg.getConversationId(), ChatWsFrame.of("MSG_RECALLED", msg.getConversationId(), Map.of(
+                "msgId", msg.getId(),
+                "recalledByName", actor.displayName(),
+                "recalledAt", now.toString(),
+                "wasEssence", wasEssence
+        )), null);
+        if (wasEssence) {
+            broadcaster.broadcastToActiveMembers(msg.getConversationId(),
+                    ChatWsFrame.of("CONV_UPDATED", msg.getConversationId(), Map.of("reason", "ESSENCE_CHANGED")), null);
+        }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public List<ReactionSummaryVO> toggleReaction(ChatIdentity actor, Long msgId, String emojiCode) {
+        if (!ChatStickerCatalog.isValidReaction(emojiCode)) {
+            throw new BusinessException(400, "不支持的表态表情");
+        }
+        String normalized = emojiCode.trim();
+        BizChatMessage msg = messageMapper.selectById(msgId);
+        if (msg == null) {
+            throw new BusinessException(404, "消息不存在");
+        }
+        if (msg.getRecalled() != null && msg.getRecalled() == 1) {
+            throw new BusinessException(400, "已撤回的消息无法表态");
+        }
+        BizChatConversation conv = conversationMapper.selectById(msg.getConversationId());
+        BizChatParticipant self = conversationService.requireParticipant(actor, msg.getConversationId());
+        permissionService.assertCanSendMessage(actor, conv, self);
+        if (!isMessageVisibleToParticipant(msg, self)) {
+            throw new BusinessException(403, "无权操作该消息");
+        }
+
+        BizChatMessageReaction existing = reactionMapper.selectOne(new LambdaQueryWrapper<BizChatMessageReaction>()
+                .eq(BizChatMessageReaction::getMessageId, msgId)
+                .eq(BizChatMessageReaction::getIdentityType, actor.type().name())
+                .eq(BizChatMessageReaction::getUserId, actor.participantUserId())
+                .eq(BizChatMessageReaction::getGuestSessionId, actor.participantGuestSessionId())
+                .eq(BizChatMessageReaction::getEmojiCode, normalized));
+        if (existing != null) {
+            reactionMapper.deleteById(existing.getId());
+        } else {
+            BizChatMessageReaction r = new BizChatMessageReaction();
+            r.setConversationId(msg.getConversationId());
+            r.setMessageId(msgId);
+            r.setIdentityType(actor.type().name());
+            r.setUserId(actor.participantUserId());
+            r.setGuestSessionId(actor.participantGuestSessionId());
+            r.setEmojiCode(normalized);
+            r.setCreateTime(LocalDateTime.now());
+            try {
+                reactionMapper.insert(r);
+            } catch (DuplicateKeyException ignored) {
+            }
+        }
+
+        List<BizChatMessageReaction> allForMsg = reactionMapper.selectList(new LambdaQueryWrapper<BizChatMessageReaction>()
+                .eq(BizChatMessageReaction::getMessageId, msgId));
+        List<ReactionSummaryVO> summary = buildReactionSummaries(allForMsg, actor);
+        broadcaster.broadcastToActiveMembers(msg.getConversationId(),
+                ChatWsFrame.of("MSG_REACTION_UPDATED", msg.getConversationId(), Map.of(
+                        "msgId", msgId,
+                        "reactions", summary
+                )), null);
+        return summary;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReadReceiptVO markRead(ChatIdentity actor, Long convId, Long requestedLastReadMsgId) {
+        BizChatConversation conv = conversationMapper.selectById(convId);
+        if (conv == null) {
+            throw new BusinessException(404, "会话不存在");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        long convMax = conv.getLastMsgId() == null ? 0L : conv.getLastMsgId();
+        long targetReadId = requestedLastReadMsgId == null ? convMax : Math.min(requestedLastReadMsgId, convMax);
+        if (ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(self.getMembershipStatus()) && self.getLeftAtMsgId() != null) {
+            targetReadId = Math.min(targetReadId, self.getLeftAtMsgId());
+        }
+        long currentRead = self.getLastReadMsgId() == null ? 0L : self.getLastReadMsgId();
+        long joinedAt = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
+        if (targetReadId > currentRead) {
+            self.setLastReadMsgId(targetReadId);
+        }
+        self.setUnreadCount(0);
+        self.setMentionUnreadCount(0);
+        self.setUpdateTime(LocalDateTime.now());
+        participantMapper.updateById(self);
+
+        ReadReceiptVO vo = new ReadReceiptVO(convId, self.getLastReadMsgId(), actor.identityKey());
+        broadcaster.broadcastToActiveMembers(convId, ChatWsFrame.of("READ_RECEIPT", convId, Map.of(
+                "readerIdentityKey", actor.identityKey(),
+                "prevLastReadMsgId", currentRead,
+                "lastReadMsgId", self.getLastReadMsgId(),
+                "joinedAtMsgId", joinedAt,
+                "convType", conv.getConvType()
+        )), null);
+        return vo;
+    }
+
+    @Override
+    public void markReadFromWs(ChatIdentity actor, Long convId, Long lastReadMsgId) {
+        try {
+            markRead(actor, convId, lastReadMsgId);
+        } catch (RuntimeException ex) {
+            log.debug("chat_ws_mark_read_ignored convId={} err={}", convId, ex.getMessage());
+        }
+    }
+
+    public GroupReadDetailVO getGroupReadDetails(ChatIdentity actor, Long msgId) {
+        BizChatMessage msg = messageMapper.selectById(msgId);
+        if (msg == null) {
+            throw new BusinessException(404, "消息不存在");
+        }
+        BizChatConversation conv = conversationMapper.selectById(msg.getConversationId());
+        if (conv == null || !ChatConstants.isGroupType(conv.getConvType())) {
+            throw new BusinessException(400, "仅固定业务群支持查看已读成员名单");
+        }
+        BizChatParticipant self = conversationService.requireParticipant(actor, conv.getId());
+        if (!isMessageVisibleToParticipant(msg, self)) {
+            throw new BusinessException(403, "无权查看该消息已读详情");
+        }
+
+        List<BizChatParticipant> allParts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, conv.getId()));
+        List<GroupReadDetailVO.MemberBrief> readMembers = new ArrayList<>();
+        List<GroupReadDetailVO.MemberBrief> unreadMembers = new ArrayList<>();
+
+        for (BizChatParticipant p : allParts) {
+            if (!isEligibleGroupReader(p, msg)) {
+                continue;
+            }
+            SysUser u = userMapper.selectById(p.getUserId());
+            GroupReadDetailVO.MemberBrief brief = new GroupReadDetailVO.MemberBrief(
+                    p.getUserId(), ChatPermissionService.resolveDisplayName(u), p.getRoleCode());
+            long readWatermark = p.getLastReadMsgId() == null ? 0L : p.getLastReadMsgId();
+            if (readWatermark >= msg.getId()) {
+                readMembers.add(brief);
+            } else {
+                unreadMembers.add(brief);
+            }
+        }
+        return new GroupReadDetailVO(msgId, readMembers.size(), unreadMembers.size(), readMembers, unreadMembers);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public List<ChatMessageVO> forwardMessage(ChatIdentity actor, Long msgId, List<Long> targetConvIds, String clientIp) {
+        if (targetConvIds == null || targetConvIds.isEmpty() || targetConvIds.size() > MAX_FORWARD_TARGETS) {
+            throw new BusinessException(400, "每次转发请选择 1 到 " + MAX_FORWARD_TARGETS + " 个目标会话");
+        }
+        BizChatMessage source = messageMapper.selectById(msgId);
+        if (source == null) {
+            throw new BusinessException(404, "原消息不存在");
+        }
+        BizChatParticipant srcSelf = conversationService.requireParticipant(actor, source.getConversationId());
+        if (!isMessageVisibleToParticipant(source, srcSelf)) {
+            throw new BusinessException(403, "无权访问原消息");
+        }
+
+        List<ChatMessageVO> createdList = new ArrayList<>();
+        Map<String, Object> sourcePayload = parseJsonMap(source.getPayloadJson());
+        for (Long targetConvId : targetConvIds.stream().distinct().toList()) {
+            BizChatConversation targetConv = conversationMapper.selectById(targetConvId);
+            BizChatParticipant targetSelf = conversationService.requireParticipant(actor, targetConvId);
+            permissionService.assertCanSendMessage(actor, targetConv, targetSelf);
+            forwardPolicy.assertForwardable(actor, source, targetConv);
+
+            if (ChatConstants.MSG_TEXT.equals(source.getMsgType())
+                    || ChatConstants.MSG_STICKER.equals(source.getMsgType())) {
+                SendMessageRequest fwdReq = new SendMessageRequest(
+                        "fwd-" + UUID.randomUUID(), source.getMsgType(), source.getContent(),
+                        sourcePayload, null, null, false);
+                createdList.add(sendMessage(actor, targetConvId, fwdReq, clientIp));
+            } else {
+                // Allowed business card (CARD_WRONG_QUESTION / CARD_SCHOOL_INQUIRY) re-emitted preserving verified snapshot
+                createdList.add(insertForwardedCard(actor, targetConv, targetSelf, source));
+            }
+        }
+        return createdList;
+    }
+
+    private ChatMessageVO insertForwardedCard(
+            ChatIdentity actor, BizChatConversation targetConv, BizChatParticipant targetSelf, BizChatMessage source) {
+        LocalDateTime now = LocalDateTime.now();
+        BizChatMessage entity = new BizChatMessage();
+        entity.setConversationId(targetConv.getId());
+        entity.setClientMsgId("fwd-" + UUID.randomUUID());
+        entity.setSenderIdentityType(actor.type().name());
+        entity.setSenderUserId(actor.userId());
+        entity.setSenderRole(actor.roleCode());
+        entity.setSenderNameSnapshot(actor.displayName());
+        entity.setMsgType(source.getMsgType());
+        entity.setContent(source.getContent());
+        entity.setPayloadJson(source.getPayloadJson());
+        entity.setMentionAll(0);
+        entity.setIsPinnedEssence(0);
+        entity.setRecalled(0);
+        entity.setCreateTime(now);
+        messageMapper.insert(entity);
+
+        String preview = truncateCodePoints(source.getContent() == null ? "[转发卡片]" : source.getContent(), CONV_PREVIEW_CODE_POINTS);
+        targetConv.setLastMsgId(entity.getId());
+        targetConv.setLastMsgPreview(preview);
+        targetConv.setLastMsgTime(now);
+        targetConv.setUpdateTime(now);
+        conversationMapper.updateById(targetConv);
+
+        List<BizChatParticipant> participants = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, targetConv.getId())
+                .eq(BizChatParticipant::getMembershipStatus, ChatConstants.MEMBERSHIP_ACTIVE));
+        String senderKey = actor.identityKey();
+        for (BizChatParticipant p : participants) {
+            if (senderKey.equals(ChatRealtimeBroadcaster.toIdentityKey(p))) {
+                p.setLastReadMsgId(entity.getId());
+                p.setUnreadCount(0);
+            } else {
+                p.setUnreadCount((p.getUnreadCount() == null ? 0 : p.getUnreadCount()) + 1);
+            }
+            p.setUpdateTime(now);
+            participantMapper.updateById(p);
+        }
+        ChatMessageVO vo = toMessageVOs(targetConv, targetSelf, actor, List.of(entity), participants).get(0);
+        broadcastNewMessagePerRecipient(targetConv.getId(), senderKey, vo, preview, now, participants);
+        return vo;
+    }
+
+    public boolean isMessageVisibleToParticipant(BizChatMessage msg, BizChatParticipant self) {
+        if (msg == null || self == null) {
+            return false;
+        }
+        long joinedAt = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
+        boolean isLeft = ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(self.getMembershipStatus());
+        if (isLeft) {
+            long leftAt = self.getLeftAtMsgId() == null ? 0L : self.getLeftAtMsgId();
+            if (msg.getId() > leftAt) {
+                return false;
+            }
+            return msg.getId() > joinedAt || (msg.getIsPinnedEssence() != null && msg.getIsPinnedEssence() == 1);
+        }
+        if (msg.getId() > joinedAt) {
+            return true;
+        }
+        // Active group members can view & quote pinned essence messages even if sent before they joined
+        return msg.getIsPinnedEssence() != null && msg.getIsPinnedEssence() == 1
+                && (msg.getRecalled() == null || msg.getRecalled() == 0);
+    }
+
+    public List<ChatMessageVO> toMessageVOs(
+            BizChatConversation conv, BizChatParticipant self, ChatIdentity actor, List<BizChatMessage> rows) {
+        List<BizChatParticipant> parts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, conv.getId()));
+        return toMessageVOs(conv, self, actor, rows, parts);
+    }
+
+    private List<ChatMessageVO> toMessageVOs(
+            BizChatConversation conv,
+            BizChatParticipant self,
+            ChatIdentity actor,
+            List<BizChatMessage> rows,
+            List<BizChatParticipant> participants) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<Long> msgIds = rows.stream().map(BizChatMessage::getId).filter(Objects::nonNull).toList();
+        Map<Long, List<BizChatMessageReaction>> reactionsByMsg = msgIds.isEmpty() ? Map.of()
+                : reactionMapper.selectList(new LambdaQueryWrapper<BizChatMessageReaction>()
+                        .in(BizChatMessageReaction::getMessageId, msgIds))
+                .stream().collect(Collectors.groupingBy(BizChatMessageReaction::getMessageId));
+
+        // Check if any quoted messages have been recalled
+        Set<Long> quotedIds = rows.stream().map(BizChatMessage::getReplyToMsgId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> recalledQuotedIds = new HashSet<>();
+        if (!quotedIds.isEmpty()) {
+            for (BizChatMessage qm : messageMapper.selectBatchIds(quotedIds)) {
+                if (qm != null && qm.getRecalled() != null && qm.getRecalled() == 1) {
+                    recalledQuotedIds.add(qm.getId());
+                }
+            }
+        }
+
+        boolean isGroup = ChatConstants.isGroupType(conv.getConvType());
+        String actorKey = actor.identityKey();
+        List<ChatMessageVO> result = new ArrayList<>(rows.size());
+        for (BizChatMessage m : rows) {
+            String senderKey = ParticipantType.GUEST.name().equals(m.getSenderIdentityType())
+                    ? "GUEST:" + m.getSenderGuestSessionId()
+                    : (ParticipantType.USER.name().equals(m.getSenderIdentityType())
+                    ? "USER:" + m.getSenderUserId() : "SYSTEM");
+            boolean mine = actorKey.equals(senderKey);
+            boolean recalled = m.getRecalled() != null && m.getRecalled() == 1;
+
+            int readCount = 0;
+            int totalReaders = 0;
+            if (!ChatConstants.SENDER_SYSTEM.equals(m.getSenderIdentityType()) && m.getId() != null) {
+                for (BizChatParticipant p : participants) {
+                    if (isGroup) {
+                        if (!isEligibleGroupReader(p, m)) {
+                            continue;
+                        }
+                    } else {
+                        if (senderKey.equals(ChatRealtimeBroadcaster.toIdentityKey(p))) {
+                            continue;
+                        }
+                    }
+                    totalReaders++;
+                    long wm = p.getLastReadMsgId() == null ? 0L : p.getLastReadMsgId();
+                    if (wm >= m.getId()) {
+                        readCount++;
+                    }
+                }
+            }
+
+            result.add(new ChatMessageVO(
+                    m.getId(),
+                    m.getConversationId(),
+                    m.getClientMsgId(),
+                    m.getSenderIdentityType(),
+                    m.getSenderUserId(),
+                    m.getSenderGuestSessionId(),
+                    senderKey,
+                    m.getSenderRole(),
+                    m.getSenderNameSnapshot(),
+                    mine,
+                    m.getMsgType(),
+                    recalled ? "" : m.getContent(),
+                    recalled ? null : parseJsonMap(m.getPayloadJson()),
+                    m.getReplyToMsgId(),
+                    parseJsonMap(m.getReplySnapshotJson()),
+                    m.getReplyToMsgId() != null && recalledQuotedIds.contains(m.getReplyToMsgId()),
+                    parseLongList(m.getMentionUserIdsJson()),
+                    m.getMentionAll() != null && m.getMentionAll() == 1,
+                    !recalled && m.getIsPinnedEssence() != null && m.getIsPinnedEssence() == 1,
+                    m.getPinnedEssenceBy(),
+                    m.getPinnedEssenceAt(),
+                    recalled,
+                    m.getRecalledAt(),
+                    recalled ? List.of() : buildReactionSummaries(reactionsByMsg.getOrDefault(m.getId(), List.of()), actor),
+                    readCount,
+                    totalReaders,
+                    m.getCreateTime()
+            ));
+        }
+        return result;
+    }
+
+    private boolean isEligibleGroupReader(BizChatParticipant p, BizChatMessage m) {
+        if (p == null || m == null || m.getId() == null) {
+            return false;
+        }
+        if (!ParticipantType.USER.name().equals(p.getIdentityType())) {
+            return false;
+        }
+        if (Objects.equals(p.getUserId(), m.getSenderUserId())) {
+            return false;
+        }
+        long joinedAt = p.getJoinedAtMsgId() == null ? 0L : p.getJoinedAtMsgId();
+        if (joinedAt >= m.getId()) {
+            return false;
+        }
+        if (ChatConstants.MEMBERSHIP_READ_ONLY_LEFT.equals(p.getMembershipStatus())) {
+            long leftAt = p.getLeftAtMsgId() == null ? 0L : p.getLeftAtMsgId();
+            return leftAt >= m.getId();
+        }
+        return true;
+    }
+
+    private List<ReactionSummaryVO> buildReactionSummaries(List<BizChatMessageReaction> rows, ChatIdentity actor) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<BizChatMessageReaction>> grouped = new LinkedHashMap<>();
+        for (BizChatMessageReaction r : rows) {
+            grouped.computeIfAbsent(r.getEmojiCode(), k -> new ArrayList<>()).add(r);
+        }
+        List<ReactionSummaryVO> list = new ArrayList<>();
+        for (Map.Entry<String, List<BizChatMessageReaction>> e : grouped.entrySet()) {
+            boolean byMe = false;
+            List<String> names = new ArrayList<>();
+            for (BizChatMessageReaction r : e.getValue()) {
+                boolean matchMe = actor != null
+                        && actor.type().name().equals(r.getIdentityType())
+                        && Objects.equals(actor.participantUserId(), r.getUserId())
+                        && Objects.equals(actor.participantGuestSessionId(), r.getGuestSessionId());
+                if (matchMe) {
+                    byMe = true;
+                }
+                if (names.size() < 5) {
+                    if (ParticipantType.GUEST.name().equals(r.getIdentityType())) {
+                        names.add("访客");
+                    } else if (r.getUserId() != null && r.getUserId() > 0) {
+                        SysUser u = userMapper.selectById(r.getUserId());
+                        names.add(ChatPermissionService.resolveDisplayName(u));
+                    }
+                }
+            }
+            list.add(new ReactionSummaryVO(e.getKey(), e.getValue().size(), byMe, names));
+        }
+        return list;
+    }
+
+    public static String truncateCodePoints(String raw, int maxCodePoints) {
+        if (raw == null || maxCodePoints <= 0) {
+            return "";
+        }
+        int cpCount = raw.codePointCount(0, raw.length());
+        if (cpCount <= maxCodePoints) {
+            return raw;
+        }
+        int endIndex = raw.offsetByCodePoints(0, maxCodePoints);
+        return raw.substring(0, endIndex) + "…";
+    }
+
+    private String toJson(Object obj) {
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception e) {
+            throw new IllegalStateException("JSON 序列化失败", e);
+        }
+    }
+
+    private Map<String, Object> parseJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private List<Long> parseLongList(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+}
