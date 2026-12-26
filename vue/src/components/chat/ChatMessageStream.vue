@@ -78,6 +78,7 @@
       aria-live="polite"
       aria-label="消息记录"
       class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4 chat-scroller"
+      @scroll="closeContextMenu"
     >
       <div v-if="messages.length >= 30" class="text-center">
         <button
@@ -131,8 +132,14 @@
               <span class="text-[10px] text-slate-400">{{ formatTime(msg.createTime) }}</span>
             </div>
 
-            <!-- Bubble Container -->
-            <div class="relative">
+            <!-- Bubble Container (Right-Click / ContextMenu Key opens action menu) -->
+            <div
+              :data-testid="`chat-msg-bubble-${msg.id}`"
+              class="relative outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-2xl"
+              :title="hasContextActions(msg) ? '右键点击可进行引用、撤回或置顶操作' : undefined"
+              @contextmenu.prevent="openContextMenu($event, msg)"
+              @keydown="handleBubbleKeydown($event, msg)"
+            >
               <!-- Sticker Message -->
               <div v-if="msg.msgType === 'STICKER'" class="p-1">
                 <img
@@ -186,66 +193,20 @@
               </div>
             </div>
 
-            <!-- Hover / Focus Action Toolbar -->
-            <div class="flex flex-wrap items-center gap-1 opacity-85 group-hover:opacity-100 transition-opacity text-[11px]">
+            <!-- Compact Status Row (Read Receipt Only; Actions Live in Right-Click Menu) -->
+            <div v-if="msg.mine && msg.totalReaders > 0" class="flex items-center gap-1 text-[10.5px]">
               <button
-                v-if="canInteract"
+                v-if="isGroup"
                 type="button"
-                :data-testid="`msg-quote-${msg.id}`"
-                class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                @click="$emit('quote', msg)"
-              >引用</button>
-
-              <span v-if="canInteract" class="inline-flex items-center gap-0.5">
-                <button
-                  v-for="emoji in quickReactions"
-                  :key="`${msg.id}-${emoji}`"
-                  type="button"
-                  class="px-1 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-slate-800 cursor-pointer"
-                  :aria-label="`用 ${emoji} 表态`"
-                  @click="$emit('toggle-reaction', { msgId: msg.id, emoji })"
-                >{{ emoji }}</button>
+                class="px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                @click="$emit('view-read-details', msg.id)"
+              >{{ msg.readCount }}/{{ msg.totalReaders }}人已读</button>
+              <span v-else class="text-slate-400 px-1">
+                {{ msg.readCount > 0 ? '已读' : '未读' }}
               </span>
-
-              <button
-                v-if="isGroupOwner && msg.mine && canInteract"
-                type="button"
-                :data-testid="`msg-essence-${msg.id}`"
-                class="px-1.5 py-0.5 rounded hover:bg-amber-100 text-amber-700 dark:text-amber-300 cursor-pointer"
-                @click="$emit('toggle-essence', msg.id)"
-              >{{ msg.pinnedEssence ? '取消精华' : '设为精华' }}</button>
-
-              <button
-                v-if="canForwardMsg(msg)"
-                type="button"
-                :data-testid="`msg-forward-${msg.id}`"
-                class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                @click="$emit('forward', msg)"
-              >转发</button>
-
-              <button
-                v-if="msg.mine && canRecall(msg)"
-                type="button"
-                :data-testid="`msg-recall-${msg.id}`"
-                class="px-1.5 py-0.5 rounded hover:bg-rose-100 text-rose-600 cursor-pointer"
-                @click="$emit('recall', msg.id)"
-              >撤回</button>
-
-              <!-- Read Receipt Indicator -->
-              <template v-if="msg.mine && msg.totalReaders > 0">
-                <button
-                  v-if="isGroup"
-                  type="button"
-                  class="px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  @click="$emit('view-read-details', msg.id)"
-                >{{ msg.readCount }}/{{ msg.totalReaders }}人已读</button>
-                <span v-else class="text-[10.5px] text-slate-400 px-1">
-                  {{ msg.readCount > 0 ? '已读' : '未读' }}
-                </span>
-              </template>
             </div>
 
-            <!-- Reactions Pill Bar -->
+            <!-- Applied Reactions Pill Bar -->
             <div v-if="msg.reactions?.length" class="flex flex-wrap gap-1 mt-0.5">
               <button
                 v-for="r in msg.reactions"
@@ -266,13 +227,110 @@
         </div>
       </div>
     </div>
+
+    <!-- WeChat-Style Floating Right-Click Context Menu -->
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.open && contextMenu.msg"
+        ref="contextMenuRef"
+        data-ws-portal
+        data-testid="chat-msg-context-menu"
+        role="menu"
+        aria-label="消息操作菜单"
+        class="fixed z-[1200] min-w-[192px] rounded-xl border border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] shadow-xl py-1.5 select-none"
+        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        @contextmenu.prevent
+        @keydown="handleMenuKeydown"
+      >
+        <!-- Quick Reactions Strip -->
+        <div
+          v-if="canInteract"
+          class="flex items-center justify-between gap-0.5 px-2 pb-1.5 mb-1 border-b border-[var(--ws-border,#e2e8f0)]"
+          role="group"
+          aria-label="快捷表态"
+        >
+          <button
+            v-for="emoji in quickReactions"
+            :key="`ctx-${contextMenu.msg.id}-${emoji}`"
+            type="button"
+            role="menuitem"
+            class="size-7 rounded-lg grid place-items-center text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-transform hover:scale-110 cursor-pointer"
+            :aria-label="`用 ${emoji} 表态`"
+            @click="triggerReaction(emoji)"
+          >{{ emoji }}</button>
+        </div>
+
+        <button
+          v-if="canInteract"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-quote-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          @click="triggerQuote"
+        >
+          <span aria-hidden="true">↩️</span>
+          <span>引用</span>
+        </button>
+
+        <button
+          v-if="contextMenu.msg.msgType === 'TEXT' && contextMenu.msg.content"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-copy-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          @click="triggerCopy"
+        >
+          <span aria-hidden="true">📋</span>
+          <span>复制</span>
+        </button>
+
+        <button
+          v-if="isGroupOwner && contextMenu.msg.mine && canInteract"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-essence-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer"
+          @click="triggerEssence"
+        >
+          <span aria-hidden="true">⭐</span>
+          <span>{{ contextMenu.msg.pinnedEssence ? '取消置顶（群精华）' : '置顶为群精华' }}</span>
+        </button>
+
+        <button
+          v-if="canForwardMsg(contextMenu.msg)"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-forward-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          @click="triggerForward"
+        >
+          <span aria-hidden="true">↗️</span>
+          <span>转发</span>
+        </button>
+
+        <button
+          v-if="contextMenu.msg.mine && canInteract && canRecall(contextMenu.msg, contextMenu.openedAt)"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-recall-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+          @click="triggerRecall"
+        >
+          <span aria-hidden="true">🗑️</span>
+          <span>撤回（10分钟内）</span>
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import ChatBusinessCard from './ChatBusinessCard.vue'
 import { findSticker, REACTION_EMOJIS } from '@/features/chat/stickerCatalog'
+
+const RECALL_WINDOW_MS = 10 * 60 * 1000
 
 const props = defineProps({
   conversation: { type: Object, default: null },
@@ -298,10 +356,19 @@ const emit = defineEmits([
 ])
 
 const scrollerRef = ref(null)
+const contextMenuRef = ref(null)
 const highlightedMsgId = ref(null)
 const pendingHighlightMsgId = ref(null)
 const essenceExpanded = ref(false)
-const quickReactions = REACTION_EMOJIS.slice(0, 4)
+const quickReactions = REACTION_EMOJIS
+
+const contextMenu = reactive({
+  open: false,
+  x: 0,
+  y: 0,
+  msg: null,
+  openedAt: 0,
+})
 
 const isGroup = computed(() =>
   props.conversation?.convType === 'SCHOOL_COACH_GROUP' || props.conversation?.convType === 'COACH_STUDENT_GROUP',
@@ -310,6 +377,147 @@ const isGroupOwner = computed(() => isGroup.value && props.conversation?.memberR
 const canInteract = computed(() =>
   props.conversation?.status === 'ACTIVE' && props.conversation?.membershipStatus === 'ACTIVE',
 )
+
+function hasContextActions(msg) {
+  if (!msg || msg.recalled || msg.msgType === 'SYSTEM_TIP') return false
+  if (canInteract.value) return true
+  if (msg.msgType === 'TEXT' && msg.content) return true
+  if (canForwardMsg(msg)) return true
+  return false
+}
+
+function attachGlobalMenuListeners() {
+  if (typeof window === 'undefined') return
+  window.addEventListener('pointerdown', handleGlobalPointerDown, true)
+  window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('resize', closeContextMenu)
+  window.addEventListener('blur', closeContextMenu)
+}
+
+function detachGlobalMenuListeners() {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('pointerdown', handleGlobalPointerDown, true)
+  window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('resize', closeContextMenu)
+  window.removeEventListener('blur', closeContextMenu)
+}
+
+function handleGlobalPointerDown(event) {
+  if (!contextMenu.open) return
+  if (contextMenuRef.value && contextMenuRef.value.contains(event.target)) return
+  closeContextMenu()
+}
+
+function handleGlobalKeydown(event) {
+  if (!contextMenu.open) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeContextMenu()
+  }
+}
+
+function closeContextMenu() {
+  if (!contextMenu.open) return
+  contextMenu.open = false
+  contextMenu.msg = null
+  detachGlobalMenuListeners()
+}
+
+async function openContextMenuAt(clientX, clientY, msg) {
+  if (!hasContextActions(msg)) return
+  contextMenu.msg = msg
+  contextMenu.openedAt = Date.now()
+  contextMenu.x = clientX
+  contextMenu.y = clientY
+  contextMenu.open = true
+  attachGlobalMenuListeners()
+
+  await nextTick()
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 720
+  const rect = contextMenuRef.value?.getBoundingClientRect()
+  const menuW = rect && rect.width > 0 ? rect.width : 204
+  const menuH = rect && rect.height > 0 ? rect.height : 220
+  const pad = 8
+  contextMenu.x = Math.max(pad, Math.min(clientX, vw - menuW - pad))
+  contextMenu.y = Math.max(pad, Math.min(clientY, vh - menuH - pad))
+
+  const firstItem = contextMenuRef.value?.querySelector('[role="menuitem"]')
+  if (firstItem && typeof firstItem.focus === 'function') {
+    firstItem.focus({ preventScroll: true })
+  }
+}
+
+function openContextMenu(event, msg) {
+  void openContextMenuAt(event.clientX, event.clientY, msg)
+}
+
+function handleBubbleKeydown(event, msg) {
+  if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+    event.preventDefault()
+    const rect = event.currentTarget?.getBoundingClientRect()
+    const x = rect ? rect.left + rect.width / 2 : 160
+    const y = rect ? rect.bottom : 160
+    void openContextMenuAt(x, y, msg)
+  }
+}
+
+function handleMenuKeydown(event) {
+  if (!contextMenuRef.value) return
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const items = Array.from(contextMenuRef.value.querySelectorAll('[role="menuitem"]'))
+  if (!items.length) return
+  event.preventDefault()
+  const idx = items.indexOf(document.activeElement)
+  const nextIdx = event.key === 'ArrowDown'
+    ? (idx + 1) % items.length
+    : (idx <= 0 ? items.length - 1 : idx - 1)
+  items[nextIdx]?.focus()
+}
+
+function triggerReaction(emoji) {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('toggle-reaction', { msgId: msg.id, emoji })
+}
+
+function triggerQuote() {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('quote', msg)
+}
+
+async function triggerCopy() {
+  const text = contextMenu.msg?.content || ''
+  closeContextMenu()
+  if (!text) return
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    }
+    ElMessage.success('已复制消息内容')
+  } catch {
+    ElMessage.warning('复制失败，请手动选中复制')
+  }
+}
+
+function triggerEssence() {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('toggle-essence', msg.id)
+}
+
+function triggerForward() {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('forward', msg)
+}
+
+function triggerRecall() {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('recall', msg.id)
+}
 
 function applyScrollHighlight(targetMsgId) {
   const el = typeof document !== 'undefined' ? document.getElementById(`chat-msg-${targetMsgId}`) : null
@@ -321,6 +529,11 @@ function applyScrollHighlight(targetMsgId) {
     if (highlightedMsgId.value === targetMsgId) highlightedMsgId.value = null
   }, 1800)
 }
+
+watch(
+  () => props.conversation?.id,
+  () => closeContextMenu(),
+)
 
 watch(
   () => props.messages,
@@ -340,6 +553,10 @@ watch(
   },
 )
 
+onBeforeUnmount(() => {
+  detachGlobalMenuListeners()
+})
+
 function isBusinessCard(type) {
   return typeof type === 'string' && type.startsWith('CARD_')
 }
@@ -350,11 +567,11 @@ function stickerSvgUri(payload) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(def.svg)}`
 }
 
-function canRecall(msg) {
+function canRecall(msg, nowMs = Date.now()) {
   if (!msg?.createTime) return true
   const created = new Date(String(msg.createTime).replace(' ', 'T')).getTime()
   if (Number.isNaN(created)) return true
-  return Date.now() - created <= 120_000
+  return nowMs - created <= RECALL_WINDOW_MS
 }
 
 function canForwardMsg(msg) {
@@ -387,5 +604,5 @@ function formatTime(raw) {
   return str.length >= 16 ? str.slice(5, 16) : str
 }
 
-defineExpose({ jumpToMessage })
+defineExpose({ jumpToMessage, closeContextMenu })
 </script>

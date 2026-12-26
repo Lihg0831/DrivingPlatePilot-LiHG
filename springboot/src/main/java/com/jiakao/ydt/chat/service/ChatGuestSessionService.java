@@ -36,9 +36,11 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -233,6 +235,7 @@ public class ChatGuestSessionService {
         int claimed = 0;
         int activeUpgraded = 0;
         int readOnlyArchived = 0;
+        String claimedDisplayName = ChatPermissionService.resolveDisplayName(user) + "（访客阶段）";
 
         for (BizChatParticipant gp : guestParts) {
             BizChatConversation conv = conversationMapper.selectById(gp.getConversationId());
@@ -249,10 +252,26 @@ public class ChatGuestSessionService {
             gp.setUpdateTime(now);
             participantMapper.updateById(gp);
 
+            // Migrate guest-authored messages in this conversation so they render on the student's right side (mine=true)
+            List<BizChatMessage> guestMsgs = messageMapper.selectList(new LambdaQueryWrapper<BizChatMessage>()
+                    .eq(BizChatMessage::getConversationId, conv.getId())
+                    .eq(BizChatMessage::getSenderIdentityType, ParticipantType.GUEST.name())
+                    .eq(BizChatMessage::getSenderGuestSessionId, gs.getId()));
+            if (guestMsgs != null) {
+                for (BizChatMessage gm : guestMsgs) {
+                    gm.setSenderIdentityType(ParticipantType.USER.name());
+                    gm.setSenderUserId(su.getId());
+                    gm.setSenderGuestSessionId(null);
+                    gm.setSenderRole(Roles.STUDENT);
+                    gm.setSenderNameSnapshot(claimedDisplayName);
+                    messageMapper.updateById(gm);
+                }
+            }
+
             if (isCrossSchool) {
                 conv.setStatus(ChatConstants.STATUS_READ_ONLY);
                 conv.setUpdateTime(now);
-                insertSystemTip(conv, "您已报名其他驾校，当前咨询会话已转为只读归档");
+                insertSystemTip(conv, "以上为您登录前（访客阶段）的咨询记录；因您已报名其他驾校，当前咨询会话已转为只读归档");
                 claimed++;
                 readOnlyArchived++;
                 continue;
@@ -337,6 +356,23 @@ public class ChatGuestSessionService {
             broadcaster.broadcastToActiveMembers(conv.getId(),
                     ChatWsFrame.of("CONV_UPDATED", conv.getId(), Map.of("reason", "GUEST_CLAIMED")), null);
         }
+    }
+
+    public Map<Long, Long> findClaimedUserIds(Set<Long> guestSessionIds) {
+        if (guestSessionIds == null || guestSessionIds.isEmpty()) {
+            return Map.of();
+        }
+        List<BizChatGuestSession> sessions = guestSessionMapper.selectBatchIds(guestSessionIds);
+        if (sessions == null || sessions.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> map = new HashMap<>();
+        for (BizChatGuestSession s : sessions) {
+            if (s != null && s.getId() != null && s.getClaimedUserId() != null) {
+                map.put(s.getId(), s.getClaimedUserId());
+            }
+        }
+        return map;
     }
 
     public static String sha256Hex(String raw) {

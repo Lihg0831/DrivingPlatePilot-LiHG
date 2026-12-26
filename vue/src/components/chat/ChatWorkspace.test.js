@@ -201,6 +201,7 @@ describe('ChatWorkspace & PlatformFeedbackView (Task 10)', () => {
     }
 
     const wrapper = mount(ChatWorkspace, {
+      attachTo: document.body,
       props: { mode: 'WORKSPACE', autoBootstrap: false },
     })
     await flushPromises()
@@ -209,12 +210,23 @@ describe('ChatWorkspace & PlatformFeedbackView (Task 10)', () => {
     expect(wrapper.text()).toContain('本周六科二模拟请提前约车')
     expect(wrapper.find('[data-testid="chat-essence-bar"]').text()).toContain('倒车入库右打死点位总结')
 
-    // Coach clicks quote button -> quote banner appears
-    await wrapper.find('[data-testid="msg-quote-11"]').trigger('click')
+    // Action buttons are hidden by default until right-clicking the message bubble
+    expect(document.body.querySelector('[data-testid="msg-quote-11"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="msg-essence-11"]')).toBeNull()
+
+    // Right-click message bubble -> open context menu and click Quote
+    await wrapper.get('[data-testid="chat-msg-bubble-11"]').trigger('contextmenu', { clientX: 240, clientY: 180 })
+    const quoteItem = document.body.querySelector('[data-testid="msg-quote-11"]')
+    expect(quoteItem).not.toBeNull()
+    quoteItem.click()
+    await flushPromises()
     expect(wrapper.find('[data-testid="composer-quote-bar"]').text()).toContain('张教练')
 
-    // Coach clicks toggle essence button on own message
-    await wrapper.find('[data-testid="msg-essence-11"]').trigger('click')
+    // Right-click again -> click toggle essence on own message
+    await wrapper.get('[data-testid="chat-msg-bubble-11"]').trigger('contextmenu', { clientX: 240, clientY: 180 })
+    const essenceItem = document.body.querySelector('[data-testid="msg-essence-11"]')
+    expect(essenceItem).not.toBeNull()
+    essenceItem.click()
     await flushPromises()
     const { chatToggleEssence } = await import('@/api/chat')
     expect(chatToggleEssence).toHaveBeenCalledWith(11)
@@ -223,6 +235,7 @@ describe('ChatWorkspace & PlatformFeedbackView (Task 10)', () => {
     const pill = wrapper.find('[data-testid="suggestion-pill-0"]')
     await pill.trigger('click')
     expect(wrapper.find('[data-testid="chat-composer-input"]').element.value).toBe('周六上午还有空档可约')
+    wrapper.unmount()
   })
 
   it('renders WeChat-style service notification cards for student and inbox reply flow for admin', async () => {

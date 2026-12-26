@@ -222,6 +222,11 @@ export const useChatStore = defineStore('chat', () => {
     return feedbackUnreadCountRef.value
   }
 
+  function isConversationWritable(conv) {
+    if (!conv) return true
+    return conv.status === 'ACTIVE' && (!conv.membershipStatus || conv.membershipStatus === 'ACTIVE')
+  }
+
   async function selectConversation(convId) {
     activeConversationId.value = convId
     if (!convId) return
@@ -238,7 +243,14 @@ export const useChatStore = defineStore('chat', () => {
       if (conv && (conv.unreadCount > 0 || conv.mentionUnreadCount > 0 || lastId)) {
         await markConversationRead(convId, lastId)
       }
-      void loadSuggestions(convId, quoteDraftByConv.value[convId]?.id || null)
+      if (conv && !isConversationWritable(conv)) {
+        suggestionsByConv.value = {
+          ...suggestionsByConv.value,
+          [convId]: { perspective: 'ASKER', source: 'READ_ONLY', suggestions: [] },
+        }
+      } else {
+        void loadSuggestions(convId, quoteDraftByConv.value[convId]?.id || null)
+      }
     } finally {
       loadingMessages.value = false
     }
@@ -393,6 +405,15 @@ export const useChatStore = defineStore('chat', () => {
 
   async function loadSuggestions(convId, replyToMsgId = null) {
     if (!convId) return
+    const conv = conversations.value.find((c) => c.id === convId)
+    if (conv && !isConversationWritable(conv)) {
+      suggestionsByConv.value = {
+        ...suggestionsByConv.value,
+        [convId]: { perspective: 'ASKER', source: 'READ_ONLY', suggestions: [] },
+      }
+      suggestionsLoading.value = false
+      return
+    }
     suggestionsLoading.value = true
     try {
       const res = await chatGetSuggestions(convId, replyToMsgId)

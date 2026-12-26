@@ -191,6 +191,64 @@ class ChatPermissionAndGuestClaimTest {
     }
 
     @Test
+    void guestClaimMigratesGuestSentMessagesToClaimingStudentAndClarifiesCrossSchoolTip() {
+        String rawToken = "guest-secret-token-migrate-msgs";
+        String tokenHash = ChatGuestSessionService.sha256Hex(rawToken);
+        BizChatGuestSession gs = new BizChatGuestSession();
+        gs.setId(9L);
+        gs.setTokenHash(tokenHash);
+        gs.setDisplayName("访客#D769");
+        gs.setExpireTime(LocalDateTime.now().plusDays(5));
+        when(guestSessionMapper.selectOne(any())).thenReturn(gs);
+
+        SysStudent enrolled = student(100L, 10L, 1L, 200L);
+        when(studentMapper.selectOne(any())).thenReturn(enrolled);
+        SysUser stuUser = user(10L, Roles.STUDENT, 1L, 1);
+        stuUser.setNickname("康诺波");
+        when(userMapper.selectById(10L)).thenReturn(stuUser);
+
+        BizChatParticipant pOther = new BizChatParticipant();
+        pOther.setId(2L);
+        pOther.setConversationId(502L);
+        pOther.setIdentityType(ParticipantType.GUEST.name());
+        pOther.setGuestSessionId(9L);
+        when(participantMapper.selectList(any())).thenReturn(List.of(pOther));
+
+        BizChatConversation convOther = new BizChatConversation();
+        convOther.setId(502L);
+        convOther.setConvType(ChatConstants.CONV_GUEST_INQUIRY);
+        convOther.setSchoolId(2L);
+        convOther.setStatus(ChatConstants.STATUS_ACTIVE);
+        when(conversationMapper.selectById(502L)).thenReturn(convOther);
+
+        BizChatMessage guestMsg = new BizChatMessage();
+        guestMsg.setId(9001L);
+        guestMsg.setConversationId(502L);
+        guestMsg.setSenderIdentityType(ParticipantType.GUEST.name());
+        guestMsg.setSenderGuestSessionId(9L);
+        guestMsg.setSenderUserId(null);
+        guestMsg.setSenderRole(ChatConstants.ROLE_GUEST);
+        guestMsg.setSenderNameSnapshot("访客#D769");
+        guestMsg.setMsgType(ChatConstants.MSG_TEXT);
+        guestMsg.setContent("学费2980包含考试费吗？");
+        when(messageMapper.selectList(any())).thenReturn(List.of(guestMsg));
+
+        SecurityUser studentSu = new SecurityUser(10L, "stu1", "p", Roles.STUDENT, 1L, true);
+        guestSessionService.claimForStudent(studentSu, rawToken);
+
+        assertThat(guestMsg.getSenderIdentityType()).isEqualTo(ParticipantType.USER.name());
+        assertThat(guestMsg.getSenderUserId()).isEqualTo(10L);
+        assertThat(guestMsg.getSenderGuestSessionId()).isNull();
+        assertThat(guestMsg.getSenderRole()).isEqualTo(Roles.STUDENT);
+        assertThat(guestMsg.getSenderNameSnapshot()).isEqualTo("康诺波（访客阶段）");
+        verify(messageMapper).updateById(guestMsg);
+
+        var tipCaptor = org.mockito.ArgumentCaptor.forClass(BizChatMessage.class);
+        verify(messageMapper).insert(tipCaptor.capture());
+        assertThat(tipCaptor.getValue().getContent()).contains("访客阶段");
+    }
+
+    @Test
     void forwardPolicyAllowsWhitelistedTypesAndRejectsPrivateCardsOrRecalled() {
         ChatIdentity coach = ChatIdentity.user(30L, Roles.COACH, 1L, "张教练");
         ChatIdentity school = ChatIdentity.user(40L, Roles.SCHOOL, 1L, "蓝天驾校");
