@@ -1382,7 +1382,11 @@ h2 {
 }
 
 .detail-score {
-  min-inline-size: 130px;
+  min-inline-size: 136px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
   text-align: end;
 }
 
@@ -1396,9 +1400,11 @@ h2 {
   color: #0f172a;
   font-size: 24px;
   font-weight: 800;
+  line-height: 1.1;
 }
 
 .detail-score small {
+  display: block;
   color: #64748b;
 }
 
@@ -1580,6 +1586,7 @@ h2 {
   }
 
   .detail-score {
+    align-items: flex-start;
     text-align: start;
   }
 

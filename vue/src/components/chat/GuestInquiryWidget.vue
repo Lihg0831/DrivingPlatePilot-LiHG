@@ -110,6 +110,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getActivePinia } from 'pinia'
 import { ElMessage } from 'element-plus'
 import ChatWorkspace from '@/components/chat/ChatWorkspace.vue'
+import { loadGuestIdentity } from '@/features/chat/guestChatIdentity'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 
@@ -392,6 +393,16 @@ onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', handleWindowResize)
   }
+  // Returning guest with an existing consultation session: silently sync unread badge & WS while minimized
+  if (!userStore.token && chatStore) {
+    const saved = loadGuestIdentity()
+    if (saved?.guestToken) {
+      if (!chatStore.guestIdentity?.guestToken) {
+        chatStore.guestIdentity = saved
+      }
+      void ensureBootstrapped()
+    }
+  }
 })
 
 onBeforeUnmount(() => {
@@ -454,7 +465,7 @@ defineExpose({
 .guest-inquiry-widget {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  bottom: 16px;
   z-index: 60;
 }
 
@@ -475,7 +486,7 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 18px;
+  padding: 9px 16px;
   border: 1px solid #1d4ed8;
   border-radius: 999px;
   background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);

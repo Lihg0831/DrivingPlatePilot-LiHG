@@ -27,7 +27,7 @@
         </button>
       </div>
 
-      <div v-if="!compact" class="flex items-center gap-1">
+      <div v-if="!compact && !showContacts && (!isAdmin || conversations.length > 0)" class="flex items-center gap-1">
         <button
           v-for="tab in filterTabs"
           :key="tab.code"
@@ -76,7 +76,7 @@
     <div v-else class="flex-1 min-h-0 overflow-y-auto p-2 space-y-1 chat-scroller">
       <!-- Pinned Platform Service Notification / Admin Feedback Inbox -->
       <button
-        v-if="showFeedbackEntry"
+        v-if="showFeedbackCard"
         type="button"
         data-testid="chat-feedback-entry"
         class="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors cursor-pointer border"
@@ -116,13 +116,15 @@
       >
         <div
           class="relative size-9 shrink-0 rounded-xl grid place-items-center text-xs font-bold"
-          :class="isGroup(conv.convType)
-            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-            : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'"
+          :class="isArchived(conv)
+            ? 'bg-slate-200/80 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+            : isGroup(conv.convType)
+              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'"
         >
           {{ isGroup(conv.convType) ? '群' : (conv.title || '聊').slice(0, 1) }}
           <span
-            v-if="!isGroup(conv.convType) && conv.online"
+            v-if="!isGroup(conv.convType) && !isArchived(conv) && conv.online"
             class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
             aria-label="在线"
           />
@@ -131,8 +133,14 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-1">
             <div class="flex items-center gap-1 min-w-0">
-              <span v-if="conv.pinned" class="text-[10px]" title="置顶">📌</span>
-              <span class="text-xs font-semibold truncate">{{ conv.title }}</span>
+              <span v-if="conv.pinned" class="text-[10px] shrink-0" title="置顶">📌</span>
+              <span class="text-xs font-semibold truncate" :class="isArchived(conv) ? 'text-slate-500 dark:text-slate-400' : ''">{{ conv.title }}</span>
+              <span
+                v-if="isArchived(conv)"
+                data-testid="conv-archived-tag"
+                class="shrink-0 rounded bg-slate-200/80 dark:bg-slate-800 px-1 py-0.5 text-[9.5px] font-medium text-slate-500 dark:text-slate-400"
+              >已归档</span>
+              <span v-if="conv.muted" class="text-[10px] text-slate-400 shrink-0" title="已免打扰" aria-label="已免打扰">🔕</span>
             </div>
             <span class="text-[10px] text-slate-400 shrink-0">{{ formatTime(conv.lastMsgTime) }}</span>
           </div>
@@ -144,7 +152,7 @@
                 class="text-rose-600 font-semibold mr-1"
                 data-testid="conv-mention-badge"
               >[有人@我]</span>
-              <span v-else-if="conv.status !== 'ACTIVE' || conv.membershipStatus === 'READ_ONLY_LEFT'" class="text-amber-600 mr-1">[只读]</span>
+              <span v-else-if="isArchived(conv)" class="text-amber-600 mr-1">[只读]</span>
               {{ conv.lastMsgPreview || '点击开始对话' }}
             </p>
             <span
@@ -156,8 +164,13 @@
         </div>
       </button>
 
-      <div v-if="!filteredConversations.length && !loading" class="py-10 text-center text-xs text-slate-400">
-        暂无会话{{ showContactsButton ? '，点右上角 + 发起新对话' : '' }}
+      <div v-if="!filteredConversations.length && !loading" class="py-10 px-3 text-center text-xs text-slate-400 leading-relaxed">
+        <template v-if="isAdmin && !showContactsButton">
+          管理员主要通过上方「平台反馈收件箱」处理各方通知反馈
+        </template>
+        <template v-else>
+          暂无会话{{ showContactsButton ? '，点右上角 + 发起新对话' : '' }}
+        </template>
       </div>
     </div>
   </aside>
@@ -194,6 +207,18 @@ const filterTabs = [
 function isGroup(type) {
   return type === 'SCHOOL_COACH_GROUP' || type === 'COACH_STUDENT_GROUP'
 }
+
+function isArchived(conv) {
+  if (!conv) return false
+  return conv.status !== 'ACTIVE' || conv.membershipStatus === 'READ_ONLY_LEFT'
+}
+
+const showFeedbackCard = computed(() => {
+  if (!props.showFeedbackEntry) return false
+  if (filterMode.value === 'GROUP') return false
+  if (filterMode.value === 'UNREAD') return props.feedbackUnreadCount > 0
+  return true
+})
 
 const filteredConversations = computed(() => {
   const kw = keyword.value.trim().toLowerCase()

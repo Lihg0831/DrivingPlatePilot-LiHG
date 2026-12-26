@@ -77,7 +77,7 @@
       role="log"
       aria-live="polite"
       aria-label="消息记录"
-      class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4 chat-scroller"
+      class="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-6 space-y-4 chat-scroller"
       @scroll="closeContextMenu"
     >
       <div v-if="messages.length >= 30" class="text-center">
@@ -132,65 +132,82 @@
               <span class="text-[10px] text-slate-400">{{ formatTime(msg.createTime) }}</span>
             </div>
 
-            <!-- Bubble Container (Right-Click / ContextMenu Key opens action menu) -->
-            <div
-              :data-testid="`chat-msg-bubble-${msg.id}`"
-              class="relative outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-2xl"
-              :title="hasContextActions(msg) ? '右键点击可进行引用、撤回或置顶操作' : undefined"
-              @contextmenu.prevent="openContextMenu($event, msg)"
-              @keydown="handleBubbleKeydown($event, msg)"
-            >
-              <!-- Sticker Message -->
-              <div v-if="msg.msgType === 'STICKER'" class="p-1">
-                <img
-                  v-if="stickerSvgUri(msg.payload)"
-                  :src="stickerSvgUri(msg.payload)"
-                  :alt="msg.payload?.label || '表情包'"
-                  class="size-24 rounded-2xl shadow-xs select-none"
-                />
-                <span v-else class="text-xs px-3 py-2 rounded-xl bg-white border">{{ msg.content }}</span>
-              </div>
-
-              <!-- Business Card Message -->
-              <ChatBusinessCard
-                v-else-if="isBusinessCard(msg.msgType)"
-                :msg-type="msg.msgType"
-                :payload="msg.payload || {}"
-                @open-appointment="$emit('open-appointment', $event)"
-                @accept-enroll-invite="$emit('accept-enroll-invite', $event)"
-              />
-
-              <!-- Text Bubble (with optional Quote Snapshot) -->
+            <!-- Bubble Row with Hover/Focus More Trigger + Right-Click Context Menu -->
+            <div class="flex items-center gap-1.5 max-w-full" :class="msg.mine ? 'flex-row-reverse' : ''">
               <div
-                v-else
-                class="rounded-2xl px-3.5 py-2 text-[13.5px] leading-relaxed shadow-xs whitespace-pre-wrap break-words"
-                :class="msg.mine
-                  ? 'bg-blue-600 text-white rounded-tr-sm'
-                  : 'bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] border border-[var(--ws-border,#e2e8f0)] rounded-tl-sm'"
+                :data-testid="`chat-msg-bubble-${msg.id}`"
+                class="relative outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-2xl min-w-0"
+                :title="bubbleTooltip(msg)"
+                @contextmenu.prevent="openContextMenu($event, msg)"
+                @keydown="handleBubbleKeydown($event, msg)"
               >
-                <!-- Quoted Reply Block -->
-                <button
-                  v-if="msg.replyToMsgId"
-                  type="button"
-                  :data-testid="`msg-quote-jump-${msg.id}`"
-                  class="w-full text-left mb-2 pl-2.5 py-1 pr-2 rounded-md border-l-2 text-[11.5px] transition-opacity hover:opacity-90 cursor-pointer block"
-                  :class="msg.mine
-                    ? 'bg-blue-700/60 border-blue-200 text-blue-50'
-                    : 'bg-slate-100 dark:bg-slate-800 border-blue-500 text-slate-600 dark:text-slate-300'"
-                  @click="jumpToMessage(msg.replyToMsgId)"
-                >
-                  <template v-if="msg.replyRecalled">
-                    <span class="italic opacity-80">原消息已撤回</span>
-                  </template>
-                  <template v-else>
-                    <span class="font-semibold">{{ msg.replySnapshot?.senderName }}：</span>
-                    <span>{{ msg.replySnapshot?.summary }}</span>
-                  </template>
-                </button>
+                <!-- Sticker Message -->
+                <div v-if="msg.msgType === 'STICKER'" class="p-1">
+                  <img
+                    v-if="stickerSvgUri(msg.payload)"
+                    :src="stickerSvgUri(msg.payload)"
+                    :alt="msg.payload?.label || '表情包'"
+                    class="size-24 rounded-2xl shadow-xs select-none"
+                  />
+                  <span v-else class="text-xs px-3 py-2 rounded-xl bg-white border">{{ msg.content }}</span>
+                </div>
 
-                <span v-if="msg.mentionAll && !String(msg.content || '').trim().startsWith('@所有人')" class="font-bold underline mr-1">@所有人</span>
-                <span>{{ msg.content }}</span>
+                <!-- Business Card Message -->
+                <ChatBusinessCard
+                  v-else-if="isBusinessCard(msg.msgType)"
+                  :msg-type="msg.msgType"
+                  :payload="msg.payload || {}"
+                  :can-quote="canInteract"
+                  @open-appointment="$emit('open-appointment', $event)"
+                  @accept-enroll-invite="$emit('accept-enroll-invite', $event)"
+                  @quote-card="$emit('quote', msg)"
+                />
+
+                <!-- Text Bubble (with optional Quote Snapshot) -->
+                <div
+                  v-else
+                  class="rounded-2xl px-3.5 py-2 text-[13.5px] leading-relaxed shadow-xs whitespace-pre-wrap break-words"
+                  :class="msg.mine
+                    ? 'bg-blue-600 text-white rounded-tr-sm'
+                    : 'bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] border border-[var(--ws-border,#e2e8f0)] rounded-tl-sm'"
+                >
+                  <!-- Quoted Reply Block -->
+                  <button
+                    v-if="msg.replyToMsgId"
+                    type="button"
+                    :data-testid="`msg-quote-jump-${msg.id}`"
+                    class="w-full text-left mb-2 pl-2.5 py-1 pr-2 rounded-md border-l-2 text-[11.5px] transition-opacity hover:opacity-90 cursor-pointer block"
+                    :class="msg.mine
+                      ? 'bg-blue-700/60 border-blue-200 text-blue-50'
+                      : 'bg-slate-100 dark:bg-slate-800 border-blue-500 text-slate-600 dark:text-slate-300'"
+                    @click="jumpToMessage(msg.replyToMsgId)"
+                  >
+                    <template v-if="msg.replyRecalled">
+                      <span class="italic opacity-80">原消息已撤回</span>
+                    </template>
+                    <template v-else>
+                      <span class="font-semibold">{{ msg.replySnapshot?.senderName }}：</span>
+                      <span>{{ msg.replySnapshot?.summary }}</span>
+                    </template>
+                  </button>
+
+                  <span v-if="msg.mentionAll && !String(msg.content || '').trim().startsWith('@所有人')" class="font-bold underline mr-1">@所有人</span>
+                  <span>{{ msg.content }}</span>
+                </div>
               </div>
+
+              <!-- Subtle hover/focus trigger for discoverability without cluttering inline actions -->
+              <button
+                v-if="hasContextActions(msg)"
+                type="button"
+                :data-testid="`chat-msg-more-btn-${msg.id}`"
+                aria-label="更多消息操作"
+                title="更多操作（表态、引用等）"
+                class="size-6 shrink-0 rounded-lg grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+                @click="openContextMenuFromButton($event, msg)"
+              >
+                <span aria-hidden="true" class="text-sm leading-none font-bold">⋯</span>
+              </button>
             </div>
 
             <!-- Compact Status Row (Read Receipt Only; Actions Live in Right-Click Menu) -->
@@ -384,6 +401,24 @@ function hasContextActions(msg) {
   if (msg.msgType === 'TEXT' && msg.content) return true
   if (canForwardMsg(msg)) return true
   return false
+}
+
+function bubbleTooltip(msg) {
+  if (!hasContextActions(msg)) return undefined
+  const actions = []
+  if (canInteract.value) actions.push('引用', '表态')
+  if (msg.msgType === 'TEXT' && msg.content) actions.push('复制')
+  if (isGroupOwner.value && msg.mine && canInteract.value) actions.push('设为群精华')
+  if (canForwardMsg(msg)) actions.push('转发')
+  if (msg.mine && canInteract.value && canRecall(msg)) actions.push('撤回')
+  return actions.length ? `右键或点击 ⋯ 可${actions.join('、')}` : undefined
+}
+
+function openContextMenuFromButton(event, msg) {
+  const rect = event.currentTarget?.getBoundingClientRect()
+  const x = rect ? rect.left : event.clientX
+  const y = rect ? rect.bottom + 4 : event.clientY
+  void openContextMenuAt(x, y, msg)
 }
 
 function attachGlobalMenuListeners() {

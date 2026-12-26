@@ -96,7 +96,7 @@
           <div v-if="isAdmin" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <span>{{ item.submitterName }}</span>
             <span>· {{ roleLabel(item.submitterRole) }}</span>
-            <span v-if="item.contextSnapshot?.schoolName">· {{ item.contextSnapshot.schoolName }}</span>
+            <span v-if="item.contextSnapshot?.schoolName && item.contextSnapshot.schoolName !== item.submitterName">· {{ item.contextSnapshot.schoolName }}</span>
           </div>
 
           <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{{ item.contentPreview }}</p>
@@ -391,6 +391,8 @@ async function submitFeedback() {
     ElMessage.success('反馈通知已发送至平台管理员')
     await loadList()
     if (created?.id) await openDetail(created.id)
+  } catch {
+    // Handled by interceptor
   } finally {
     submitting.value = false
   }
@@ -407,6 +409,8 @@ async function handleSendReply() {
     replyContent.value = ''
     ElMessage.success(isAdmin.value ? '官方回复通知已发送' : '补充说明已提交')
     await loadList()
+  } catch {
+    // Handled by interceptor
   } finally {
     replying.value = false
   }
@@ -414,9 +418,13 @@ async function handleSendReply() {
 
 async function handleResolve() {
   if (!detail.value?.id) return
-  detail.value = await feedbackResolve(detail.value.id)
-  ElMessage.success('已标记为已解决')
-  await loadList()
+  try {
+    detail.value = await feedbackResolve(detail.value.id)
+    ElMessage.success('已标记为已解决')
+    await loadList()
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 function roleLabel(role) {

@@ -111,6 +111,14 @@ async function loadAlerts(page = 1, size = 20) {
     const res = await alertsPage(params)
     items.value = Array.isArray(res?.records) ? res.records : []
     total.value = Number(res?.total) || items.value.length
+    if ((!statusFilter.value || statusFilter.value === 'ALL')
+      && (!typeFilter.value || typeFilter.value === 'ALL')
+      && page === 1) {
+      const loadedUnread = items.value.filter((it) => it?.status === 'UNREAD').length
+      if (loadedUnread > unreadCount.value) {
+        unreadCount.value = loadedUnread
+      }
+    }
   } catch {
     // Leave previous items visible on transient failure
   } finally {

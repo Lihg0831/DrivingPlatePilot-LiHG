@@ -1,7 +1,8 @@
 <template>
   <aside
     v-if="open"
-    class="w-[270px] shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex flex-col h-full min-h-0"
+    data-testid="chat-right-drawer"
+    class="absolute inset-y-0 right-0 z-20 w-[280px] max-w-[85vw] shadow-xl xl:static xl:z-auto xl:w-[270px] xl:shadow-none shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex flex-col h-full min-h-0"
     aria-label="会话搜索与群信息"
   >
     <div class="px-3 py-2.5 border-b border-[var(--ws-border,#e2e8f0)] flex items-center justify-between gap-2 shrink-0">
@@ -148,7 +149,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { chatSearchMessages } from '@/api/chat'
 
 const props = defineProps({
@@ -170,6 +171,14 @@ const searching = ref(false)
 const hasSearched = ref(false)
 const searchResults = ref([])
 const announcementDraft = ref('')
+let searchDebounceTimer = null
+
+function clearSearchTimer() {
+  if (searchDebounceTimer !== null) {
+    globalThis.clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+}
 
 watch(() => props.initialTab, (val) => {
   if (val) tab.value = val
@@ -180,12 +189,33 @@ watch(() => props.conversation?.announcement, (val) => {
 }, { immediate: true })
 
 watch(() => props.conversation?.id, () => {
+  clearSearchTimer()
   searchResults.value = []
   hasSearched.value = false
   keyword.value = ''
 })
 
+watch(keyword, (val) => {
+  if (!props.open || tab.value !== 'search') return
+  clearSearchTimer()
+  const trimmed = String(val || '').trim()
+  if (!trimmed && !cardsOnly.value) {
+    searchResults.value = []
+    hasSearched.value = false
+    return
+  }
+  searchDebounceTimer = globalThis.setTimeout(() => {
+    searchDebounceTimer = null
+    void runSearch()
+  }, 300)
+})
+
+onBeforeUnmount(() => {
+  clearSearchTimer()
+})
+
 async function runSearch() {
+  clearSearchTimer()
   if (!props.conversation?.id) return
   searching.value = true
   hasSearched.value = true

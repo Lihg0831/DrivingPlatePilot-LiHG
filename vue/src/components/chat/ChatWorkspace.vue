@@ -11,12 +11,12 @@
       :feedback-active="viewMode === 'feedback'"
       :feedback-unread-count="chatStore.feedbackUnreadCount"
       :show-feedback-entry="!isGuestMode"
-      :show-contacts-button="!isGuestMode"
+      :show-contacts-button="!isGuestMode && (!isAdmin || chatStore.contacts.length > 0)"
       :is-admin="isAdmin"
       :compact="isGuestMode"
       :loading="chatStore.loadingConversations"
       @select-conversation="handleSelectConversation"
-      @select-feedback="viewMode = 'feedback'"
+      @select-feedback="handleSelectFeedback"
       @open-contact="handleOpenContact"
     />
 
@@ -50,17 +50,25 @@
           <p v-if="typingName" class="text-[11px] text-blue-600 font-medium">
             {{ typingName }} 正在输入...
           </p>
-          <p v-else-if="activeConv.schoolName" class="text-[11px] text-slate-400 truncate">
-            {{ activeConv.schoolName }}
+          <p v-else-if="headerSubtitle" class="text-[11px] text-slate-400 truncate">
+            {{ headerSubtitle }}
           </p>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            data-testid="chat-pin-btn"
             class="px-2.5 py-1 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             @click="togglePin"
           >{{ activeConv.pinned ? '取消置顶' : '📌 置顶' }}</button>
+          <button
+            type="button"
+            data-testid="chat-mute-btn"
+            class="px-2.5 py-1 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            :class="activeConv.muted ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300' : ''"
+            @click="toggleMute"
+          >{{ activeConv.muted ? '🔔 取消免打扰' : '🔕 免打扰' }}</button>
           <button
             type="button"
             class="px-2.5 py-1 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
@@ -88,7 +96,7 @@
       </div>
 
       <template v-else>
-        <div class="flex-1 min-h-0 flex overflow-hidden">
+        <div class="relative flex-1 min-h-0 flex overflow-hidden">
           <div class="flex-1 min-w-0 flex flex-col min-h-0">
             <ChatMessageStream
               ref="streamRef"
@@ -117,6 +125,8 @@
               :is-group="isGroup"
               :is-group-owner="isGroupOwner"
               :can-send-enroll-invite="canSendEnrollInvite"
+              :current-user-id="userStore.user?.id ?? null"
+              :user-role="currentRole"
               :members="chatStore.activeMembers"
               :quote-draft="chatStore.activeQuoteDraft"
               :suggestions="chatStore.activeSuggestions"
@@ -125,10 +135,17 @@
               @send-sticker="handleSendSticker"
               @send-enroll-invite="handleSendEnrollInvite"
               @clear-quote="chatStore.setQuoteDraft(activeConv.id, null)"
-              @refresh-suggestions="chatStore.loadSuggestions(activeConv.id, chatStore.activeQuoteDraft?.id || null)"
+              @refresh-suggestions="chatStore.loadSuggestions(activeConv.id, chatStore.activeQuoteDraft?.id || null, { force: true })"
               @typing="(active) => chatStore.sendTyping(activeConv.id, active)"
             />
           </div>
+
+          <div
+            v-if="drawerOpen"
+            class="xl:hidden absolute inset-0 z-10 bg-slate-900/20"
+            aria-hidden="true"
+            @click="drawerOpen = false"
+          />
 
           <ChatRightDrawer
             :open="drawerOpen"
@@ -158,7 +175,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { chatGroupReadDetails } from '@/api/chat'
@@ -208,6 +225,21 @@ const isReadOnly = computed(() =>
 const typingName = computed(() =>
   activeConv.value ? (chatStore.typingByConv[activeConv.value.id] || '') : '',
 )
+const headerSubtitle = computed(() => {
+  const conv = activeConv.value
+  if (!conv) return ''
+  const school = String(conv.schoolName || '').trim()
+  const title = String(conv.title || '').trim()
+  if (conv.convType === 'GUEST_INQUIRY') {
+    if (isGuestMode.value) return '驾校招生在线咨询'
+    return conv.status !== 'ACTIVE' ? '游客咨询 · 已归档' : '游客招生咨询'
+  }
+  if (school && school !== title) return school
+  if (conv.convType === 'SCHOOL_COACH_GROUP') return '校内教练协同群'
+  if (conv.convType === 'COACH_STUDENT_GROUP') return '教练带教练车群'
+  const peerRoleLabels = { SCHOOL: '所属驾校', COACH: '本校教练', STUDENT: '本校学员', GUEST: '访客咨询', ADMIN: '平台管理员' }
+  return peerRoleLabels[conv.peerRole] || ''
+})
 const canSendEnrollInvite = computed(() =>
   currentRole.value === 'SCHOOL'
   && activeConv.value
@@ -216,51 +248,82 @@ const canSendEnrollInvite = computed(() =>
 )
 
 watch(() => props.initialTab, (val) => {
-  if (val === 'feedback' && !isGuestMode.value) viewMode.value = 'feedback'
+  if (val === 'feedback' && !isGuestMode.value) {
+    viewMode.value = 'feedback'
+    drawerOpen.value = false
+    readDetail.value = null
+  }
 })
 
 watch(() => props.initialConvId, (id) => {
   if (id) {
     viewMode.value = 'chat'
-    void chatStore.selectConversation(id)
+    drawerOpen.value = false
+    readDetail.value = null
+    void chatStore.selectConversation(id).catch(() => {})
   }
+})
+
+onDeactivated(() => {
+  drawerOpen.value = false
+  readDetail.value = null
 })
 
 onMounted(async () => {
   if (!props.autoBootstrap) return
-  if (isGuestMode.value) {
-    if (!chatStore.guestIdentity?.guestToken) {
-      await chatStore.ensureGuestSession()
-    }
-    await chatStore.loadConversations()
-    void chatStore.connect()
-  } else {
-    await Promise.all([
-      chatStore.loadConversations(),
-      chatStore.loadContacts(),
-      chatStore.refreshFeedbackUnread(),
-    ])
-    if (chatStore.wsStatus !== 'connected') {
+  try {
+    if (isGuestMode.value) {
+      if (!chatStore.guestIdentity?.guestToken) {
+        await chatStore.ensureGuestSession()
+      }
+      await chatStore.loadConversations()
       void chatStore.connect()
+    } else {
+      await Promise.all([
+        chatStore.loadConversations(),
+        chatStore.loadContacts(),
+        chatStore.refreshFeedbackUnread(),
+      ])
+      if (chatStore.wsStatus !== 'connected') {
+        void chatStore.connect()
+      }
     }
-  }
-  if (props.initialConvId) {
-    await chatStore.selectConversation(props.initialConvId)
-  } else if (viewMode.value === 'chat' && !chatStore.activeConversationId && chatStore.conversations.length) {
-    await chatStore.selectConversation(chatStore.conversations[0].id)
+    if (props.initialConvId) {
+      await chatStore.selectConversation(props.initialConvId).catch(() => {})
+    } else if (viewMode.value === 'chat' && !chatStore.activeConversationId && chatStore.conversations.length) {
+      await chatStore.selectConversation(chatStore.conversations[0].id).catch(() => {})
+    }
+  } catch {
+    // Error toast already surfaced by request interceptor
   }
 })
+
+function handleSelectFeedback() {
+  viewMode.value = 'feedback'
+  drawerOpen.value = false
+  readDetail.value = null
+}
 
 async function handleSelectConversation(convId) {
   viewMode.value = 'chat'
   drawerOpen.value = false
   readDetail.value = null
-  await chatStore.selectConversation(convId)
+  try {
+    await chatStore.selectConversation(convId)
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 async function handleOpenContact(contact) {
   viewMode.value = 'chat'
-  await chatStore.openDirectConversation(contact.userId)
+  drawerOpen.value = false
+  readDetail.value = null
+  try {
+    await chatStore.openDirectConversation(contact.userId)
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 async function handleSendText({ content, mentionAll, mentionUserIds }) {
@@ -274,6 +337,8 @@ async function handleSendText({ content, mentionAll, mentionUserIds }) {
       mentionAll,
       mentionUserIds,
     })
+  } catch {
+    // Handled by interceptor
   } finally {
     sending.value = false
   }
@@ -288,6 +353,8 @@ async function handleSendSticker(sticker) {
       payload: { packCode: sticker.packCode, stickerCode: sticker.stickerCode },
       replyToMsgId: chatStore.activeQuoteDraft?.id || null,
     })
+  } catch {
+    // Handled by interceptor
   } finally {
     sending.value = false
   }
@@ -302,23 +369,37 @@ async function handleSendEnrollInvite() {
       payload: {},
     })
     ElMessage.success('已发送快捷报名邀请卡')
+  } catch {
+    // Handled by interceptor
   } finally {
     sending.value = false
   }
 }
 
 async function handleRecall(msgId) {
-  await chatStore.recallMessage(msgId)
+  try {
+    await chatStore.recallMessage(msgId)
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 async function handleToggleReaction({ msgId, emoji }) {
-  await chatStore.toggleReaction(msgId, emoji)
+  try {
+    await chatStore.toggleReaction(msgId, emoji)
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 async function handleToggleEssence(msgId) {
-  const res = await chatStore.toggleEssence(msgId)
-  if (res) {
-    ElMessage.success(res.pinnedEssence ? '已设为群精华并置顶显示' : '已取消群精华置顶')
+  try {
+    const res = await chatStore.toggleEssence(msgId)
+    if (res) {
+      ElMessage.success(res.pinnedEssence ? '已设为群精华并置顶显示' : '已取消群精华置顶')
+    }
+  } catch {
+    // Handled by interceptor
   }
 }
 
@@ -334,14 +415,20 @@ async function handleConfirmForward(targetIds) {
     await chatStore.forwardMessage(forwardingMsg.value.id, targetIds)
     forwardDialogOpen.value = false
     ElMessage.success(`已转发至 ${targetIds.length} 个会话`)
+  } catch {
+    // Handled by interceptor
   } finally {
     forwarding.value = false
   }
 }
 
 async function handleViewReadDetails(msgId) {
-  readDetail.value = await chatGroupReadDetails(msgId)
-  openDrawer('read')
+  try {
+    readDetail.value = await chatGroupReadDetails(msgId)
+    openDrawer('read')
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 function openDrawer(tab) {
@@ -355,13 +442,34 @@ async function handleLocateMessage(msgId) {
 
 async function handleSaveAnnouncement(text) {
   if (!activeConv.value?.id) return
-  await chatStore.updateAnnouncement(activeConv.value.id, text)
-  ElMessage.success('群公告已更新并通知全员')
+  try {
+    await chatStore.updateAnnouncement(activeConv.value.id, text)
+    ElMessage.success('群公告已更新并通知全员')
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 async function togglePin() {
   if (!activeConv.value?.id) return
-  await chatStore.updateSettings(activeConv.value.id, { pinned: !activeConv.value.pinned })
+  const nextPinned = !activeConv.value.pinned
+  try {
+    await chatStore.updateSettings(activeConv.value.id, { pinned: nextPinned })
+    ElMessage.success(nextPinned ? '已置顶会话' : '已取消置顶')
+  } catch {
+    // Handled by interceptor
+  }
+}
+
+async function toggleMute() {
+  if (!activeConv.value?.id) return
+  const nextMuted = !activeConv.value.muted
+  try {
+    await chatStore.updateSettings(activeConv.value.id, { muted: nextMuted })
+    ElMessage.success(nextMuted ? '已开启免打扰' : '已关闭免打扰')
+  } catch {
+    // Handled by interceptor
+  }
 }
 
 function handleAcceptEnrollInvite(payload) {

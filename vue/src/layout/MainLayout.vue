@@ -106,6 +106,15 @@
                     />
                     <span :class="effectiveCollapsed ? 'sr-only' : 'truncate'">{{ item.title }}</span>
                     <span
+                      v-if="item.path === '/app/messages' && chatUnreadBadge > 0"
+                      data-testid="sidebar-chat-badge"
+                      class="shrink-0 rounded-full bg-red-600 text-white font-bold text-center"
+                      :class="effectiveCollapsed
+                        ? 'absolute top-1.5 right-2 size-2 p-0'
+                        : 'ml-auto min-w-[18px] h-[18px] px-1 text-[10px] leading-[18px]'"
+                      :aria-label="`消息中心 ${chatUnreadBadge} 条未读`"
+                    >{{ effectiveCollapsed ? '' : (chatUnreadBadge > 99 ? '99+' : chatUnreadBadge) }}</span>
+                    <span
                       v-if="hasRunningTask && runningOriginPath === item.path"
                       data-testid="agent-bg-running-dot"
                       class="ws-agent-running-dot"
@@ -445,6 +454,7 @@ export const KEEP_ALIVE_VIEWS = [
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import {
   Bell,
   BookOpenCheck,
@@ -842,7 +852,9 @@ function openProfileDialog() {
 }
 
 function logout() {
+  stopAlertConnection()
   chatStore?.resetAll()
+  ElMessage.closeAll?.()
   store.clearAuth()
   router.push({ name: 'Home' })
 }
