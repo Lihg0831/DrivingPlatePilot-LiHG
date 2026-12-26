@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import com.jiakao.ydt.dto.AiReviewTrendVO;
 import org.springframework.stereotype.Component;
 
@@ -81,10 +82,31 @@ public class AiHistoryJsonCodec {
             List<AiReviewTrendVO> charts,
             int maxChars,
             String label) {
+        return writeDataSourcesMetadata(dataSources, charts, List.of(), maxChars, label);
+    }
+
+    /**
+     * Serializes {@code dataSources}, optional inline {@code charts}, and optional {@code actionCards}
+     * into {@code biz_ai_message.data_sources_json}.
+     *
+     * <p>When both {@code charts} and {@code actionCards} are empty, keeps the legacy flat JSON array
+     * format for full backwards compatibility. When the envelope exceeds {@code maxChars} (16KB),
+     * gracefully trims or drops {@code actionCards} (never throwing an exception that would break
+     * main exchange persistence).</p>
+     */
+    public String writeDataSourcesMetadata(
+            List<String> dataSources,
+            List<AiReviewTrendVO> charts,
+            List<AiActionCardVO> actionCards,
+            int maxChars,
+            String label) {
         List<AiReviewTrendVO> cleanedCharts = charts == null
                 ? List.of()
                 : charts.stream().filter(Objects::nonNull).toList();
-        if (cleanedCharts.isEmpty()) {
+        List<AiActionCardVO> cleanedCards = actionCards == null
+                ? List.of()
+                : actionCards.stream().filter(Objects::nonNull).limit(2).toList();
+        if (cleanedCharts.isEmpty() && cleanedCards.isEmpty()) {
             return writeStringList(dataSources, maxChars, label);
         }
         List<String> cleanedLabels = dataSources == null
@@ -94,10 +116,135 @@ public class AiHistoryJsonCodec {
                         .map(String::trim)
                         .filter(s -> !s.isEmpty())
                         .toList();
+
+        // 1) Try full envelope (labels + charts + actionCards)
+        String candidate = trySerializeEnvelope(cleanedLabels, cleanedCharts, cleanedCards);
+        if (candidate != null && candidate.length() <= maxChars) {
+            return candidate;
+        }
+
+        // 2) If oversized and actionCards exist, try compacting cards first (trim coaches / summary)
+        if (!cleanedCards.isEmpty()) {
+            List<AiActionCardVO> compacted = cleanedCards.stream().map(this::compactActionCard).toList();
+            candidate = trySerializeEnvelope(cleanedLabels, cleanedCharts, compacted);
+            if (candidate != null && candidate.length() <= maxChars) {
+                return candidate;
+            }
+            if (compacted.size() > 1) {
+                candidate = trySerializeEnvelope(cleanedLabels, cleanedCharts, List.of(compacted.get(0)));
+                if (candidate != null && candidate.length() <= maxChars) {
+                    return candidate;
+                }
+            }
+        }
+
+        // 3) Drop actionCards completely so charts + labels persist without breaking appendExchange
+        if (!cleanedCharts.isEmpty()) {
+            candidate = trySerializeEnvelope(cleanedLabels, cleanedCharts, List.of());
+            if (candidate != null && candidate.length() <= maxChars) {
+                return candidate;
+            }
+        }
+
+        // 4) Final safe degradation: keep labels only (or null if even labels overflow)
+        if (cleanedLabels.isEmpty()) {
+            return null;
+        }
+        try {
+            String flat = objectMapper.writeValueAsString(cleanedLabels);
+            return flat.length() <= maxChars ? flat : null;
+        } catch (JsonProcessingException ignored) {
+            return null;
+        }
+    }
+
+    public List<AiActionCardVO> readActionCards(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (node == null || !node.isObject()) {
+                return List.of();
+            }
+            JsonNode cardsNode = node.path("actionCards");
+            if (!cardsNode.isArray()) {
+                return List.of();
+            }
+            List<AiActionCardVO> out = new ArrayList<>();
+            var reader = objectMapper.readerFor(AiActionCardVO.class)
+                    .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+            for (JsonNode item : cardsNode) {
+                if (item == null || !item.isObject()) {
+                    continue;
+                }
+                try {
+                    AiActionCardVO parsed = reader.readValue(item);
+                    if (parsed != null && parsed.getType() != null && !parsed.getType().isBlank()) {
+                        out.add(parsed);
+                        if (out.size() >= 2) {
+                            break;
+                        }
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // Skip malformed historical card rather than breaking message page load.
+                }
+            }
+            return List.copyOf(out);
+        } catch (JsonProcessingException | RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private String trySerializeEnvelope(
+            List<String> labels,
+            List<AiReviewTrendVO> charts,
+            List<AiActionCardVO> cards) {
         Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put("labels", cleanedLabels);
-        envelope.put("charts", cleanedCharts);
-        return write(envelope, maxChars, label);
+        envelope.put("labels", labels);
+        if (!charts.isEmpty()) {
+            envelope.put("charts", charts);
+        }
+        if (!cards.isEmpty()) {
+            envelope.put("actionCards", cards);
+        }
+        try {
+            return objectMapper.writeValueAsString(envelope);
+        } catch (JsonProcessingException ignored) {
+            return null;
+        }
+    }
+
+    private AiActionCardVO compactActionCard(AiActionCardVO card) {
+        if (AiActionCardVO.TYPE_APPOINTMENT_PREFILL.equals(card.getType())) {
+            List<AiActionCardVO.CoachOption> trimmedCoaches = card.getCoaches() == null
+                    ? List.of()
+                    : card.getCoaches().stream().limit(5).toList();
+            return AiActionCardVO.appointmentPrefill(
+                    card.getTitle(),
+                    card.getSubtitle(),
+                    card.getSchoolId(),
+                    card.getSchoolName(),
+                    card.getDefaultCoachId(),
+                    card.getDefaultCoachName(),
+                    card.getDefaultSubjectType(),
+                    card.getSuggestedTime(),
+                    Boolean.TRUE.equals(card.getHasConflict()),
+                    card.getConflictReason(),
+                    card.getCandidateSlots(),
+                    trimmedCoaches,
+                    card.getDefaultRemark());
+        }
+        if (AiActionCardVO.TYPE_SCHOOL_COMPARE.equals(card.getType()) && card.getSchools() != null) {
+            List<AiActionCardVO.SchoolOption> trimmedSchools = card.getSchools().stream()
+                    .limit(3)
+                    .map(s -> new AiActionCardVO.SchoolOption(
+                            s.schoolId(), s.name(), s.city(), s.priceC1(), s.priceC2(),
+                            s.ratingAvg(), s.ratingCount(), s.pros(), s.cons(), ""))
+                    .toList();
+            return AiActionCardVO.schoolCompare(card.getTitle(), card.getSubtitle(), trimmedSchools);
+        }
+        return card;
     }
 
     public List<AiReviewTrendVO> readCharts(String json) {

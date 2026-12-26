@@ -361,6 +361,7 @@ public class AiConversationChatService {
         response.setDataSources(persisted.dataSources());
         response.setSuggestions(persisted.suggestions());
         response.setCharts(persisted.charts());
+        response.setActionCards(persisted.actionCards());
         return response;
     }
 

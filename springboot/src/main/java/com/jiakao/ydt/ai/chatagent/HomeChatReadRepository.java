@@ -302,7 +302,7 @@ public class HomeChatReadRepository {
         if (items.isEmpty()) {
             out.put("message", "当前未查到符合条件的在营驾校");
         }
-        return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
+        return ReadResult.withSchools(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS), filtered);
     }
 
     private ReadResult queryPublicCoachesAndReviews(JsonNode args, LocalDateTime now) {
@@ -449,8 +449,14 @@ public class HomeChatReadRepository {
         out.put("items", details);
         if (selected.questionCount() == 0) {
             out.put("message", "当前科目错题本暂无记录");
+            return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
         }
-        return ReadResult.text(toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS));
+        String topChapter = selected.chapterCounts().isEmpty()
+                ? null
+                : selected.chapterCounts().keySet().iterator().next();
+        return ReadResult.withWeakDrillHint(
+                toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS),
+                new WeakDrillHint(selected.subject(), topChapter));
     }
 
     private ReadResult queryStudentMockExamStats(SecurityUser user, JsonNode args, Integer subjectHint) {
@@ -485,6 +491,12 @@ public class HomeChatReadRepository {
             out.put("trend", stats.trend());
             out.put("recentScores", stats.recentScores());
             out.put("weakChapters", stats.weakChapters().stream().limit(5).toList());
+            if (!stats.weakChapters().isEmpty() || stats.latestScore() < 90) {
+                String topWeakChapter = stats.weakChapters().isEmpty() ? null : stats.weakChapters().get(0);
+                return ReadResult.withWeakDrillHint(
+                        toSanitizedJson(out, DEFAULT_MAX_TOOL_CHARS),
+                        new WeakDrillHint(stats.subject(), topWeakChapter));
+            }
         } else {
             out.put("message", "近" + days + "天暂无模拟考试记录");
         }
@@ -1216,28 +1228,52 @@ public class HomeChatReadRepository {
         return summary;
     }
 
+    public record WeakDrillHint(int subject, String chapter) {
+    }
+
     public record ReadResult(
             String payload,
             List<AiSource> ragSources,
             boolean ragUnavailable,
-            List<AiReviewTrendVO> charts
+            List<AiReviewTrendVO> charts,
+            List<SchoolPublicCardVO> queriedSchools,
+            WeakDrillHint weakDrillHint
     ) {
         public ReadResult {
             payload = payload == null ? "" : payload;
             ragSources = List.copyOf(ragSources == null ? List.of() : ragSources);
             charts = List.copyOf(charts == null ? List.of() : charts);
+            queriedSchools = List.copyOf(queriedSchools == null ? List.of() : queriedSchools);
         }
 
         public ReadResult(String payload, List<AiSource> ragSources, boolean ragUnavailable) {
-            this(payload, ragSources, ragUnavailable, List.of());
+            this(payload, ragSources, ragUnavailable, List.of(), List.of(), null);
+        }
+
+        public ReadResult(
+                String payload,
+                List<AiSource> ragSources,
+                boolean ragUnavailable,
+                List<AiReviewTrendVO> charts) {
+            this(payload, ragSources, ragUnavailable, charts, List.of(), null);
         }
 
         public static ReadResult text(String payload) {
-            return new ReadResult(payload, List.of(), false, List.of());
+            return new ReadResult(payload, List.of(), false, List.of(), List.of(), null);
         }
 
         public static ReadResult withChart(String payload, AiReviewTrendVO chart) {
-            return new ReadResult(payload, List.of(), false, chart == null ? List.of() : List.of(chart));
+            return new ReadResult(payload, List.of(), false,
+                    chart == null ? List.of() : List.of(chart), List.of(), null);
+        }
+
+        public static ReadResult withSchools(String payload, List<SchoolPublicCardVO> schools) {
+            return new ReadResult(payload, List.of(), false, List.of(),
+                    schools == null ? List.of() : schools, null);
+        }
+
+        public static ReadResult withWeakDrillHint(String payload, WeakDrillHint hint) {
+            return new ReadResult(payload, List.of(), false, List.of(), List.of(), hint);
         }
     }
 }

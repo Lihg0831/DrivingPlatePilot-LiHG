@@ -5,10 +5,13 @@ import com.jiakao.ydt.agent.modelconfig.AgentModelConfigSource;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.AgentModelScope;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
+import com.jiakao.ydt.copilot.service.HomeChatActionCardDeriver;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.dto.AiSource;
+import com.jiakao.ydt.dto.SchoolPublicCardVO;
 import com.jiakao.ydt.security.SecurityUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -402,6 +405,51 @@ class HomeChatAgentServiceTest {
         assertThat(wrongBookDef.description())
                 .contains("仅限科目一、科目四理论")
                 .contains("科目二、科目三");
+    }
+
+    @Test
+    void attachesDerivedActionCardsFromSideChannelAndIncludesPromptSynergyInstruction() {
+        HomeChatActionCardDeriver deriver = mock(HomeChatActionCardDeriver.class);
+        HomeChatAgentService serviceWithCards = new HomeChatAgentService(
+                modelResolver, toolCatalog, toolExecutor, properties, deriver);
+
+        SchoolPublicCardVO school = new SchoolPublicCardVO();
+        school.setId(1L);
+        school.setName("星辰驾校");
+        when(readRepository.execute(eq(HomeChatToolCatalog.QUERY_PUBLIC_SCHOOLS), any(), any(), any(), any()))
+                .thenReturn(HomeChatReadRepository.ReadResult.withSchools("{\"schools\":[{\"name\":\"星辰驾校\"}]}", List.of(school)));
+
+        AiActionCardVO expectedCard = AiActionCardVO.schoolCompare(
+                "为你整理了 1 家在营驾校横向对比", "副标题",
+                List.of(new AiActionCardVO.SchoolOption(
+                        1L, "星辰驾校", "武汉", java.math.BigDecimal.valueOf(3200), java.math.BigDecimal.valueOf(3500),
+                        java.math.BigDecimal.valueOf(4.9), 10L, List.of("教学耐心"), List.of(), "口碑优良")));
+        when(deriver.derive(eq(null), eq("推荐武汉驾校"), eq(null), any(HomeChatToolContext.class)))
+                .thenAnswer(inv -> {
+                    HomeChatToolContext ctx = inv.getArgument(3);
+                    assertThat(ctx.queriedSchools()).hasSize(1);
+                    return List.of(expectedCard);
+                });
+
+        when(chatModel.stream(any(Prompt.class)))
+                .thenReturn(Flux.just(toolChunk(List.of(
+                        new AssistantMessage.ToolCall("s1", "function", HomeChatToolCatalog.QUERY_PUBLIC_SCHOOLS, "{\"city\":\"武汉\"}")))))
+                .thenReturn(Flux.just(textChunk("为你筛选了星辰驾校，可在下方卡片直接对比或预选报名。")));
+
+        AiChatRequest req = new AiChatRequest();
+        req.setMessage("推荐武汉驾校");
+        req.setTurnId("turn-cards-1");
+
+        AiChatStreamResult result = serviceWithCards.streamResult(null, req, s -> {}, d -> {});
+
+        assertThat(result.complete()).isTrue();
+        assertThat(result.response().getActionCards()).hasSize(1);
+        assertThat(result.response().getActionCards().get(0).getType()).isEqualTo(AiActionCardVO.TYPE_SCHOOL_COMPARE);
+
+        ArgumentCaptor<Prompt> promptCaptor = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel, times(2)).stream(promptCaptor.capture());
+        String sysText = promptCaptor.getAllValues().get(0).getInstructions().get(0).getText();
+        assertThat(sysText).contains("确认卡片");
     }
 
     private static ChatResponse textChunk(String text) {

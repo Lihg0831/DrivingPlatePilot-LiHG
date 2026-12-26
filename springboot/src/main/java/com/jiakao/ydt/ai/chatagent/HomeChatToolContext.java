@@ -1,7 +1,9 @@
 package com.jiakao.ydt.ai.chatagent;
 
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import com.jiakao.ydt.dto.AiReviewTrendVO;
 import com.jiakao.ydt.dto.AiSource;
+import com.jiakao.ydt.dto.SchoolPublicCardVO;
 import com.jiakao.ydt.security.SecurityUser;
 
 import java.time.LocalDateTime;
@@ -30,6 +32,9 @@ public final class HomeChatToolContext {
     private final Set<String> dataSourceLabels = new LinkedHashSet<>();
     private final Map<String, AiSource> ragSourcesByKey = new LinkedHashMap<>();
     private final Map<String, AiReviewTrendVO> chartsByKey = new LinkedHashMap<>();
+    private final Map<Long, SchoolPublicCardVO> queriedSchoolsById = new LinkedHashMap<>();
+    private HomeChatReadRepository.WeakDrillHint weakDrillHint;
+    private final List<AiActionCardVO> actionCards = new ArrayList<>();
     private final AtomicBoolean ragUnavailable = new AtomicBoolean(false);
     private final AtomicInteger remainingFactChars = new AtomicInteger(TOTAL_FACT_CHAR_BUDGET);
 
@@ -128,6 +133,61 @@ public final class HomeChatToolContext {
     public List<AiReviewTrendVO> charts() {
         synchronized (lock) {
             return List.copyOf(chartsByKey.values());
+        }
+    }
+
+    public void addQueriedSchools(List<SchoolPublicCardVO> schools) {
+        if (schools == null || schools.isEmpty()) {
+            return;
+        }
+        synchronized (lock) {
+            for (SchoolPublicCardVO s : schools) {
+                if (s != null && s.getId() != null) {
+                    queriedSchoolsById.putIfAbsent(s.getId(), s);
+                }
+            }
+        }
+    }
+
+    public List<SchoolPublicCardVO> queriedSchools() {
+        synchronized (lock) {
+            return List.copyOf(queriedSchoolsById.values());
+        }
+    }
+
+    public void setWeakDrillHintIfAbsent(HomeChatReadRepository.WeakDrillHint hint) {
+        if (hint == null) {
+            return;
+        }
+        synchronized (lock) {
+            if (this.weakDrillHint == null) {
+                this.weakDrillHint = hint;
+            }
+        }
+    }
+
+    public HomeChatReadRepository.WeakDrillHint weakDrillHint() {
+        synchronized (lock) {
+            return weakDrillHint;
+        }
+    }
+
+    public void addActionCards(List<AiActionCardVO> cards) {
+        if (cards == null || cards.isEmpty()) {
+            return;
+        }
+        synchronized (lock) {
+            for (AiActionCardVO card : cards) {
+                if (card != null && actionCards.size() < 2) {
+                    actionCards.add(card);
+                }
+            }
+        }
+    }
+
+    public List<AiActionCardVO> actionCards() {
+        synchronized (lock) {
+            return List.copyOf(actionCards);
         }
     }
 
