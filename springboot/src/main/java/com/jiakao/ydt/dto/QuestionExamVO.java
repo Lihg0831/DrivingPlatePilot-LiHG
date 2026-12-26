@@ -1,5 +1,6 @@
 package com.jiakao.ydt.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 /**
@@ -17,4 +18,10 @@ public class QuestionExamVO {
     private String optionD;
     private String imageUrl;
     private String chapter;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String drillTag;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String drillReason;
 }

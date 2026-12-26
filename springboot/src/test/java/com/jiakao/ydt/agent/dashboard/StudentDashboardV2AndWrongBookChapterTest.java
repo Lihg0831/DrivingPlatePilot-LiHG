@@ -138,7 +138,8 @@ class StudentDashboardV2AndWrongBookChapterTest {
                 new LinkedHashMap<>(Map.of(
                         "subject", "1",
                         "chapter", "交通标志",
-                        "mode", "wrong-book",
+                        "mode", "smart-drill",
+                        "count", "20",
                         "studentId", "999",
                         "redirect", "https://evil.example",
                         "blank", "   ")),
@@ -149,7 +150,8 @@ class StudentDashboardV2AndWrongBookChapterTest {
         assertThat(valid.query())
                 .containsEntry("subject", "1")
                 .containsEntry("chapter", "交通标志")
-                .containsEntry("mode", "wrong-book")
+                .containsEntry("mode", "smart-drill")
+                .containsEntry("count", "20")
                 .doesNotContainKeys("studentId", "redirect", "blank");
         assertThat(valid.label()).isEqualTo("去练该章错题");
 
@@ -301,12 +303,15 @@ class StudentDashboardV2AndWrongBookChapterTest {
         assertThat(v2.highlights().get(1).title()).isEqualTo("速度控制");
         assertThat(v2.highlights().get(2).title()).isEqualTo("高速公路");
 
-        // Quick actions: wrong-book + simulation + exam-reg
+        // Quick actions: smart-drill (count clamped to 30, focus chapter 交通标志) + simulation + exam-reg
         assertThat(v2.quickActions()).hasSize(3);
         assertThat(v2.quickActions().get(0).path()).isEqualTo("/app/mock-exam");
+        assertThat(v2.quickActions().get(0).label()).isEqualTo("按今日方案 AI 靶向开练");
         assertThat(v2.quickActions().get(0).query())
                 .containsEntry("subject", "1")
-                .containsEntry("mode", "wrong-book");
+                .containsEntry("mode", "smart-drill")
+                .containsEntry("count", "30")
+                .containsEntry("chapter", "交通标志");
         assertThat(v2.quickActions().get(1).path()).isEqualTo("/app/mock-exam");
         assertThat(v2.quickActions().get(1).query())
                 .containsEntry("subject", "1")

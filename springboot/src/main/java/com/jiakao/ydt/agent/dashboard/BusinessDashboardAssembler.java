@@ -309,10 +309,18 @@ public class BusinessDashboardAssembler {
         // 5. Allowlisted read-only quick actions (<= 3)
         List<BusinessDashboardView.ActionRoute> quickActions = new ArrayList<>(3);
         if (wrongCount > 0) {
+            int drillCount = Math.max(10, Math.min(30, budget.dailyTotalQuestions()));
+            Map<String, String> drillQuery = new LinkedHashMap<>();
+            drillQuery.put("subject", String.valueOf(subject));
+            drillQuery.put("mode", "smart-drill");
+            drillQuery.put("count", String.valueOf(drillCount));
+            if (!highlights.isEmpty() && highlights.get(0).title() != null && !highlights.get(0).title().isBlank()) {
+                drillQuery.put("chapter", highlights.get(0).title());
+            }
             quickActions.add(BusinessDashboardView.ActionRoute.safeOrNull(
                     "/app/mock-exam",
-                    Map.of("subject", String.valueOf(subject), "mode", "wrong-book"),
-                    "开始错题巩固"));
+                    drillQuery,
+                    "按今日方案 AI 靶向开练"));
         }
         quickActions.add(BusinessDashboardView.ActionRoute.safeOrNull(
                 "/app/mock-exam",

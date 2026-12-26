@@ -67,7 +67,7 @@ public record BusinessDashboardView(
             "/app/wrong-book", "/app/mock-exam", "/app/mock-records", "/app/exam-reg", "/app/appointments",
             "/app/my-students", "/app/trainings", "/app/users", "/app/enrollments", "/app/dashboard");
     private static final Set<String> ALLOWED_ACTION_QUERY_KEYS = Set.of(
-            "subject", "chapter", "mode", "status", "keyword");
+            "subject", "chapter", "mode", "status", "keyword", "count");
     private static final Set<String> VALID_REMIND_TARGET_TYPES = Set.of("STUDENT", "COACH");
 
     public BusinessDashboardView {

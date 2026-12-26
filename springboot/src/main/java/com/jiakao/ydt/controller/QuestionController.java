@@ -9,6 +9,7 @@ import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.mapper.BizQuestionMapper;
 import cn.hutool.poi.excel.ExcelReader;
 import cn.hutool.poi.excel.ExcelUtil;
+import com.jiakao.ydt.examai.service.QuestionTutorCache;
 import com.jiakao.ydt.rag.service.QuestionIndexMapStore;
 import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,29 +37,41 @@ public class QuestionController {
     private final BizQuestionMapper questionMapper;
     private final QuestionQueryService questionQueryService;
     private final QuestionIndexMapStore questionIndexMapStore;
+    private final QuestionTutorCache questionTutorCache;
 
     @Autowired
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService,
-            ObjectProvider<QuestionIndexMapStore> mapStoreProvider) {
+            ObjectProvider<QuestionIndexMapStore> mapStoreProvider,
+            ObjectProvider<QuestionTutorCache> tutorCacheProvider) {
         this(questionMapper, questionQueryService,
-                mapStoreProvider != null ? mapStoreProvider.getIfAvailable() : null);
+                mapStoreProvider != null ? mapStoreProvider.getIfAvailable() : null,
+                tutorCacheProvider != null ? tutorCacheProvider.getIfAvailable() : null);
     }
 
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService) {
-        this(questionMapper, questionQueryService, (QuestionIndexMapStore) null);
+        this(questionMapper, questionQueryService, (QuestionIndexMapStore) null, (QuestionTutorCache) null);
     }
 
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService,
             QuestionIndexMapStore questionIndexMapStore) {
+        this(questionMapper, questionQueryService, questionIndexMapStore, (QuestionTutorCache) null);
+    }
+
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService,
+            QuestionIndexMapStore questionIndexMapStore,
+            QuestionTutorCache questionTutorCache) {
         this.questionMapper = questionMapper;
         this.questionQueryService = questionQueryService;
         this.questionIndexMapStore = questionIndexMapStore;
+        this.questionTutorCache = questionTutorCache;
     }
 
     public R<Page<BizQuestion>> page(long current, long size, Integer subject) {
@@ -130,6 +143,9 @@ public class QuestionController {
         if (questionIndexMapStore != null) {
             questionIndexMapStore.markDirty(id);
         }
+        if (questionTutorCache != null) {
+            questionTutorCache.evictByQuestionId(id);
+        }
         return R.ok();
     }
 
@@ -146,6 +162,9 @@ public class QuestionController {
         }
         if (questionMapper.deleteById(id) != 1) {
             throw new BusinessException("题目删除失败，请稍后重试");
+        }
+        if (questionTutorCache != null) {
+            questionTutorCache.evictByQuestionId(id);
         }
         return R.ok();
     }
