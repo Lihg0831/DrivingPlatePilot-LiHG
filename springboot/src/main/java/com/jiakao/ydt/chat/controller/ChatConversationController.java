@@ -89,12 +89,28 @@ public class ChatConversationController {
                 cardParams.put("coachId", req.coachId());
             }
             try {
-                messageService.sendMessage(actor, conv.id(), new SendMessageRequest(
+                ChatMessageVO sentCard = messageService.sendMessage(actor, conv.id(), new SendMessageRequest(
                         "inq-card-" + UUID.randomUUID(),
                         ChatConstants.MSG_CARD_SCHOOL_INQUIRY,
                         null,
                         cardParams,
                         null, null, false), ChatIdentityResolver.extractClientIp(request));
+                if (sentCard != null) {
+                    String cardPreview = sentCard.content() != null && !sentCard.content().isBlank()
+                            ? ChatMessageService.truncateCodePoints(sentCard.content(), ChatMessageService.CONV_PREVIEW_CODE_POINTS)
+                            : conv.lastMsgPreview();
+                    conv = new ChatConversationVO(
+                            conv.id(), conv.convType(), conv.status(), conv.title(),
+                            conv.peerRole(), conv.peerUserId(), conv.peerGuestSessionId(),
+                            conv.peerIdentityKey(), conv.peerAvatar(), conv.schoolName(),
+                            conv.schoolId(), conv.coachId(), conv.online(),
+                            conv.memberRole(), conv.membershipStatus(), conv.memberCount(),
+                            conv.unreadCount(), conv.mentionUnreadCount(),
+                            conv.pinned(), conv.muted(), conv.announcement(),
+                            sentCard.id(), cardPreview, sentCard.createTime(),
+                            sentCard.id(), conv.peerLastReadMsgId()
+                    );
+                }
             } catch (RuntimeException ignored) {
                 // Keep conversation opening non-blocking even if context card builder unavailable
             }

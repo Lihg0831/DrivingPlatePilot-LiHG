@@ -172,12 +172,23 @@ class ChatMessageRichFeaturesTest {
         when(messageMapper.selectById(700L)).thenReturn(recent);
         when(conversationService.requireParticipant(coach, 500L))
                 .thenReturn(userPart(500L, 30L, Roles.COACH, ChatConstants.MEMBER_ROLE_OWNER, 0L, null));
-        when(conversationMapper.selectById(500L)).thenReturn(groupConv(500L));
+        BizChatConversation conv500 = groupConv(500L);
+        conv500.setLastMsgId(700L);
+        when(conversationMapper.selectById(500L)).thenReturn(conv500);
 
         messageService.recallMessage(coach, 700L);
         assertThat(recent.getRecalled()).isEqualTo(1);
         assertThat(recent.getIsPinnedEssence()).isEqualTo(0);
-        verify(broadcaster, atLeastOnce()).broadcastToActiveMembers(eq(500L), any(), isNull());
+        assertThat(conv500.getLastMsgPreview()).isEqualTo("张教练 撤回了一条消息");
+        ArgumentCaptor<com.jiakao.ydt.chat.model.ChatWsFrame> frameCaptor =
+                ArgumentCaptor.forClass(com.jiakao.ydt.chat.model.ChatWsFrame.class);
+        verify(broadcaster, atLeastOnce()).broadcastToActiveMembers(eq(500L), frameCaptor.capture(), isNull());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> recallPayload = (Map<String, Object>) frameCaptor.getAllValues().stream()
+                .filter(f -> "MSG_RECALLED".equals(f.type()))
+                .findFirst().orElseThrow().data();
+        assertThat(recallPayload.get("isLastMsg")).isEqualTo(true);
+        assertThat(recallPayload.get("lastMsgPreview")).isEqualTo("张教练 撤回了一条消息");
 
         // Older than 10 minutes -> 400
         BizChatMessage oldMsg = new BizChatMessage();

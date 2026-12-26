@@ -245,7 +245,10 @@ class ChatPermissionAndGuestClaimTest {
 
         var tipCaptor = org.mockito.ArgumentCaptor.forClass(BizChatMessage.class);
         verify(messageMapper).insert(tipCaptor.capture());
-        assertThat(tipCaptor.getValue().getContent()).contains("访客阶段");
+        assertThat(tipCaptor.getValue().getContent())
+                .contains("访客阶段")
+                .contains("该学员已报名其他驾校")
+                .doesNotContain("因您已报名其他驾校");
     }
 
     @Test
