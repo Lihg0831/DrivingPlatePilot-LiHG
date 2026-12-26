@@ -18,6 +18,8 @@
       <span class="tabular-nums">单次导出上限 100,000 条记录</span>
     </div>
 
+    <OperatingBriefCard :is-admin="store.isAdmin" :is-school="store.isSchool" />
+
     <section
       aria-label="可导出的业务报表"
       class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
@@ -140,6 +142,7 @@ import { isHandledApiError } from '@/api/request'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import OperatingBriefCard from '@/components/report/OperatingBriefCard.vue'
 import { WsPageHeader } from '@/components/workspace'
 import { useUserStore } from '@/stores/user'
 import { downloadBlob } from '@/utils/download'

@@ -16,11 +16,18 @@ const aiApi = vi.hoisted(() => ({
   ragStatus: vi.fn(),
   ragIndexAsync: vi.fn(),
 }))
+const copilotApi = vi.hoisted(() => ({
+  questionAiDetail: vi.fn(),
+  questionAiAssist: vi.fn(),
+  questionAiAudit: vi.fn(),
+  questionAiBatchAnalysisDrafts: vi.fn(),
+}))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const messageBox = vi.hoisted(() => ({ confirm: vi.fn() }))
 
 vi.mock('@/api/biz', () => api)
 vi.mock('@/api/ai', () => aiApi)
+vi.mock('@/api/copilot', () => copilotApi)
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message, ElMessageBox: messageBox }))
 
@@ -409,5 +416,152 @@ describe('QuestionList Precision Zinc Studio workspace (WsQuestionList)', () => 
 
     expect(aiApi.ragIndexAsync).toHaveBeenCalledWith({ subject: null, rebuild: false })
     expect(message.success).toHaveBeenCalledWith(expect.stringContaining('同步'))
+  })
+
+  it('integrates AI quality audit drawer, fetches fresh question detail before opening edit dialog, preserves imageUrl, and adopts AI assist fields', async () => {
+    copilotApi.questionAiDetail.mockReset()
+    copilotApi.questionAiAssist.mockReset()
+    copilotApi.questionAiAudit.mockReset()
+    copilotApi.questionAiAudit.mockResolvedValue({
+      subject: null,
+      scannedCount: 10,
+      totalCount: 10,
+      truncated: false,
+      healthScore: 90,
+      missingAnalysisCount: 0,
+      dirtyChapterCount: 0,
+      formatAnomalyCount: 0,
+      duplicatePairCount: 0,
+      missingAnalysisItems: [],
+      dirtyChapterItems: [],
+      formatAnomalyItems: [],
+      duplicatePairs: [],
+    })
+    copilotApi.questionAiDetail.mockResolvedValue({
+      id: 42,
+      subject: 4,
+      qType: 1,
+      title: '完整最新题干',
+      optionA: '选项A内容',
+      optionB: '选项B内容',
+      optionC: '选项C内容',
+      optionD: '选项D内容',
+      answer: 'B',
+      analysis: '原有解析',
+      chapter: '安全行车',
+      imageUrl: 'https://cdn.example.com/q42.jpg',
+    })
+    copilotApi.questionAiAssist.mockResolvedValue({
+      suggestedAnalysis: 'AI 生成的规范解析',
+      suggestedChapter: '文明驾驶',
+      answerAudit: { status: 'MISMATCH', currentAnswer: 'B', suggestedAnswer: 'C', reason: 'C 更准确' },
+      formatWarnings: [],
+      duplicateCandidates: [],
+      ragEvidence: [],
+      source: 'LLM',
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // Audit button exists and opening add dialog does NOT auto-trigger /assist
+    expect(wrapper.find('[data-testid="question-audit-btn"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="question-audit-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.auditDrawerOpen).toBe(true)
+
+    // Jump from audit drawer to edit -> closes drawer first, fetches fresh full detail, preserves imageUrl
+    await wrapper.vm.editFromAuditDrawer({ id: 42, snapshot: { id: 42, title: '旧摘要' } })
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.vm.auditDrawerOpen).toBe(false)
+    expect(copilotApi.questionAiDetail).toHaveBeenCalledWith(42, { silentError: true })
+    expect(wrapper.vm.dlg).toBe(true)
+    expect(wrapper.vm.form.optionA).toBe('选项A内容')
+    expect(wrapper.vm.form.imageUrl).toBe('https://cdn.example.com/q42.jpg')
+    expect(copilotApi.questionAiAssist).not.toHaveBeenCalled()
+
+    // Manually click AI assist inside edit dialog and adopt suggestions
+    const assistBtn = document.body.querySelector('[data-testid="question-ai-assist-btn"]')
+    expect(assistBtn).toBeTruthy()
+    await new DOMWrapper(assistBtn).trigger('click')
+    await flushPromises()
+
+    await new DOMWrapper(document.body.querySelector('[data-testid="ai-assist-apply-chapter"]')).trigger('click')
+    await new DOMWrapper(document.body.querySelector('[data-testid="ai-assist-apply-analysis"]')).trigger('click')
+    await new DOMWrapper(document.body.querySelector('[data-testid="ai-assist-apply-answer"]')).trigger('click')
+
+    expect(wrapper.vm.form.chapter).toBe('文明驾驶')
+    expect(wrapper.vm.form.analysis).toBe('AI 生成的规范解析')
+    expect(wrapper.vm.form.answer).toBe('C')
+    expect(api.questionUpdate).not.toHaveBeenCalled()
+  })
+
+  it('closes auditDrawerOpen on KeepAlive deactivation', async () => {
+    copilotApi.questionAiAudit.mockResolvedValue({
+      subject: null,
+      scannedCount: 1,
+      totalCount: 1,
+      truncated: false,
+      healthScore: 100,
+      missingAnalysisCount: 0,
+      dirtyChapterCount: 0,
+      formatAnomalyCount: 0,
+      duplicatePairCount: 0,
+      missingAnalysisItems: [],
+      dirtyChapterItems: [],
+      formatAnomalyItems: [],
+      duplicatePairs: [],
+    })
+
+    const activeView = ref('questions')
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'questions'
+                ? h(QuestionList, { key: 'questions', ref: 'qRef' })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const host = mount(Host, { attachTo: document.body, global: { stubs } })
+    await flushPromises()
+    const qComp = host.vm.$refs.qRef
+    await host.get('[data-testid="question-audit-btn"]').trigger('click')
+    await flushPromises()
+    expect(qComp.auditDrawerOpen).toBe(true)
+
+    activeView.value = 'other'
+    await nextTick()
+    expect(qComp.auditDrawerOpen).toBe(false)
+  })
+
+  it('aborts editFromAuditDrawer on 404 or concurrent openAdd/KeepAlive deactivation', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 1. 404 on questionAiDetail -> warns and does NOT open stale snapshot dialog
+    copilotApi.questionAiDetail.mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 404 }))
+    await wrapper.vm.editFromAuditDrawer({ id: 999, snapshot: { id: 999, title: '已删除题' } })
+    await flushPromises()
+    expect(wrapper.vm.dlg).toBe(false)
+    expect(message.warning).toHaveBeenCalledWith('该题目已不存在，请刷新列表')
+
+    // 2. In-flight questionAiDetail superseded by openAdd -> late response MUST NOT overwrite add dialog
+    const slowDetail = deferred()
+    copilotApi.questionAiDetail.mockReturnValueOnce(slowDetail.promise)
+    const pendingJump = wrapper.vm.editFromAuditDrawer({ id: 42, snapshot: { id: 42, title: '旧题' } })
+    await nextTick()
+    wrapper.vm.openAdd()
+    slowDetail.resolve({ id: 42, subject: 1, qType: 1, title: '迟到题目', answer: 'A' })
+    await pendingJump
+    await flushPromises()
+    expect(wrapper.vm.form.id).toBeNull()
+    expect(wrapper.vm.form.title).toBe('')
   })
 })

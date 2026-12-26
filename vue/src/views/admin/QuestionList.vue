@@ -6,6 +6,17 @@
       badge="平台题库"
     >
       <template #actions>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="question-audit-btn"
+          @click="openAuditDrawer"
+        >
+          <Sparkles class="size-3.5" aria-hidden="true" />
+          <span>AI 题库体检</span>
+        </Button>
+
         <el-upload
           class="inline-flex items-center"
           :http-request="doImport"
@@ -370,6 +381,15 @@
             </div>
           </div>
 
+          <QuestionEditAiAssist
+            :question-form="form"
+            :dialog-open="dlg"
+            :reset-key="assistResetKey"
+            @apply-chapter="(value) => (form.chapter = value)"
+            @apply-analysis="(value) => (form.analysis = value)"
+            @apply-answer="(value) => (form.answer = value)"
+          />
+
           <DialogFooter>
             <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
               取消
@@ -382,12 +402,19 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <QuestionQualityAuditDrawer
+      v-model:open="auditDrawerOpen"
+      :initial-subject="query.subject"
+      @edit-question="editFromAuditDrawer"
+      @batch-saved="handleAuditBatchSaved"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { AlertTriangle, Download, Loader2, Plus, RefreshCw, Search, Upload } from 'lucide-vue-next'
+import { computed, getCurrentInstance, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { AlertTriangle, Download, Loader2, Plus, RefreshCw, Search, Sparkles, Upload } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ragIndexAsync, ragStatus } from '@/api/ai'
 import {
@@ -399,7 +426,10 @@ import {
   questionUpdate,
   reportExportQuestions,
 } from '@/api/biz'
+import { questionAiDetail } from '@/api/copilot'
 import { isHandledApiError } from '@/api/request'
+import QuestionEditAiAssist from '@/components/admin/QuestionEditAiAssist.vue'
+import QuestionQualityAuditDrawer from '@/components/admin/QuestionQualityAuditDrawer.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -472,6 +502,7 @@ function createEmptyForm() {
     answer: '',
     analysis: '',
     chapter: '',
+    imageUrl: null,
   }
 }
 
@@ -494,6 +525,8 @@ const deletingId = ref(null)
 const query = reactive({ current: 1, size: 10, subject: null, chapter: '', keyword: '' })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
+const auditDrawerOpen = ref(false)
+const assistResetKey = ref(0)
 const form = reactive(createEmptyForm())
 const chapters = ref([])
 
@@ -506,6 +539,7 @@ const ragSync = reactive({
 
 const chapterCache = new Map()
 let latestLoadId = 0
+let editFromAuditSeq = 0
 let pendingForegroundLoads = 0
 let pendingBackgroundLoads = 0
 let hasLoadedOnce = false
@@ -614,6 +648,8 @@ function resetFilters() {
 }
 
 function openAdd() {
+  editFromAuditSeq += 1
+  assistResetKey.value += 1
   Object.assign(form, createEmptyForm())
   if (query.subject === 1 || query.subject === 4) {
     form.subject = query.subject
@@ -622,6 +658,8 @@ function openAdd() {
 }
 
 function edit(row) {
+  editFromAuditSeq += 1
+  assistResetKey.value += 1
   Object.assign(form, createEmptyForm(), {
     id: row?.id ?? null,
     subject: row?.subject ?? 1,
@@ -634,9 +672,54 @@ function edit(row) {
     answer: row?.answer ?? '',
     analysis: row?.analysis ?? '',
     chapter: row?.chapter ?? '',
+    imageUrl: row?.imageUrl ?? null,
   })
   dlg.value = true
 }
+
+function openAuditDrawer() {
+  auditDrawerOpen.value = true
+}
+
+async function editFromAuditDrawer({ id, snapshot }) {
+  const seq = ++editFromAuditSeq
+  auditDrawerOpen.value = false
+  await nextTick()
+  if (disposed || seq !== editFromAuditSeq) return
+
+  let targetRow = snapshot || null
+  if (id != null && typeof questionAiDetail === 'function') {
+    try {
+      const fresh = await questionAiDetail(id, { silentError: true })
+      if (disposed || seq !== editFromAuditSeq) return
+      if (fresh && typeof fresh === 'object') {
+        targetRow = fresh
+      }
+    } catch (err) {
+      if (disposed || seq !== editFromAuditSeq) return
+      if (Number(err?.code) === 404 || Number(err?.response?.status) === 404) {
+        ElMessage.warning?.('该题目已不存在，请刷新列表')
+        return
+      }
+      // Fall back to snapshot for transient non-404 errors
+    }
+  }
+  if (disposed || seq !== editFromAuditSeq || !targetRow) return
+  edit(targetRow)
+}
+
+async function handleAuditBatchSaved() {
+  if (disposed) return
+  chapterCache.clear()
+  await load()
+  void refreshRagPendingSync()
+}
+
+watch(dlg, (isOpen) => {
+  if (!isOpen) {
+    assistResetKey.value += 1
+  }
+})
 
 async function save() {
   if (submitting.value) return
@@ -782,23 +865,30 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
+  editFromAuditSeq += 1
   dlg.value = false
+  auditDrawerOpen.value = false
+  assistResetKey.value += 1
 })
 
 onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
+  editFromAuditSeq += 1
 })
 
 defineExpose({
   openAdd,
   edit,
+  openAuditDrawer,
+  editFromAuditDrawer,
   save,
   del,
   doImport,
   exportQuestions,
   selectSubject,
   dlg,
+  auditDrawerOpen,
   form,
   chapters,
   submitting,
