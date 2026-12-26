@@ -4,7 +4,7 @@
 - **设计分支**：`docs/ai-ux-roadmap-and-pkg1-design`
 - **适用范围**：游客（`GUEST`）、学员（`STUDENT`）、教练（`COACH`）、驾校（`SCHOOL`）、管理员（`ADMIN`）全五角色 10 项微观 AI 赋能体验升级
 - **推进模式**：**方式 A（1 份总路线图 + 按包逐一深设计与独立分支交付）**
-- **状态**：待负责人终审（规划总纲 v1.1，已完成内部实现可行性评审；包 1 细化设计见 [2026-12-26-pkg1-ai-exam-tutor-smart-drill-design.md](2026-12-26-pkg1-ai-exam-tutor-smart-drill-design.md)）
+- **状态**：已终审通过（规划总纲 v1.1；包 1 细化设计见 [2026-12-26-pkg1-ai-exam-tutor-smart-drill-design.md](2026-12-26-pkg1-ai-exam-tutor-smart-drill-design.md)）
 
 ---
 
