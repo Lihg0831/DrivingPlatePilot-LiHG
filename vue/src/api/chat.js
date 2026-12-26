@@ -83,4 +83,4 @@ export const chatForwardMessage = (msgId, targetConversationIds) =>
   request.post(`/chat/messages/${msgId}/forward`, { targetConversationIds })
 
 export const chatGetSuggestions = (convId, replyToMsgId = null) =>
-  request.post(`/chat/conversations/${convId}/suggestions`, replyToMsgId ? { replyToMsgId } : {}, guestAwareConfig())
+  request.post(`/chat/conversations/${convId}/suggestions`, replyToMsgId ? { replyToMsgId } : {}, guestAwareConfig({ silentError: true }))

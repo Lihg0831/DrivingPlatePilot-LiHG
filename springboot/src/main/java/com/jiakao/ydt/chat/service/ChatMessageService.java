@@ -56,7 +56,7 @@ public class ChatMessageService implements ChatReadMarker {
     public static final int GUEST_MAX_TEXT_CODE_POINTS = 500;
     public static final int QUOTE_PREVIEW_CODE_POINTS = 60;
     public static final int CONV_PREVIEW_CODE_POINTS = 80;
-    public static final long RECALL_WINDOW_SECONDS = 120L;
+    public static final long RECALL_WINDOW_SECONDS = 600L;
     public static final int MAX_FORWARD_TARGETS = 5;
 
     private final BizChatConversationMapper conversationMapper;
@@ -461,7 +461,7 @@ public class ChatMessageService implements ChatReadMarker {
         }
         if (msg.getCreateTime() != null
                 && Duration.between(msg.getCreateTime(), LocalDateTime.now()).getSeconds() > RECALL_WINDOW_SECONDS) {
-            throw new BusinessException(400, "发送超过 2 分钟的消息不支持撤回");
+            throw new BusinessException(400, "发送超过 10 分钟的消息不支持撤回");
         }
 
         boolean wasEssence = msg.getIsPinnedEssence() != null && msg.getIsPinnedEssence() == 1;
@@ -759,16 +759,47 @@ public class ChatMessageService implements ChatReadMarker {
             }
         }
 
+        Set<Long> guestSenderIds = new HashSet<>();
+        if (actor.isUser()) {
+            for (BizChatMessage m : rows) {
+                if (ParticipantType.GUEST.name().equals(m.getSenderIdentityType())
+                        && m.getSenderGuestSessionId() != null) {
+                    guestSenderIds.add(m.getSenderGuestSessionId());
+                }
+            }
+        }
+        Map<Long, Long> claimedGuestUserMap = (!guestSenderIds.isEmpty() && guestSessionService != null)
+                ? guestSessionService.findClaimedUserIds(guestSenderIds)
+                : Map.of();
+
         boolean isGroup = ChatConstants.isGroupType(conv.getConvType());
         String actorKey = actor.identityKey();
         List<ChatMessageVO> result = new ArrayList<>(rows.size());
         for (BizChatMessage m : rows) {
-            String senderKey = ParticipantType.GUEST.name().equals(m.getSenderIdentityType())
-                    ? "GUEST:" + m.getSenderGuestSessionId()
-                    : (ParticipantType.USER.name().equals(m.getSenderIdentityType())
-                    ? "USER:" + m.getSenderUserId() : "SYSTEM");
+            Long claimedUid = ParticipantType.GUEST.name().equals(m.getSenderIdentityType())
+                    && m.getSenderGuestSessionId() != null
+                    ? claimedGuestUserMap.get(m.getSenderGuestSessionId())
+                    : null;
+            String senderKey;
+            if (claimedUid != null) {
+                senderKey = "USER:" + claimedUid;
+            } else if (ParticipantType.GUEST.name().equals(m.getSenderIdentityType())) {
+                senderKey = "GUEST:" + m.getSenderGuestSessionId();
+            } else if (ParticipantType.USER.name().equals(m.getSenderIdentityType())) {
+                senderKey = "USER:" + m.getSenderUserId();
+            } else {
+                senderKey = "SYSTEM";
+            }
             boolean mine = actorKey.equals(senderKey);
             boolean recalled = m.getRecalled() != null && m.getRecalled() == 1;
+            String effectiveSenderRole = (claimedUid != null && mine && actor.isUser())
+                    ? actor.roleCode()
+                    : m.getSenderRole();
+            String effectiveSenderName = m.getSenderNameSnapshot();
+            if (claimedUid != null && mine && actor.isUser()
+                    && (effectiveSenderName == null || effectiveSenderName.startsWith("访客#"))) {
+                effectiveSenderName = actor.displayName() + "（访客阶段）";
+            }
 
             int readCount = 0;
             int totalReaders = 0;
@@ -795,12 +826,12 @@ public class ChatMessageService implements ChatReadMarker {
                     m.getId(),
                     m.getConversationId(),
                     m.getClientMsgId(),
-                    m.getSenderIdentityType(),
-                    m.getSenderUserId(),
-                    m.getSenderGuestSessionId(),
+                    claimedUid != null ? ParticipantType.USER.name() : m.getSenderIdentityType(),
+                    claimedUid != null ? claimedUid : m.getSenderUserId(),
+                    claimedUid != null ? null : m.getSenderGuestSessionId(),
                     senderKey,
-                    m.getSenderRole(),
-                    m.getSenderNameSnapshot(),
+                    effectiveSenderRole,
+                    effectiveSenderName,
                     mine,
                     m.getMsgType(),
                     recalled ? "" : m.getContent(),

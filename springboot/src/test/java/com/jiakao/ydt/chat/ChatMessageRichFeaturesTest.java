@@ -158,7 +158,7 @@ class ChatMessageRichFeaturesTest {
     }
 
     @Test
-    void recallWithinTwoMinutesClearsEssenceAndRejectsAfterTwoMinutes() {
+    void recallWithinTenMinutesClearsEssenceAndRejectsAfterTenMinutes() {
         ChatIdentity coach = ChatIdentity.user(30L, Roles.COACH, 1L, "张教练");
         BizChatMessage recent = new BizChatMessage();
         recent.setId(700L);
@@ -168,7 +168,7 @@ class ChatMessageRichFeaturesTest {
         recent.setMsgType(ChatConstants.MSG_TEXT);
         recent.setIsPinnedEssence(1);
         recent.setRecalled(0);
-        recent.setCreateTime(LocalDateTime.now().minusSeconds(45));
+        recent.setCreateTime(LocalDateTime.now().minusMinutes(8));
         when(messageMapper.selectById(700L)).thenReturn(recent);
         when(conversationService.requireParticipant(coach, 500L))
                 .thenReturn(userPart(500L, 30L, Roles.COACH, ChatConstants.MEMBER_ROLE_OWNER, 0L, null));
@@ -179,18 +179,19 @@ class ChatMessageRichFeaturesTest {
         assertThat(recent.getIsPinnedEssence()).isEqualTo(0);
         verify(broadcaster, atLeastOnce()).broadcastToActiveMembers(eq(500L), any(), isNull());
 
-        // Older than 2 minutes -> 400
+        // Older than 10 minutes -> 400
         BizChatMessage oldMsg = new BizChatMessage();
         oldMsg.setId(701L);
         oldMsg.setConversationId(500L);
         oldMsg.setSenderIdentityType(ParticipantType.USER.name());
         oldMsg.setSenderUserId(30L);
         oldMsg.setRecalled(0);
-        oldMsg.setCreateTime(LocalDateTime.now().minusMinutes(3));
+        oldMsg.setCreateTime(LocalDateTime.now().minusMinutes(11));
         when(messageMapper.selectById(701L)).thenReturn(oldMsg);
 
         assertThatThrownBy(() -> messageService.recallMessage(coach, 701L))
                 .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("10 分钟")
                 .extracting("code")
                 .isEqualTo(400);
     }
@@ -297,6 +298,40 @@ class ChatMessageRichFeaturesTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("code")
                 .isEqualTo(403);
+    }
+
+    @Test
+    void toMessageVOsTreatsAlreadyClaimedHistoricalGuestMessagesAsMineForClaimingStudent() {
+        ChatIdentity stu = ChatIdentity.user(10L, Roles.STUDENT, 1L, "康诺波");
+        BizChatConversation conv = directConv(502L);
+        conv.setConvType(ChatConstants.CONV_GUEST_INQUIRY);
+        conv.setStatus(ChatConstants.STATUS_READ_ONLY);
+
+        BizChatParticipant stuPart = userPart(502L, 10L, Roles.STUDENT, ChatConstants.MEMBER_ROLE_MEMBER, 0L, null);
+        BizChatParticipant schoolPart = userPart(502L, 40L, Roles.SCHOOL, ChatConstants.MEMBER_ROLE_MEMBER, 0L, null);
+        when(participantMapper.selectList(any())).thenReturn(List.of(stuPart, schoolPart));
+        when(reactionMapper.selectList(any())).thenReturn(List.of());
+        when(guestSessionService.findClaimedUserIds(any())).thenReturn(Map.of(9L, 10L));
+
+        BizChatMessage historicalGuestMsg = new BizChatMessage();
+        historicalGuestMsg.setId(901L);
+        historicalGuestMsg.setConversationId(502L);
+        historicalGuestMsg.setSenderIdentityType(ParticipantType.GUEST.name());
+        historicalGuestMsg.setSenderGuestSessionId(9L);
+        historicalGuestMsg.setSenderRole(ChatConstants.ROLE_GUEST);
+        historicalGuestMsg.setSenderNameSnapshot("访客#D769");
+        historicalGuestMsg.setMsgType(ChatConstants.MSG_TEXT);
+        historicalGuestMsg.setContent("兰剑驾校C1学费2980包含考试费吗？");
+        historicalGuestMsg.setRecalled(0);
+        historicalGuestMsg.setIsPinnedEssence(0);
+        historicalGuestMsg.setCreateTime(LocalDateTime.now().minusMinutes(5));
+
+        var vos = messageService.toMessageVOs(conv, stuPart, stu, List.of(historicalGuestMsg));
+        assertThat(vos).hasSize(1);
+        assertThat(vos.get(0).mine()).isTrue();
+        assertThat(vos.get(0).senderName()).isEqualTo("康诺波（访客阶段）");
+        assertThat(vos.get(0).senderRole()).isEqualTo(Roles.STUDENT);
+        assertThat(vos.get(0).totalReaders()).isEqualTo(1);
     }
 
     private static BizChatConversation directConv(Long id) {
