@@ -13,7 +13,7 @@
         <el-form-item class="actions-item">
           <div class="action-row">
             <el-button type="primary" native-type="submit" :loading="loading">注册</el-button>
-            <el-button @click="$router.push('/login')">返回登录</el-button>
+            <el-button @click="goLogin">返回登录</el-button>
             <el-button @click="$router.push('/')">返回首页</el-button>
           </div>
           <div class="switch-links">
@@ -29,11 +29,12 @@
 
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { registerStudent } from '@/api/auth'
 import { isHandledApiError } from '@/api/request'
 
+const route = useRoute()
 const router = useRouter()
 const formRef = ref()
 const loading = ref(false)
@@ -55,6 +56,21 @@ const rules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
 }
 
+function buildLoginRoute() {
+  const enrollSchoolId = route?.query?.enrollSchoolId
+  if (enrollSchoolId) {
+    return {
+      path: '/login',
+      query: { redirect: `/?scroll=enroll&enrollSchoolId=${encodeURIComponent(String(enrollSchoolId))}` },
+    }
+  }
+  return '/login'
+}
+
+function goLogin() {
+  router.push(buildLoginRoute())
+}
+
 async function submit() {
   if (loading.value) return
   try {
@@ -66,7 +82,7 @@ async function submit() {
   try {
     await registerStudent(form)
     ElMessage.success('注册成功，请登录')
-    router.push('/login')
+    router.push(buildLoginRoute())
   } catch (err) {
     if (!isHandledApiError(err)) {
       ElMessage.error(err?.message || '注册失败，请稍后重试')

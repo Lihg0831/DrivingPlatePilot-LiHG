@@ -498,6 +498,41 @@ export function formatAggregateCategory(category) {
  * `REJECTED` 带类别：考试侧「未通过」、其余「已拒绝」——与服务端 `displayAggregateValue` 逐字同口径，
  * 也与事实门禁授权的状态词一致。
  */
+const ALERT_TYPE_LABELS = {
+  MONITOR_ALERT: '系统实时监测',
+  ACTION_REMINDER: '督促提醒',
+  PLATFORM_FEEDBACK: '平台反馈通知',
+}
+
+const FEEDBACK_STATUS_LABELS = {
+  SUBMITTED: '待受理',
+  IN_PROGRESS: '处理中',
+  REPLIED: '已回复',
+  RESOLVED: '已解决',
+}
+
+const FEEDBACK_URGENCY_LABELS = {
+  NORMAL: '普通',
+  URGENT: '紧急',
+}
+
+export { ALERT_TYPE_LABELS, FEEDBACK_STATUS_LABELS, FEEDBACK_URGENCY_LABELS }
+
+export function formatAlertType(type) {
+  if (!type) return '系统提醒'
+  return ALERT_TYPE_LABELS[String(type).trim().toUpperCase()] || '系统提醒'
+}
+
+export function formatFeedbackStatus(status) {
+  if (!status) return '—'
+  return FEEDBACK_STATUS_LABELS[String(status).trim().toUpperCase()] || status
+}
+
+export function formatFeedbackUrgency(urgency) {
+  if (!urgency) return '普通'
+  return FEEDBACK_URGENCY_LABELS[String(urgency).trim().toUpperCase()] || urgency
+}
+
 export function formatAggregateValue(category, value) {
   if (value === null || value === undefined) return ''
   const text = String(value).trim()

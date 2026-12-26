@@ -284,6 +284,30 @@
                 <TooltipTrigger as-child>
                   <button
                     type="button"
+                    data-testid="workspace-chat-btn"
+                    class="relative inline-flex items-center justify-center size-8 rounded-lg border border-transparent text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] hover:border-[var(--ws-border)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                    :aria-label="chatUnreadBadge > 0 ? `消息中心，${chatUnreadBadge} 条未读` : '消息中心'"
+                    @click="navigateTo('/app/messages')"
+                  >
+                    <MessageSquare class="size-4" aria-hidden="true" />
+                    <span
+                      v-if="chatUnreadBadge > 0"
+                      data-testid="workspace-chat-badge"
+                      class="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-bold leading-[16px] text-center text-white bg-red-600"
+                    >
+                      {{ chatUnreadBadge > 99 ? '99+' : chatUnreadBadge }}
+                    </span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {{ chatUnreadBadge > 0 ? `消息中心（${chatUnreadBadge} 条未读）` : '消息中心' }}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <button
+                    type="button"
                     data-testid="workspace-alert-bell"
                     class="relative inline-flex items-center justify-center size-8 rounded-lg border border-transparent text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] hover:border-[var(--ws-border)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
                     :aria-label="unreadCount > 0 ? `实时预警与提醒，${unreadCount} 条未读` : '实时预警与提醒'"
@@ -412,6 +436,7 @@ export const KEEP_ALIVE_VIEWS = [
   'WsMockRecords',
   'WsWrongBook',
   'WsRoleAgentWorkspace',
+  'WsMessages',
   'WsAgentModelSettings',
   'WsKnowledgeBase',
 ]
@@ -441,6 +466,7 @@ import {
   LogOut,
   MapPinned,
   Menu,
+  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -474,6 +500,8 @@ import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
 import { useRoutePrewarm } from '@/features/workspace/useRoutePrewarm'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 import { appChildRoutes } from '@/router/routes'
+import { getActivePinia } from 'pinia'
+import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { formatRole } from '@/utils/labelMaps'
 
@@ -484,6 +512,7 @@ const ICON_COMPONENTS = {
   CarFront,
   Users,
   Sparkles,
+  MessageSquare,
   UserPlus,
   CalendarClock,
   ClipboardCheck,
@@ -533,6 +562,9 @@ function resolveRouteOrderIndex(fullPath) {
 const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
+const activePinia = getActivePinia()
+const chatStore = activePinia ? useChatStore(activePinia) : null
+const chatUnreadBadge = computed(() => Number(chatStore?.totalUnreadBadge || 0))
 const { theme, isDark, toggleTheme, syncBodyPortal } = useWorkspaceTheme()
 const { prewarmRoleRoutes, prewarmRoute } = useRoutePrewarm()
 const { consumeRevealFlag } = useWorkspacePortal()
@@ -707,6 +739,11 @@ onMounted(() => {
   mobileQuery?.addEventListener('change', syncMobileViewport)
   prewarmRoleRoutes(store.user?.roleCode)
   startAlertConnection()
+  if (chatStore && store.token) {
+    void chatStore.loadConversations().catch(() => {})
+    void chatStore.refreshFeedbackUnread().catch(() => {})
+    void chatStore.connect().catch(() => {})
+  }
 
   if (portalRevealing.value) {
     revealTimerId = globalThis.setTimeout(() => {
@@ -737,6 +774,7 @@ onBeforeUnmount(() => {
   syncBodyPortal(false)
   mobileQuery?.removeEventListener('change', syncMobileViewport)
   stopAlertConnection()
+  chatStore?.disconnect()
   if (revealTimerId !== null) {
     globalThis.clearTimeout(revealTimerId)
     revealTimerId = null
@@ -778,6 +816,14 @@ watch(
   () => {
     stopAlertConnection()
     startAlertConnection()
+    if (chatStore) {
+      chatStore.resetAll()
+      if (store.token && store.user?.id) {
+        void chatStore.loadConversations().catch(() => {})
+        void chatStore.refreshFeedbackUnread().catch(() => {})
+        void chatStore.connect().catch(() => {})
+      }
+    }
   },
 )
 
@@ -796,6 +842,7 @@ function openProfileDialog() {
 }
 
 function logout() {
+  chatStore?.resetAll()
   store.clearAuth()
   router.push({ name: 'Home' })
 }

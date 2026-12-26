@@ -121,11 +121,34 @@ public class UserDisplayService {
         }
         Set<Long> sids = rows.stream().map(BizAppointment::getStudentId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> cids = rows.stream().map(BizAppointment::getCoachId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, String> sn = studentPkToNickname(sids);
-        Map<Long, String> cn = coachPkToNickname(cids);
+        Map<Long, SysStudent> studentById = new HashMap<>();
+        if (!sids.isEmpty()) {
+            for (SysStudent st : studentMapper.selectList(new LambdaQueryWrapper<SysStudent>().in(SysStudent::getId, sids))) {
+                studentById.put(st.getId(), st);
+            }
+        }
+        Map<Long, SysCoach> coachById = new HashMap<>();
+        if (!cids.isEmpty()) {
+            for (SysCoach c : coachMapper.selectList(new LambdaQueryWrapper<SysCoach>().in(SysCoach::getId, cids))) {
+                coachById.put(c.getId(), c);
+            }
+        }
+        Set<Long> userIds = new HashSet<>();
+        for (SysStudent st : studentById.values()) {
+            if (st.getUserId() != null) userIds.add(st.getUserId());
+        }
+        for (SysCoach c : coachById.values()) {
+            if (c.getUserId() != null) userIds.add(c.getUserId());
+        }
+        Map<Long, String> u2n = loadNickByUserIds(userIds);
         for (BizAppointment a : rows) {
-            a.setStudentNickname(sn.getOrDefault(a.getStudentId(), ""));
-            a.setCoachNickname(cn.getOrDefault(a.getCoachId(), ""));
+            SysStudent st = studentById.get(a.getStudentId());
+            SysCoach c = coachById.get(a.getCoachId());
+            a.setStudentUserId(st != null ? st.getUserId() : null);
+            a.setCoachUserId(c != null ? c.getUserId() : null);
+            a.setStudentNickname(st != null && st.getUserId() != null ? u2n.getOrDefault(st.getUserId(), "") : "");
+            a.setCoachNickname(c != null && c.getUserId() != null ? u2n.getOrDefault(c.getUserId(), "") : "");
+            a.setBoundRelation(st != null && st.getCoachId() != null && Objects.equals(st.getCoachId(), a.getCoachId()));
         }
     }
 

@@ -4,6 +4,7 @@ export const appChildRoutes = [
   { path: 'my-driving', name: 'MyDriving', component: () => import('@/views/student/StudentDriving.vue'), meta: { title: '我的学车', roles: ['STUDENT'], group: '概览与智能', icon: 'CarFront' } },
   { path: 'my-students', name: 'CoachStudents', component: () => import('@/views/teaching/CoachStudents.vue'), meta: { title: '我的学员', roles: ['COACH'], group: '概览与智能', icon: 'Users' } },
   { path: 'intelligent-assistant', name: 'RoleAgentWorkspace', component: () => import('@/views/ai/RoleAgentWorkspacePage.vue'), meta: { title: '智能助手', roles: ['ADMIN', 'SCHOOL', 'COACH'], group: '概览与智能', icon: 'Sparkles' } },
+  { path: 'messages', name: 'Messages', component: () => import('@/views/chat/MessagesPage.vue'), meta: { title: '消息中心', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '概览与智能', icon: 'MessageSquare' } },
   // 2. 教学与招生
   { path: 'enrollments', name: 'Enrollments', component: () => import('@/views/enrollment/EnrollmentList.vue'), meta: { title: '招生管理', roles: ['ADMIN', 'SCHOOL'], group: '教学与招生', icon: 'UserPlus' } },
   { path: 'appointments', name: 'Appointments', component: () => import('@/views/teaching/AppointmentList.vue'), meta: { title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'CalendarClock' } },

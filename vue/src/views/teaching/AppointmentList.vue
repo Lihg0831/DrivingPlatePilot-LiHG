@@ -106,7 +106,7 @@
           <TableHead class="w-24">科目</TableHead>
           <TableHead class="w-44">预约时间</TableHead>
           <TableHead class="w-28">状态</TableHead>
-          <TableHead v-if="!store.isStudent" class="w-52 text-right">操作</TableHead>
+          <TableHead class="w-60 text-right">操作</TableHead>
         </TableRow>
       </template>
 
@@ -129,44 +129,59 @@
         <TableCell>
           <WsStatusBadge :value="row.status" kind="status" />
         </TableCell>
-        <TableCell v-if="!store.isStudent" class="text-right">
+        <TableCell class="text-right">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
+              v-if="canContactRow(row)"
               type="button"
               variant="ghost"
               size="sm"
-              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
-              :data-testid="`status-${row.id}-CHECKED_IN`"
-              :data-loading="String(isStatusUpdating(row.id, 'CHECKED_IN'))"
-              :disabled="!canChangeStatus(row, 'CHECKED_IN') || isRowStatusUpdating(row.id)"
-              @click="chg(row, 'CHECKED_IN')"
+              class="h-7 px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:text-blue-700"
+              :data-testid="`appt-contact-${row.id}`"
+              :disabled="contactingIds.has(row.id)"
+              @click="contactParty(row)"
             >
-              签到
+              <MessageCircle class="size-3.5" aria-hidden="true" />
+              <span>{{ store.isStudent ? '联系教练' : '联系学员' }}</span>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-300"
-              :data-testid="`status-${row.id}-COMPLETED`"
-              :data-loading="String(isStatusUpdating(row.id, 'COMPLETED'))"
-              :disabled="!canChangeStatus(row, 'COMPLETED') || isRowStatusUpdating(row.id)"
-              @click="chg(row, 'COMPLETED')"
-            >
-              完成
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-              :data-testid="`status-${row.id}-CANCELLED`"
-              :data-loading="String(isStatusUpdating(row.id, 'CANCELLED'))"
-              :disabled="!canChangeStatus(row, 'CANCELLED') || isRowStatusUpdating(row.id)"
-              @click="chg(row, 'CANCELLED')"
-            >
-              取消
-            </Button>
+            <template v-if="!store.isStudent">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                :data-testid="`status-${row.id}-CHECKED_IN`"
+                :data-loading="String(isStatusUpdating(row.id, 'CHECKED_IN'))"
+                :disabled="!canChangeStatus(row, 'CHECKED_IN') || isRowStatusUpdating(row.id)"
+                @click="chg(row, 'CHECKED_IN')"
+              >
+                签到
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-300"
+                :data-testid="`status-${row.id}-COMPLETED`"
+                :data-loading="String(isStatusUpdating(row.id, 'COMPLETED'))"
+                :disabled="!canChangeStatus(row, 'COMPLETED') || isRowStatusUpdating(row.id)"
+                @click="chg(row, 'COMPLETED')"
+              >
+                完成
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                :data-testid="`status-${row.id}-CANCELLED`"
+                :data-loading="String(isStatusUpdating(row.id, 'CANCELLED'))"
+                :disabled="!canChangeStatus(row, 'CANCELLED') || isRowStatusUpdating(row.id)"
+                @click="chg(row, 'CANCELLED')"
+              >
+                取消
+              </Button>
+            </template>
           </div>
         </TableCell>
       </TableRow>
@@ -326,7 +341,8 @@
 
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { AlertCircle, CalendarPlus, Download, Loader2 } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { AlertCircle, CalendarPlus, Download, Loader2, MessageCircle } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
   appointmentCreate,
@@ -335,6 +351,7 @@ import {
   coachOptions,
   reportExportAppointments,
 } from '@/api/biz'
+import { chatListContacts, chatOpenDirect, chatSendMessage } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -412,6 +429,8 @@ function disablePastDates(date) {
 }
 
 const store = useUserStore()
+const router = useRouter()
+const contactingIds = reactive(new Set())
 const isCompactViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
 function syncViewport() {
   if (typeof window !== 'undefined') {
@@ -571,6 +590,54 @@ async function chg(row, status) {
 
 function canChangeStatus(row, target) {
   return ALLOWED_TRANSITIONS[String(row?.status || '').toUpperCase()]?.includes(target) || false
+}
+
+function canContactRow(row) {
+  if (!row) return false
+  const status = String(row.status || '').toUpperCase()
+  const active = status === 'BOOKED' || status === 'CHECKED_IN'
+  if (store.isStudent) {
+    return Boolean(row.coachUserId || row.coachId) && (Boolean(row.boundRelation) || active)
+  }
+  if (store.isCoach) {
+    return Boolean(row.studentUserId || row.studentId) && (Boolean(row.boundRelation) || active)
+  }
+  return false
+}
+
+async function contactParty(row) {
+  if (!row?.id || contactingIds.has(row.id)) return
+  contactingIds.add(row.id)
+  try {
+    let targetUserId = store.isStudent ? row.coachUserId : row.studentUserId
+    if (!targetUserId) {
+      const contacts = await chatListContacts()
+      const expectedRole = store.isStudent ? 'COACH' : 'STUDENT'
+      const expectedName = store.isStudent ? row.coachNickname : row.studentNickname
+      const matched = (Array.isArray(contacts) ? contacts : []).find(
+        (c) => c.roleCode === expectedRole && (!expectedName || c.displayName === expectedName),
+      )
+      targetUserId = matched?.userId
+    }
+    if (!targetUserId) {
+      ElMessage.warning('暂未找到对方消息账号，请前往消息中心联系')
+      return
+    }
+    const conv = await chatOpenDirect(targetUserId)
+    if (!conv?.id) return
+    await chatSendMessage(conv.id, {
+      clientMsgId: `appt-${row.id}-${Date.now()}`,
+      msgType: 'CARD_APPOINTMENT',
+      payload: { appointmentId: row.id },
+    })
+    await router?.push?.({ path: '/app/messages', query: { convId: String(conv.id) } })
+  } catch (err) {
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '发起约车沟通失败，请稍后重试')
+    }
+  } finally {
+    contactingIds.delete(row.id)
+  }
 }
 
 function statusKey(id, status) {

@@ -14,6 +14,8 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import ChatWorkspace from '@/components/chat/ChatWorkspace.vue'
 
+defineOptions({ name: 'WsMessages' })
+
 const route = useRoute()
 
 const initialTab = computed(() => (route.query.tab === 'feedback' ? 'feedback' : 'chat'))

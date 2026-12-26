@@ -27,4 +27,10 @@ public class BizAppointment {
     private String studentNickname;
     @TableField(exist = false)
     private String coachNickname;
+    @TableField(exist = false)
+    private Long studentUserId;
+    @TableField(exist = false)
+    private Long coachUserId;
+    @TableField(exist = false)
+    private Boolean boundRelation;
 }
