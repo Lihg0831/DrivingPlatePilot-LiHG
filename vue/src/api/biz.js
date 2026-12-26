@@ -77,6 +77,11 @@ export const mockSubmit = (data, config) => request.post('/mock-exams/submit', d
 export const mockQuestionAction = (data, config) => request.put('/mock-exams/actions', data, config)
 export const mockProgress = (data, config) => request.post('/mock-exams/progress', data, config)
 export const mockRecords = (params) => request.get('/mock-exams/records', { params })
+export const mockExamChapters = (subject, config) =>
+  request.get(
+    '/mock-exams/chapters',
+    config ? { ...config, params: { ...(config.params || {}), subject } } : { params: { subject } },
+  )
 
 export const wrongBookPage = (params) => request.get('/wrong-book', { params })
 export const wrongBookDelete = (id) => request.delete(`/wrong-book/${id}`)

@@ -449,6 +449,51 @@ describe('WrongBook Precision Zinc Studio workspace (WsWrongBook)', () => {
       size: 10,
     })
   })
+
+  it('offers AI tutor drawer toggle and targeted 10-question similar-practice jump inside expanded wrong-book detail', async () => {
+    api.wrongBookPage.mockResolvedValueOnce({ records: [SAMPLE_ITEM], total: 1 })
+
+    const wrapper = mount(WrongBook, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          QuestionAiTutorDrawer: {
+            props: ['open', 'question', 'sourceContext', 'guest'],
+            emits: ['update:open', 'practice-similar'],
+            template: '<div v-if="open" data-testid="stub-wrong-tutor" :data-ctx="sourceContext" :data-qid="String(question?.id)" :data-guest="String(guest)" />',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="wrong-book-chevron-21"]').trigger('click')
+    await nextTick()
+
+    const tutorBtn = wrapper.get('[data-testid="wrong-book-ai-tutor-21"]')
+    const drillBtn = wrapper.get('[data-testid="wrong-book-practice-similar-21"]')
+    expect(tutorBtn.text()).toContain('AI 秒懂解析')
+    expect(drillBtn.text()).toContain('举一反三')
+
+    await tutorBtn.trigger('click')
+    await nextTick()
+    const drawer = wrapper.get('[data-testid="stub-wrong-tutor"]')
+    expect(drawer.attributes('data-ctx')).toBe('WRONG_BOOK')
+    expect(drawer.attributes('data-qid')).toBe('501')
+    expect(drawer.attributes('data-guest')).toBe('false')
+
+    await drillBtn.trigger('click')
+    expect(routerMock.push).toHaveBeenCalledWith({
+      path: '/app/mock-exam',
+      query: {
+        subject: '1',
+        mode: 'smart-drill',
+        seedIds: '501',
+        count: '10',
+        autoStart: '1',
+      },
+    })
+  })
 })
 
 function deferred() {

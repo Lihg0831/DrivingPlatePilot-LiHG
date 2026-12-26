@@ -449,4 +449,46 @@ describe('MockExamPanel', () => {
 
     expect(wrapper.emitted('phase-change')).toEqual([['SETUP'], ['ACTIVE'], ['RESULT']])
   })
+
+  it('handles start-targeted-drill from ExamResult in-place, clears wrongBook/boundaryMode, and emits mode-change SMART_DRILL', async () => {
+    const session = createSession()
+    session.state.phase = 'RESULT'
+    session.state.wrongBook = true
+    session.state.boundaryMode = 'WRONG_BOOK'
+    session.start.mockImplementation(async (payload) => {
+      session.state.subject = payload.subject
+      session.state.startedMode = payload.mode
+      session.state.phase = 'ACTIVE'
+      return { sessionId: 'drill-sess', questions: [{ id: 10 }] }
+    })
+    mocks.useMockExamSession.mockReturnValue(session)
+
+    const resultStubs = {
+      ...stubs,
+      ExamResult: {
+        props: ['reviewEnabled', 'guest', 'sessionId', 'subject'],
+        emits: ['restart', 'close', 'start-targeted-drill', 'practice-similar'],
+        template: '<div data-result :data-review-enabled="String(reviewEnabled)"><button data-targeted-drill @click="$emit(\'start-targeted-drill\', { subject: 1, mode: \'SMART_DRILL\', questionCount: 10, seedQuestionIds: [11, 12] })" /></div>',
+      },
+    }
+    const wrapper = mount(MockExamPanel, {
+      props: { subject: 1, guest: true, startConfig: { subject: 1, mode: 'RANDOM', wrongBook: true, boundaryMode: 'WRONG_BOOK' } },
+      global: { stubs: resultStubs },
+    })
+    await nextTick()
+
+    expect(wrapper.get('[data-result]').attributes('data-review-enabled')).toBe('true')
+    await wrapper.get('[data-targeted-drill]').trigger('click')
+    await nextTick()
+
+    expect(session.start).toHaveBeenCalledWith(expect.objectContaining({
+      subject: 1,
+      mode: 'SMART_DRILL',
+      questionCount: 10,
+      seedQuestionIds: [11, 12],
+      wrongBook: false,
+      boundaryMode: null,
+    }))
+    expect(wrapper.emitted('mode-change')).toEqual([['SMART_DRILL']])
+  })
 })

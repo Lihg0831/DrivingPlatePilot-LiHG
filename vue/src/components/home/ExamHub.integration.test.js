@@ -203,4 +203,40 @@ describe('ExamHub real panel integration', () => {
     expect(dialog()).toBeNull()
     expect(clearIntervalSpy).toHaveBeenCalled()
   })
+
+  it('dynamically updates the focused dialog title when MockExamPanel switches to SMART_DRILL in-place', async () => {
+    const wrapper = mount(ExamHub, {
+      attachTo: document.body,
+      props: { persona: { kind: 'GUEST' } },
+      global: {
+        stubs: {
+          MockExamPanel: {
+            emits: ['start', 'phase-change', 'mode-change', 'close'],
+            template: `<div>
+              <button data-testid="emit-start" @click="$emit('start', { subject: 1, mode: 'RANDOM', questionCount: 10 })">start</button>
+              <button data-testid="emit-drill" @click="$emit('mode-change', 'SMART_DRILL')">drill</button>
+            </div>`,
+            setup(_, { expose }) {
+              expose({ getPhase: () => 'RESULT', requestAbandon: vi.fn().mockResolvedValue(true) })
+            },
+          },
+        },
+      },
+    })
+    wrappers.push(wrapper)
+
+    await wrapper.get('[data-testid="open-practice-1"]').trigger('click')
+    await settle()
+
+    const titleEl = () => document.body.querySelector('#focused-exam-title')
+    expect(titleEl().textContent).toBe('科目一练习')
+
+    document.body.querySelector('[data-testid="emit-start"]').click()
+    await settle()
+    expect(titleEl().textContent).toBe('科目一练习')
+
+    document.body.querySelector('[data-testid="emit-drill"]').click()
+    await settle()
+    expect(titleEl().textContent).toBe('科目一 AI 靶向巩固')
+  })
 })

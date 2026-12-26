@@ -9,6 +9,9 @@
       :wrong-book="Boolean(setupConfig.wrongBook)"
       :wrong-count="setupConfig.wrongCount"
       :allow-wrong-book-toggle="!guest && !focusMode"
+      :guest="guest"
+      :chapters="chapters"
+      :chapter="setupConfig.chapter"
       :action-label="setupActionLabel"
       :loading="starting"
       :error="state.error"
@@ -17,6 +20,8 @@
     <ExamWorkspace
       v-else-if="state.phase === 'ACTIVE'"
       :state="state"
+      :guest="guest"
+      :identity-key="identityKey"
       @update-answer="session.selectAnswer"
       @previous="session.previous"
       @confirm="handleConfirm"
@@ -32,8 +37,15 @@
       :result="state.result"
       :marked-ids="state.markedByQuestion"
       :questions="state.questions"
+      :guest="guest"
+      :session-id="state.sessionId"
+      :subject="state.subject"
+      :identity-key="identityKey"
+      :review-enabled="true"
       @restart="handleRestart"
       @close="handleAbandon"
+      @start-targeted-drill="handleStartTargetedDrill"
+      @practice-similar="handleStartTargetedDrill"
     />
   </div>
 </template>
@@ -53,8 +65,9 @@ const props = defineProps({
   identityKey: { type: [String, Number], default: '' },
   focusMode: { type: Boolean, default: false },
   startConfig: { type: Object, default: null },
+  chapters: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['close', 'start', 'phase-change'])
+const emit = defineEmits(['close', 'start', 'phase-change', 'mode-change'])
 async function onSimulationFail({ progress }) {
   try {
     await ElMessageBox.confirm(
@@ -79,20 +92,28 @@ watch(
   { immediate: true },
 )
 const starting = ref(false)
-const defaultQuestionCount = computed(() => state.mode === 'SIMULATION' ? (state.subject === 1 ? 100 : 50) : 10)
 const setupConfig = computed(() => ({
   subject: props.startConfig?.subject ?? props.subject ?? state.subject,
-  mode: ['RANDOM', 'SEQUENTIAL', 'SIMULATION'].includes(props.startConfig?.mode) ? props.startConfig.mode : state.mode,
+  mode: ['RANDOM', 'SEQUENTIAL', 'SIMULATION', 'SMART_DRILL'].includes(props.startConfig?.mode) ? props.startConfig.mode : state.mode,
   questionCount: props.startConfig?.questionCount ?? state.questionCount,
   startQuestionNo: props.startConfig?.startQuestionNo ?? state.startQuestionNo,
   boundaryMode: props.startConfig?.boundaryMode ?? state.boundaryMode,
   wrongBook: props.startConfig?.wrongBook ?? state.wrongBook,
   wrongCount: props.startConfig?.wrongCount ?? state.wrongCount,
+  chapter: props.startConfig?.chapter ?? state.chapter ?? '',
 }))
+const defaultQuestionCount = computed(() => {
+  const mode = setupConfig.value.mode
+  if (mode === 'SIMULATION') return setupConfig.value.subject === 1 ? 100 : 50
+  if (mode === 'SMART_DRILL') return 15
+  return 10
+})
 const setupActionLabel = computed(() => {
   if (state.submissionFailed) return '重新开始'
   if (!props.focusMode) return '开始考试'
-  return setupConfig.value.mode === 'SIMULATION' ? '开始实战模拟' : '开始练习'
+  if (setupConfig.value.mode === 'SIMULATION') return '开始实战模拟'
+  if (setupConfig.value.mode === 'SMART_DRILL') return '开始靶向特训'
+  return '开始练习'
 })
 
 async function handleStart(payload) {
@@ -100,10 +121,16 @@ async function handleStart(payload) {
   starting.value = true
   try {
     const context = {}
-    const isWrongBook = payload.wrongBook !== undefined
-      ? Boolean(payload.wrongBook)
-      : Boolean(setupConfig.value.wrongBook)
-    if (isWrongBook) {
+    const isSmartDrill = payload.mode === 'SMART_DRILL'
+    const isWrongBook = isSmartDrill
+      ? false
+      : (payload.wrongBook !== undefined
+        ? Boolean(payload.wrongBook)
+        : Boolean(setupConfig.value.wrongBook))
+    if (isSmartDrill) {
+      context.wrongBook = false
+      context.boundaryMode = null
+    } else if (isWrongBook) {
       context.boundaryMode = setupConfig.value.boundaryMode || 'WRONG_BOOK'
       context.wrongBook = true
       if (setupConfig.value.wrongCount != null) context.wrongCount = setupConfig.value.wrongCount
@@ -115,6 +142,7 @@ async function handleStart(payload) {
     if (state.error) {
       if (!state.errorHandled) ElMessage.error(state.error)
     } else if (response !== false && state.phase === 'ACTIVE') {
+      emit('mode-change', state.startedMode)
       emit('start', { ...startPayload, subject: state.subject, mode: state.startedMode,
         ...(state.boundaryMode ? { boundaryMode: state.boundaryMode } : {}),
         ...(state.wrongBook ? { wrongBook: true } : {}),
@@ -126,6 +154,24 @@ async function handleStart(payload) {
   } finally {
     starting.value = false
   }
+}
+
+async function handleStartTargetedDrill(drillPayload = {}) {
+  const seedQuestionIds = Array.isArray(drillPayload.seedQuestionIds)
+    ? drillPayload.seedQuestionIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
+    : []
+  const chapter = typeof drillPayload.chapter === 'string' ? drillPayload.chapter.trim() : ''
+  const nextPayload = {
+    subject: Number(drillPayload.subject ?? state.subject ?? props.subject) || 1,
+    mode: 'SMART_DRILL',
+    questionCount: Number(drillPayload.questionCount) || 10,
+    startQuestionNo: 1,
+    wrongBook: false,
+    boundaryMode: null,
+    ...(seedQuestionIds.length ? { seedQuestionIds } : {}),
+    ...(chapter ? { chapter } : {}),
+  }
+  await handleStart(nextPayload)
 }
 
 async function handleConfirm() {
@@ -186,6 +232,7 @@ function handleRestart() {
 defineExpose({
   abandon: () => session.abandon(),
   requestAbandon,
+  startTargetedDrill: handleStartTargetedDrill,
   getPhase: () => state.phase,
 })
 </script>

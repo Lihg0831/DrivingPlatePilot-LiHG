@@ -302,6 +302,40 @@
                 <p class="text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
                   <span class="font-medium text-foreground">解析：</span>{{ row.question?.analysis || '暂无解析' }}
                 </p>
+                <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs text-primary border-primary/30 hover:bg-primary/10 hover:text-primary"
+                    :data-testid="`wrong-book-ai-tutor-${row.wrong?.id}`"
+                    :aria-expanded="isAiTutorOpen(row.wrong?.id)"
+                    @click="toggleAiTutor(row)"
+                  >
+                    {{ isAiTutorOpen(row.wrong?.id) ? '收起 AI 解析' : '✨ AI 秒懂解析' }}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs"
+                    :data-testid="`wrong-book-practice-similar-${row.wrong?.id}`"
+                    @click="practiceSimilarFromWrong(row)"
+                  >
+                    🎯 举一反三练 10 题
+                  </Button>
+                </div>
+                <QuestionAiTutorDrawer
+                  v-if="isAiTutorOpen(row.wrong?.id)"
+                  :open="true"
+                  :question="tutorQuestionFor(row)"
+                  user-answer=""
+                  source-context="WRONG_BOOK"
+                  :guest="false"
+                  :identity-key="tutorIdentityKey"
+                  @update:open="(next) => { if (!next) closeAiTutor(row.wrong?.id) }"
+                  @practice-similar="handlePracticeSimilar"
+                />
               </div>
             </div>
           </TableCell>
@@ -334,6 +368,7 @@
 </template>
 
 <script setup>
+import { getActivePinia } from 'pinia'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -352,6 +387,7 @@ import { ElMessage } from 'element-plus'
 import { wrongBookDelete, wrongBookPage } from '@/api/biz'
 import { chatListContacts, chatOpenDirect, chatSendMessage } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
+import QuestionAiTutorDrawer from '@/components/mock/QuestionAiTutorDrawer.vue'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import {
@@ -365,6 +401,7 @@ import {
   WsStatCard,
   WsStatusBadge,
 } from '@/components/workspace'
+import { useUserStore } from '@/stores/user'
 
 defineOptions({ name: 'WsWrongBook' })
 
@@ -398,6 +435,8 @@ const error = ref('')
 const removingIds = reactive(new Set())
 const askingIds = reactive(new Set())
 const expandedIds = reactive(new Set())
+const aiTutorOpenIds = reactive(new Set())
+const tutorIdentityKey = ref('STUDENT')
 const query = reactive({
   current: 1,
   size: 10,
@@ -480,8 +519,82 @@ function isExpanded(id) {
 }
 
 function toggleExpand(id) {
-  if (expandedIds.has(id)) expandedIds.delete(id)
-  else expandedIds.add(id)
+  if (expandedIds.has(id)) {
+    expandedIds.delete(id)
+    aiTutorOpenIds.delete(id)
+  } else {
+    expandedIds.add(id)
+  }
+}
+
+function resolveTutorIdentityKey() {
+  try {
+    if (!getActivePinia()) return 'STUDENT'
+    const store = useUserStore()
+    const user = store.user || {}
+    return [
+      store.token || '',
+      user.id ?? user.userId ?? user.username ?? user.nickname ?? '',
+      user.roleCode || '',
+    ].join('::') || 'STUDENT'
+  } catch {
+    return 'STUDENT'
+  }
+}
+
+function isAiTutorOpen(id) {
+  return id != null && aiTutorOpenIds.has(id)
+}
+
+function toggleAiTutor(row) {
+  const id = row?.wrong?.id
+  if (id == null) return
+  if (aiTutorOpenIds.has(id)) {
+    aiTutorOpenIds.delete(id)
+  } else {
+    tutorIdentityKey.value = resolveTutorIdentityKey()
+    aiTutorOpenIds.add(id)
+  }
+}
+
+function closeAiTutor(id) {
+  if (id != null) aiTutorOpenIds.delete(id)
+}
+
+function tutorQuestionFor(row) {
+  const q = row?.question || {}
+  return {
+    ...q,
+    id: row?.wrong?.questionId || q.id,
+    subject: q.subject || query.subject || 1,
+  }
+}
+
+function handlePracticeSimilar(payload = {}) {
+  const seedIds = Array.isArray(payload.seedQuestionIds)
+    ? payload.seedQuestionIds.filter((id) => Number.isFinite(Number(id)) && Number(id) > 0)
+    : []
+  if (!seedIds.length) return
+  router.push({
+    path: '/app/mock-exam',
+    query: {
+      subject: String(payload.subject || query.subject || 1),
+      mode: 'smart-drill',
+      seedIds: seedIds.join(','),
+      count: String(payload.questionCount || 10),
+      autoStart: '1',
+    },
+  })
+}
+
+function practiceSimilarFromWrong(row) {
+  const questionId = row?.wrong?.questionId || row?.question?.id
+  if (!questionId) return
+  handlePracticeSimilar({
+    subject: row?.question?.subject || query.subject || 1,
+    seedQuestionIds: [questionId],
+    questionCount: 10,
+  })
 }
 
 function parseAnswerSet(answer) {
@@ -631,6 +744,7 @@ async function executeRemove(id) {
     if (disposed) return false
     ElMessage.success('已移除')
     expandedIds.delete(id)
+    aiTutorOpenIds.delete(id)
     const remainingOnPage = table.records.filter((row) => row?.wrong?.id !== id).length
     if (remainingOnPage === 0 && query.current > 1) {
       query.current -= 1
@@ -671,6 +785,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   active = false
+  aiTutorOpenIds.clear()
   handleConfirmOpenChange(false)
 })
 

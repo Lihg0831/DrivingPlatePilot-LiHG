@@ -66,4 +66,19 @@ describe('ExamQuestion', () => {
     expect(source).toMatch(/<el-radio\b[^>]*:value="option\.value"/)
     expect(source).toContain('var(--exam-')
   })
+
+  it('renders drillTag and drillReason badge above the title when present on SMART_DRILL questions', () => {
+    const plain = mount(ExamQuestion, { props: { question }, global: { stubs } })
+    expect(plain.find('[data-testid="question-drill-badge"]').exists()).toBe(false)
+
+    const drillWrapper = mount(ExamQuestion, {
+      props: {
+        question: { ...question, drillTag: '相似变体', drillReason: '关联薄弱点举一反三' },
+      },
+      global: { stubs },
+    })
+    const badge = drillWrapper.get('[data-testid="question-drill-badge"]')
+    expect(badge.text()).toContain('相似变体')
+    expect(badge.text()).toContain('关联薄弱点举一反三')
+  })
 })

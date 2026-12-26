@@ -22,6 +22,16 @@
       </dl>
     </header>
 
+    <ExamResultAiReviewCard
+      :result="result"
+      :session-id="sessionId"
+      :subject="subject"
+      :guest="guest"
+      :identity-key="identityKey"
+      :review-enabled="reviewEnabled"
+      @start-targeted-drill="$emit('start-targeted-drill', $event)"
+    />
+
     <div class="result-toolbar">
       <h3 ref="resultHeadingRef" class="result-title" data-result-heading tabindex="-1">逐题结果</h3>
       <nav class="result-filters" aria-label="结果筛选">
@@ -52,6 +62,31 @@
         <p>正确答案：{{ text(detail.correctAnswer) }}</p>
         <p>解析：{{ text(detailAnalysis(detail), '暂无解析') }}</p>
         <p v-if="detail.chapter || sourceQuestion(detail)?.chapter">章节：{{ text(detail.chapter || sourceQuestion(detail)?.chapter) }}</p>
+        <div v-if="detail.correct === false && detail.questionId != null" class="detail-tutor-wrap">
+          <button
+            type="button"
+            class="detail-tutor-btn"
+            data-testid="result-detail-tutor-btn"
+            :data-question-id="detail.questionId"
+            :aria-expanded="isTutorOpen(detail.questionId)"
+            @click="toggleTutor(detail.questionId)"
+          >
+            {{ isTutorOpen(detail.questionId) ? '收起 AI 解析' : '✨ AI 秒懂解析' }}
+          </button>
+          <QuestionAiTutorDrawer
+            v-if="isTutorOpen(detail.questionId)"
+            :open="true"
+            :question="tutorQuestionFor(detail)"
+            :user-answer="detail.userAnswer || ''"
+            source-context="EXAM_RESULT"
+            :session-id="sessionId"
+            :exam-id="result?.id ?? null"
+            :guest="guest"
+            :identity-key="identityKey"
+            @update:open="(next) => { if (!next) closeTutor(detail.questionId) }"
+            @practice-similar="$emit('practice-similar', $event)"
+          />
+        </div>
       </article>
       <p v-if="!filteredDetails.length" class="empty-result">暂无符合条件的题目</p>
     </div>
@@ -64,18 +99,26 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import ExamResultAiReviewCard from './ExamResultAiReviewCard.vue'
+import QuestionAiTutorDrawer from './QuestionAiTutorDrawer.vue'
 
 const props = defineProps({
   result: { type: Object, default: () => ({}) },
   markedIds: { type: [Array, Object, Set], default: () => [] },
   questions: { type: Array, default: () => [] },
+  guest: { type: Boolean, default: false },
+  sessionId: { type: String, default: '' },
+  subject: { type: Number, default: null },
+  identityKey: { type: [String, Number], default: '' },
+  reviewEnabled: { type: Boolean, default: false },
 })
-defineEmits(['restart', 'close'])
+defineEmits(['restart', 'close', 'start-targeted-drill', 'practice-similar'])
 
 const filters = [{ id: 'all', label: '全部' }, { id: 'wrong', label: '错题' }, { id: 'marked', label: '标记题' }]
 const filter = ref('all')
 const resultHeadingRef = ref(null)
+const openTutorIds = reactive(new Set())
 const details = computed(() => Array.isArray(props.result?.details) ? props.result.details : [])
 const markedSet = computed(() => {
   if (props.markedIds instanceof Set) return new Set([...props.markedIds].map(String))
@@ -93,6 +136,31 @@ const sourceQuestion = (detail) => props.questions.find((question) => String(que
 const detailTitle = (detail) => detail?.title || sourceQuestion(detail)?.title
 const detailAnalysis = (detail) => detail?.analysis || sourceQuestion(detail)?.analysis
 const detailKey = (detail, index) => detail.questionId ?? detail.title ?? index
+function isTutorOpen(questionId) {
+  return openTutorIds.has(String(questionId))
+}
+function toggleTutor(questionId) {
+  const key = String(questionId)
+  if (openTutorIds.has(key)) openTutorIds.delete(key)
+  else openTutorIds.add(key)
+}
+function closeTutor(questionId) {
+  openTutorIds.delete(String(questionId))
+}
+function tutorQuestionFor(detail) {
+  const source = sourceQuestion(detail) || {}
+  return {
+    ...source,
+    id: detail.questionId ?? source.id,
+    subject: props.subject ?? props.result?.subject ?? source.subject ?? 1,
+    chapter: detail.chapter || source.chapter || '',
+    title: detailTitle(detail) || '',
+    analysis: detailAnalysis(detail) || '',
+  }
+}
+watch(() => props.result, () => {
+  openTutorIds.clear()
+})
 function formatDuration(input) {
   if (input == null || input === '') return '—'
   const sec = Math.max(0, Number(input) || 0)
@@ -277,6 +345,33 @@ h2 {
   color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
   font-size: 13px;
   line-height: 1.6;
+}
+
+.detail-tutor-wrap {
+  margin-top: 10px;
+}
+
+.detail-tutor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  border-radius: 8px;
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.detail-tutor-btn:hover {
+  border-color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  background: var(--exam-primary, var(--hp-green, #0e6b4b));
+  color: var(--exam-primary-fg, #ffffff);
 }
 
 .result-actions {

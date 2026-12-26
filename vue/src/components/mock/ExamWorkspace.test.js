@@ -301,4 +301,40 @@ describe('ExamWorkspace', () => {
     expect(wrapper.find('[data-testid="answer-sheet-drawer"]').exists()).toBe(false)
     expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false)
   })
+
+  it('displays SMART_DRILL mode label, drillPlan banner, and passes allowTutor=false only in SIMULATION', () => {
+    const questionPropStubs = {
+      ...stubs,
+      ExamQuestion: {
+        props: ['submitting', 'allowTutor', 'guest', 'sessionId'],
+        template: '<div data-question :data-allow-tutor="String(allowTutor)" :data-guest="String(guest)" :data-session-id="sessionId" />',
+      },
+    }
+
+    const simWrapper = mount(ExamWorkspace, {
+      props: { state: { ...state(), startedMode: 'SIMULATION', sessionId: 'sim-1' }, guest: true },
+      global: { stubs: questionPropStubs },
+    })
+    expect(simWrapper.get('[data-question]').attributes('data-allow-tutor')).toBe('false')
+    expect(simWrapper.get('[data-question]').attributes('data-guest')).toBe('true')
+    expect(simWrapper.find('[data-testid="workspace-drill-plan"]').exists()).toBe(false)
+
+    const drillWrapper = mount(ExamWorkspace, {
+      props: {
+        state: {
+          ...state(),
+          startedMode: 'SMART_DRILL',
+          sessionId: 'drill-1',
+          drillPlan: { strategyLabel: '高频错题 + 相似变体', focusChapters: ['交通标志'], vectorEngineUsed: true },
+        },
+        guest: false,
+      },
+      global: { stubs: questionPropStubs },
+    })
+    expect(drillWrapper.get('.mode-label').text()).toBe('AI 靶向特训')
+    expect(drillWrapper.get('[data-testid="workspace-drill-plan"]').text()).toContain('高频错题 + 相似变体')
+    expect(drillWrapper.get('[data-testid="workspace-drill-plan"]').text()).toContain('交通标志')
+    expect(drillWrapper.get('[data-question]').attributes('data-allow-tutor')).toBe('true')
+    expect(drillWrapper.get('[data-question]').attributes('data-session-id')).toBe('drill-1')
+  })
 })
