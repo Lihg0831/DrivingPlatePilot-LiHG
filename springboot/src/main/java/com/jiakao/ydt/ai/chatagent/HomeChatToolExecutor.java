@@ -245,6 +245,12 @@ public class HomeChatToolExecutor {
                     if (!readResult.charts().isEmpty()) {
                         ctx.addCharts(readResult.charts());
                     }
+                    if (!readResult.queriedSchools().isEmpty()) {
+                        ctx.addQueriedSchools(readResult.queriedSchools());
+                    }
+                    if (readResult.weakDrillHint() != null) {
+                        ctx.setWeakDrillHintIfAbsent(readResult.weakDrillHint());
+                    }
                     if (isRag) {
                         if (!readResult.ragUnavailable() && !readResult.ragSources().isEmpty()) {
                             ctx.addDataSource(execution.definition.dataSourceLabel());

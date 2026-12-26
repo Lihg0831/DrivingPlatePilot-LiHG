@@ -162,6 +162,15 @@ public class AiRequestGuard {
                 "游客变体巩固请求过于频繁，请稍后重试");
     }
 
+    public void checkReviewInsightRefresh(SecurityUser user) {
+        requireUser(user);
+        checkRate(
+                "review-insight-refresh",
+                "user:" + user.getId(),
+                properties.getReviewInsightRefreshRequestsPerWindow(),
+                "口碑刷新请求过于频繁，请稍后重试");
+    }
+
     private void rejectMalformedAuthenticatedUser(SecurityUser user) {
         if (user != null && user.getId() == null) {
             throw new BusinessException(401, "登录状态无效");

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiSource;
 import com.jiakao.ydt.entity.BizAiConversation;
@@ -406,6 +407,49 @@ class AiConversationStoreTest {
         assertThat(state.messageCount(new OwnerKey(8L, "STUDENT", 32L))).isEqualTo(2);
         assertThat(state.completedExchanges()).isEqualTo(2);
         assertThat(state.insertedMessages()).isEqualTo(4);
+    }
+
+    @Test
+    void appendExchangePersistsAndRestoresActionCardsInDataSourcesEnvelope() {
+        BizAiConversation owned = conversation(0, "新对话");
+        when(conversationMapper.selectOwnedForUpdate(31L, 7L, "STUDENT")).thenReturn(owned);
+        when(conversationMapper.selectOne(any())).thenReturn(owned);
+        when(messageMapper.insert(any())).thenAnswer(invocation -> {
+            BizAiMessage row = invocation.getArgument(0);
+            row.setId("USER".equals(row.getMessageRole()) ? 301L : 302L);
+            return 1;
+        });
+        when(conversationMapper.appendCompletedExchange(
+                eq(31L), eq(7L), eq("STUDENT"), any(), any())).thenReturn(1);
+
+        AiActionCardVO drillCard = AiActionCardVO.smartDrillLaunch(
+                "交通信号 · AI 靶向特训", "subtitle", 1, "SMART_DRILL", "交通信号", 15, "/app/mock-exam", "去开启 AI 靶向特训");
+        AiChatResponse response = new AiChatResponse("建议加强交通信号练习", "deepseek-chat");
+        response.setDataSources(List.of("个人错题本"));
+        response.setActionCards(List.of(drillCard));
+
+        AiConversationStore.PersistedExchange saved = store.appendExchange(user(), 31L, "turn-card-1", "帮我练练错题", response);
+        assertThat(saved.actionCards()).hasSize(1);
+        assertThat(saved.actionCards().get(0).getChapter()).isEqualTo("交通信号");
+
+        ArgumentCaptor<BizAiMessage> rows = ArgumentCaptor.forClass(BizAiMessage.class);
+        verify(messageMapper, times(2)).insert(rows.capture());
+        String persistedJson = rows.getAllValues().get(1).getDataSourcesJson();
+        assertThat(persistedJson).contains("actionCards").contains("SMART_DRILL_LAUNCH");
+
+        // Idempotent replay restores actionCards from persisted data_sources_json
+        BizAiMessage existingUser = message(301L, "USER");
+        existingUser.setContent("帮我练练错题");
+        BizAiMessage existingAssistant = message(302L, "ASSISTANT");
+        existingAssistant.setContent("建议加强交通信号练习");
+        existingAssistant.setDataSourcesJson(persistedJson);
+        when(messageMapper.selectOne(any())).thenReturn(existingUser, existingAssistant);
+
+        AiConversationStore.PersistedExchange replayed = store.completedExchange(user(), 31L, "turn-card-1");
+        assertThat(replayed).isNotNull();
+        assertThat(replayed.actionCards()).hasSize(1);
+        assertThat(replayed.actionCards().get(0).getType()).isEqualTo(AiActionCardVO.TYPE_SMART_DRILL_LAUNCH);
+        assertThat(replayed.actionCards().get(0).getChapter()).isEqualTo("交通信号");
     }
 
     private BizAiMessage message(Long id, String role) {

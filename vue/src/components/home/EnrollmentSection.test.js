@@ -721,4 +721,48 @@ describe('EnrollmentSection', () => {
     expect(wrapper.emitted('register-school')).toHaveLength(1)
     expect(wrapper.emitted('register-coach')).toHaveLength(1)
   })
+
+  it('shows guest prefill banner with selected school name and emits register when clicked', async () => {
+    const wrapper = mount(EnrollmentSection, {
+      props: {
+        persona: { kind: 'GUEST' },
+        schools: [{ id: 1, name: '光谷星辰驾校' }],
+        initialSchoolId: 1,
+        prefillSchoolName: '光谷星辰驾校',
+      },
+      global: { stubs: inputStubs },
+    })
+
+    const banner = wrapper.get('[data-testid="guest-prefill-banner"]')
+    expect(banner.text()).toContain('已预选【光谷星辰驾校】，登录/注册学员后自动填充')
+    await wrapper.get('[data-testid="guest-prefill-register-btn"]').trigger('click')
+    expect(wrapper.emitted('register')).toHaveLength(1)
+  })
+
+  it('force-overwrites selected school and reloads coaches when prefillSeq increments for an unenrolled student', async () => {
+    const loadCoaches = vi.fn().mockResolvedValue(undefined)
+    const twoSchools = [
+      { id: 1, name: '光谷星辰驾校' },
+      { id: 2, name: '江夏阳光驾校' },
+    ]
+    const wrapper = mount(EnrollmentSection, {
+      props: {
+        persona: { kind: 'STUDENT' },
+        enrollment: { enrolled: false },
+        schools: twoSchools,
+        coaches: [{ id: 11, name: '张教练' }],
+        initialSchoolId: 1,
+        prefillSeq: 1,
+        loadCoaches,
+      },
+      global: { stubs: inputStubs },
+    })
+
+    expect(loadCoaches).toHaveBeenCalledWith(1)
+    expect(wrapper.findAll('select')[0].element.value).toBe('1')
+
+    await wrapper.setProps({ initialSchoolId: 2, prefillSeq: 2 })
+    expect(loadCoaches).toHaveBeenCalledWith(2)
+    expect(wrapper.findAll('select')[0].element.value).toBe('2')
+  })
 })

@@ -1,6 +1,7 @@
 package com.jiakao.ydt.ai.history;
 
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
@@ -882,6 +883,21 @@ class AiConversationChatServiceTest {
         String turnId = trusted.getValue().getTurnId();
         assertThat(turnId).startsWith("legacy-").hasSizeLessThanOrEqualTo(64);
         verify(store).appendExchange(user, 9L, turnId, "问题", result.response());
+    }
+
+    @Test
+    void completedTurnReplayPropagatesPersistedActionCards() {
+        AiActionCardVO card = AiActionCardVO.smartDrillLaunch(
+                "交通信号 · AI 靶向特训", "subtitle", 1, "SMART_DRILL", "交通信号", 15, "/app/mock-exam", "去开启 AI 靶向特训");
+        AiConversationStore.PersistedExchange persisted = new AiConversationStore.PersistedExchange(
+                101L, 102L, "标题", "问题", "历史回答",
+                List.of("个人错题本"), List.of(), List.of(), List.of(card));
+        when(store.completedExchange(user, 9L, "turn-1")).thenReturn(persisted);
+
+        AiChatResponse response = service.chat(user, request("问题", 9L, List.of()));
+        assertThat(response.getActionCards()).hasSize(1);
+        assertThat(response.getActionCards().get(0).getType()).isEqualTo(AiActionCardVO.TYPE_SMART_DRILL_LAUNCH);
+        assertThat(response.getActionCards().get(0).getChapter()).isEqualTo("交通信号");
     }
 
     private AiChatResponse response(String turnId, String reply) {

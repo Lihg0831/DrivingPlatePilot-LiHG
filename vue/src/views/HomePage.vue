@@ -98,6 +98,9 @@
           @register-coach="goCoachRegister"
           @register-school="goSchoolRegister"
           @open-workspace="openWorkspace"
+          @prefill-enroll="handlePrefillEnroll"
+          @inquire-school="handleInquireSchool"
+          @start-smart-drill="handleStartSmartDrill"
         />
       </div>
 
@@ -143,6 +146,9 @@
           :detail-visible="detailVisible"
           :detail-loading="detailLoading"
           :detail-error="detailError"
+          :school-insights="schoolInsights"
+          :detail-insight="detailInsight"
+          :detail-insight-loading="detailInsightLoading"
           @open-school="openSchool"
           @close-detail="detailVisible = false"
           @inquire-school="handleInquireSchool"
@@ -165,10 +171,13 @@
           :review-submitting="reviewSubmitting"
           :identity-reset-key="identityResetKey"
           :initial-school-id="initialEnrollSchoolId"
+          :prefill-seq="enrollPrefillSeq"
+          :prefill-school-name="selectedEnrollSchoolName"
           :submit-enrollment="submitEnrollment"
           :load-coaches="loadCoaches"
           :submit-review="submitReview"
           @login="goLogin"
+          @register="goRegister"
           @find-school="findSchool"
           @register-school="goSchoolRegister"
           @register-coach="goCoachRegister"
@@ -213,6 +222,8 @@ import {
   coachesPublicBySchool,
   coachesPublicRankings,
   mockRecords,
+  publicReviewInsight,
+  publicReviewInsightsBatch,
   reviewsPublicRecent,
   schoolPublicDetail,
   schoolsPublic,
@@ -234,7 +245,12 @@ const homeRootRef = ref(null)
 const examHub = ref(null)
 const homeAiSection = ref(null)
 const guestInquiryWidgetRef = ref(null)
+const selectedEnrollSchoolId = ref(null)
+const selectedEnrollSchoolName = ref('')
+const enrollPrefillSeq = ref(0)
 const initialEnrollSchoolId = computed(() => {
+  const selected = Number(selectedEnrollSchoolId.value)
+  if (Number.isFinite(selected) && selected > 0) return selected
   const raw = Number(route.query?.enrollSchoolId)
   return Number.isFinite(raw) && raw > 0 ? raw : null
 })
@@ -264,6 +280,9 @@ const detailSchoolId = ref(null)
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detailError = ref('')
+const schoolInsights = ref({})
+const detailInsight = ref(null)
+const detailInsightLoading = ref(false)
 const enrollSubmitting = ref(false)
 const reviewSubmitting = ref(false)
 const coachState = reactive({ items: [], loading: false, error: '' })
@@ -276,6 +295,8 @@ const publicState = reactive({
 const publicRequestIds = { schools: 0, schoolRank: 0, coachRank: 0, reviews: 0 }
 const studentRequestIds = { enrollment: 0, wrongBook: 0, records: 0 }
 let detailRequestId = 0
+let detailInsightRequestId = 0
+let schoolInsightsRequestId = 0
 let coachRequestId = 0
 let identityEpoch = 0
 let mounted = true
@@ -354,7 +375,30 @@ async function loadPublicState(key, request) {
   }
 }
 function loadSchools() { return loadPublicState('schools', schoolsPublic) }
-function loadSchoolRank() { return loadPublicState('schoolRank', schoolsPublicRankings) }
+async function loadSchoolInsightsBatch(schools) {
+  if (typeof publicReviewInsightsBatch !== 'function') return
+  const ids = [...new Set(
+    (Array.isArray(schools) ? schools : [])
+      .map((s) => Number(s?.id))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  )].slice(0, 20)
+  if (!ids.length) return
+  const requestId = ++schoolInsightsRequestId
+  try {
+    const res = await publicReviewInsightsBatch('SCHOOL', ids, { silentError: true })
+    if (mounted && requestId === schoolInsightsRequestId && res && typeof res === 'object') {
+      schoolInsights.value = res
+    }
+  } catch {
+    // Public review insights are non-blocking enhancements.
+  }
+}
+async function loadSchoolRank() {
+  await loadPublicState('schoolRank', schoolsPublicRankings)
+  if (mounted && publicState.schoolRank.items.length) {
+    void loadSchoolInsightsBatch(publicState.schoolRank.items)
+  }
+}
 function loadCoachRank() { return loadPublicState('coachRank', coachesPublicRankings) }
 function loadReviews() { return loadPublicState('reviews', () => reviewsPublicRecent(15)) }
 function recordsFrom(value) { return normalizeList(value) }
@@ -483,8 +527,46 @@ function openAi() {
   homeAiSection.value?.focusInput?.({ preventScroll: true })
 }
 function openWorkspace(event) { store.token ? goWorkspace(event) : goLogin() }
-function goLogin() { router.push({ path: '/login', query: { redirect: '/' } }) }
-function goRegister() { router.push('/register') }
+function goLogin() {
+  const targetId = initialEnrollSchoolId.value
+  const redirect = targetId
+    ? `/?scroll=enroll&enrollSchoolId=${encodeURIComponent(String(targetId))}`
+    : '/'
+  router.push({ path: '/login', query: { redirect } })
+}
+function goRegister() {
+  const targetId = initialEnrollSchoolId.value
+  if (targetId) {
+    router.push({ path: '/register', query: { scroll: 'enroll', enrollSchoolId: String(targetId) } })
+    return
+  }
+  router.push('/register')
+}
+function handlePrefillEnroll({ schoolId, schoolName } = {}) {
+  const id = Number(schoolId)
+  if (!Number.isFinite(id) || id <= 0) return
+  selectedEnrollSchoolId.value = id
+  const fallbackName = publicState.schools.items.find((s) => Number(s?.id) === id)?.name
+    || publicState.schoolRank.items.find((s) => Number(s?.id) === id)?.name
+    || ''
+  selectedEnrollSchoolName.value = (typeof schoolName === 'string' && schoolName.trim()) || fallbackName
+  enrollPrefillSeq.value += 1
+  scrollTo('enroll')
+}
+function handleStartSmartDrill(payload = {}) {
+  const subject = Number(payload.subject) === 4 ? '4' : '1'
+  const countNum = Number(payload.questionCount)
+  const count = Number.isFinite(countNum) && countNum > 0 ? String(Math.floor(countNum)) : '15'
+  const query = {
+    subject,
+    mode: 'smart-drill',
+    count,
+  }
+  if (typeof payload.chapter === 'string' && payload.chapter.trim()) {
+    query.chapter = payload.chapter.trim()
+  }
+  router.push({ path: payload.routePath || '/app/mock-exam', query })
+}
 function goCoachRegister() { router.push('/register/coach') }
 function goSchoolRegister() { router.push('/register/school') }
 function goWorkspace(event) {
@@ -496,7 +578,7 @@ function goWorkspace(event) {
     authenticated: Boolean(store.token),
   })
 }
-function logout() { identityEpoch += 1; resetPrivateState(); ElMessage.closeAll?.(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
+function logout() { identityEpoch += 1; resetPrivateState(); selectedEnrollSchoolId.value = null; selectedEnrollSchoolName.value = ''; ElMessage.closeAll?.(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
 async function loadSchoolDetail(id) {
   const requestId = ++detailRequestId
   detailLoading.value = true; detailError.value = ''
@@ -509,8 +591,33 @@ async function loadSchoolDetail(id) {
     if (requestId === detailRequestId && detailSchoolId.value === id) detailLoading.value = false
   }
 }
+async function loadSchoolDetailInsight(id) {
+  if (typeof publicReviewInsight !== 'function') {
+    detailInsight.value = null
+    detailInsightLoading.value = false
+    return
+  }
+  const requestId = ++detailInsightRequestId
+  detailInsight.value = null
+  detailInsightLoading.value = true
+  try {
+    const res = await publicReviewInsight('SCHOOL', id, { silentError: true })
+    if (mounted && requestId === detailInsightRequestId && detailSchoolId.value === id) {
+      detailInsight.value = res || null
+    }
+  } catch {
+    if (mounted && requestId === detailInsightRequestId && detailSchoolId.value === id) {
+      detailInsight.value = null
+    }
+  } finally {
+    if (mounted && requestId === detailInsightRequestId && detailSchoolId.value === id) {
+      detailInsightLoading.value = false
+    }
+  }
+}
 async function openSchool(id) {
   detailSchoolId.value = id; detailVisible.value = true
+  void loadSchoolDetailInsight(id)
   await loadSchoolDetail(id)
 }
 async function handleInquireSchool({ schoolId = null, coachId = null } = {}) {
@@ -534,6 +641,7 @@ async function handleInquireSchool({ schoolId = null, coachId = null } = {}) {
 }
 async function retrySchoolDetail() {
   if (detailSchoolId.value == null) return
+  void loadSchoolDetailInsight(detailSchoolId.value)
   await loadSchoolDetail(detailSchoolId.value)
 }
 async function loadCoaches(schoolId) {

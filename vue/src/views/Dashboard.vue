@@ -249,6 +249,105 @@
           />
         </CardContent>
       </Card>
+
+      <Card data-testid="dashboard-review-insight-card" class="gap-0 overflow-hidden py-0">
+        <CardHeader class="border-b border-border/70 px-5 py-4 sm:px-6 sm:py-5">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                <Sparkles class="size-4" aria-hidden="true" />
+              </span>
+              <CardTitle class="text-base leading-snug">AI 口碑多维洞察</CardTitle>
+            </div>
+            <CardDescription>
+              {{ store.isAdmin ? '提炼全平台学员评价的 5 维口碑与高频反馈' : '提炼本校学员评价 5 维口碑，快速定位亮点教练与待整改关注项' }}
+            </CardDescription>
+          </div>
+        </CardHeader>
+
+        <CardContent class="space-y-5 p-6">
+          <ReviewInsightCard
+            :insight="reviewInsight?.primary || null"
+            :loading="insightLoading"
+            :error="insightError"
+            mode="full"
+            title="口碑 5 维分析"
+            :refreshable="true"
+            :refreshing="insightRefreshing"
+            :cooldown-seconds="insightCooldown"
+            embedded
+            @refresh="handleRefreshInsight"
+          />
+
+          <div
+            v-if="store.isSchool && !insightLoading && (highlightCoaches.length || attentionCoaches.length)"
+            data-testid="dashboard-coach-insights"
+            class="grid grid-cols-1 gap-4 border-t border-border/70 pt-5 lg:grid-cols-2"
+          >
+            <div
+              v-if="highlightCoaches.length"
+              data-testid="dashboard-highlight-coaches"
+              class="space-y-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+            >
+              <h4 class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                亮点教练（高星零槽点 Top {{ highlightCoaches.length }}）
+              </h4>
+              <ul class="space-y-2">
+                <li
+                  v-for="coach in highlightCoaches"
+                  :key="coach.coachId"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-card px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span class="font-semibold text-foreground">{{ coach.coachName }}</span>
+                    <span class="ml-2 text-muted-foreground tabular-nums">
+                      {{ formatCoachStars(coach.avgStars) }}★ · {{ coach.reviewCount }} 条评价
+                    </span>
+                  </div>
+                  <div v-if="coach.topTags?.length" class="flex flex-wrap gap-1">
+                    <span
+                      v-for="tag in coach.topTags"
+                      :key="tag"
+                      class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200"
+                    >{{ tag }}</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div
+              v-if="attentionCoaches.length"
+              data-testid="dashboard-attention-coaches"
+              class="space-y-2.5 rounded-lg border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/60 dark:bg-amber-950/20"
+            >
+              <h4 class="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                待整改关注（低星或含槽点 Top {{ attentionCoaches.length }}）
+              </h4>
+              <ul class="space-y-2">
+                <li
+                  v-for="coach in attentionCoaches"
+                  :key="coach.coachId"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-card px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span class="font-semibold text-foreground">{{ coach.coachName }}</span>
+                    <span class="ml-2 text-muted-foreground tabular-nums">
+                      {{ formatCoachStars(coach.avgStars) }}★ · {{ coach.reviewCount }} 条评价
+                    </span>
+                  </div>
+                  <div v-if="coach.topTags?.length" class="flex flex-wrap gap-1">
+                    <span
+                      v-for="tag in coach.topTags"
+                      :key="tag"
+                      class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"
+                    >{{ tag }}</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
     </template>
   </div>
 </template>
@@ -279,6 +378,7 @@ import {
   FileCheck2,
   GraduationCap,
   RefreshCw,
+  Sparkles,
   Star,
   UserCog,
   UserPlus,
@@ -286,16 +386,19 @@ import {
 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
+  refreshWorkspaceReviewInsight,
   reportDashboard,
   reportExportAppointments,
   reportExportEnrollments,
   reportExportExamRegs,
   reportExportTrainings,
   reportExportUsers,
+  workspaceReviewInsight,
 } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import ReviewTrendChart from '@/components/ai/ReviewTrendChart.vue'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import ReviewInsightCard from '@/components/review/ReviewInsightCard.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -362,6 +465,11 @@ const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
 const exportingKeys = reactive(new Set())
+const reviewInsight = ref(null)
+const insightLoading = ref(false)
+const insightRefreshing = ref(false)
+const insightError = ref('')
+const insightCooldown = ref(0)
 
 const data = reactive({
   studentTotal: 0,
@@ -380,6 +488,101 @@ let isMounted = false
 let isActive = false
 let hasLoadedOnce = false
 let loadEpoch = 0
+let insightLoadEpoch = 0
+let insightCooldownTimer = null
+
+const highlightCoaches = computed(() => (
+  Array.isArray(reviewInsight.value?.highlightCoaches) ? reviewInsight.value.highlightCoaches : []
+))
+const attentionCoaches = computed(() => (
+  Array.isArray(reviewInsight.value?.attentionCoaches) ? reviewInsight.value.attentionCoaches : []
+))
+
+function formatCoachStars(val) {
+  const num = Number(val)
+  return Number.isFinite(num) ? num.toFixed(2) : '0.00'
+}
+
+function stopInsightCooldownTimer() {
+  if (insightCooldownTimer !== null) {
+    clearInterval(insightCooldownTimer)
+    insightCooldownTimer = null
+  }
+}
+
+function startInsightCooldown(seconds) {
+  stopInsightCooldownTimer()
+  const next = Math.max(0, Math.ceil(Number(seconds) || 0))
+  insightCooldown.value = next
+  if (next <= 0) return
+  insightCooldownTimer = setInterval(() => {
+    if (insightCooldown.value <= 1) {
+      insightCooldown.value = 0
+      stopInsightCooldownTimer()
+    } else {
+      insightCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+async function loadReviewInsight({ background = false } = {}) {
+  if (typeof workspaceReviewInsight !== 'function') return
+  const epoch = ++insightLoadEpoch
+  if (!background) {
+    insightLoading.value = true
+    insightError.value = ''
+  }
+  try {
+    const res = await workspaceReviewInsight({ silentError: true })
+    if (!isMounted || epoch !== insightLoadEpoch) return
+    reviewInsight.value = res && typeof res === 'object' ? res : null
+    insightError.value = ''
+    if (Number(res?.cooldownRemainingSeconds) > 0) {
+      startInsightCooldown(res.cooldownRemainingSeconds)
+    }
+  } catch (e) {
+    if (!isMounted || epoch !== insightLoadEpoch) return
+    if (!background) {
+      insightError.value = e?.message || '口碑洞察加载失败'
+    }
+  } finally {
+    if (isMounted && epoch === insightLoadEpoch) {
+      insightLoading.value = false
+    }
+  }
+}
+
+async function handleRefreshInsight() {
+  if (typeof refreshWorkspaceReviewInsight !== 'function' || insightRefreshing.value || insightCooldown.value > 0) return
+  const epoch = ++insightLoadEpoch
+  insightLoading.value = false
+  insightRefreshing.value = true
+  insightError.value = ''
+  try {
+    const res = await refreshWorkspaceReviewInsight()
+    if (!isMounted || epoch !== insightLoadEpoch) return
+    if (res && typeof res === 'object') {
+      reviewInsight.value = res
+    }
+    const cd = Number(res?.cooldownRemainingSeconds || 0)
+    if (cd > 0) {
+      startInsightCooldown(cd)
+      ElMessage.info?.(`冷却中，请在 ${Math.ceil(cd)} 秒后再试`)
+    } else {
+      ElMessage.success('口碑洞察已更新')
+    }
+  } catch (e) {
+    if (!isMounted || epoch !== insightLoadEpoch) return
+    insightError.value = e?.displayMessage || e?.message || '重新提炼口碑失败'
+    if (!isHandledApiError(e)) {
+      ElMessage.error(insightError.value)
+    }
+  } finally {
+    if (isMounted && epoch === insightLoadEpoch) {
+      insightRefreshing.value = false
+    }
+  }
+}
 
 const pageDescription = computed(() =>
   store.isAdmin ? '全平台招生、培训与考务运行态势总览' : '本校招生、培训与考试准备运行总览',
@@ -675,9 +878,11 @@ function handleRetry() {
 function handleRefresh() {
   if (hasLoadedOnce && !error.value) {
     void loadDashboard({ background: true, notifyOnError: true })
+    void loadReviewInsight({ background: true })
     return
   }
   void loadDashboard({ background: false })
+  void loadReviewInsight({ background: false })
 }
 
 async function runQuickExport(item) {
@@ -706,6 +911,7 @@ onMounted(() => {
   isMounted = true
   isActive = true
   void loadDashboard({ background: false })
+  void loadReviewInsight({ background: false })
 })
 
 onActivated(() => {
@@ -718,6 +924,7 @@ onActivated(() => {
       }
     })
     void loadDashboard({ background: true, notifyOnError: false })
+    void loadReviewInsight({ background: true })
   }
 })
 
@@ -729,6 +936,8 @@ onBeforeUnmount(() => {
   isMounted = false
   isActive = false
   loadEpoch += 1
+  insightLoadEpoch += 1
+  stopInsightCooldownTimer()
   disposeChart()
 })
 </script>

@@ -123,6 +123,21 @@ class AiConversationServiceTest {
         assertThat(page.items().get(1).suggestions()).isEmpty();
         assertThat(page.items().get(2).dataSources()).containsExactly("个人错题本", "模拟考试记录");
         assertThat(page.items().get(2).suggestions()).containsExactly("看看我的薄弱章节", "再做一组巩固练习");
+        assertThat(page.items().get(2).actionCards()).isEmpty();
+    }
+
+    @Test
+    void messagePageRestoresPersistedActionCardsFromEnvelope() {
+        when(conversationMapper.selectCount(any())).thenReturn(1L);
+        BizAiMessage msg = message(30L, "ASSISTANT", "已为你准备靶向特训");
+        msg.setDataSourcesJson("{\"labels\":[\"个人错题本\"],\"actionCards\":[{\"type\":\"SMART_DRILL_LAUNCH\",\"title\":\"交通信号 · AI 靶向特训\",\"subject\":1,\"mode\":\"SMART_DRILL\",\"chapter\":\"交通信号\",\"questionCount\":15,\"routePath\":\"/app/mock-exam\",\"buttonLabel\":\"去开启 AI 靶向特训\"}]}");
+        when(messageMapper.selectList(any())).thenReturn(List.of(msg));
+
+        var page = service.messages(user(7L, "STUDENT"), 31L, null, 20);
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.items().get(0).dataSources()).containsExactly("个人错题本");
+        assertThat(page.items().get(0).actionCards()).hasSize(1);
+        assertThat(page.items().get(0).actionCards().get(0).getChapter()).isEqualTo("交通信号");
     }
 
     @Test

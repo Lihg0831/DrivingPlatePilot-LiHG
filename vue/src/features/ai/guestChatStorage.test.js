@@ -153,4 +153,68 @@ describe('guestChatStorage', () => {
     const rawStored = localStorage.getItem('ydt.ai.guest.v1') || ''
     expect(rawStored.length).toBeLessThanOrEqual(66000)
   })
+
+  it('persists sanitized actionCards (max 2, whitelisted types), omits empty actionCards, and enforces 64KB budget', () => {
+    const compareCard = {
+      type: 'SCHOOL_COMPARE',
+      title: '为你整理了 2 家驾校对比',
+      schools: [
+        { schoolId: 1, name: '光谷星辰驾校', city: '武汉', priceC1: 3280, ratingAvg: 4.85, ratingCount: 18, pros: ['教学耐心'] },
+      ],
+    }
+    const drillCard = {
+      type: 'SMART_DRILL_LAUNCH',
+      title: '交通信号与标志 · AI 靶向特训',
+      subject: 1,
+      mode: 'SMART_DRILL',
+      chapter: '交通信号与标志',
+      questionCount: 15,
+      routePath: '/app/mock-exam',
+    }
+    const apptCard = {
+      type: 'APPOINTMENT_PREFILL',
+      title: '练车预约确认卡',
+      defaultSubjectType: 'SUBJECT2',
+      suggestedTime: '2026-12-27 09:00:00',
+    }
+
+    saveGuestChat([
+      {
+        id: 1,
+        role: 'assistant',
+        content: '对比如下',
+        actionCards: [compareCard, { type: 'UNKNOWN_CARD' }, null, drillCard, apptCard],
+      },
+      {
+        id: 2,
+        role: 'assistant',
+        content: '纯文本回复',
+        actionCards: [],
+      },
+    ])
+
+    const restored = loadGuestChat()
+    expect(restored[0].actionCards).toEqual([compareCard, drillCard])
+    expect(Object.prototype.hasOwnProperty.call(restored[1], 'actionCards')).toBe(false)
+
+    // Large actionCards payload must be bounded by 64000 char budget
+    const bloatedCard = {
+      type: 'SCHOOL_COMPARE',
+      title: '超长对比卡片',
+      schools: Array.from({ length: 3 }, (_, idx) => ({
+        schoolId: idx + 1,
+        name: `驾校${idx + 1}`,
+        summary: '评'.repeat(1200),
+      })),
+    }
+    const bloatedRows = Array.from({ length: 30 }, (_, id) => ({
+      id,
+      role: 'assistant',
+      content: '短文',
+      actionCards: [bloatedCard],
+    }))
+    saveGuestChat(bloatedRows)
+    const rawStored = localStorage.getItem('ydt.ai.guest.v1') || ''
+    expect(rawStored.length).toBeLessThanOrEqual(66000)
+  })
 })

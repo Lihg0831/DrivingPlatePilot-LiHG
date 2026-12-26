@@ -173,6 +173,15 @@
                   :chart="chart"
                 />
               </div>
+              <AiActionCardList
+                v-if="message.role === 'assistant' && Array.isArray(message.actionCards) && message.actionCards.length"
+                :cards="message.actionCards"
+                :message-id="message.id ?? index"
+                :user-id="store.user?.id ?? null"
+                @prefill-enroll="emit('prefill-enroll', $event)"
+                @inquire-school="emit('inquire-school', $event)"
+                @start-smart-drill="emit('start-smart-drill', $event)"
+              />
               <el-button
                 v-if="message.role === 'assistant' && message.streamState === 'partial' && message.retryable"
                 text
@@ -307,6 +316,7 @@ import { Clock, Delete, Menu, Plus, Promotion } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { ArrowDown, ArrowUpRight, MessageSquareText, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 
+import AiActionCardList from './AiActionCardList.vue'
 import AiConversationList from './AiConversationList.vue'
 import ReviewTrendChart from './ReviewTrendChart.vue'
 import { renderSafeMarkdown } from '@/features/agent/safeMarkdown'
@@ -324,6 +334,8 @@ const props = defineProps({
     validator: (value) => value === 'default' || value === 'hero',
   },
 })
+
+const emit = defineEmits(['prefill-enroll', 'inquire-school', 'start-smart-drill'])
 
 const store = useUserStore()
 const panelRootRef = ref(null)

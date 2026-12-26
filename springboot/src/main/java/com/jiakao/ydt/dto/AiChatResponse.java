@@ -1,5 +1,6 @@
 package com.jiakao.ydt.dto;
 
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -23,6 +24,7 @@ public class AiChatResponse {
     private List<String> dataSources = List.of();
     private List<String> suggestions = List.of();
     private List<AiReviewTrendVO> charts = List.of();
+    private List<AiActionCardVO> actionCards = List.of();
 
     public AiChatResponse(String reply, String model) {
         this(reply, model, List.of());
@@ -55,6 +57,10 @@ public class AiChatResponse {
 
     public void setCharts(List<AiReviewTrendVO> charts) {
         this.charts = List.copyOf(charts == null ? List.of() : charts);
+    }
+
+    public void setActionCards(List<AiActionCardVO> actionCards) {
+        this.actionCards = List.copyOf(actionCards == null ? List.of() : actionCards);
     }
 }
 

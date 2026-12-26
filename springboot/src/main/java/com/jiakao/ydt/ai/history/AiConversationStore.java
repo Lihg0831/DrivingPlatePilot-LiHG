@@ -3,6 +3,7 @@ package com.jiakao.ydt.ai.history;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiReviewTrendVO;
 import com.jiakao.ydt.entity.BizAiConversation;
@@ -90,7 +91,8 @@ public class AiConversationStore {
                         existingUser.getContent(), existingAssistant.getContent(),
                         jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
                         jsonCodec.readStringList(existingAssistant.getSuggestionsJson()),
-                        jsonCodec.readCharts(existingAssistant.getDataSourcesJson()));
+                        jsonCodec.readCharts(existingAssistant.getDataSourcesJson()),
+                        jsonCodec.readActionCards(existingAssistant.getDataSourcesJson()));
             }
             throw new BusinessException("会话消息幂等状态未完成，请重试");
         }
@@ -112,8 +114,8 @@ public class AiConversationStore {
         assistantMessage.setModel(response.getModel());
         assistantMessage.setSourcesJson(jsonCodec.writeSources(
                 response.getSources() == null ? List.of() : response.getSources()));
-        assistantMessage.setDataSourcesJson(jsonCodec.writeDataSourcesAndCharts(
-                response.getDataSources(), response.getCharts(), 16_384, "AI 数据依据"));
+        assistantMessage.setDataSourcesJson(jsonCodec.writeDataSourcesMetadata(
+                response.getDataSources(), response.getCharts(), response.getActionCards(), 16_384, "AI 数据依据"));
         assistantMessage.setSuggestionsJson(jsonCodec.writeStringList(
                 response.getSuggestions(), 4096, "AI 推荐追问"));
         if (messageMapper.insert(assistantMessage) != 1) {
@@ -132,7 +134,7 @@ public class AiConversationStore {
         return new PersistedExchange(
                 userMessage.getId(), assistantMessage.getId(), currentTitle(updated, proposedTitle),
                 userMessage.getContent(), assistantMessage.getContent(),
-                response.getDataSources(), response.getSuggestions(), response.getCharts());
+                response.getDataSources(), response.getSuggestions(), response.getCharts(), response.getActionCards());
     }
 
     @Transactional
@@ -156,7 +158,8 @@ public class AiConversationStore {
                 currentTitle(conversation), existingUser.getContent(), existingAssistant.getContent(),
                 jsonCodec.readStringList(existingAssistant.getDataSourcesJson()),
                 jsonCodec.readStringList(existingAssistant.getSuggestionsJson()),
-                jsonCodec.readCharts(existingAssistant.getDataSourcesJson()));
+                jsonCodec.readCharts(existingAssistant.getDataSourcesJson()),
+                jsonCodec.readActionCards(existingAssistant.getDataSourcesJson()));
     }
 
     /**
@@ -210,7 +213,8 @@ public class AiConversationStore {
                     userMessage.getContent(), assistant.getContent(),
                     jsonCodec.readStringList(assistant.getDataSourcesJson()),
                     jsonCodec.readStringList(assistant.getSuggestionsJson()),
-                    jsonCodec.readCharts(assistant.getDataSourcesJson())));
+                    jsonCodec.readCharts(assistant.getDataSourcesJson()),
+                    jsonCodec.readActionCards(assistant.getDataSourcesJson())));
             if (match != null) {
                 return null;
             }
@@ -382,26 +386,39 @@ public class AiConversationStore {
     public record PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
                                     String question, String reply,
                                     List<String> dataSources, List<String> suggestions,
-                                    List<AiReviewTrendVO> charts) {
+                                    List<AiReviewTrendVO> charts,
+                                    List<AiActionCardVO> actionCards) {
         public PersistedExchange {
             dataSources = List.copyOf(dataSources == null ? List.of() : dataSources);
             suggestions = List.copyOf(suggestions == null ? List.of() : suggestions);
             charts = List.copyOf(charts == null ? List.of() : charts);
+            actionCards = List.copyOf(actionCards == null ? List.of() : actionCards);
+        }
+
+        public PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
+                                 String question, String reply,
+                                 List<String> dataSources, List<String> suggestions,
+                                 List<AiReviewTrendVO> charts) {
+            this(userMessageId, assistantMessageId, title, question, reply,
+                    dataSources, suggestions, charts, List.of());
         }
 
         public PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
                                  String question, String reply,
                                  List<String> dataSources, List<String> suggestions) {
-            this(userMessageId, assistantMessageId, title, question, reply, dataSources, suggestions, List.of());
+            this(userMessageId, assistantMessageId, title, question, reply,
+                    dataSources, suggestions, List.of(), List.of());
         }
 
         public PersistedExchange(Long userMessageId, Long assistantMessageId, String title) {
-            this(userMessageId, assistantMessageId, title, null, null, List.of(), List.of(), List.of());
+            this(userMessageId, assistantMessageId, title, null, null,
+                    List.of(), List.of(), List.of(), List.of());
         }
 
         public PersistedExchange(Long userMessageId, Long assistantMessageId, String title,
                                  String question, String reply) {
-            this(userMessageId, assistantMessageId, title, question, reply, List.of(), List.of(), List.of());
+            this(userMessageId, assistantMessageId, title, question, reply,
+                    List.of(), List.of(), List.of(), List.of());
         }
     }
 

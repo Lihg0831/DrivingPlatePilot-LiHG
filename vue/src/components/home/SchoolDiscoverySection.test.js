@@ -921,4 +921,57 @@ describe('SchoolDiscoverySection', () => {
     expect(dialog.exists()).toBe(true)
     expect(dialog.props('appendToBody')).toBe(true)
   })
+
+  it('stays a pure display component with zero API imports, renders span-only ranking insight tags, and displays detail insight card without retry buttons', () => {
+    const source = readFileSync('src/components/home/SchoolDiscoverySection.vue', 'utf8')
+    expect(source).not.toContain('@/api/')
+
+    const wrapper = mountDiscovery({
+      schoolRank: [{ id: 1, name: '光谷星辰驾校', city: '武汉', ratingAvg: 4.85, ratingCount: 18 }],
+      schoolInsights: {
+        1: {
+          status: 'READY',
+          reviewCount: 18,
+          pros: [
+            { label: '教学耐心', count: 9 },
+            { label: '约车快', count: 5 },
+            { label: '溢出项', count: 1 },
+          ],
+        },
+      },
+      detailVisible: true,
+      schoolDetail: { id: 1, name: '光谷星辰驾校', city: '武汉', ratingAvg: 4.85, ratingCount: 18 },
+      detailInsight: {
+        targetType: 'SCHOOL',
+        targetId: 1,
+        status: 'READY',
+        reviewCount: 18,
+        avgStars: 4.85,
+        summaryText: '整体教学耐心细致，约车流程顺畅。',
+        dimensions: [
+          { key: 'PATIENCE', label: '教学耐心', score: 4.9, mentionCount: 9 },
+          { key: 'BOOKING', label: '约车响应', score: 4.7, mentionCount: 5 },
+          { key: 'FACILITY', label: '场地车况', score: null, mentionCount: 0 },
+          { key: 'PRICING', label: '收费透明', score: 4.8, mentionCount: 4 },
+          { key: 'EFFICIENCY', label: '拿证效率', score: 4.6, mentionCount: 3 },
+        ],
+        pros: [{ label: '教学耐心', count: 9 }],
+        cons: [],
+        aiGenerated: true,
+      },
+    })
+
+    // Ranking insight tags MUST be spans (never buttons), protecting rank-panel li button lookup
+    const rankButtons = wrapper.findAll('#schools .rank-panel li button')
+    expect(rankButtons).toHaveLength(1)
+    expect(rankButtons[0].text()).toBe('查看详情')
+
+    const rankTags = wrapper.findAll('[data-testid="school-rank-tags-1"] span')
+    expect(rankTags.map((el) => el.text())).toEqual(['教学耐心', '约车快'])
+
+    // Detail dialog displays ReviewInsightCard without introducing any 重试 or 刷新 button
+    expect(wrapper.get('[data-testid="school-detail-insight"]').text()).toContain('整体教学耐心细致')
+    expect(wrapper.findAll('button').filter((b) => b.text() === '重试')).toHaveLength(0)
+    expect(wrapper.findAll('button').filter((b) => b.text() === '刷新')).toHaveLength(0)
+  })
 })

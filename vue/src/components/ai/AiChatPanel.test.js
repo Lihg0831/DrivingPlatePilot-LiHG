@@ -851,4 +851,55 @@ describe('AiChatPanel', () => {
     resolveStream(finalResp)
     await flushPromises()
   })
+
+  it('renders AiActionCardList inside assistant bubbles and re-emits prefill-enroll, inquire-school, and start-smart-drill without requiring Vue Router', async () => {
+    guestStorage.loadGuestChat.mockReturnValue([
+      {
+        id: 'a-cards',
+        role: 'assistant',
+        content: '为你整理了对比驾校和薄弱专题特训。',
+        actionCards: [
+          {
+            type: 'SCHOOL_COMPARE',
+            title: '2 家在营驾校对比',
+            schools: [
+              { schoolId: 9, name: '光谷星辰驾校', city: '武汉', priceC1: 3280, ratingAvg: 4.85, ratingCount: 12, pros: ['教学耐心'], cons: [] },
+            ],
+          },
+          {
+            type: 'SMART_DRILL_LAUNCH',
+            title: '交通信号与标志 · AI 靶向特训',
+            subject: 1,
+            mode: 'SMART_DRILL',
+            chapter: '交通信号与标志',
+            questionCount: 15,
+            routePath: '/app/mock-exam',
+            buttonLabel: '去开启 AI 靶向特训',
+          },
+        ],
+      },
+    ])
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="ai-action-card"]')).toHaveLength(2)
+
+    await wrapper.get('[data-testid="action-prefill-enroll-9"]').trigger('click')
+    expect(wrapper.emitted('prefill-enroll')).toEqual([[{ schoolId: 9, schoolName: '光谷星辰驾校' }]])
+
+    await wrapper.get('[data-testid="action-inquire-school-9"]').trigger('click')
+    expect(wrapper.emitted('inquire-school')).toEqual([[{ schoolId: 9, coachId: null }]])
+
+    await wrapper.get('[data-testid="action-start-smart-drill"]').trigger('click')
+    expect(wrapper.emitted('start-smart-drill')).toEqual([[
+      {
+        subject: 1,
+        mode: 'smart-drill',
+        chapter: '交通信号与标志',
+        questionCount: 15,
+        routePath: '/app/mock-exam',
+      },
+    ]])
+  })
 })

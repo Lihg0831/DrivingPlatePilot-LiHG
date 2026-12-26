@@ -14,6 +14,7 @@ import { clearGuestChat, loadGuestChat, saveGuestChat } from './guestChatStorage
 const CONVERSATION_PAGE_SIZE = 20
 const MESSAGE_PAGE_SIZE = 50
 const GUEST_HISTORY_SIZE = 6
+const ACTION_CARD_TYPES = new Set(['SCHOOL_COMPARE', 'APPOINTMENT_PREFILL', 'SMART_DRILL_LAUNCH'])
 
 function normalizeMessages(items) {
   return Array.isArray(items) ? items : []
@@ -38,6 +39,24 @@ function normalizeCharts(items) {
     .filter((item) => item && typeof item === 'object' && item.type === 'review_trend')
     .slice(0, 2)
   return cleaned.length ? cleaned : null
+}
+
+function normalizeActionCards(items) {
+  if (!Array.isArray(items)) return null
+  const cleaned = items
+    .filter((item) => item && typeof item === 'object' && ACTION_CARD_TYPES.has(item.type))
+    .slice(0, 2)
+  return cleaned.length ? cleaned : null
+}
+
+function sanitizeHistoryRow(row) {
+  if (!row || typeof row !== 'object') return row
+  if (!Object.prototype.hasOwnProperty.call(row, 'actionCards')) return row
+  const actionCards = normalizeActionCards(row.actionCards)
+  if (actionCards?.length) return { ...row, actionCards }
+  const next = { ...row }
+  delete next.actionCards
+  return next
 }
 
 function extractLatestSuggestions(rows) {
@@ -190,7 +209,7 @@ export function useAiChatSession({ token, roleCode }) {
       if (beforeId != null) params.beforeId = beforeId
       const page = await aiConversationMessages(conversationId, params)
       if (generation !== resetToken || selected !== selectionToken) return false
-      const rows = normalizeMessages(page?.items)
+      const rows = normalizeMessages(page?.items).map(sanitizeHistoryRow)
       messages.value = prepend ? [...rows, ...messages.value] : rows
       nextBeforeId = page?.nextBeforeId ?? null
       hasEarlierMessages.value = Boolean(page?.hasMore)
@@ -330,6 +349,7 @@ export function useAiChatSession({ token, roleCode }) {
       const dataSources = normalizeStringList(response?.dataSources, 12)
       const suggestions = normalizeStringList(response?.suggestions, 4)
       const charts = normalizeCharts(response?.charts)
+      const actionCards = normalizeActionCards(response?.actionCards)
       const assistantMessage = {
         id: response?.assistantMessageId ?? temporaryMessageId(),
         role: 'assistant',
@@ -340,6 +360,7 @@ export function useAiChatSession({ token, roleCode }) {
       if (capabilities) assistantMessage.capabilities = capabilities
       if (dataSources?.length) assistantMessage.dataSources = dataSources
       if (charts?.length) assistantMessage.charts = charts
+      if (actionCards?.length) assistantMessage.actionCards = actionCards
       if (suggestions?.length) {
         assistantMessage.suggestions = suggestions
         activeSuggestions.value = suggestions
@@ -448,6 +469,8 @@ export function useAiChatSession({ token, roleCode }) {
       if (dataSources?.length) assistant.dataSources = dataSources
       const charts = normalizeCharts(response.charts)
       if (charts?.length) assistant.charts = charts
+      const actionCards = normalizeActionCards(response.actionCards)
+      if (actionCards?.length) assistant.actionCards = actionCards
       const suggestions = normalizeStringList(response.suggestions, 4)
       if (suggestions?.length) {
         assistant.suggestions = suggestions
@@ -521,6 +544,10 @@ export function useAiChatSession({ token, roleCode }) {
         const charts = normalizeCharts(data.charts)
         if (charts?.length) {
           assistant.charts = charts
+        }
+        const actionCards = normalizeActionCards(data.actionCards)
+        if (actionCards?.length) {
+          assistant.actionCards = actionCards
         }
         if (data.assistantMessageId != null && assistant.streamState === 'complete') {
           assistant.id = data.assistantMessageId

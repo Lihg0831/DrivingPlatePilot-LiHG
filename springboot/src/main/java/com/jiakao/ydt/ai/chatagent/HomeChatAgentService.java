@@ -6,6 +6,8 @@ import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.ai.AiRolePolicy;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.copilot.dto.AiActionCardVO;
+import com.jiakao.ydt.copilot.service.HomeChatActionCardDeriver;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
@@ -13,6 +15,9 @@ import com.jiakao.ydt.dto.AiMessage;
 import com.jiakao.ydt.security.SecurityUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -76,16 +81,39 @@ public class HomeChatAgentService {
     private final HomeChatToolCatalog toolCatalog;
     private final HomeChatToolExecutor toolExecutor;
     private final HomeChatAgentProperties properties;
+    @Nullable
+    private final HomeChatActionCardDeriver actionCardDeriver;
+
+    @Autowired
+    public HomeChatAgentService(
+            HomeChatModelResolver modelResolver,
+            HomeChatToolCatalog toolCatalog,
+            HomeChatToolExecutor toolExecutor,
+            HomeChatAgentProperties properties,
+            ObjectProvider<HomeChatActionCardDeriver> actionCardDeriverProvider) {
+        this(modelResolver, toolCatalog, toolExecutor, properties,
+                actionCardDeriverProvider == null ? null : actionCardDeriverProvider.getIfAvailable());
+    }
 
     public HomeChatAgentService(
             HomeChatModelResolver modelResolver,
             HomeChatToolCatalog toolCatalog,
             HomeChatToolExecutor toolExecutor,
             HomeChatAgentProperties properties) {
+        this(modelResolver, toolCatalog, toolExecutor, properties, (HomeChatActionCardDeriver) null);
+    }
+
+    public HomeChatAgentService(
+            HomeChatModelResolver modelResolver,
+            HomeChatToolCatalog toolCatalog,
+            HomeChatToolExecutor toolExecutor,
+            HomeChatAgentProperties properties,
+            @Nullable HomeChatActionCardDeriver actionCardDeriver) {
         this.modelResolver = Objects.requireNonNull(modelResolver, "modelResolver");
         this.toolCatalog = Objects.requireNonNull(toolCatalog, "toolCatalog");
         this.toolExecutor = Objects.requireNonNull(toolExecutor, "toolExecutor");
         this.properties = Objects.requireNonNull(properties, "properties");
+        this.actionCardDeriver = actionCardDeriver;
     }
 
     public AiChatResponse chat(SecurityUser user, AiChatRequest req) {
@@ -157,8 +185,8 @@ public class HomeChatAgentService {
         for (int round = 0; round <= maxToolRounds; round++) {
             checkNotInterrupted();
             if (System.nanoTime() >= deadlineNanos) {
-                return handleRoundFailure(emittedText, textLock, modelConfig, profile, toolCtx, req.getTurnId(),
-                        round, true, null, totalToolCalls, startNanos);
+                return handleRoundFailure(emittedText, textLock, modelConfig, profile, toolCtx,
+                        req.getMessage(), req.getTurnId(), round, true, null, totalToolCalls, startNanos);
             }
 
             boolean allowTools = (round < maxToolRounds)
@@ -174,8 +202,8 @@ public class HomeChatAgentService {
             }
 
             if (outcome.error() != null || outcome.timedOut()) {
-                return handleRoundFailure(emittedText, textLock, modelConfig, profile, toolCtx, req.getTurnId(),
-                        round, outcome.timedOut(), outcome.error(), totalToolCalls, startNanos);
+                return handleRoundFailure(emittedText, textLock, modelConfig, profile, toolCtx,
+                        req.getMessage(), req.getTurnId(), round, outcome.timedOut(), outcome.error(), totalToolCalls, startNanos);
             }
 
             StreamToolCallAccumulator.AccumulatedTurn turn = outcome.turn();
@@ -217,7 +245,8 @@ public class HomeChatAgentService {
             if (finalText.isBlank()) {
                 finalText = "暂时未能生成有效回复，请换一种问法重试。";
             }
-            AiChatResponse response = buildResponse(finalText, modelConfig.modelName(), profile, toolCtx, req.getTurnId());
+            AiChatResponse response = buildResponse(
+                    finalText, modelConfig.modelName(), profile, toolCtx, req.getMessage(), req.getTurnId());
             logTurn(profile.roleCode(), modelConfig.modelName(), totalToolCalls, "success", startNanos);
             return new AiChatStreamResult(response, true);
         }
@@ -231,6 +260,7 @@ public class HomeChatAgentService {
                 modelConfig.modelName(),
                 profile,
                 toolCtx,
+                req.getMessage(),
                 req.getTurnId());
         return new AiChatStreamResult(fallback, !snapshotEmitted.isBlank());
     }
@@ -241,6 +271,7 @@ public class HomeChatAgentService {
             ResolvedAgentModelConfig modelConfig,
             AiRolePolicy.RoleProfile profile,
             HomeChatToolContext toolCtx,
+            String userMessage,
             String turnId,
             int round,
             boolean timedOut,
@@ -257,6 +288,7 @@ public class HomeChatAgentService {
                     modelConfig.modelName(),
                     profile,
                     toolCtx,
+                    userMessage,
                     turnId);
             partial.setRetryable(true);
             logTurn(profile.roleCode(), modelConfig.modelName(), totalToolCalls, "partial", startNanos);
@@ -540,6 +572,7 @@ public class HomeChatAgentService {
         sb.append("8. 平台错题本、收藏标记、模拟考试与题库检索仅涵盖科目一、科目四理论试题；科目二、科目三属于场地与道路实操（例如倒库压线、坡停熄火、侧方停车、曲线行驶、加减挡、靠边停车等），切勿为实操技术问题调用理论错题本。纯实操要领直接按驾考教学标准分条清晰解答；仅当用户询问本人实操练车打卡或预约报考记录时，调用「预约与报考进度」工具。\n");
         sb.append("9. 严禁虚构系统不存在的功能（如车载智能设备采集日志、模拟走场数据同步等），严禁编造未经工具返回的教练姓名、训练日期或“数据尚未同步完成”等解释；列表分条内容请使用标准 Markdown 无序列表（`- `）逐行换行输出。\n");
         sb.append("10. 平台支持在对话气泡内自动渲染可视化「评价趋势图」：当用户询问评价趋势、口碑走势或评价趋势图时，管理员请调用平台脱敏运营统计并将 focus 设为 \"reviews\"（例如近3个月传 days=90），驾校请调用本校教练口碑与负荷并设 includeTrend=true，其他身份请调用公开教练与学员评价并设 includeTrend=true。工具调用后前端会自动展示可视化评价趋势图表，请直接结合返回的评价统计与时段走势进行解读，切勿声称“暂未提供评价趋势图功能”，也严禁将报名审核状态（APPROVED/PENDING/REJECTED）误当作学员评价数据。\n");
+        sb.append("11. 在选校对比、预约练车与薄弱专题巩固场景下，系统会自动在回答下方挂载可交互的确认卡片（选校对比卡、练车预约确认卡或 AI 靶向特训卡），请直接给予清晰友好的引导并提示用户核对卡片信息后点击确认，切勿声称“无法协助预约”或未经查询臆测时间冲突。\n");
         if (!allowedTools.isEmpty()) {
             sb.append("当前身份可用数据范围：");
             for (int i = 0; i < allowedTools.size(); i++) {
@@ -558,10 +591,25 @@ public class HomeChatAgentService {
             String modelName,
             AiRolePolicy.RoleProfile profile,
             HomeChatToolContext toolCtx,
+            String userMessage,
             String turnId) {
         List<String> capabilities = new ArrayList<>(profile.capabilities());
         if (toolCtx.isRagUnavailable() && !capabilities.contains(AiChatResponse.CAPABILITY_RAG_UNAVAILABLE)) {
             capabilities.add(AiChatResponse.CAPABILITY_RAG_UNAVAILABLE);
+        }
+        List<AiActionCardVO> derivedCards = List.of();
+        if (actionCardDeriver != null) {
+            try {
+                derivedCards = actionCardDeriver.derive(
+                        toolCtx.user(), userMessage, toolCtx.subjectHint(), toolCtx);
+                if (derivedCards != null && !derivedCards.isEmpty()) {
+                    toolCtx.addActionCards(derivedCards);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("home_chat_action_cards_derive_failed role={} errorType={}",
+                        profile.roleCode(), ex.getClass().getSimpleName());
+                derivedCards = List.of();
+            }
         }
         AiChatResponse response = new AiChatResponse(
                 reply,
@@ -572,6 +620,7 @@ public class HomeChatAgentService {
         response.setTurnId(turnId);
         response.setDataSources(toolCtx.dataSources());
         response.setCharts(toolCtx.charts());
+        response.setActionCards(toolCtx.actionCards());
         return response;
     }
 

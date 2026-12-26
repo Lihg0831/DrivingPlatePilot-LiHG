@@ -1147,4 +1147,105 @@ describe('useAiChatSession', () => {
     await auth.resetForIdentity()
     expect(auth.messages.value[0].charts).toEqual([sampleChart])
   })
+
+  it('hydrates and persists sanitized actionCards across non-stream, stream complete/partial/persisted, and history reload without polluting empty rows', async () => {
+    const compareCard = {
+      type: 'SCHOOL_COMPARE',
+      title: '为你整理了 2 家驾校对比',
+      schools: [{ schoolId: 1, name: '光谷星辰驾校', city: '武汉', priceC1: 3280 }],
+    }
+    const drillCard = {
+      type: 'SMART_DRILL_LAUNCH',
+      title: '交通信号与标志 · AI 靶向特训',
+      subject: 1,
+      mode: 'SMART_DRILL',
+      chapter: '交通信号与标志',
+      questionCount: 15,
+      routePath: '/app/mock-exam',
+    }
+    const apptCard = {
+      type: 'APPOINTMENT_PREFILL',
+      title: '练车预约确认卡',
+      defaultCoachId: 3,
+      defaultSubjectType: 'SUBJECT2',
+      suggestedTime: '2026-12-27 09:00:00',
+    }
+
+    // 1. Non-stream send: keeps max 2 valid cards, drops invalid types
+    api.aiChat.mockResolvedValueOnce({
+      reply: '为您整理了两家驾校。',
+      model: 'qwen-plus',
+      sources: [],
+      actionCards: [compareCard, { type: 'EVIL' }, drillCard, apptCard],
+    })
+    const guestSend = useAiChatSession({ token: ref(''), roleCode: ref('') })
+    await guestSend.send('推荐武汉驾校')
+    expect(guestSend.messages.value[1].actionCards).toEqual([compareCard, drillCard])
+    expect(storage.saveGuestChat).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ role: 'assistant', actionCards: [compareCard, drillCard] }),
+    ]))
+
+    // Empty actionCards must NOT attach the property on assistant message
+    api.aiChat.mockResolvedValueOnce({
+      reply: '纯知识回答',
+      model: 'qwen-plus',
+      sources: [],
+      actionCards: [],
+    })
+    await guestSend.send('科目一考什么')
+    expect(Object.prototype.hasOwnProperty.call(guestSend.messages.value[3], 'actionCards')).toBe(false)
+
+    // 2. Streaming complete, partial, and persisted events
+    let persistedHandler
+    api.aiChatStream
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        onEvent({
+          event: 'partial',
+          data: { reply: '半截回答', turnId: payload.turnId, retryable: true, actionCards: [apptCard] },
+        })
+        return { reply: '半截回答', turnId: payload.turnId, retryable: true, actionCards: [apptCard] }
+      })
+      .mockImplementationOnce(async (payload, { onEvent }) => {
+        persistedHandler = onEvent
+        onEvent({
+          event: 'complete',
+          data: { conversationId: 9, reply: '完整回答', turnId: payload.turnId, model: 'qwen-plus', sources: [] },
+        })
+        return { conversationId: 9, reply: '完整回答', turnId: payload.turnId, model: 'qwen-plus', sources: [] }
+      })
+
+    const authSession = authenticatedSession()
+    await authSession.sendStream('约周六练车')
+    expect(authSession.messages.value[1].actionCards).toEqual([apptCard])
+
+    await authSession.sendStream('整理薄弱章节')
+    const latestAssistant = authSession.messages.value.at(-1)
+    expect(Object.prototype.hasOwnProperty.call(latestAssistant, 'actionCards')).toBe(false)
+    persistedHandler({
+      event: 'persisted',
+      data: {
+        conversationId: 9,
+        turnId: latestAssistant.turnId,
+        userMessageId: 81,
+        assistantMessageId: 82,
+        actionCards: [drillCard],
+      },
+    })
+    expect(latestAssistant.actionCards).toEqual([drillCard])
+
+    // 3. History reload sanitizes valid actionCards and omits empty arrays
+    api.aiConversations.mockResolvedValueOnce({ items: [{ id: 16, title: '卡片历史' }], total: 1 })
+    api.aiConversationMessages.mockResolvedValueOnce({
+      items: [
+        { id: 1, role: 'assistant', content: '历史对比', actionCards: [compareCard, { type: 'BAD' }] },
+        { id: 2, role: 'assistant', content: '普通历史', actionCards: [] },
+      ],
+      hasMore: false,
+      nextBeforeId: null,
+    })
+    const reloadSession = useAiChatSession({ token: ref('jwt'), roleCode: ref('STUDENT') })
+    await reloadSession.resetForIdentity()
+    expect(reloadSession.messages.value[0].actionCards).toEqual([compareCard])
+    expect(Object.prototype.hasOwnProperty.call(reloadSession.messages.value[1], 'actionCards')).toBe(false)
+  })
 })

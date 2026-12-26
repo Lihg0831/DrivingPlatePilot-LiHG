@@ -112,6 +112,16 @@ ai:
     cache-enabled: ${AI_EXAM_TUTOR_CACHE_ENABLED:true}
     cache-max-entries: ${AI_EXAM_TUTOR_CACHE_MAX_ENTRIES:1000}
     cache-ttl-hours: ${AI_EXAM_TUTOR_CACHE_TTL_HOURS:24}
+  copilot:
+    actions:
+      enabled: ${AI_COPILOT_ACTIONS_ENABLED:true}
+  review-insight:
+    enabled: ${AI_REVIEW_INSIGHT_ENABLED:true}
+    llm-enabled: ${AI_REVIEW_INSIGHT_LLM_ENABLED:true}
+    min-text-reviews-for-llm: ${AI_REVIEW_INSIGHT_MIN_TEXT_REVIEWS:2}
+    llm-timeout-ms: ${AI_REVIEW_INSIGHT_LLM_TIMEOUT_MS:8000}
+    max-sample-reviews: ${AI_REVIEW_INSIGHT_MAX_SAMPLE_REVIEWS:30}
+    refresh-cooldown-seconds: ${AI_REVIEW_INSIGHT_REFRESH_COOLDOWN_SECONDS:30}
   rate-limit:
     enabled: ${AI_RATE_LIMIT_ENABLED:true}
     window-seconds: ${AI_RATE_LIMIT_WINDOW_SECONDS:60}
@@ -128,6 +138,7 @@ ai:
     guest-exam-tutor-requests-per-window: ${AI_GUEST_EXAM_TUTOR_REQUESTS_PER_WINDOW:12}
     exam-review-requests-per-window: ${AI_EXAM_REVIEW_REQUESTS_PER_WINDOW:15}
     guest-smart-drill-requests-per-window: ${AI_GUEST_SMART_DRILL_REQUESTS_PER_WINDOW:10}
+    review-insight-refresh-requests-per-window: ${AI_REVIEW_INSIGHT_REFRESH_REQUESTS_PER_WINDOW:3}
     max-role-agent-focus-chars: ${AI_MAX_ROLE_AGENT_FOCUS_CHARS:200}
   agent:
     # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。

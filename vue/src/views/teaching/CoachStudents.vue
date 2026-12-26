@@ -70,6 +70,70 @@
       </WsStatCard>
     </section>
 
+    <section
+      data-testid="coach-review-insight-panel"
+      aria-label="我的教学口碑 AI 洞察"
+      class="rounded-xl border border-border bg-card p-4 shadow-xs"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+            <Sparkles class="size-4" aria-hidden="true" />
+          </span>
+          <h2 class="text-sm font-semibold text-foreground">我的教学口碑 AI 洞察</h2>
+          <span
+            v-if="coachPrimaryInsight?.status === 'READY' && coachPrimaryInsight.reviewCount > 0"
+            class="text-xs text-muted-foreground tabular-nums"
+          >
+            {{ coachPrimaryInsight.reviewCount }} 条评价 · 均分 {{ formatCoachInsightStars(coachPrimaryInsight.avgStars) }}★
+          </span>
+          <span
+            v-else-if="!insightLoading"
+            class="text-xs text-muted-foreground"
+          >
+            暂无足够学员评价
+          </span>
+          <div v-if="coachCompactPros.length" class="flex flex-wrap items-center gap-1">
+            <span
+              v-for="tag in coachCompactPros"
+              :key="tag"
+              class="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >{{ tag }}</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-testid="coach-insight-toggle"
+          class="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+          :aria-expanded="String(insightExpanded)"
+          @click="insightExpanded = !insightExpanded"
+        >
+          <span>{{ insightExpanded ? '收起详情' : '展开 5 维详情' }}</span>
+          <ChevronDown
+            class="size-3.5 transition-transform"
+            :class="{ 'rotate-180': insightExpanded }"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
+      <div v-if="insightExpanded" class="mt-4 border-t border-border/70 pt-4">
+        <ReviewInsightCard
+          :insight="coachPrimaryInsight"
+          :loading="insightLoading"
+          :error="insightError"
+          mode="full"
+          title="本人带教 5 维口碑"
+          :refreshable="true"
+          :refreshing="insightRefreshing"
+          :cooldown-seconds="insightCooldown"
+          embedded
+          @refresh="handleRefreshInsight"
+        />
+      </div>
+    </section>
+
     <WsFilterBar>
       <div role="group" aria-label="按学车阶段筛选" class="flex flex-wrap items-center gap-1.5">
         <Button
@@ -350,11 +414,17 @@
 
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
-import { BookOpenCheck, CarFront, Loader2, RefreshCw, Search, Users } from 'lucide-vue-next'
+import { BookOpenCheck, CarFront, ChevronDown, Loader2, RefreshCw, Search, Sparkles, Users } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { coachMyStudents, rosterLearningStage } from '@/api/biz'
+import {
+  coachMyStudents,
+  refreshWorkspaceReviewInsight,
+  rosterLearningStage,
+  workspaceReviewInsight,
+} from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import ReviewInsightCard from '@/components/review/ReviewInsightCard.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -400,10 +470,114 @@ const detailDlg = ref(false)
 const current = ref(null)
 const editingStage = ref(1)
 const stageSaving = ref(false)
+const coachInsight = ref(null)
+const insightLoading = ref(false)
+const insightRefreshing = ref(false)
+const insightError = ref('')
+const insightCooldown = ref(0)
+const insightExpanded = ref(false)
 
 let latestLoadId = 0
+let latestInsightLoadId = 0
+let insightCooldownTimer = null
 let hasLoadedOnce = false
 let disposed = false
+
+const coachPrimaryInsight = computed(() => coachInsight.value?.primary || null)
+const coachCompactPros = computed(() => {
+  const insight = coachPrimaryInsight.value
+  if (!insight || insight.status !== 'READY' || !Array.isArray(insight.pros)) return []
+  return insight.pros
+    .map((item) => (typeof item === 'string' ? item.trim() : (typeof item?.label === 'string' ? item.label.trim() : '')))
+    .filter(Boolean)
+    .slice(0, 2)
+})
+
+function formatCoachInsightStars(val) {
+  const num = Number(val)
+  return Number.isFinite(num) ? num.toFixed(2) : '0.00'
+}
+
+function stopInsightCooldownTimer() {
+  if (insightCooldownTimer !== null) {
+    clearInterval(insightCooldownTimer)
+    insightCooldownTimer = null
+  }
+}
+
+function startInsightCooldown(seconds) {
+  stopInsightCooldownTimer()
+  const next = Math.max(0, Math.ceil(Number(seconds) || 0))
+  insightCooldown.value = next
+  if (next <= 0) return
+  insightCooldownTimer = setInterval(() => {
+    if (insightCooldown.value <= 1) {
+      insightCooldown.value = 0
+      stopInsightCooldownTimer()
+    } else {
+      insightCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+async function loadCoachInsight({ background = false } = {}) {
+  if (typeof workspaceReviewInsight !== 'function') return
+  const loadId = ++latestInsightLoadId
+  if (!background) {
+    insightLoading.value = true
+    insightError.value = ''
+  }
+  try {
+    const res = await workspaceReviewInsight({ silentError: true })
+    if (!disposed && loadId === latestInsightLoadId) {
+      coachInsight.value = res && typeof res === 'object' ? res : null
+      insightError.value = ''
+      if (Number(res?.cooldownRemainingSeconds) > 0) {
+        startInsightCooldown(res.cooldownRemainingSeconds)
+      }
+    }
+  } catch (e) {
+    if (!disposed && loadId === latestInsightLoadId && !background) {
+      insightError.value = e?.message || '教学口碑洞察加载失败'
+    }
+  } finally {
+    if (!disposed && loadId === latestInsightLoadId) {
+      insightLoading.value = false
+    }
+  }
+}
+
+async function handleRefreshInsight() {
+  if (typeof refreshWorkspaceReviewInsight !== 'function' || insightRefreshing.value || insightCooldown.value > 0) return
+  const loadId = ++latestInsightLoadId
+  insightLoading.value = false
+  insightRefreshing.value = true
+  insightError.value = ''
+  try {
+    const res = await refreshWorkspaceReviewInsight()
+    if (disposed || loadId !== latestInsightLoadId) return
+    if (res && typeof res === 'object') {
+      coachInsight.value = res
+    }
+    const cd = Number(res?.cooldownRemainingSeconds || 0)
+    if (cd > 0) {
+      startInsightCooldown(cd)
+      ElMessage.info?.(`冷却中，请在 ${Math.ceil(cd)} 秒后再试`)
+    } else {
+      ElMessage.success('教学口碑洞察已更新')
+    }
+  } catch (e) {
+    if (disposed || loadId !== latestInsightLoadId) return
+    insightError.value = e?.displayMessage || e?.message || '重新提炼口碑失败'
+    if (!isHandledApiError(e)) {
+      ElMessage.error(insightError.value)
+    }
+  } finally {
+    if (!disposed && loadId === latestInsightLoadId) {
+      insightRefreshing.value = false
+    }
+  }
+}
 
 const detailTitle = computed(() =>
   current.value?.nickname ? `${current.value.nickname} · 学车详情` : '学员详情',
@@ -511,11 +685,13 @@ async function saveStage() {
 onMounted(() => {
   disposed = false
   void load()
+  void loadCoachInsight()
 })
 
 onActivated(() => {
   if (!disposed && hasLoadedOnce && !error.value) {
     void load({ background: true })
+    void loadCoachInsight({ background: true })
   }
 })
 
@@ -526,6 +702,8 @@ onDeactivated(() => {
 onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
+  latestInsightLoadId += 1
+  stopInsightCooldownTimer()
 })
 
 defineExpose({

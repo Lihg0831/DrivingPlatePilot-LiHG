@@ -15,6 +15,10 @@ import {
   mockQuestionAction,
   mockStart,
   mockSubmit,
+  publicReviewInsight,
+  publicReviewInsightsBatch,
+  refreshWorkspaceReviewInsight,
+  workspaceReviewInsight,
 } from './biz'
 
 describe('mock exam API wrappers', () => {
@@ -52,5 +56,46 @@ describe('mock exam API wrappers', () => {
 
     expect(mocks.get).toHaveBeenCalledWith('/mock-exams/chapters', { params: { subject: 1 } })
     mocks.get.mockClear()
+  })
+})
+
+describe('review insight API wrappers', () => {
+  it('fetches single public review insight via GET /reviews/public/insights', () => {
+    publicReviewInsight('SCHOOL', 7)
+
+    expect(mocks.get).toHaveBeenCalledWith('/reviews/public/insights', {
+      params: { targetType: 'SCHOOL', targetId: 7 },
+    })
+    mocks.get.mockClear()
+
+    publicReviewInsight('COACH', 3, { silentError: true })
+    expect(mocks.get).toHaveBeenCalledWith('/reviews/public/insights', {
+      silentError: true,
+      params: { targetType: 'COACH', targetId: 3 },
+    })
+    mocks.get.mockClear()
+  })
+
+  it('fetches batch public review insights via GET /reviews/public/insights/batch', () => {
+    publicReviewInsightsBatch('SCHOOL', [1, 2, 3])
+
+    expect(mocks.get).toHaveBeenCalledWith('/reviews/public/insights/batch', {
+      params: { targetType: 'SCHOOL', ids: '1,2,3' },
+    })
+    mocks.get.mockClear()
+  })
+
+  it('fetches and refreshes workspace review insights via workspace endpoints', () => {
+    workspaceReviewInsight()
+    expect(mocks.get).toHaveBeenCalledWith('/reviews/insights/workspace')
+    mocks.get.mockClear()
+
+    workspaceReviewInsight({ silentError: true })
+    expect(mocks.get).toHaveBeenCalledWith('/reviews/insights/workspace', { silentError: true })
+    mocks.get.mockClear()
+
+    refreshWorkspaceReviewInsight()
+    expect(mocks.post).toHaveBeenCalledWith('/reviews/insights/workspace/refresh')
+    mocks.post.mockClear()
   })
 })

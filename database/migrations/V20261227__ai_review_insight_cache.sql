@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS `biz_ai_review_insight` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `target_type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SCHOOL / COACH / PLATFORM',
+  `target_id` bigint NOT NULL COMMENT '驾校ID / 教练ID / PLATFORM固定为0',
+  `review_count` int NOT NULL DEFAULT 0 COMMENT '参与聚合的有效评价总数',
+  `text_review_count` int NOT NULL DEFAULT 0 COMMENT '含有效文字正文的评价数',
+  `avg_stars` decimal(3,2) NOT NULL DEFAULT 0.00 COMMENT '对应维度平均星级(0.00-5.00)',
+  `last_review_id` bigint NULL DEFAULT NULL COMMENT '统计截止最新评价ID',
+  `source_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SHA-256评价样本指纹，用于增量脏判断',
+  `summary_text` varchar(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '脱敏一句话口碑总结',
+  `dimensions_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '5维语义评分JSON数组',
+  `pros_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '高频夸赞标签JSON数组(InsightTagVO)',
+  `cons_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '待改善槽点标签JSON数组(InsightTagVO)',
+  `ai_generated` tinyint NOT NULL DEFAULT 0 COMMENT '1=LLM语义精炼, 0=确定性词典规则兜底',
+  `model_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '最近一次精炼所用模型名(仅排障)',
+  `generated_at` datetime NOT NULL COMMENT '本次洞察生成时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_review_insight_target`(`target_type` ASC, `target_id` ASC) USING BTREE,
+  INDEX `idx_review_insight_updated`(`update_time` DESC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'AI口碑多维语义标签与优缺点洞察缓存' ROW_FORMAT = DYNAMIC;

@@ -20,6 +20,9 @@
         :prompts="props.prompts"
         :show-header="false"
         variant="hero"
+        @prefill-enroll="emit('prefill-enroll', $event)"
+        @inquire-school="emit('inquire-school', $event)"
+        @start-smart-drill="emit('start-smart-drill', $event)"
       />
     </div>
 
@@ -105,7 +108,15 @@ const props = defineProps({
   prompts: { type: Array, default: () => [] },
   authenticated: { type: Boolean, default: false },
 })
-const emit = defineEmits(['register-student', 'register-coach', 'register-school', 'open-workspace'])
+const emit = defineEmits([
+  'register-student',
+  'register-coach',
+  'register-school',
+  'open-workspace',
+  'prefill-enroll',
+  'inquire-school',
+  'start-smart-drill',
+])
 const chatPanelRef = ref(null)
 
 function focusInput(options) {
