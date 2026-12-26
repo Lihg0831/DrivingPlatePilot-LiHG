@@ -32,13 +32,24 @@
       <div class="p-3 space-y-2 text-xs">
         <div class="text-[11px] text-slate-500">章节：{{ payload.chapter || '综合题' }}</div>
         <p class="font-medium leading-relaxed text-[12.5px] whitespace-pre-wrap">{{ payload.title }}</p>
-        <button
-          type="button"
-          class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? '收起选项与解析' : '展开选项与参考解析' }}
-        </button>
+        <div class="flex flex-wrap items-center gap-3 pt-0.5">
+          <button
+            type="button"
+            class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            @click="expanded = !expanded"
+          >
+            {{ expanded ? '收起选项与解析' : '展开选项与参考解析' }}
+          </button>
+          <button
+            v-if="canQuote"
+            type="button"
+            data-testid="card-wrong-question-quote-btn"
+            class="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+            @click="$emit('quote-card')"
+          >
+            ↩ 引用该题回复
+          </button>
+        </div>
         <div v-if="expanded" class="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11.5px] text-slate-600 dark:text-slate-300">
           <div v-if="payload.optionA">A. {{ payload.optionA }}</div>
           <div v-if="payload.optionB">B. {{ payload.optionB }}</div>
@@ -105,9 +116,10 @@ import { ref } from 'vue'
 defineProps({
   msgType: { type: String, required: true },
   payload: { type: Object, default: () => ({}) },
+  canQuote: { type: Boolean, default: false },
 })
 
-defineEmits(['open-appointment', 'accept-enroll-invite'])
+defineEmits(['open-appointment', 'accept-enroll-invite', 'quote-card'])
 
 const expanded = ref(false)
 </script>

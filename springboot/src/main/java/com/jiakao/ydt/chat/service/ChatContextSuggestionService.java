@@ -181,7 +181,7 @@ public class ChatContextSuggestionService {
         Future<List<String>> future = null;
         try {
             String systemPrompt = buildSystemPrompt(actor, conv, perspective);
-            String userPrompt = buildUserPrompt(recentAsc, quoted);
+            String userPrompt = buildUserPrompt(actor, recentAsc, quoted);
             future = executor.submit(() -> {
                 HomeChatModelResolver.ResolvedHomeChatClient client =
                         modelResolver.resolveChatModel(Duration.ofMillis(LLM_TIMEOUT_MS));
@@ -194,7 +194,7 @@ public class ChatContextSuggestionService {
                 if (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null) {
                     return List.of();
                 }
-                return parseSuggestions(resp.getResult().getOutput().getText());
+                return parseSuggestions(resp.getResult().getOutput().getText(), actor, conv);
             });
             return future.get(LLM_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (Exception ex) {
@@ -210,6 +210,8 @@ public class ChatContextSuggestionService {
         StringBuilder sb = new StringBuilder();
         sb.append("你是驾考一点通聊天助手。请严格输出一个合法 JSON 字符串数组，包含恰好 3 条中文自然口语短句（每条 6-28 字），不要任何额外解释或 Markdown。");
         sb.append("严禁包含手机号、微信号、身份证号、虚假优惠或未查实承诺。");
+        sb.append("当前准备发言的用户身份：名称「").append(actor.displayName()).append("」，角色「").append(roleCn(actor.roleCode())).append("」。");
+        sb.append("聊天记录中标注“(我方)”的都是当前用户自己发的消息，绝对不要回复自己、不要以他人视角称呼当前用户本人。");
         if ("ASKER".equals(perspective)) {
             sb.append("当前用户是提问方（").append(actor.isGuest() ? "未登录游客" : "学员").append("），请站在提问方视角推荐 3 条下一步最自然的追问或回应。");
         } else if ("RESPONDER".equals(perspective)) {
@@ -230,29 +232,49 @@ public class ChatContextSuggestionService {
                     sb.append("教练擅长科目：").append(coach.getSpecialty()).append("。");
                 }
             }
+        } else if (ChatConstants.CONV_SCHOOL_COACH_GROUP.equals(conv.getConvType())) {
+            sb.append("当前是驾校内部【驾校-教练协同群】，群成员只有驾校管理员与本校教练，没有游客或外部学员。");
+            if (Roles.SCHOOL.equals(actor.roleCode())) {
+                sb.append("当前用户是群主（驾校管理员），请生成 3 条面向本校教练的内部排班、带教跟进或招生线索分配工作语句，严禁输出对外招生报价或客服欢迎话术。");
+            } else {
+                sb.append("当前用户是本校教练（群成员），请以第一人称回复驾校通知或同步带教/排班进度，严禁回复自己或输出对外招生报价话术。");
+            }
+        } else if (ChatConstants.CONV_COACH_STUDENT_GROUP.equals(conv.getConvType())) {
+            sb.append("当前是【教练-学员练车群】。");
+            if (Roles.COACH.equals(actor.roleCode())) {
+                sb.append("当前用户是群主（教练），请站在教练指导学员、安排练车/模考的视角生成 3 条简短回复或提醒，严禁以学员口吻提问。");
+            } else {
+                sb.append("当前用户是群内学员，请站在学员回应教练通知、咨询练车或约考的视角生成 3 条自然短句，严禁以教练口吻指导或回复自己。");
+            }
         } else {
-            sb.append("当前处于固定业务群聊，请给出 3 条简洁礼貌的群内回应或跟进短句。");
+            sb.append("当前处于固定业务群聊，请站在当前用户第一人称视角给出 3 条简洁礼貌的群内回应或跟进短句。");
         }
         return sb.toString();
     }
 
-    private String buildUserPrompt(List<BizChatMessage> recentAsc, BizChatMessage quoted) {
+    private String buildUserPrompt(ChatIdentity actor, List<BizChatMessage> recentAsc, BizChatMessage quoted) {
         StringBuilder sb = new StringBuilder("最近对话记录（已脱敏）：\n");
         for (BizChatMessage m : recentAsc) {
             String safeText = redact(m.getContent());
             if (safeText.isBlank()) continue;
-            sb.append("- [").append(m.getSenderRole()).append("] ")
+            boolean mine = isAuthoredBy(actor, m);
+            String senderName = m.getSenderNameSnapshot() == null || m.getSenderNameSnapshot().isBlank()
+                    ? roleCn(m.getSenderRole()) : m.getSenderNameSnapshot();
+            sb.append("- [").append(roleCn(m.getSenderRole())).append("·").append(senderName)
+                    .append(mine ? "(我方)" : "(对方)").append("] ")
                     .append(ChatMessageService.truncateCodePoints(safeText, 120)).append("\n");
         }
         if (quoted != null) {
             String safeQuoted = redact(quoted.getContent());
-            sb.append("\n用户正在【引用】以下这条消息，请重点针对这条被引用消息生成 3 条贴合语境的追问或回复：\n")
+            boolean quotedMine = isAuthoredBy(actor, quoted);
+            sb.append("\n用户正在【引用】以下这条").append(quotedMine ? "（我方自己曾发过的）" : "（对方发出的）")
+                    .append("消息，请重点针对这条被引用消息，以当前用户第一人称视角生成 3 条贴合语境的追问或回复：\n")
                     .append("引用内容：").append(ChatMessageService.truncateCodePoints(safeQuoted, 120)).append("\n");
         }
         return sb.toString();
     }
 
-    private List<String> parseSuggestions(String raw) {
+    private List<String> parseSuggestions(String raw, ChatIdentity actor, BizChatConversation conv) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
@@ -265,7 +287,7 @@ public class ChatContextSuggestionService {
                 JsonNode node = objectMapper.readTree(trimmed.substring(start, end + 1));
                 if (node.isArray()) {
                     for (JsonNode item : node) {
-                        addIfSafe(cleaned, item.asText(""));
+                        addIfSafe(cleaned, item.asText(""), actor, conv);
                     }
                 }
             } catch (Exception ignored) {
@@ -273,13 +295,13 @@ public class ChatContextSuggestionService {
         }
         if (cleaned.isEmpty()) {
             for (String line : trimmed.split("\\R")) {
-                addIfSafe(cleaned, line);
+                addIfSafe(cleaned, line, actor, conv);
             }
         }
         return new ArrayList<>(cleaned);
     }
 
-    private void addIfSafe(Set<String> target, String candidate) {
+    private void addIfSafe(Set<String> target, String candidate, ChatIdentity actor, BizChatConversation conv) {
         if (candidate == null) return;
         String s = LEADING_MARKER.matcher(candidate.trim()).replaceFirst("").replaceAll("^[\"“”']+|[\"“”']+$", "").trim();
         int len = s.codePointCount(0, s.length());
@@ -289,7 +311,61 @@ public class ChatContextSuggestionService {
         if (FORBIDDEN_SENSITIVE.matcher(s).find()) {
             return;
         }
+        if (isWrongPersonaSuggestion(s, actor, conv)) {
+            return;
+        }
         target.add(s);
+    }
+
+    private boolean isWrongPersonaSuggestion(String suggestion, ChatIdentity actor, BizChatConversation conv) {
+        if (suggestion == null || actor == null) return false;
+        // Reject self-directed greeting (e.g., "金萱你好..." suggested to 金萱, or "李教练您好..." suggested to 李志强)
+        String name = actor.displayName() == null ? "" : actor.displayName().trim();
+        if (name.length() >= 2) {
+            if (suggestion.startsWith(name + "你好")
+                    || suggestion.startsWith(name + "您好")
+                    || suggestion.startsWith(name + "同学")) {
+                return true;
+            }
+            if (Roles.COACH.equals(actor.roleCode())) {
+                String surname = name.substring(0, 1);
+                if (suggestion.startsWith(surname + "教练你好") || suggestion.startsWith(surname + "教练您好")) {
+                    return true;
+                }
+            }
+        }
+        // In internal SCHOOL_COACH_GROUP, reject external sales/customer-service pitch phrasing
+        if (conv != null && ChatConstants.CONV_SCHOOL_COACH_GROUP.equals(conv.getConvType())) {
+            if (suggestion.contains("随时为您解答")
+                    || suggestion.contains("有需要可随时咨询")
+                    || suggestion.contains("欢迎咨询报名")
+                    || suggestion.contains("发您报名卡")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAuthoredBy(ChatIdentity actor, BizChatMessage m) {
+        if (actor == null || m == null) return false;
+        if (actor.isUser()) {
+            return com.jiakao.ydt.chat.model.ParticipantType.USER.name().equals(m.getSenderIdentityType())
+                    && Objects.equals(actor.userId(), m.getSenderUserId());
+        }
+        return com.jiakao.ydt.chat.model.ParticipantType.GUEST.name().equals(m.getSenderIdentityType())
+                && Objects.equals(actor.guestSessionId(), m.getSenderGuestSessionId());
+    }
+
+    private static String roleCn(String roleCode) {
+        if (roleCode == null) return "用户";
+        return switch (roleCode) {
+            case Roles.STUDENT -> "学员";
+            case Roles.COACH -> "教练";
+            case Roles.SCHOOL -> "驾校";
+            case Roles.ADMIN -> "管理员";
+            case ChatConstants.ROLE_GUEST -> "访客";
+            default -> roleCode;
+        };
     }
 
     private List<String> coldStartSuggestions(ChatIdentity actor, BizChatConversation conv, String perspective) {
@@ -319,10 +395,16 @@ public class ChatContextSuggestionService {
                     "请问考前模拟一般提前几天预约比较合适？");
         }
         if (ChatConstants.CONV_SCHOOL_COACH_GROUP.equals(conv.getConvType())) {
+            if (Roles.SCHOOL.equals(actor.roleCode())) {
+                return List.of(
+                        "各位教练本周排班如有调休需求请提前在群里同步。",
+                        "近期科二/科三报考名单已更新，请核对名下学员状态。",
+                        "有新增招生咨询需要安排试学的我会在群里同步。");
+            }
             return List.of(
-                    "各位教练本周排班如有调休需求请提前在群里同步。",
-                    "近期科二/科三报考名单已更新，请核对名下学员状态。",
-                    "有新增招生咨询需要安排试学的我会在群里同步。");
+                    "收到校方通知，本周排班安排已确认。",
+                    "我这边名下学员近期模拟进度正常，可按计划报考。",
+                    "好的，有新试学学员可以直接安排给我对接。");
         }
         if ("RESPONDER".equals(perspective)) {
             return List.of(
@@ -347,8 +429,41 @@ public class ChatContextSuggestionService {
                 : (recentAsc.isEmpty() ? "" : String.valueOf(recentAsc.get(recentAsc.size() - 1).getContent()));
         String lower = focusText.toLowerCase();
 
+        // Internal school-coach group: strictly internal operational phrasing, never external sales replies
+        if (ChatConstants.CONV_SCHOOL_COACH_GROUP.equals(conv.getConvType())) {
+            if (lower.contains("咨询") || lower.contains("招生") || lower.contains("试学") || lower.contains("主页")) {
+                if (Roles.SCHOOL.equals(actor.roleCode())) {
+                    return List.of(
+                            "请相关教练关注这位意向学员，准备安排周末试学体验。",
+                            "收到线索后请确认近期空闲带教时段并回复群里。",
+                            "这位学员咨询了班型，我已发送报名邀请，请做好衔接。");
+                }
+                return List.of(
+                        "收到线索，我这周六上午有空档可以带这位学员试学。",
+                        "好的，学员报名分配过来后我第一时间联系对接。",
+                        "明白，我这边科二/科三近期排班充足，可以承接。");
+            }
+            if (lower.contains("排班") || lower.contains("例会") || lower.contains("约车") || lower.contains("进度")) {
+                if (Roles.SCHOOL.equals(actor.roleCode())) {
+                    return List.of(
+                            "请各位教练确认好本周排班表，有变动提前报备。",
+                            "收到确认的教练请点个赞，未确认的下午前同步一下。",
+                            "周末练车高峰期请注意错峰安排场地与车辆。");
+                }
+                return List.of(
+                        "收到通知，我本周排班与约车时段已核对完毕。",
+                        "好的，例会我会准时参加，带教进度表也准备好了。",
+                        "明白，近期科三模拟学员我这周重点跟进一遍。");
+            }
+            return coldStartSuggestions(actor, conv, perspective).subList(0, 3);
+        }
+
+        // Coach-student training group: differentiate group owner (coach) vs student
+        boolean isResponderSide = "RESPONDER".equals(perspective)
+                || (ChatConstants.CONV_COACH_STUDENT_GROUP.equals(conv.getConvType()) && Roles.COACH.equals(actor.roleCode()));
+
         if (lower.contains("价格") || lower.contains("学费") || lower.contains("费用") || lower.contains("元") || lower.contains("班型")) {
-            if ("RESPONDER".equals(perspective)) {
+            if (isResponderSide) {
                 return List.of(
                         "费用明细透明无隐形消费，支持按阶段预约练车。",
                         "您可以先看下本校公开班型报价，确定后我发您报名卡。",
@@ -360,7 +475,7 @@ public class ChatContextSuggestionService {
                     "支持分阶段付款吗，报名后多久能安排科一？");
         }
         if (lower.contains("约车") || lower.contains("练车") || lower.contains("时间") || lower.contains("排班") || lower.contains("预约")) {
-            if ("RESPONDER".equals(perspective)) {
+            if (isResponderSide) {
                 return List.of(
                         "好的，你可以在「练车预约」页选好时段提交，我这边及时确认。",
                         "周六上午还有空档，建议提前 15 分钟到场地热身。",
@@ -372,7 +487,7 @@ public class ChatContextSuggestionService {
                     "这次练车需要提前准备什么或重点复习哪项？");
         }
         if (lower.contains("错题") || lower.contains("科一") || lower.contains("科四") || lower.contains("模拟") || lower.contains("考试")) {
-            if ("RESPONDER".equals(perspective)) {
+            if (isResponderSide) {
                 return List.of(
                         "这类题抓住关键词和优先通行原则，多刷两遍错题本就稳了。",
                         "建议连续三次模拟考稳定 92 分以上再约正式考试。",

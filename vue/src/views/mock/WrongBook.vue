@@ -119,7 +119,7 @@
     <WsDataTable
       data-testid="wrong-book-table"
       aria-label="个人错题本列表"
-      min-width="820px"
+      min-width="740px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && !error && table.records.length === 0"
       empty-title="错题本为空"
@@ -145,11 +145,11 @@
       <template #header>
         <TableRow>
           <TableHead class="w-10" aria-label="展开状态" />
-          <TableHead class="w-24">科目</TableHead>
-          <TableHead class="min-w-72">题干与章节</TableHead>
-          <TableHead class="w-24">错次</TableHead>
-          <TableHead class="w-40">最近错误</TableHead>
-          <TableHead class="w-60 text-right">操作</TableHead>
+          <TableHead class="w-20">科目</TableHead>
+          <TableHead class="min-w-52">题干与章节</TableHead>
+          <TableHead class="w-20">错次</TableHead>
+          <TableHead class="w-36">最近错误</TableHead>
+          <TableHead class="w-56 text-right">操作</TableHead>
         </TableRow>
       </template>
 
@@ -210,12 +210,12 @@
             {{ row.wrong?.lastWrongAt || '—' }}
           </TableCell>
           <TableCell class="text-right">
-            <div class="inline-flex items-center justify-end gap-1">
+            <div class="flex flex-wrap items-center justify-end gap-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary shrink-0"
                 :data-testid="`wrong-book-ask-coach-${row.wrong?.id}`"
                 :disabled="askingIds.has(row.wrong?.id)"
                 @click="askCoach(row)"
@@ -227,7 +227,7 @@
                 type="button"
                 variant="ghost"
                 size="sm"
-                class="h-7 px-2 text-xs"
+                class="h-7 px-2 text-xs shrink-0"
                 :data-testid="`wrong-book-toggle-${row.wrong?.id}`"
                 :aria-expanded="isExpanded(row.wrong?.id)"
                 :aria-controls="`wrong-book-detail-${row.wrong?.id}`"
@@ -239,7 +239,7 @@
                 type="button"
                 variant="ghost"
                 size="sm"
-                class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive shrink-0"
                 :data-testid="`wrong-book-delete-btn-${row.wrong?.id}`"
                 :disabled="removingIds.has(row.wrong?.id)"
                 @click="requestRemove(row)"

@@ -271,7 +271,7 @@ public class ChatGuestSessionService {
             if (isCrossSchool) {
                 conv.setStatus(ChatConstants.STATUS_READ_ONLY);
                 conv.setUpdateTime(now);
-                insertSystemTip(conv, "以上为您登录前（访客阶段）的咨询记录；因您已报名其他驾校，当前咨询会话已转为只读归档");
+                insertSystemTip(conv, "以上为登录前（访客阶段）的咨询记录；该学员已报名其他驾校，当前咨询会话已转为只读归档");
                 claimed++;
                 readOnlyArchived++;
                 continue;

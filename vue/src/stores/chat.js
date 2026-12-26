@@ -60,7 +60,10 @@ export const useChatStore = defineStore('chat', () => {
 
   let socketClient = null
   let connectingPromise = null
+  let claimPromise = null
   const typingTimers = new Map()
+  const suggestionSeqByConv = new Map()
+  const suggestionInFlightKey = new Map()
 
   const activeConversation = computed(() =>
     conversations.value.find((c) => c.id === activeConversationId.value) || null,
@@ -119,14 +122,20 @@ export const useChatStore = defineStore('chat', () => {
     if (!userStore?.token || userStore?.user?.roleCode !== 'STUDENT') return null
     const saved = loadGuestIdentity()
     if (!saved?.guestToken) return null
-    try {
-      const res = await chatClaimGuest(saved.guestToken)
-      clearGuestIdentity()
-      guestIdentity.value = null
-      return res
-    } catch {
-      return null
-    }
+    if (claimPromise) return claimPromise
+    claimPromise = (async () => {
+      try {
+        const res = await chatClaimGuest(saved.guestToken)
+        clearGuestIdentity()
+        guestIdentity.value = null
+        return res
+      } catch {
+        return null
+      } finally {
+        claimPromise = null
+      }
+    })()
+    return claimPromise
   }
 
   async function connect() {
@@ -251,6 +260,11 @@ export const useChatStore = defineStore('chat', () => {
       } else {
         void loadSuggestions(convId, quoteDraftByConv.value[convId]?.id || null)
       }
+    } catch (err) {
+      if (activeConversationId.value === convId && (err?.code === 403 || err?.code === 404 || err?.httpStatus === 403 || err?.httpStatus === 404)) {
+        activeConversationId.value = null
+      }
+      throw err
     } finally {
       loadingMessages.value = false
     }
@@ -344,6 +358,15 @@ export const useChatStore = defineStore('chat', () => {
 
   async function recallMessage(msgId) {
     await chatRecallMessage(msgId)
+    // Optimistically sync local message & sidebar preview in case WS is delayed/offline
+    for (const [cidRaw, list] of Object.entries(messagesByConv.value)) {
+      const target = (list || []).find((m) => m.id === msgId)
+      if (!target) continue
+      const cid = Number(cidRaw)
+      const recalledPreview = `${target.senderName || '我'} 撤回了一条消息`
+      applyRecalledLocally(cid, msgId, recalledPreview, false)
+      break
+    }
   }
 
   async function toggleReaction(msgId, emoji) {
@@ -403,7 +426,7 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  async function loadSuggestions(convId, replyToMsgId = null) {
+  async function loadSuggestions(convId, replyToMsgId = null, { force = false } = {}) {
     if (!convId) return
     const conv = conversations.value.find((c) => c.id === convId)
     if (conv && !isConversationWritable(conv)) {
@@ -414,16 +437,26 @@ export const useChatStore = defineStore('chat', () => {
       suggestionsLoading.value = false
       return
     }
+    const reqKey = `${convId}:${replyToMsgId || ''}`
+    if (!force && suggestionInFlightKey.get(convId) === reqKey) {
+      return
+    }
+    const nextSeq = (suggestionSeqByConv.get(convId) || 0) + 1
+    suggestionSeqByConv.set(convId, nextSeq)
+    suggestionInFlightKey.set(convId, reqKey)
     suggestionsLoading.value = true
     try {
       const res = await chatGetSuggestions(convId, replyToMsgId)
-      if (res) {
+      if (res && suggestionSeqByConv.get(convId) === nextSeq) {
         suggestionsByConv.value = { ...suggestionsByConv.value, [convId]: res }
       }
     } catch {
       // keep existing suggestions silently
     } finally {
-      suggestionsLoading.value = false
+      if (suggestionSeqByConv.get(convId) === nextSeq) {
+        suggestionInFlightKey.delete(convId)
+        suggestionsLoading.value = false
+      }
     }
   }
 
@@ -463,6 +496,35 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  function applyRecalledLocally(convId, msgId, recalledPreview, isLastFromServer) {
+    const list = messagesByConv.value[convId] || []
+    messagesByConv.value = {
+      ...messagesByConv.value,
+      [convId]: list.map((m) => {
+        if (m.id === msgId) {
+          return { ...m, recalled: true, content: '', payload: null, pinnedEssence: false, reactions: [] }
+        }
+        if (m.replyToMsgId === msgId) {
+          return { ...m, replyRecalled: true }
+        }
+        return m
+      }),
+    }
+    const idx = conversations.value.findIndex((c) => c.id === convId)
+    if (idx >= 0) {
+      const conv = conversations.value[idx]
+      const listLastId = list.length ? list[list.length - 1].id : null
+      if (isLastFromServer || conv.lastMsgId === msgId || listLastId === msgId) {
+        const next = [...conversations.value]
+        next[idx] = {
+          ...conv,
+          lastMsgPreview: recalledPreview,
+        }
+        conversations.value = next
+      }
+    }
+  }
+
   function handleWsFrame(frame) {
     if (!frame?.type) return
     const { type, convId, data } = frame
@@ -498,19 +560,8 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     if (type === 'MSG_RECALLED' && convId && data?.msgId) {
-      const list = messagesByConv.value[convId] || []
-      messagesByConv.value = {
-        ...messagesByConv.value,
-        [convId]: list.map((m) => {
-          if (m.id === data.msgId) {
-            return { ...m, recalled: true, content: '', payload: null, pinnedEssence: false, reactions: [] }
-          }
-          if (m.replyToMsgId === data.msgId) {
-            return { ...m, replyRecalled: true }
-          }
-          return m
-        }),
-      }
+      const recalledPreview = data.lastMsgPreview || `${data.recalledByName || '对方'} 撤回了一条消息`
+      applyRecalledLocally(convId, data.msgId, recalledPreview, Boolean(data.isLastMsg))
       if (data.wasEssence) {
         void loadEssences(convId)
       }

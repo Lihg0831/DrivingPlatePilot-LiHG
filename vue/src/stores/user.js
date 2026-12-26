@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchMe } from '@/api/auth'
+import { resetAlertCenterState } from '@/features/alerts/useAlertCenter'
 import { resetGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import { isJwtExpired } from '@/utils/jwt'
 import { resetOfficialInfoCache } from '@/utils/officialInfoCache'
@@ -45,6 +46,7 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('ydt_token')
     resetOfficialInfoCache()
     resetGlobalAgentRunTracker()
+    resetAlertCenterState()
   }
 
   async function loadProfile(config) {

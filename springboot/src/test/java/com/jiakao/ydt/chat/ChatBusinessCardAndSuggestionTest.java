@@ -245,4 +245,84 @@ class ChatBusinessCardAndSuggestionTest {
         assertThat(fallback.source()).isEqualTo("RULE");
         assertThat(fallback.suggestions()).hasSizeBetween(3, 4);
     }
+
+    @Test
+    void groupSuggestionsMarkSelfVsOtherFilterSelfGreetingsAndAvoidSalesPitchesInCoachGroup() {
+        // 1) Student in COACH_STUDENT_GROUP: self-greeting LLM reply ("金萱你好...") must be filtered out -> fallback to student rule
+        ChatIdentity student = ChatIdentity.user(521L, Roles.STUDENT, 1L, "金萱");
+        BizChatConversation csGroup = new BizChatConversation();
+        csGroup.setId(8L);
+        csGroup.setConvType(ChatConstants.CONV_COACH_STUDENT_GROUP);
+        csGroup.setSchoolId(1L);
+        csGroup.setStatus(ChatConstants.STATUS_ACTIVE);
+
+        BizChatParticipant stuPart = new BizChatParticipant();
+        stuPart.setJoinedAtMsgId(0L);
+        stuPart.setMembershipStatus(ChatConstants.MEMBERSHIP_ACTIVE);
+
+        BizChatMessage selfMsg = new BizChatMessage();
+        selfMsg.setId(100L);
+        selfMsg.setConversationId(8L);
+        selfMsg.setSenderIdentityType(ParticipantType.USER.name());
+        selfMsg.setSenderUserId(521L);
+        selfMsg.setSenderRole(Roles.STUDENT);
+        selfMsg.setSenderNameSnapshot("金萱");
+        selfMsg.setMsgType(ChatConstants.MSG_TEXT);
+        selfMsg.setContent("李教练好，科一错题怎么复习？");
+        selfMsg.setRecalled(0);
+
+        when(conversationMapper.selectById(8L)).thenReturn(csGroup);
+        when(conversationService.requireParticipant(student, 8L)).thenReturn(stuPart);
+        when(messageMapper.selectList(any())).thenReturn(List.of(selfMsg));
+
+        ChatModel badModel = mock(ChatModel.class);
+        when(modelResolver.resolveChatModel(any())).thenReturn(
+                new HomeChatModelResolver.ResolvedHomeChatClient(null, badModel));
+        when(badModel.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage(
+                        "[\"金萱你好，科目一记分规则我来帮你梳理一下\",\"金萱同学加油复习错题本\",\"收到教练通知，我先刷一遍高频错题\"]")))));
+
+        var stuResult = suggestionService.suggest(student, 8L, null);
+        // Only 1 valid suggestion survived filtering (< 3), so it cleanly falls back to student-perspective rules
+        assertThat(stuResult.source()).isEqualTo("RULE");
+        assertThat(stuResult.suggestions()).noneMatch(s -> s.startsWith("金萱你好") || s.startsWith("金萱同学"));
+
+        ArgumentCaptor<Prompt> promptCaptor = ArgumentCaptor.forClass(Prompt.class);
+        verify(badModel).call(promptCaptor.capture());
+        assertThat(promptCaptor.getValue().getContents()).contains("(我方)");
+
+        // 2) Coach in internal SCHOOL_COACH_GROUP after forwarded inquiry card: zero external sales pitch
+        ChatIdentity coach = ChatIdentity.user(102L, Roles.COACH, 1L, "李志强");
+        BizChatConversation scGroup = new BizChatConversation();
+        scGroup.setId(5L);
+        scGroup.setConvType(ChatConstants.CONV_SCHOOL_COACH_GROUP);
+        scGroup.setSchoolId(1L);
+        scGroup.setStatus(ChatConstants.STATUS_ACTIVE);
+
+        BizChatParticipant coachPart = new BizChatParticipant();
+        coachPart.setJoinedAtMsgId(0L);
+        coachPart.setMembershipStatus(ChatConstants.MEMBERSHIP_ACTIVE);
+
+        BizChatMessage forwardedInquiry = new BizChatMessage();
+        forwardedInquiry.setId(200L);
+        forwardedInquiry.setConversationId(5L);
+        forwardedInquiry.setSenderIdentityType(ParticipantType.USER.name());
+        forwardedInquiry.setSenderUserId(1L);
+        forwardedInquiry.setSenderRole(Roles.SCHOOL);
+        forwardedInquiry.setSenderNameSnapshot("南湖驾校");
+        forwardedInquiry.setMsgType(ChatConstants.MSG_CARD_SCHOOL_INQUIRY);
+        forwardedInquiry.setContent("[招生咨询] 南湖驾校（来自王建国主页）");
+        forwardedInquiry.setRecalled(0);
+
+        when(conversationMapper.selectById(5L)).thenReturn(scGroup);
+        when(conversationService.requireParticipant(coach, 5L)).thenReturn(coachPart);
+        when(messageMapper.selectList(any())).thenReturn(List.of(forwardedInquiry));
+        when(modelResolver.resolveChatModel(any())).thenReturn(null);
+
+        var coachGroupResult = suggestionService.suggest(coach, 5L, null);
+        assertThat(coachGroupResult.source()).isEqualTo("RULE");
+        assertThat(coachGroupResult.suggestions()).hasSize(3);
+        assertThat(coachGroupResult.suggestions()).noneMatch(s ->
+                s.contains("随时为您解答") || s.contains("发您报名卡") || s.contains("欢迎咨询"));
+    }
 }

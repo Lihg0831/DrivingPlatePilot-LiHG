@@ -524,4 +524,46 @@ class ChatCodeReviewRegressionTest {
         assertThat(result.activeUpgradedCount()).isZero();
         assertThat(result.readOnlyArchivedCount()).isEqualTo(1);
     }
+
+    @Test
+    void openGuestInquiryRefreshesConversationPreviewAfterSendingInitialCard() {
+        ChatIdentityResolver identityResolver = mock(ChatIdentityResolver.class);
+        ChatPermissionService permService = mock(ChatPermissionService.class);
+        ChatConversationService convService = mock(ChatConversationService.class);
+        ChatMessageService msgService = mock(ChatMessageService.class);
+        var govService = mock(com.jiakao.ydt.chat.service.ChatGroupGovernanceService.class);
+        var sugService = mock(ChatContextSuggestionService.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.jiakao.ydt.chat.service.ChatPresenceLookup> presenceProvider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+
+        var controller = new com.jiakao.ydt.chat.controller.ChatConversationController(
+                identityResolver, permService, convService, msgService, govService, sugService, presenceProvider);
+
+        ChatIdentity guest = ChatIdentity.guest(5L, "访客#3D81");
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        when(identityResolver.resolveRequired(req)).thenReturn(guest);
+
+        var initialConv = new com.jiakao.ydt.chat.dto.ChatConversationVO(
+                3L, ChatConstants.CONV_GUEST_INQUIRY, ChatConstants.STATUS_ACTIVE, "南湖驾校",
+                Roles.SCHOOL, 1L, null, "USER:1", null, "南湖驾校", 1L, null, false,
+                ChatConstants.MEMBER_ROLE_MEMBER, ChatConstants.MEMBERSHIP_ACTIVE, 2,
+                0, 0, false, false, null, null, null, null, 0L, 0L);
+        when(convService.openOrGetGuestInquiry(guest, 1L, null)).thenReturn(initialConv);
+
+        LocalDateTime cardTime = LocalDateTime.now();
+        var cardMsg = new ChatMessageVO(
+                99L, 3L, "inq-card-1", ParticipantType.GUEST.name(), null, 5L, "GUEST:5",
+                ChatConstants.ROLE_GUEST, "访客#3D81", true, ChatConstants.MSG_CARD_SCHOOL_INQUIRY,
+                "[招生咨询] 南湖驾校", Map.of("schoolName", "南湖驾校"),
+                null, null, false, List.of(), false, false, null, null, false, null,
+                List.of(), 0, 1, cardTime);
+        when(msgService.sendMessage(eq(guest), eq(3L), any(), any())).thenReturn(cardMsg);
+
+        var resp = controller.openGuestInquiry(new com.jiakao.ydt.chat.dto.GuestInquiryRequest(1L, null, true), req);
+        assertThat(resp.getData()).isNotNull();
+        assertThat(resp.getData().lastMsgId()).isEqualTo(99L);
+        assertThat(resp.getData().lastMsgPreview()).isEqualTo("[招生咨询] 南湖驾校");
+        assertThat(resp.getData().lastMsgTime()).isEqualTo(cardTime);
+    }
 }

@@ -154,21 +154,21 @@ const rules = {
 
 async function onSubmit() {
   if (loading.value) return
-  try {
-    await formRef.value?.validate()
-  } catch {
-    return
-  }
   loading.value = true
   try {
+    try {
+      await formRef.value?.validate()
+    } catch {
+      return
+    }
     const res = await login(form)
     store.setAuth(res.token, res.user)
     if (res.user?.roleCode === 'STUDENT') {
       const savedGuest = loadGuestIdentity()
       if (savedGuest?.guestToken) {
+        clearGuestIdentity()
         try {
           await chatClaimGuest(savedGuest.guestToken)
-          clearGuestIdentity()
         } catch {
           // ignore expired or already-claimed guest sessions silently
         }

@@ -31,32 +31,36 @@
       <div
         v-if="suggestions?.suggestions?.length"
         data-testid="chat-suggestions-bar"
-        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-center gap-1.5 overflow-x-auto chat-scroller"
+        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-start justify-between gap-2"
       >
-        <span class="shrink-0 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-          {{ suggestions.perspective === 'RESPONDER' ? '✨ 快捷回复：' : '✨ 建议问：' }}
-        </span>
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+          <span class="shrink-0 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+            {{ suggestionPrefix }}
+          </span>
+          <button
+            v-for="(text, idx) in suggestions.suggestions"
+            :key="`sug-${idx}`"
+            type="button"
+            :data-testid="`suggestion-pill-${idx}`"
+            class="max-w-full text-left rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2.5 py-0.5 text-[11.5px] leading-snug text-blue-800 dark:text-blue-200 transition-colors cursor-pointer"
+            @click="applySuggestion(text)"
+          >
+            {{ text }}
+          </button>
+        </div>
         <button
-          v-for="(text, idx) in suggestions.suggestions"
-          :key="`sug-${idx}`"
           type="button"
-          :data-testid="`suggestion-pill-${idx}`"
-          class="shrink-0 rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2.5 py-1 text-[11.5px] text-blue-800 dark:text-blue-200 transition-colors cursor-pointer"
-          @click="applySuggestion(text)"
-        >
-          {{ text }}
-        </button>
-        <button
-          type="button"
-          class="shrink-0 text-[11px] text-slate-400 hover:text-blue-600 px-1.5 cursor-pointer"
+          data-testid="suggestions-refresh-btn"
+          class="shrink-0 mt-0.5 text-[11px] text-slate-400 hover:text-blue-600 px-1.5 py-0.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           :disabled="suggestionsLoading"
           title="换一批建议"
+          aria-label="换一批建议"
           @click="$emit('refresh-suggestions')"
         >↻</button>
       </div>
 
       <!-- Popover: Emoji & Stickers -->
-      <div v-if="showEmojiPicker" class="absolute bottom-full left-3 mb-2 z-30">
+      <div v-if="showEmojiPicker" ref="emojiPopoverRef" class="absolute bottom-full left-3 mb-2 z-30">
         <ChatEmojiStickerPopover
           @select-emoji="insertEmoji"
           @select-sticker="sendSticker"
@@ -66,6 +70,8 @@
       <!-- Popover: @Mention Picker (Group Only) -->
       <div
         v-if="showMentionPicker && isGroup"
+        ref="mentionPopoverRef"
+        data-testid="composer-mention-popover"
         class="absolute bottom-full left-12 mb-2 z-30 w-56 max-h-52 overflow-y-auto rounded-xl border border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] shadow-xl p-1.5 space-y-0.5 chat-scroller"
       >
         <button
@@ -75,7 +81,7 @@
           @click="selectMentionAll"
         >@所有人（全体活跃成员）</button>
         <button
-          v-for="m in members"
+          v-for="m in mentionableMembers"
           :key="m.userId"
           type="button"
           class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs cursor-pointer"
@@ -84,10 +90,13 @@
           <span class="truncate">@{{ m.displayName }}</span>
           <span class="text-[10px] text-slate-400">{{ m.memberRole === 'OWNER' ? '群主' : '成员' }}</span>
         </button>
+        <div v-if="!isGroupOwner && !mentionableMembers.length" class="px-2.5 py-2 text-center text-[11px] text-slate-400">
+          暂无可 @ 的其他成员
+        </div>
       </div>
 
       <!-- Toolbar -->
-      <div class="px-3 pt-2 flex items-center justify-between gap-2">
+      <div ref="toolbarRef" class="px-3 pt-2 flex items-center justify-between gap-2">
         <div class="flex items-center gap-1">
           <button
             type="button"
@@ -152,7 +161,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ChatEmojiStickerPopover from './ChatEmojiStickerPopover.vue'
 
 const props = defineProps({
@@ -161,6 +170,8 @@ const props = defineProps({
   isGroup: { type: Boolean, default: false },
   isGroupOwner: { type: Boolean, default: false },
   canSendEnrollInvite: { type: Boolean, default: false },
+  currentUserId: { type: [Number, String], default: null },
+  userRole: { type: String, default: 'GUEST' },
   members: { type: Array, default: () => [] },
   quoteDraft: { type: Object, default: null },
   suggestions: { type: Object, default: () => ({ perspective: 'ASKER', suggestions: [] }) },
@@ -178,11 +189,78 @@ const emit = defineEmits([
 
 const draft = ref('')
 const textareaRef = ref(null)
+const emojiPopoverRef = ref(null)
+const mentionPopoverRef = ref(null)
+const toolbarRef = ref(null)
 const showEmojiPicker = ref(false)
 const showMentionPicker = ref(false)
 const mentionAll = ref(false)
 const selectedMentionIds = ref([])
 let lastTypingSentAt = 0
+
+const mentionableMembers = computed(() => {
+  if (props.currentUserId == null || props.currentUserId === '') return props.members
+  const selfId = String(props.currentUserId)
+  return props.members.filter((m) => String(m?.userId ?? '') !== selfId)
+})
+
+const suggestionPrefix = computed(() => {
+  const p = props.suggestions?.perspective
+  if (p === 'RESPONDER') return '✨ 快捷回复：'
+  if (props.isGroup) {
+    if (props.isGroupOwner || props.userRole === 'SCHOOL' || props.userRole === 'COACH') {
+      return '✨ 快捷回复：'
+    }
+    return '✨ 群聊建议：'
+  }
+  return '✨ 建议问：'
+})
+
+function closePopovers() {
+  showEmojiPicker.value = false
+  showMentionPicker.value = false
+}
+
+function handleGlobalPointerDown(event) {
+  if (!showEmojiPicker.value && !showMentionPicker.value) return
+  const target = event.target
+  if (emojiPopoverRef.value?.contains?.(target)) return
+  if (mentionPopoverRef.value?.contains?.(target)) return
+  if (toolbarRef.value?.contains?.(target)) return
+  closePopovers()
+}
+
+function handleGlobalKeydown(event) {
+  if (!showEmojiPicker.value && !showMentionPicker.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closePopovers()
+  }
+}
+
+function attachPopoverListeners() {
+  if (typeof window === 'undefined') return
+  window.addEventListener('pointerdown', handleGlobalPointerDown, true)
+  window.addEventListener('keydown', handleGlobalKeydown)
+}
+
+function detachPopoverListeners() {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('pointerdown', handleGlobalPointerDown, true)
+  window.removeEventListener('keydown', handleGlobalKeydown)
+}
+
+watch(
+  () => showEmojiPicker.value || showMentionPicker.value,
+  (anyOpen) => {
+    if (anyOpen) attachPopoverListeners()
+    else detachPopoverListeners()
+  },
+)
+
+onBeforeUnmount(() => {
+  detachPopoverListeners()
+})
 
 function handleInput() {
   const now = Date.now()

@@ -496,7 +496,7 @@ function goWorkspace(event) {
     authenticated: Boolean(store.token),
   })
 }
-function logout() { identityEpoch += 1; resetPrivateState(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
+function logout() { identityEpoch += 1; resetPrivateState(); ElMessage.closeAll?.(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
 async function loadSchoolDetail(id) {
   const requestId = ++detailRequestId
   detailLoading.value = true; detailError.value = ''
@@ -996,7 +996,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   gap: 16px 24px;
   inline-size: min(1440px, calc(100% - 48px));
   margin-inline: auto;
-  padding-block: 28px 40px;
+  padding-block: 28px 72px;
   border-top: 1px solid var(--hp-border);
   color: var(--hp-ink-muted);
   font-size: 12px;

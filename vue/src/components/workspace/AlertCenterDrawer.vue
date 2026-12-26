@@ -3,7 +3,7 @@
     <SheetContent
       side="right"
       data-testid="alert-center-drawer"
-      class="w-full sm:max-w-[440px] flex flex-col bg-[var(--ws-surface)] text-[var(--ws-ink)] border-l border-[var(--ws-border)] p-0"
+      class="w-full sm:max-w-[440px] flex flex-col bg-[var(--ws-surface)] text-[var(--ws-ink)] border-l border-[var(--ws-border)] p-0 overflow-x-hidden"
     >
       <SheetHeader class="px-5 pt-5 pb-3 border-b border-[var(--ws-border)] shrink-0">
         <div class="flex items-center justify-between gap-2 pr-6">
@@ -261,6 +261,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      void refreshUnread()
       void loadAlerts(1, 20)
       void loadPreferences()
     }

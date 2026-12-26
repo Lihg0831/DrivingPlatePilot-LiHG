@@ -474,8 +474,10 @@ public class ChatMessageService implements ChatReadMarker {
         messageMapper.updateById(msg);
 
         BizChatConversation conv = conversationMapper.selectById(msg.getConversationId());
-        if (conv != null && Objects.equals(conv.getLastMsgId(), msg.getId())) {
-            conv.setLastMsgPreview(actor.displayName() + " 撤回了一条消息");
+        String recalledPreview = actor.displayName() + " 撤回了一条消息";
+        boolean isLastMsg = conv != null && Objects.equals(conv.getLastMsgId(), msg.getId());
+        if (isLastMsg) {
+            conv.setLastMsgPreview(recalledPreview);
             conv.setUpdateTime(now);
             conversationMapper.updateById(conv);
         }
@@ -484,7 +486,9 @@ public class ChatMessageService implements ChatReadMarker {
                 "msgId", msg.getId(),
                 "recalledByName", actor.displayName(),
                 "recalledAt", now.toString(),
-                "wasEssence", wasEssence
+                "wasEssence", wasEssence,
+                "isLastMsg", isLastMsg,
+                "lastMsgPreview", isLastMsg ? recalledPreview : ""
         )), null);
         if (wasEssence) {
             broadcaster.broadcastToActiveMembers(msg.getConversationId(),
