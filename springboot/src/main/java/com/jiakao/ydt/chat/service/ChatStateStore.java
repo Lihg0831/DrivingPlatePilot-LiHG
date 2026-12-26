@@ -80,10 +80,24 @@ public class ChatStateStore {
     }
 
     /**
-     * 滑动窗口限流：在 window 内超过 maxCount 次返回 false。
+     * 滑动/固定窗口限流：Redis 可用时优先走 Redis 原子计数，不可用时回退带过期淘汰的本地滑动窗口。
      */
     public boolean tryAcquireRateLimit(String key, int maxCount, Duration window) {
         long windowMs = Math.max(1_000L, window.toMillis());
+        if (canTryRedis()) {
+            try {
+                long bucket = System.currentTimeMillis() / windowMs;
+                String redisKey = key + ":" + bucket;
+                Long count = redisTemplate.opsForValue().increment(redisKey);
+                if (count != null && count == 1L) {
+                    redisTemplate.expire(redisKey, Duration.ofMillis(windowMs + 1_000L));
+                }
+                return count == null || count <= maxCount;
+            } catch (RuntimeException ex) {
+                markRedisUnavailable(ex);
+            }
+        }
+        cleanupRateWindowsIfNeeded(windowMs);
         long now = System.currentTimeMillis();
         Deque<Long> timestamps = localRateWindows.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (timestamps) {
@@ -96,6 +110,22 @@ public class ChatStateStore {
             timestamps.addLast(now);
             return true;
         }
+    }
+
+    private void cleanupRateWindowsIfNeeded(long windowMs) {
+        if (localRateWindows.size() < 256) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        localRateWindows.entrySet().removeIf(entry -> {
+            Deque<Long> q = entry.getValue();
+            synchronized (q) {
+                while (!q.isEmpty() && now - q.peekFirst() >= windowMs) {
+                    q.pollFirst();
+                }
+                return q.isEmpty();
+            }
+        });
     }
 
     private boolean canTryRedis() {

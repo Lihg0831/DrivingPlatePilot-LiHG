@@ -9,7 +9,7 @@
 | 数据库迁移 | 新增 1 份加性迁移 `database/migrations/V20261225__multi_role_im_and_feedback.sql` 与配对回滚脚本 `R20261225__multi_role_im_and_feedback.sql`（新建 `biz_chat_guest_session`、`biz_chat_conversation`、`biz_chat_participant`、`biz_chat_message`、`biz_chat_message_reaction`、`biz_platform_feedback`、`biz_platform_feedback_reply` 共 7 张 `utf8mb4_unicode_ci` 表；零修改既有表结构；全量 Flyway 迁移链由 16 份扩展至 **17 份**） |
 | 依赖变更 | 后端 `springboot/pom.xml` 仅新增 `org.springframework.boot:spring-boot-starter-websocket`（沿用 Boot 3.5.16 BOM）；前端 `vue/package.json` **零新增依赖** |
 | 历史约束更新 | 用户明确废除本地开发阶段 448MB 容器内存硬约束；仍维持无重型第三方前端依赖与零侵入加性演进纪律 |
-| **最终验收结论** | **PASS（`AC-IM-01`–`AC-IM-08` 全 8 项验收通过；后端全量单测 1652 tests 0F/0E/16 外部环境跳过；MySQL 8.0 隔离库 `V20261225`/`R20261225` 正反向演练与 17 版本全链 11/11 零漂移，本地 `jiakao_yidiantong` 已同步至 `v20261225`；JAR 打包含 17 `V*.sql` / 0 `R*.sql`；前端全量 93 文件 / 1171 tests + Vite 4859 模块生产构建全绿；冻结资产 `vue/package.json`、`agent-graphs.yml`、`golden/v1` 0 diff）** |
+| **最终验收结论** | **PASS（`AC-IM-01`–`AC-IM-08` 全 8 项验收通过，并已完成独立只读整分支代码审查与全量 Critical/Important 缺陷修复；后端全量单测 1664 tests 0F/0E/17 外部环境跳过；MySQL 8.0 隔离库 `V20261225`/`R20261225` 正反向演练与 17 版本全链 11/11 零漂移，本地 `jiakao_yidiantong` 已同步至 `v20261225`；JAR 打包含 17 `V*.sql` / 0 `R*.sql`；前端全量 94 文件 / 1177 tests + Vite 4859 模块生产构建全绿；冻结资产 `vue/package.json`、`agent-graphs.yml`、`golden/v1` 0 diff）** |
 
 > 说明：本报告中 Maven 命令按 `docs/refactor-specs/README.md` 通用字面格式书写；本机执行遵循 README §七的本地 Maven settings 约定，未将该本地配置写入任何源码、脚本或 CI 文件。
 
@@ -42,10 +42,10 @@
 
 | 验证项 | 工作目录与字面命令 | 退出码 | 实测结果 |
 |---|---|---:|---|
-| 后端全量单测 | `springboot/`：`mvn test` | `0` | **Tests run: 1652, Failures: 0, Errors: 0, Skipped: 16**（`01:18 min`；新增 36 项 IM/反馈契约与行为单测全绿，16 项跳过为受控外部 MySQL/真实模型 Key 门禁） |
-| 后端生产打包与 JAR 核验 | `springboot/`：`mvn package -DskipTests` + `jar tf target/jiakao-ydt-server-1.0.0.jar \| Select-String db/migration` | `0` | **BUILD SUCCESS**（`19.928 s`）；JAR 内精确包含 **17 份 `V*.sql`**（`V20260101` 至 `V20261225`）与 **0 份 `R*.sql`** |
-| 前端全量单测 | `vue/`：`npm run test` | `0` | **Test Files 93 passed (93) \| Tests 1171 passed (1171)**（`76.23 s`，0 失败 / 0 跳过；含新增 `chatCore.test.js`、`ChatWorkspace.test.js`、`ChatSiteIntegration.test.js` 及 `MainLayout.test.js` 34/34 4 组菜单契约全绿） |
-| 前端生产构建 | `vue/`：`npm run build` | `0` | **✓ 4859 modules transformed, built in 11.91s**（零错误） |
+| 后端全量单测 | `springboot/`：`mvn test` | `0` | **Tests run: 1664, Failures: 0, Errors: 0, Skipped: 17**（`01:40 min`；含整分支审查新增 11 项回归单测，全部 44 项 IM/反馈单测全绿，17 项跳过为受控外部 MySQL/真实模型 Key 门禁） |
+| 后端生产打包与 JAR 核验 | `springboot/`：`mvn package -DskipTests` + `jar tf target/jiakao-ydt-server-1.0.0.jar \| Select-String db/migration` | `0` | **BUILD SUCCESS**；JAR 内精确包含 **17 份 `V*.sql`**（`V20260101` 至 `V20261225`）与 **0 份 `R*.sql`** |
+| 前端全量单测 | `vue/`：`npm run test` | `0` | **Test Files 94 passed (94) \| Tests 1177 passed (1177)**（`89.18 s`，0 失败 / 0 跳过；含新增 `chatCore.test.js`、`ChatWorkspace.test.js`、`ChatSiteIntegration.test.js`、`ChatCodeReviewRegression.test.js` 及 `MainLayout.test.js` 34/34 4 组菜单契约全绿） |
+| 前端生产构建 | `vue/`：`npm run build` | `0` | **✓ 4859 modules transformed, built in 33.90s**（零错误） |
 
 ### 2.3 真实 MySQL 8.0 迁移演练与零漂移校验
 

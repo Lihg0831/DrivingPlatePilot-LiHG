@@ -177,6 +177,7 @@ class ChatBusinessCardAndSuggestionTest {
         conv.setId(501L);
         conv.setConvType(ChatConstants.CONV_GUEST_INQUIRY);
         conv.setSchoolId(1L);
+        conv.setStatus(ChatConstants.STATUS_ACTIVE);
 
         BizChatParticipant self = new BizChatParticipant();
         self.setJoinedAtMsgId(0L);
@@ -200,6 +201,7 @@ class ChatBusinessCardAndSuggestionTest {
         conv.setId(501L);
         conv.setConvType(ChatConstants.CONV_GUEST_INQUIRY);
         conv.setSchoolId(1L);
+        conv.setStatus(ChatConstants.STATUS_ACTIVE);
 
         BizChatParticipant self = new BizChatParticipant();
         self.setJoinedAtMsgId(0L);

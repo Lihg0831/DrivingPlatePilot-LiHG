@@ -124,14 +124,22 @@ public class ChatContextSuggestionService {
             throw new BusinessException(404, "会话不存在");
         }
         BizChatParticipant self = conversationService.requireParticipant(actor, convId);
+        if (!ChatConstants.STATUS_ACTIVE.equals(conv.getStatus())
+                || !ChatConstants.MEMBERSHIP_ACTIVE.equals(self.getMembershipStatus())) {
+            throw new BusinessException(403, "当前会话处于只读或已归档状态，不可生成对话建议");
+        }
         String perspective = resolvePerspective(actor, conv);
 
         long minExclusive = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
-        List<BizChatMessage> recentDesc = messageMapper.selectList(new LambdaQueryWrapper<BizChatMessage>()
+        LambdaQueryWrapper<BizChatMessage> recentQ = new LambdaQueryWrapper<BizChatMessage>()
                 .eq(BizChatMessage::getConversationId, convId)
                 .eq(BizChatMessage::getRecalled, 0)
                 .ne(BizChatMessage::getMsgType, ChatConstants.MSG_SYSTEM_TIP)
-                .gt(BizChatMessage::getId, minExclusive)
+                .gt(BizChatMessage::getId, minExclusive);
+        if (self.getLeftAtMsgId() != null) {
+            recentQ.le(BizChatMessage::getId, self.getLeftAtMsgId());
+        }
+        List<BizChatMessage> recentDesc = messageMapper.selectList(recentQ
                 .orderByDesc(BizChatMessage::getId)
                 .last("LIMIT 6"));
 

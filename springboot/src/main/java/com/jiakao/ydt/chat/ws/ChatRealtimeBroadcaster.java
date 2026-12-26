@@ -8,6 +8,8 @@ import com.jiakao.ydt.chat.model.ChatWsFrame;
 import com.jiakao.ydt.chat.model.ParticipantType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,15 +23,35 @@ public class ChatRealtimeBroadcaster {
     private final BizChatParticipantMapper participantMapper;
 
     public void sendToIdentity(String identityKey, ChatWsFrame frame) {
-        sessionRegistry.sendToIdentity(identityKey, frame);
+        if (identityKey == null || frame == null) {
+            return;
+        }
+        runAfterCommit(() -> sessionRegistry.sendToIdentity(identityKey, frame));
     }
 
     public void broadcastToIdentities(Set<String> identityKeys, ChatWsFrame frame) {
         if (identityKeys == null || identityKeys.isEmpty() || frame == null) {
             return;
         }
-        for (String key : identityKeys) {
-            sessionRegistry.sendToIdentity(key, frame);
+        Set<String> snapshot = new LinkedHashSet<>(identityKeys);
+        runAfterCommit(() -> {
+            for (String key : snapshot) {
+                sessionRegistry.sendToIdentity(key, frame);
+            }
+        });
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
         }
     }
 

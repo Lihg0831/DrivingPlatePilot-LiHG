@@ -74,7 +74,13 @@ watch(() => props.open, (v) => {
 })
 
 const eligibleConversations = computed(() =>
-  props.conversations.filter((c) => c.status === 'ACTIVE' && c.membershipStatus === 'ACTIVE'),
+  props.conversations.filter((c) => {
+    if (c.status !== 'ACTIVE' || c.membershipStatus !== 'ACTIVE') return false
+    if (props.message?.msgType === 'CARD_SCHOOL_INQUIRY') {
+      return c.convType === 'SCHOOL_COACH_GROUP' || (c.convType === 'DIRECT' && c.peerRole === 'COACH')
+    }
+    return true
+  }),
 )
 
 const previewText = computed(() => props.message?.content || '[消息]')

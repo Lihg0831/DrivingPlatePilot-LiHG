@@ -181,7 +181,7 @@
                   </template>
                 </button>
 
-                <span v-if="msg.mentionAll" class="font-bold underline mr-1">@所有人</span>
+                <span v-if="msg.mentionAll && !String(msg.content || '').trim().startsWith('@所有人')" class="font-bold underline mr-1">@所有人</span>
                 <span>{{ msg.content }}</span>
               </div>
             </div>
@@ -299,6 +299,7 @@ const emit = defineEmits([
 
 const scrollerRef = ref(null)
 const highlightedMsgId = ref(null)
+const pendingHighlightMsgId = ref(null)
 const essenceExpanded = ref(false)
 const quickReactions = REACTION_EMOJIS.slice(0, 4)
 
@@ -310,10 +311,29 @@ const canInteract = computed(() =>
   props.conversation?.status === 'ACTIVE' && props.conversation?.membershipStatus === 'ACTIVE',
 )
 
+function applyScrollHighlight(targetMsgId) {
+  const el = typeof document !== 'undefined' ? document.getElementById(`chat-msg-${targetMsgId}`) : null
+  if (el && typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  highlightedMsgId.value = targetMsgId
+  globalThis.setTimeout(() => {
+    if (highlightedMsgId.value === targetMsgId) highlightedMsgId.value = null
+  }, 1800)
+}
+
 watch(
-  () => props.messages.length,
-  async () => {
+  () => props.messages,
+  async (nextMessages) => {
     await nextTick()
+    if (pendingHighlightMsgId.value) {
+      const targetId = pendingHighlightMsgId.value
+      if (nextMessages.some((m) => m.id === targetId)) {
+        pendingHighlightMsgId.value = null
+        applyScrollHighlight(targetId)
+        return
+      }
+    }
     if (scrollerRef.value) {
       scrollerRef.value.scrollTop = scrollerRef.value.scrollHeight
     }
@@ -348,17 +368,13 @@ async function jumpToMessage(targetMsgId) {
   if (!targetMsgId) return
   const existsInDom = props.messages.some((m) => m.id === targetMsgId)
   if (!existsInDom) {
+    pendingHighlightMsgId.value = targetMsgId
     emit('jump-around', targetMsgId)
-    await nextTick()
+    return
   }
-  const el = typeof document !== 'undefined' ? document.getElementById(`chat-msg-${targetMsgId}`) : null
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
-  highlightedMsgId.value = targetMsgId
-  globalThis.setTimeout(() => {
-    if (highlightedMsgId.value === targetMsgId) highlightedMsgId.value = null
-  }, 1800)
+  pendingHighlightMsgId.value = null
+  await nextTick()
+  applyScrollHighlight(targetMsgId)
 }
 
 function roleLabel(role) {

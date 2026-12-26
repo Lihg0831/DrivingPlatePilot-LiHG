@@ -59,6 +59,7 @@ export const useChatStore = defineStore('chat', () => {
   const loadingMessages = ref(false)
 
   let socketClient = null
+  let connectingPromise = null
   const typingTimers = new Map()
 
   const activeConversation = computed(() =>
@@ -129,27 +130,41 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function connect() {
-    const userStore = useUserStore()
-    if (!userStore?.token && !guestIdentity.value?.guestToken) {
-      await ensureGuestSession()
+    if (wsStatus.value === 'connected') {
+      return
     }
-    if (!socketClient) {
-      socketClient = createChatSocket({
-        fetchTicket: () => chatIssueWsTicket(),
-        onFrame: (frame) => handleWsFrame(frame),
-        onStatusChange: (status) => { wsStatus.value = status },
-        onReconnect: () => {
-          void loadConversations()
-          if (activeConversationId.value) {
-            void catchUpMessages(activeConversationId.value)
-          }
-        },
-      })
+    if (connectingPromise) {
+      return connectingPromise
     }
-    await socketClient.connect()
+    connectingPromise = (async () => {
+      const userStore = useUserStore()
+      if (!userStore?.token && !guestIdentity.value?.guestToken) {
+        await ensureGuestSession()
+      }
+      if (!socketClient) {
+        socketClient = createChatSocket({
+          fetchTicket: () => chatIssueWsTicket(),
+          onFrame: (frame) => handleWsFrame(frame),
+          onStatusChange: (status) => { wsStatus.value = status },
+          onReconnect: () => {
+            void loadConversations()
+            if (activeConversationId.value) {
+              void catchUpMessages(activeConversationId.value)
+            }
+          },
+        })
+      }
+      await socketClient.connect()
+    })()
+    try {
+      await connectingPromise
+    } finally {
+      connectingPromise = null
+    }
   }
 
   function disconnect() {
+    connectingPromise = null
     socketClient?.disconnect()
     socketClient = null
     wsStatus.value = 'disconnected'
@@ -501,13 +516,19 @@ export const useChatStore = defineStore('chat', () => {
           c.id === convId ? { ...c, peerLastReadMsgId: Math.max(c.peerLastReadMsgId || 0, data.lastReadMsgId) } : c,
         )
         const list = messagesByConv.value[convId] || []
+        const isDirect = data.convType === 'DIRECT' || data.convType === 'GUEST_INQUIRY'
+        const lowerBound = Math.max(Number(data.prevLastReadMsgId) || 0, Number(data.joinedAtMsgId) || 0)
         messagesByConv.value = {
           ...messagesByConv.value,
-          [convId]: list.map((m) =>
-            m.mine && m.id <= data.lastReadMsgId
-              ? { ...m, readCount: Math.max(m.readCount || 0, data.convType === 'DIRECT' || data.convType === 'GUEST_INQUIRY' ? 1 : (m.readCount || 0) + 1) }
-              : m,
-          ),
+          [convId]: list.map((m) => {
+            if (!m.mine || m.id > data.lastReadMsgId) return m
+            if (isDirect) {
+              return { ...m, readCount: 1 }
+            }
+            if (m.id <= lowerBound) return m
+            const cap = Number(m.totalReaders) > 0 ? Number(m.totalReaders) : Number.MAX_SAFE_INTEGER
+            return { ...m, readCount: Math.min(cap, (Number(m.readCount) || 0) + 1) }
+          }),
         }
       }
       return

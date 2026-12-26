@@ -288,8 +288,17 @@ public class ChatMessageService implements ChatReadMarker {
         }
 
         ChatMessageVO senderVo = toMessageVOs(conv, self, actor, List.of(entity), participants).get(0);
+        broadcastNewMessagePerRecipient(convId, senderKey, senderVo, previewText, now, participants);
+        return senderVo;
+    }
 
-        // Broadcast tailored frames (each recipient sees accurate mine/unread/mention counts, including sender multi-tabs)
+    private void broadcastNewMessagePerRecipient(
+            Long convId,
+            String senderKey,
+            ChatMessageVO senderVo,
+            String previewText,
+            LocalDateTime now,
+            List<BizChatParticipant> participants) {
         for (BizChatParticipant p : participants) {
             String targetKey = ChatRealtimeBroadcaster.toIdentityKey(p);
             boolean isMineForTarget = senderKey.equals(targetKey);
@@ -312,8 +321,6 @@ public class ChatMessageService implements ChatReadMarker {
                     "mentionUnreadCount", p.getMentionUnreadCount() == null ? 0 : p.getMentionUnreadCount()
             )));
         }
-
-        return senderVo;
     }
 
     public List<ChatMessageVO> listMessages(ChatIdentity actor, Long convId, Long beforeId, Long afterId, int limit) {
@@ -381,7 +388,7 @@ public class ChatMessageService implements ChatReadMarker {
 
         LambdaQueryWrapper<BizChatMessage> afterQ = new LambdaQueryWrapper<BizChatMessage>()
                 .eq(BizChatMessage::getConversationId, convId)
-                .gt(BizChatMessage::getId, targetMsgId);
+                .gt(BizChatMessage::getId, Math.max(minExclusive, targetMsgId));
         if (maxInclusive != null) {
             afterQ.le(BizChatMessage::getId, maxInclusive);
         }
@@ -389,9 +396,17 @@ public class ChatMessageService implements ChatReadMarker {
         List<BizChatMessage> after = messageMapper.selectList(afterQ);
 
         List<BizChatMessage> combined = new ArrayList<>(before.size() + 1 + after.size());
-        combined.addAll(before);
+        for (BizChatMessage m : before) {
+            if (isMessageVisibleToParticipant(m, self)) {
+                combined.add(m);
+            }
+        }
         combined.add(center);
-        combined.addAll(after);
+        for (BizChatMessage m : after) {
+            if (isMessageVisibleToParticipant(m, self)) {
+                combined.add(m);
+            }
+        }
         return toMessageVOs(conv, self, actor, combined);
     }
 
@@ -544,6 +559,7 @@ public class ChatMessageService implements ChatReadMarker {
             targetReadId = Math.min(targetReadId, self.getLeftAtMsgId());
         }
         long currentRead = self.getLastReadMsgId() == null ? 0L : self.getLastReadMsgId();
+        long joinedAt = self.getJoinedAtMsgId() == null ? 0L : self.getJoinedAtMsgId();
         if (targetReadId > currentRead) {
             self.setLastReadMsgId(targetReadId);
         }
@@ -555,7 +571,9 @@ public class ChatMessageService implements ChatReadMarker {
         ReadReceiptVO vo = new ReadReceiptVO(convId, self.getLastReadMsgId(), actor.identityKey());
         broadcaster.broadcastToActiveMembers(convId, ChatWsFrame.of("READ_RECEIPT", convId, Map.of(
                 "readerIdentityKey", actor.identityKey(),
+                "prevLastReadMsgId", currentRead,
                 "lastReadMsgId", self.getLastReadMsgId(),
+                "joinedAtMsgId", joinedAt,
                 "convType", conv.getConvType()
         )), null);
         return vo;
@@ -683,11 +701,7 @@ public class ChatMessageService implements ChatReadMarker {
             participantMapper.updateById(p);
         }
         ChatMessageVO vo = toMessageVOs(targetConv, targetSelf, actor, List.of(entity), participants).get(0);
-        broadcaster.broadcastToActiveMembers(targetConv.getId(), ChatWsFrame.of("MSG_NEW", targetConv.getId(), Map.of(
-                "message", vo,
-                "lastMsgPreview", preview,
-                "lastMsgTime", now.toString()
-        )), null);
+        broadcastNewMessagePerRecipient(targetConv.getId(), senderKey, vo, preview, now, participants);
         return vo;
     }
 

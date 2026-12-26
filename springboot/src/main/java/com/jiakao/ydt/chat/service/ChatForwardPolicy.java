@@ -1,17 +1,22 @@
 package com.jiakao.ydt.chat.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.chat.entity.BizChatConversation;
 import com.jiakao.ydt.chat.entity.BizChatMessage;
+import com.jiakao.ydt.chat.entity.BizChatParticipant;
+import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
 import com.jiakao.ydt.chat.model.ChatConstants;
 import com.jiakao.ydt.chat.model.ChatIdentity;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -20,12 +25,31 @@ import java.util.Objects;
  * 严禁转发 CARD_APPOINTMENT、CARD_ENROLL_INVITE、SYSTEM_TIP 与已撤回消息。
  */
 @Service
-@RequiredArgsConstructor
 public class ChatForwardPolicy {
 
     private final ChatPermissionService permissionService;
     private final SysCoachMapper coachMapper;
     private final SysSchoolMapper schoolMapper;
+    private final BizChatParticipantMapper participantMapper;
+
+    @Autowired
+    public ChatForwardPolicy(
+            ChatPermissionService permissionService,
+            SysCoachMapper coachMapper,
+            SysSchoolMapper schoolMapper,
+            BizChatParticipantMapper participantMapper) {
+        this.permissionService = permissionService;
+        this.coachMapper = coachMapper;
+        this.schoolMapper = schoolMapper;
+        this.participantMapper = participantMapper;
+    }
+
+    public ChatForwardPolicy(
+            ChatPermissionService permissionService,
+            SysCoachMapper coachMapper,
+            SysSchoolMapper schoolMapper) {
+        this(permissionService, coachMapper, schoolMapper, null);
+    }
 
     public void assertForwardable(ChatIdentity actor, BizChatMessage source, BizChatConversation targetConv) {
         if (actor == null || actor.isGuest()) {
@@ -52,13 +76,35 @@ public class ChatForwardPolicy {
             Long mySchoolId = mySchool != null ? mySchool.getId() : actor.schoolId();
             boolean targetIsOwnSchoolGroup = ChatConstants.CONV_SCHOOL_COACH_GROUP.equals(targetConv.getConvType())
                     && Objects.equals(mySchoolId, targetConv.getSchoolId());
-            boolean targetIsOwnSchoolDirect = ChatConstants.CONV_DIRECT.equals(targetConv.getConvType())
-                    && Objects.equals(mySchoolId, targetConv.getSchoolId());
-            if (!targetIsOwnSchoolGroup && !targetIsOwnSchoolDirect) {
+            boolean targetIsOwnSchoolCoachDirect = isOwnSchoolCoachDirect(actor.userId(), mySchoolId, targetConv);
+            if (!targetIsOwnSchoolGroup && !targetIsOwnSchoolCoachDirect) {
                 throw new BusinessException(403, "招生咨询名片仅可转发给本校教练或本校教练群");
             }
             return;
         }
         throw new BusinessException(403, "当前消息类型不支持转发");
+    }
+
+    private boolean isOwnSchoolCoachDirect(Long schoolUserId, Long mySchoolId, BizChatConversation targetConv) {
+        if (!ChatConstants.CONV_DIRECT.equals(targetConv.getConvType())
+                || !Objects.equals(mySchoolId, targetConv.getSchoolId())) {
+            return false;
+        }
+        if (participantMapper == null) {
+            return true;
+        }
+        List<BizChatParticipant> parts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, targetConv.getId()));
+        for (BizChatParticipant p : parts) {
+            if (p.getUserId() != null && !Objects.equals(p.getUserId(), schoolUserId)) {
+                if (!Roles.COACH.equals(p.getRoleCode())) {
+                    return false;
+                }
+                SysCoach coach = coachMapper.selectOne(new LambdaQueryWrapper<SysCoach>()
+                        .eq(SysCoach::getUserId, p.getUserId()));
+                return coach == null || Objects.equals(mySchoolId, coach.getSchoolId());
+            }
+        }
+        return false;
     }
 }

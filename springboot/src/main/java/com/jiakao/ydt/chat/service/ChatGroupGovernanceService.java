@@ -102,6 +102,7 @@ public class ChatGroupGovernanceService {
         conversationMapper.updateById(conv);
 
         if (!trimmed.isEmpty()) {
+            String tipText = actor.displayName() + " 更新了群公告：" + ChatMessageService.truncateCodePoints(trimmed, 80);
             BizChatMessage tip = new BizChatMessage();
             tip.setConversationId(convId);
             tip.setClientMsgId("ann-" + UUID.randomUUID());
@@ -109,12 +110,19 @@ public class ChatGroupGovernanceService {
             tip.setSenderRole(ChatConstants.SENDER_SYSTEM);
             tip.setSenderNameSnapshot("群公告");
             tip.setMsgType(ChatConstants.MSG_SYSTEM_TIP);
-            tip.setContent(actor.displayName() + " 更新了群公告：" + ChatMessageService.truncateCodePoints(trimmed, 80));
+            tip.setContent(tipText);
             tip.setMentionAll(0);
             tip.setIsPinnedEssence(0);
             tip.setRecalled(0);
             tip.setCreateTime(now);
             messageMapper.insert(tip);
+
+            if (tip.getId() != null) {
+                conv.setLastMsgId(tip.getId());
+            }
+            conv.setLastMsgPreview(ChatMessageService.truncateCodePoints(tipText, 160));
+            conv.setLastMsgTime(now);
+            conversationMapper.updateById(conv);
         }
 
         broadcaster.broadcastToActiveMembers(convId, ChatWsFrame.of("CONV_UPDATED", convId, Map.of(

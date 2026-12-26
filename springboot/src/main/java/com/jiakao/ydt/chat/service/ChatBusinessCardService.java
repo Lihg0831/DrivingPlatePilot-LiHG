@@ -3,6 +3,8 @@ package com.jiakao.ydt.chat.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.chat.entity.BizChatConversation;
+import com.jiakao.ydt.chat.entity.BizChatParticipant;
+import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
 import com.jiakao.ydt.chat.model.ChatConstants;
 import com.jiakao.ydt.chat.model.ChatIdentity;
 import com.jiakao.ydt.common.Roles;
@@ -19,11 +21,12 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -31,7 +34,6 @@ import java.util.Objects;
  * 四类驾考业务卡片服务端防伪造组装服务。
  */
 @Service
-@RequiredArgsConstructor
 public class ChatBusinessCardService implements ChatBusinessCardBuilder {
 
     private static final DateTimeFormatter APPT_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -44,6 +46,41 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
     private final BizAppointmentMapper appointmentMapper;
     private final ChatPermissionService permissionService;
     private final ObjectMapper objectMapper;
+    private final BizChatParticipantMapper participantMapper;
+
+    @Autowired
+    public ChatBusinessCardService(
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            BizQuestionMapper questionMapper,
+            BizAppointmentMapper appointmentMapper,
+            ChatPermissionService permissionService,
+            ObjectMapper objectMapper,
+            BizChatParticipantMapper participantMapper) {
+        this.schoolMapper = schoolMapper;
+        this.coachMapper = coachMapper;
+        this.studentMapper = studentMapper;
+        this.userMapper = userMapper;
+        this.questionMapper = questionMapper;
+        this.appointmentMapper = appointmentMapper;
+        this.permissionService = permissionService;
+        this.objectMapper = objectMapper;
+        this.participantMapper = participantMapper;
+    }
+
+    public ChatBusinessCardService(
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            BizQuestionMapper questionMapper,
+            BizAppointmentMapper appointmentMapper,
+            ChatPermissionService permissionService,
+            ObjectMapper objectMapper) {
+        this(schoolMapper, coachMapper, studentMapper, userMapper, questionMapper, appointmentMapper, permissionService, objectMapper, null);
+    }
 
     @Override
     public BuiltCard buildCard(
@@ -96,6 +133,9 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
         if (actor.isGuest() || !Roles.STUDENT.equals(actor.roleCode())) {
             throw new BusinessException(403, "仅学员可发送错题求助卡片");
         }
+        if (conv != null && ChatConstants.CONV_GUEST_INQUIRY.equals(conv.getConvType())) {
+            throw new BusinessException(403, "错题求助卡片仅可在与教练的私聊或练车群中发送");
+        }
         Long questionId = parseLong(params.get("questionId"));
         if (questionId == null) {
             throw new BusinessException(400, "请指定要发送的错题编号");
@@ -134,6 +174,9 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
         if (actor.isGuest() || (!Roles.STUDENT.equals(actor.roleCode()) && !Roles.COACH.equals(actor.roleCode()))) {
             throw new BusinessException(403, "仅学员或教练可发送练车预约卡片");
         }
+        if (conv == null || !ChatConstants.CONV_DIRECT.equals(conv.getConvType())) {
+            throw new BusinessException(403, "练车预约卡片仅可在对应学员与教练的 1v1 单聊中发送");
+        }
         Long appointmentId = parseLong(params.get("appointmentId"));
         if (appointmentId == null) {
             throw new BusinessException(400, "请指定预约编号");
@@ -156,6 +199,14 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
 
         SysCoach coach = coachMapper.selectById(appt.getCoachId());
         SysStudent st = studentMapper.selectById(appt.getStudentId());
+        if (participantMapper != null) {
+            Long expectedPeerUserId = Roles.STUDENT.equals(actor.roleCode())
+                    ? (coach == null ? null : coach.getUserId())
+                    : (st == null ? null : st.getUserId());
+            if (expectedPeerUserId != null && !hasPeerUser(conv.getId(), actor.userId(), expectedPeerUserId)) {
+                throw new BusinessException(403, "仅可向该预约对应的教练或学员发送此预约卡片");
+            }
+        }
         SysUser coachUser = coach == null ? null : userMapper.selectById(coach.getUserId());
         SysUser stuUser = st == null ? null : userMapper.selectById(st.getUserId());
 
@@ -189,8 +240,19 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
         if (actor.isGuest() || !Roles.SCHOOL.equals(actor.roleCode())) {
             throw new BusinessException(403, "仅驾校账号可发送快捷报名邀请卡片");
         }
-        if (ChatConstants.isGroupType(conv.getConvType())) {
+        if (conv == null || ChatConstants.isGroupType(conv.getConvType())) {
             throw new BusinessException(403, "快捷报名邀请卡片仅可在咨询单聊中发送");
+        }
+        if (ChatConstants.CONV_DIRECT.equals(conv.getConvType()) && participantMapper != null) {
+            BizChatParticipant peer = findPeerParticipant(conv.getId(), actor.userId());
+            if (peer == null || !Roles.STUDENT.equals(peer.getRoleCode())) {
+                throw new BusinessException(403, "快捷报名邀请卡片仅可发送给咨询游客或未报名学员");
+            }
+            SysStudent st = studentMapper.selectOne(new LambdaQueryWrapper<SysStudent>()
+                    .eq(SysStudent::getUserId, peer.getUserId()));
+            if (st != null && st.getSchoolId() != null) {
+                throw new BusinessException(403, "对方已完成驾校报名，无需再次发送报名邀请卡");
+            }
         }
         SysSchool school = schoolMapper.selectOne(new LambdaQueryWrapper<SysSchool>()
                 .eq(SysSchool::getUserId, actor.userId()));
@@ -213,6 +275,22 @@ public class ChatBusinessCardService implements ChatBusinessCardBuilder {
         card.put("remark", remark);
 
         return new BuiltCard(toJson(card), "[报名邀请] " + schoolName + " 邀请您一键报名");
+    }
+
+    private boolean hasPeerUser(Long convId, Long selfUserId, Long expectedPeerUserId) {
+        BizChatParticipant peer = findPeerParticipant(convId, selfUserId);
+        return peer != null && Objects.equals(peer.getUserId(), expectedPeerUserId);
+    }
+
+    private BizChatParticipant findPeerParticipant(Long convId, Long selfUserId) {
+        List<BizChatParticipant> parts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getConversationId, convId));
+        for (BizChatParticipant p : parts) {
+            if (p.getUserId() != null && !Objects.equals(p.getUserId(), selfUserId)) {
+                return p;
+            }
+        }
+        return null;
     }
 
     private static Long parseLong(Object val) {

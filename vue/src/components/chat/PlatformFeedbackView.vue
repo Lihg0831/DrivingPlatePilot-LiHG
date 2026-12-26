@@ -55,7 +55,10 @@
     <!-- Split Content: Left Service Notification Card Stream / Right Detail Thread -->
     <div class="flex-1 min-h-0 flex overflow-hidden">
       <!-- Card Stream -->
-      <div class="w-full md:w-[380px] shrink-0 overflow-y-auto p-4 space-y-3 border-r border-[var(--ws-border,#e2e8f0)] chat-scroller">
+      <div
+        class="w-full md:w-[380px] shrink-0 overflow-y-auto p-4 space-y-3 border-r border-[var(--ws-border,#e2e8f0)] chat-scroller"
+        :class="detail ? 'hidden md:block' : 'block'"
+      >
         <div v-if="loading && !items.length" class="py-12 text-center text-xs text-slate-400">加载反馈通知中...</div>
         <div v-else-if="!items.length" class="py-12 text-center text-xs text-slate-400">
           {{ isAdmin ? '当前筛选条件下暂无平台反馈' : '暂无平台反馈通知，点击右上角「发起平台反馈」向管理员反馈意见' }}
@@ -113,13 +116,24 @@
       </div>
 
       <!-- Detail & Reply Thread -->
-      <div class="hidden md:flex flex-1 min-w-0 flex-col bg-[var(--ws-surface,#ffffff)]">
+      <div
+        class="flex-1 min-w-0 flex-col bg-[var(--ws-surface,#ffffff)]"
+        :class="detail ? 'flex' : 'hidden md:flex'"
+      >
         <div v-if="!detail" class="flex-1 grid place-items-center text-xs text-slate-400">
           请选择左侧一条平台反馈通知查看详情与处理记录
         </div>
 
         <template v-else>
           <div class="p-5 border-b border-[var(--ws-border,#e2e8f0)] space-y-2.5 shrink-0">
+            <button
+              type="button"
+              data-testid="feedback-mobile-back"
+              class="md:hidden inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline cursor-pointer mb-1"
+              @click="detail = null; selectedId = null"
+            >
+              ← 返回反馈列表
+            </button>
             <div class="flex items-start justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2">

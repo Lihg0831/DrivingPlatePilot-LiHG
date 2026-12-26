@@ -12,15 +12,20 @@ import com.jiakao.ydt.chat.mapper.BizChatGuestSessionMapper;
 import com.jiakao.ydt.chat.mapper.BizChatMessageMapper;
 import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
 import com.jiakao.ydt.chat.model.ChatConstants;
+import com.jiakao.ydt.chat.model.ChatWsFrame;
 import com.jiakao.ydt.chat.model.ParticipantType;
+import com.jiakao.ydt.chat.ws.ChatRealtimeBroadcaster;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,11 +37,11 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class ChatGuestSessionService {
 
     public static final int GUEST_SESSION_TTL_DAYS = 7;
@@ -51,7 +56,71 @@ public class ChatGuestSessionService {
     private final BizChatMessageMapper messageMapper;
     private final SysStudentMapper studentMapper;
     private final SysUserMapper userMapper;
+    private final SysSchoolMapper schoolMapper;
     private final ChatStateStore stateStore;
+    private final ChatRealtimeBroadcaster broadcaster;
+
+    @Autowired
+    public ChatGuestSessionService(
+            BizChatGuestSessionMapper guestSessionMapper,
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            ChatStateStore stateStore,
+            ObjectProvider<ChatRealtimeBroadcaster> broadcasterProvider) {
+        this(guestSessionMapper, conversationMapper, participantMapper, messageMapper,
+                studentMapper, userMapper, schoolMapper, stateStore,
+                broadcasterProvider == null ? null : broadcasterProvider.getIfAvailable());
+    }
+
+    public ChatGuestSessionService(
+            BizChatGuestSessionMapper guestSessionMapper,
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            ChatStateStore stateStore) {
+        this(guestSessionMapper, conversationMapper, participantMapper, messageMapper,
+                studentMapper, userMapper, null, stateStore, (ChatRealtimeBroadcaster) null);
+    }
+
+    public ChatGuestSessionService(
+            BizChatGuestSessionMapper guestSessionMapper,
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            ChatStateStore stateStore) {
+        this(guestSessionMapper, conversationMapper, participantMapper, messageMapper,
+                studentMapper, userMapper, schoolMapper, stateStore, (ChatRealtimeBroadcaster) null);
+    }
+
+    public ChatGuestSessionService(
+            BizChatGuestSessionMapper guestSessionMapper,
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            ChatStateStore stateStore,
+            ChatRealtimeBroadcaster broadcaster) {
+        this.guestSessionMapper = guestSessionMapper;
+        this.conversationMapper = conversationMapper;
+        this.participantMapper = participantMapper;
+        this.messageMapper = messageMapper;
+        this.studentMapper = studentMapper;
+        this.userMapper = userMapper;
+        this.schoolMapper = schoolMapper;
+        this.stateStore = stateStore;
+        this.broadcaster = broadcaster;
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public GuestSessionVO createOrRenew(String existingToken, String clientIp) {
@@ -183,11 +252,18 @@ public class ChatGuestSessionService {
             if (isCrossSchool) {
                 conv.setStatus(ChatConstants.STATUS_READ_ONLY);
                 conv.setUpdateTime(now);
-                conversationMapper.updateById(conv);
-                insertSystemTip(conv.getId(), "您已报名其他驾校，当前咨询会话已转为只读归档");
+                insertSystemTip(conv, "您已报名其他驾校，当前咨询会话已转为只读归档");
                 claimed++;
                 readOnlyArchived++;
                 continue;
+            }
+
+            boolean schoolDisabled = false;
+            if (schoolMapper != null && conv.getSchoolId() != null) {
+                SysSchool school = schoolMapper.selectById(conv.getSchoolId());
+                if (school != null && school.getStatus() != null && school.getStatus() == 0) {
+                    schoolDisabled = true;
+                }
             }
 
             // Find peer school userId
@@ -201,17 +277,21 @@ public class ChatGuestSessionService {
                 if (existingDirect == null) {
                     conv.setConvType(ChatConstants.CONV_DIRECT);
                     conv.setRelationKey(directKey);
-                    conv.setStatus(ChatConstants.STATUS_ACTIVE);
+                    conv.setStatus(schoolDisabled ? ChatConstants.STATUS_READ_ONLY : ChatConstants.STATUS_ACTIVE);
                     conv.setUpdateTime(now);
-                    conversationMapper.updateById(conv);
-                    insertSystemTip(conv.getId(), "游客咨询已关联至当前学员账号");
+                    insertSystemTip(conv, schoolDisabled
+                            ? "游客咨询已关联至当前学员账号（目标驾校当前已停用，会话保持只读）"
+                            : "游客咨询已关联至当前学员账号");
                     claimed++;
-                    activeUpgraded++;
+                    if (schoolDisabled) {
+                        readOnlyArchived++;
+                    } else {
+                        activeUpgraded++;
+                    }
                 } else {
                     conv.setStatus(ChatConstants.STATUS_CLOSED);
                     conv.setUpdateTime(now);
-                    conversationMapper.updateById(conv);
-                    insertSystemTip(conv.getId(), "该游客咨询已归档保留，请在当前驾校主会话继续沟通");
+                    insertSystemTip(conv, "该游客咨询已归档保留，请在当前驾校主会话继续沟通");
                     claimed++;
                     readOnlyArchived++;
                 }
@@ -226,9 +306,13 @@ public class ChatGuestSessionService {
         return new GuestClaimResultVO(claimed, activeUpgraded, readOnlyArchived);
     }
 
-    private void insertSystemTip(Long convId, String content) {
+    private void insertSystemTip(BizChatConversation conv, String content) {
+        if (conv == null || conv.getId() == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
         BizChatMessage tip = new BizChatMessage();
-        tip.setConversationId(convId);
+        tip.setConversationId(conv.getId());
         tip.setClientMsgId("sys-" + UUID.randomUUID());
         tip.setSenderIdentityType(ChatConstants.SENDER_SYSTEM);
         tip.setSenderRole(ChatConstants.SENDER_SYSTEM);
@@ -238,8 +322,21 @@ public class ChatGuestSessionService {
         tip.setMentionAll(0);
         tip.setIsPinnedEssence(0);
         tip.setRecalled(0);
-        tip.setCreateTime(LocalDateTime.now());
+        tip.setCreateTime(now);
         messageMapper.insert(tip);
+
+        if (tip.getId() != null) {
+            conv.setLastMsgId(tip.getId());
+        }
+        conv.setLastMsgPreview(ChatMessageService.truncateCodePoints(content, 160));
+        conv.setLastMsgTime(now);
+        conv.setUpdateTime(now);
+        conversationMapper.updateById(conv);
+
+        if (broadcaster != null) {
+            broadcaster.broadcastToActiveMembers(conv.getId(),
+                    ChatWsFrame.of("CONV_UPDATED", conv.getId(), Map.of("reason", "GUEST_CLAIMED")), null);
+        }
     }
 
     public static String sha256Hex(String raw) {
