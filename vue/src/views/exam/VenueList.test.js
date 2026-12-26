@@ -15,10 +15,12 @@ const api = vi.hoisted(() => ({
   venueGeocode: vi.fn(),
 }))
 const amap = vi.hoisted(() => ({ loadAmapScript: vi.fn() }))
+const copilotApi = vi.hoisted(() => ({ venueRouteTips: vi.fn() }))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 const store = reactive({ isAdmin: true })
 
 vi.mock('@/api/biz', () => api)
+vi.mock('@/api/copilot', () => copilotApi)
 vi.mock('element-plus', async (importOriginal) => ({
   ...(await importOriginal()),
   ElMessage: message,
@@ -1134,6 +1136,74 @@ describe('VenueList Precision Zinc Studio workspace (WsVenueList)', () => {
     expect(hostWrapper.find('[data-slot="ws-table-skeleton-row"]').exists()).toBe(false)
     await flushPromises()
     expect(hostWrapper.text()).toContain('后台更新考场')
+  })
+
+  it('exposes Subject3 lighting simulator to all roles, lets routes without AMap anchors open AI pitfalls drawer, and closes both on KeepAlive deactivation (#6A/#6B)', async () => {
+    copilotApi.venueRouteTips.mockResolvedValue({
+      routeId: 12,
+      venueId: 7,
+      venueName: '东城考场',
+      routeName: '二号线',
+      subjectHint: 'SUBJECT3',
+      summary: '二号线无锚点也可生成避坑清单',
+      pitfalls: [{ title: '变道转向灯不足3秒', severity: 'HIGH', actionTip: '打灯满3秒', deductionHint: '扣100分' }],
+      preExamChecklist: ['系好安全带'],
+      ragEvidence: [],
+      source: 'FALLBACK',
+      cached: false,
+      cooldownRemainingSeconds: 0,
+      generatedAt: '2026-12-26 18:40:00',
+    })
+    store.isAdmin = false
+
+    const activeView = ref('venues')
+    const venueRef = ref(null)
+    const OtherView = defineComponent({ name: 'OtherView', render: () => h('div', 'other') })
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, {
+            default: () =>
+              activeView.value === 'venues'
+                ? h(VenueList, { key: 'venues', ref: venueRef })
+                : h(OtherView, { key: 'other' }),
+          })
+      },
+    })
+
+    const hostWrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    const vm = venueRef.value
+
+    // Non-admin still sees lighting simulator button in header
+    const lightBtn = hostWrapper.get('[data-testid="open-lighting-sim-btn"]')
+    expect(lightBtn.text()).toContain('科三模拟灯光盲测')
+    await lightBtn.trigger('click')
+    await nextTick()
+    expect(vm.lightingSimOpen).toBe(true)
+    expect(document.body.querySelector('[data-testid="lighting-simulator-dialog"]')).not.toBeNull()
+
+    // Expand routes -> route 12 has no routePathJson, yet open-route-tips-12 is enabled
+    await hostWrapper.get('[data-testid="toggle-routes-7"]').trigger('click')
+    await flushPromises()
+    expect(hostWrapper.get('[data-testid="open-route-map-12"]').element.disabled).toBe(true)
+    const tipsBtn = hostWrapper.get('[data-testid="open-route-tips-12"]')
+    expect(tipsBtn.element.disabled).toBe(false)
+    await tipsBtn.trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    expect(copilotApi.venueRouteTips).toHaveBeenCalledWith(12, { forceRefresh: false }, { silentError: true })
+    expect(vm.routeTipsOpen).toBe(true)
+    expect(document.body.querySelector('[data-testid="venue-route-tips-drawer"]')).not.toBeNull()
+
+    // KeepAlive deactivation closes both lighting simulator and tips drawer
+    activeView.value = 'other'
+    await nextTick()
+    await flushPromises()
+    expect(vm.routeTipsOpen).toBe(false)
+    expect(vm.lightingSimOpen).toBe(false)
+    expect(document.body.querySelector('[data-testid="lighting-simulator-dialog"]')).toBeNull()
   })
 })
 

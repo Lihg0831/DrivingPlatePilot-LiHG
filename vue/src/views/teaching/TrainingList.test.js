@@ -3,13 +3,20 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import TrainingList from './TrainingList.vue'
 
-const { api, message, store } = vi.hoisted(() => ({
+const { api, chatApi, copilotApi, message, store } = vi.hoisted(() => ({
   api: {
     trainingsPage: vi.fn(),
     trainingCreate: vi.fn(),
     reportExportTrainings: vi.fn(),
     studentsOptions: vi.fn(),
     coachOptions: vi.fn(),
+  },
+  chatApi: {
+    chatOpenDirect: vi.fn(),
+    chatSendMessage: vi.fn(),
+  },
+  copilotApi: {
+    coachTrainingCommentExpand: vi.fn(),
   },
   message: { error: vi.fn(), warning: vi.fn(), success: vi.fn() },
   store: { isStudent: false, isCoach: true, isSchool: false, isAdmin: false },
@@ -26,6 +33,8 @@ function deferred() {
 }
 
 vi.mock('@/api/biz', () => api)
+vi.mock('@/api/chat', () => chatApi)
+vi.mock('@/api/copilot', () => copilotApi)
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => reactive(store) }))
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
@@ -341,5 +350,96 @@ describe('TrainingList Precision Zinc Studio workspace (WsTrainingList)', () => 
     staleReq.resolve([{ id: 88, nickname: '关闭后到达的学员' }])
     await openPromise
     expect(wrapper.vm.form.studentId).toBeNull()
+  })
+
+  it('expands AI training comment into form.content (maxlength=512 + counter), keeps syncImToStudent outside trainingCreate payload, snapshots before save, and gracefully handles IM sync success/failure (#7A)', async () => {
+    api.studentsOptions.mockResolvedValue([
+      { id: 4, userId: 401, nickname: '张学员', coachNickname: '李教练' },
+      { id: 5, nickname: '无账号学员', coachNickname: '李教练' },
+    ])
+    copilotApi.coachTrainingCommentExpand.mockResolvedValueOnce({
+      content: '本次倒库点位精准，下节课强化坡道半联动控制。',
+      nextFocus: ['坡道半联动'],
+      imMessageDraft: '张学员今天倒库很稳，下节课我们重点巩固半坡起步！',
+      source: 'LLM',
+    })
+    chatApi.chatOpenDirect.mockResolvedValueOnce({ id: 901 })
+    chatApi.chatSendMessage.mockResolvedValueOnce({ id: 1001 })
+
+    const wrapper = mountWs()
+    await flushPromises()
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    await nextTick()
+
+    const dialog = document.body.querySelector('[data-slot="dialog-content"]')
+    const textarea = dialog.querySelector('[data-testid="training-field-content"]')
+    expect(textarea.getAttribute('maxlength')).toBe('512')
+    expect(textarea.getAttribute('rows')).toBe('3')
+    expect(dialog.querySelector('[data-testid="training-content-counter"]').textContent).toContain('0 / 512')
+
+    // Checkbox hidden when student has no userId
+    wrapper.vm.form.studentId = 5
+    await nextTick()
+    expect(dialog.querySelector('[data-testid="training-sync-im-checkbox"]')).toBeNull()
+
+    // Select student with userId -> checkbox appears, default unchecked
+    wrapper.vm.form.studentId = 4
+    wrapper.vm.form.trainingDate = '2026-12-26'
+    await nextTick()
+    const checkbox = dialog.querySelector('[data-testid="training-sync-im-checkbox"]')
+    expect(checkbox).not.toBeNull()
+    expect(checkbox.checked).toBe(false)
+
+    // Use AI helper to expand comment
+    dialog.querySelector('[data-testid="ai-comment-tag-倒库点位稳"]').click()
+    await nextTick()
+    dialog.querySelector('[data-testid="ai-comment-expand-btn"]').click()
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.vm.form.content).toBe('本次倒库点位精准，下节课强化坡道半联动控制。')
+    expect(wrapper.vm.aiImDraft).toBe('张学员今天倒库很稳，下节课我们重点巩固半坡起步！')
+
+    // Opt in to IM sync and save -> payload MUST NOT include syncImToStudent or aiImDraft
+    wrapper.vm.syncImToStudent = true
+    await wrapper.vm.save()
+    await flushPromises()
+
+    expect(api.trainingCreate).toHaveBeenCalledTimes(1)
+    const sentPayload = api.trainingCreate.mock.calls[0][0]
+    expect(sentPayload).not.toHaveProperty('syncImToStudent')
+    expect(sentPayload).not.toHaveProperty('aiImDraft')
+    expect(chatApi.chatOpenDirect).toHaveBeenCalledWith(401, { silentError: true })
+    expect(chatApi.chatSendMessage).toHaveBeenCalledWith(
+      901,
+      expect.objectContaining({
+        clientMsgId: expect.any(String),
+        msgType: 'TEXT',
+        content: '张学员今天倒库很稳，下节课我们重点巩固半坡起步！',
+      }),
+      { silentError: true },
+    )
+    expect(message.success).toHaveBeenCalledTimes(1)
+    expect(message.success).toHaveBeenCalledWith('培训已保存，并已同步发送课堂评语给学员')
+    expect(wrapper.vm.syncImToStudent).toBe(false)
+
+    // IM failure after trainingCreate succeeds -> single warning toast, training stays saved & dialog closes
+    message.success.mockClear()
+    message.warning.mockClear()
+    chatApi.chatOpenDirect.mockRejectedValueOnce(new Error('IM 离线'))
+    await wrapper.vm.openDlg()
+    await flushPromises()
+    wrapper.vm.form.studentId = 4
+    wrapper.vm.form.trainingDate = '2026-12-26'
+    wrapper.vm.form.content = '手工录入评语'
+    wrapper.vm.syncImToStudent = true
+    await wrapper.vm.save()
+    await flushPromises()
+
+    expect(api.trainingCreate).toHaveBeenCalledTimes(2)
+    expect(message.success).not.toHaveBeenCalled()
+    expect(message.warning).toHaveBeenCalledTimes(1)
+    expect(wrapper.vm.dlg).toBe(false)
   })
 })

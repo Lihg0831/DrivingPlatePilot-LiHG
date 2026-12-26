@@ -30,7 +30,7 @@
       <!-- Active Chat Header -->
       <header
         v-if="activeConv"
-        class="h-14 px-4 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex items-center justify-between gap-3 shrink-0"
+        class="min-h-14 px-4 py-1.5 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0"
       >
         <div class="min-w-0">
           <div class="flex items-center gap-2">
@@ -55,7 +55,7 @@
           </p>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             data-testid="chat-pin-btn"
@@ -74,6 +74,13 @@
             class="px-2.5 py-1 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             @click="openDrawer('search')"
           >🔍 搜索</button>
+          <button
+            v-if="isGroup"
+            type="button"
+            data-testid="chat-group-summary-btn"
+            class="px-2.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-xs font-medium hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer"
+            @click="openDrawer('summary')"
+          >✨ 群总结</button>
           <button
             v-if="isGroup"
             type="button"
@@ -120,6 +127,9 @@
             />
 
             <ChatComposer
+              ref="composerRef"
+              :conversation-id="activeConv.id"
+              :is-guest="isGuestMode"
               :read-only="isReadOnly"
               :sending="sending"
               :is-group="isGroup"
@@ -155,9 +165,19 @@
             :read-detail="readDetail"
             :is-group="isGroup"
             :is-group-owner="isGroupOwner"
+            :read-only="isReadOnly"
+            :pinned-essence-count="chatStore.activeEssences.length"
+            :publishing-summary="publishingSummary"
+            :pending-retry-pin-msg-id="lastPublishedConvId === activeConv?.id ? lastPublishedMsgId : null"
+            :summary-pin-failed="lastPublishedConvId === activeConv?.id && summaryPinFailed"
+            :summary-publish-error="lastPublishedConvId === activeConv?.id ? summaryPublishError : ''"
             @close="drawerOpen = false"
             @locate-message="handleLocateMessage"
             @save-announcement="handleSaveAnnouncement"
+            @fill-draft="handleFillSummaryDraft"
+            @publish-summary="handlePublishGroupSummary"
+            @retry-pin-summary="handleRetryPinGroupSummary"
+            @reset-publish-state="resetSummaryPublishState"
           />
         </div>
       </template>
@@ -206,6 +226,7 @@ const isAdmin = computed(() => currentRole.value === 'ADMIN')
 
 const viewMode = ref(props.initialTab === 'feedback' && !isGuestMode.value ? 'feedback' : 'chat')
 const streamRef = ref(null)
+const composerRef = ref(null)
 const sending = ref(false)
 const drawerOpen = ref(false)
 const drawerTab = ref('search')
@@ -213,6 +234,11 @@ const readDetail = ref(null)
 const forwardDialogOpen = ref(false)
 const forwardingMsg = ref(null)
 const forwarding = ref(false)
+const publishingSummary = ref(false)
+const lastPublishedMsgId = ref(null)
+const lastPublishedConvId = ref(null)
+const summaryPinFailed = ref(false)
+const summaryPublishError = ref('')
 
 const activeConv = computed(() => chatStore.activeConversation)
 const isGroup = computed(() =>
@@ -264,9 +290,21 @@ watch(() => props.initialConvId, (id) => {
   }
 })
 
+function resetSummaryPublishState() {
+  lastPublishedMsgId.value = null
+  lastPublishedConvId.value = null
+  summaryPinFailed.value = false
+  summaryPublishError.value = ''
+}
+
+watch(() => activeConv.value?.id, () => {
+  resetSummaryPublishState()
+})
+
 onDeactivated(() => {
   drawerOpen.value = false
   readDetail.value = null
+  resetSummaryPublishState()
 })
 
 onMounted(async () => {
@@ -447,6 +485,84 @@ async function handleSaveAnnouncement(text) {
     ElMessage.success('群公告已更新并通知全员')
   } catch {
     // Handled by interceptor
+  }
+}
+
+function handleFillSummaryDraft(text) {
+  if (!text) return
+  composerRef.value?.setDraft?.(text)
+}
+
+async function handlePublishGroupSummary({ content, pinAsEssence = false } = {}) {
+  if (publishingSummary.value || isReadOnly.value) return
+  const targetConvId = activeConv.value?.id
+  const trimmed = String(content || '').trim()
+  if (!targetConvId || !trimmed) return
+
+  publishingSummary.value = true
+  summaryPinFailed.value = false
+  summaryPublishError.value = ''
+  try {
+    const sent = await chatStore.sendMessage(targetConvId, {
+      msgType: 'TEXT',
+      content: trimmed,
+    })
+    if (!pinAsEssence) {
+      resetSummaryPublishState()
+      ElMessage.success('群总结已发送到群聊')
+      return
+    }
+    const sentMsgId = sent?.id ?? null
+    if (!sentMsgId) {
+      ElMessage.warning('群总结已发送，但未返回消息编号，请右键手动设为群精华')
+      return
+    }
+    if (activeConv.value?.id === targetConvId) {
+      lastPublishedMsgId.value = sentMsgId
+      lastPublishedConvId.value = targetConvId
+    }
+    try {
+      await chatStore.toggleEssence(sentMsgId, { silentError: true })
+      if (activeConv.value?.id === targetConvId) {
+        resetSummaryPublishState()
+      }
+      ElMessage.success('群总结已发送到群并设为群精华')
+    } catch (pinErr) {
+      if (activeConv.value?.id === targetConvId) {
+        summaryPinFailed.value = true
+        summaryPublishError.value = pinErr?.displayMessage || pinErr?.message || '设为群精华失败，请检查群精华上限（5 条）'
+      }
+      ElMessage.warning('群总结已发送到群聊，但设为群精华失败，可点击「重试设为群精华」')
+    }
+  } catch {
+    // Step 1 send error already surfaced by interceptor
+  } finally {
+    publishingSummary.value = false
+  }
+}
+
+async function handleRetryPinGroupSummary() {
+  if (publishingSummary.value || isReadOnly.value) return
+  const targetMsgId = lastPublishedMsgId.value
+  const targetConvId = activeConv.value?.id
+  if (!targetMsgId || !targetConvId || lastPublishedConvId.value !== targetConvId) return
+
+  publishingSummary.value = true
+  summaryPublishError.value = ''
+  try {
+    await chatStore.toggleEssence(targetMsgId, { silentError: true })
+    if (activeConv.value?.id === targetConvId) {
+      resetSummaryPublishState()
+    }
+    ElMessage.success('已将该群总结设为群精华')
+  } catch (pinErr) {
+    if (activeConv.value?.id === targetConvId) {
+      summaryPinFailed.value = true
+      summaryPublishError.value = pinErr?.displayMessage || pinErr?.message || '重试设为群精华失败，请先取消旧精华后再试'
+    }
+    ElMessage.warning('重试设为群精华失败，请先取消旧精华后再试')
+  } finally {
+    publishingSummary.value = false
   }
 }
 

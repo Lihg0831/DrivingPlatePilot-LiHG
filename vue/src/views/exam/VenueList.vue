@@ -7,6 +7,16 @@
     >
       <template #actions>
         <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="open-lighting-sim-btn"
+          @click="lightingSimOpen = true"
+        >
+          <span>🔊 科三模拟灯光盲测</span>
+        </Button>
+
+        <Button
           v-if="store.isAdmin"
           type="button"
           size="sm"
@@ -286,6 +296,18 @@
                       >
                         <Navigation class="size-3" aria-hidden="true" />
                         <span>高德路线</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="h-7 px-2.5 text-xs text-primary border-primary/30 hover:bg-primary/10 hover:text-primary"
+                        :data-testid="`open-route-tips-${r.id}`"
+                        @click="openRouteTips(row, r)"
+                      >
+                        <Sparkles class="size-3" aria-hidden="true" />
+                        <span>✨ AI 避坑清单</span>
                       </Button>
 
                       <Button
@@ -681,6 +703,16 @@
       variant="destructive"
       @confirm="confirmDeleteRoute"
     />
+
+    <VenueRouteTipsDrawer
+      v-model:open="routeTipsOpen"
+      :route="routeTipsTarget"
+      :venue-name="routeTipsVenueName"
+    />
+
+    <Subject3LightingSimulatorDialog
+      v-model:open="lightingSimOpen"
+    />
   </div>
 </template>
 
@@ -697,6 +729,7 @@ import {
   Plus,
   Route,
   Search,
+  Sparkles,
   X,
 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
@@ -736,6 +769,8 @@ import {
 } from '@/components/workspace'
 import { useUserStore } from '@/stores/user'
 import { loadAmapScript } from '@/utils/amapLoader'
+import VenueRouteTipsDrawer from '@/components/exam/VenueRouteTipsDrawer.vue'
+import Subject3LightingSimulatorDialog from '@/components/exam/Subject3LightingSimulatorDialog.vue'
 
 defineOptions({ name: 'WsVenueList' })
 
@@ -797,6 +832,17 @@ const routeMapError = ref(false)
 let routeMapInstance = null
 let routePolyline = null
 const routeMarkers = []
+
+const routeTipsOpen = ref(false)
+const routeTipsTarget = ref(null)
+const routeTipsVenueName = ref('')
+const lightingSimOpen = ref(false)
+
+function openRouteTips(venue, route) {
+  routeTipsVenueName.value = venue?.name || ''
+  routeTipsTarget.value = route || null
+  routeTipsOpen.value = true
+}
 
 const mapDlg = ref(false)
 const mapTarget = ref(null)
@@ -1431,6 +1477,8 @@ onDeactivated(() => {
   handleRouteMapDlgOpenChange(false)
   handleVenueDlgOpenChange(false)
   handleRouteDlgOpenChange(false)
+  routeTipsOpen.value = false
+  lightingSimOpen.value = false
   deleteConfirmOpen.value = false
   pendingDeleteTarget.value = null
 })
@@ -1498,5 +1546,10 @@ defineExpose({
   routeMapRoute,
   routeMapHint,
   routeMapError,
+  routeTipsOpen,
+  routeTipsTarget,
+  routeTipsVenueName,
+  lightingSimOpen,
+  openRouteTips,
 })
 </script>

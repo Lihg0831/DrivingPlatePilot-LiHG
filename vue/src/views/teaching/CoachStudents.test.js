@@ -9,6 +9,9 @@ const api = vi.hoisted(() => ({
   workspaceReviewInsight: vi.fn(),
   refreshWorkspaceReviewInsight: vi.fn(),
 }))
+const copilotApi = vi.hoisted(() => ({
+  coachStudentPrepCard: vi.fn(),
+}))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
 vi.mock('@/api/biz', () => ({
@@ -17,6 +20,7 @@ vi.mock('@/api/biz', () => ({
   workspaceReviewInsight: api.workspaceReviewInsight,
   refreshWorkspaceReviewInsight: api.refreshWorkspaceReviewInsight,
 }))
+vi.mock('@/api/copilot', () => copilotApi)
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ isCoach: true }) }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
 
@@ -447,5 +451,66 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
     await flushPromises()
     expect(api.refreshWorkspaceReviewInsight).toHaveBeenCalledTimes(1)
     expect(panel.text()).toContain('最新提炼的本人教学口碑摘要。')
+  })
+
+  it('embeds StudentPrepCardPanel on-demand inside detail Sheet, resets stale card after saving learningStage, and preserves stat/badge/refresh counts (#7B)', async () => {
+    copilotApi.coachStudentPrepCard.mockResolvedValue({
+      studentId: 101,
+      studentName: '张理论',
+      learningStage: 1,
+      learningStageLabel: '科目一',
+      readinessLevel: 'READY',
+      readinessLabel: '状态良好',
+      headline: '科一基础扎实，建议准备进入科目二倒库入门。',
+      metrics: {
+        subject1AvgScore: 95.0,
+        subject1WrongCount: 4,
+        recent14dTrainingCount: 2,
+        recent14dTrainingHours: '4.0',
+        latestTrainingScore: 92,
+        daysSinceLastActivity: 2,
+      },
+      recommendedSubject: 'SUBJECT2',
+      recommendedMinutes: 60,
+      todayFocus: ['离合半联动与慢速控车'],
+      cautionPoints: ['起步平稳防熄火'],
+      drillSequence: ['15分钟离合练习', '45分钟基础倒库'],
+      coachScript: '张理论同学科一考得很好，今天咱们开始熟悉科二基本功！',
+      source: 'LLM',
+      cached: false,
+      cooldownRemainingSeconds: 0,
+      generatedAt: '2026-12-26 19:00:00',
+    })
+
+    const wrapper = mountWs()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="student-detail-101"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    // On-demand: not called until button clicked
+    expect(copilotApi.coachStudentPrepCard).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[data-slot="ws-stat-card"]')).toHaveLength(3)
+    expect(wrapper.findAll('button').filter((b) => b.text() === '刷新')).toHaveLength(1)
+
+    const genBtn = document.body.querySelector('[data-testid="prep-card-generate-btn"]')
+    expect(genBtn).not.toBeNull()
+    genBtn.click()
+    await flushPromises()
+    await nextTick()
+
+    expect(copilotApi.coachStudentPrepCard).toHaveBeenCalledWith(101, { forceRefresh: false }, { silentError: true })
+    expect(document.body.querySelector('[data-testid="prep-card-content"]').textContent).toContain('科一基础扎实')
+
+    // Updating learningStage in Sheet resets outdated prep card and prompts regeneration
+    document.body.querySelector('[data-testid="coach-stage-option-2"]').click()
+    await nextTick()
+    document.body.querySelector('[data-testid="coach-stage-save-btn"]').click()
+    await flushPromises()
+    await nextTick()
+
+    expect(document.body.querySelector('[data-testid="prep-card-content"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="prep-card-stage-notice"]').textContent).toContain('学车阶段已变更')
   })
 })

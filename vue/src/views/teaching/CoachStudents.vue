@@ -341,6 +341,13 @@
             </div>
           </section>
 
+          <StudentPrepCardPanel
+            v-if="current.studentId != null"
+            :student-id="current.studentId"
+            :student-name="current.nickname || ''"
+            :learning-stage="current.learningStage"
+          />
+
           <section class="space-y-2.5">
             <h3 class="text-sm font-semibold text-foreground">近期预约</h3>
             <div v-if="(current.recentAppointments || []).length === 0" class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
@@ -425,6 +432,7 @@ import {
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import ReviewInsightCard from '@/components/review/ReviewInsightCard.vue'
+import StudentPrepCardPanel from '@/components/teaching/StudentPrepCardPanel.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
