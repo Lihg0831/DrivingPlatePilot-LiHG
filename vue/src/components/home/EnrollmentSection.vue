@@ -14,6 +14,22 @@
       <div class="enroll-main">
         <div v-if="kind !== 'STUDENT'" class="public-enrollment">
           <template v-if="kind === 'GUEST'">
+            <div
+              v-if="guestPrefillLabel"
+              class="prefill-banner"
+              data-testid="guest-prefill-banner"
+              role="status"
+            >
+              <span>已预选【{{ guestPrefillLabel }}】，登录/注册学员后自动填充</span>
+              <button
+                type="button"
+                class="text-button"
+                data-testid="guest-prefill-register-btn"
+                @click="emit('register')"
+              >
+                立即注册
+              </button>
+            </div>
             <div class="enroll-lead-row">
               <div>
                 <h3>注册保存学习记录</h3>
@@ -178,11 +194,22 @@ import { computed, reactive, ref, watch } from 'vue'
 const props = defineProps({
   persona: { type: Object, default: () => ({ kind: 'GUEST' }) }, enrollment: { type: Object, default: null }, schools: { type: [Array, Object], default: () => [] }, coaches: { type: Array, default: () => [] }, coachLoading: Boolean, coachError: { type: String, default: '' }, studentLoading: Boolean, studentError: { type: String, default: '' }, retryStudent: { type: Function, default: null }, retrySchools: { type: Function, default: null }, submitting: Boolean, reviewSubmitting: Boolean, identityResetKey: { type: [Number, String], default: 0 },
   initialSchoolId: { type: [Number, String], default: null },
+  prefillSeq: { type: Number, default: 0 },
+  prefillSchoolName: { type: String, default: '' },
   submitEnrollment: { type: Function, default: null }, loadCoaches: { type: Function, default: null }, submitReview: { type: Function, default: null },
 })
-const emit = defineEmits(['login', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai'])
+const emit = defineEmits(['login', 'register', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai'])
 const kind = computed(() => props.persona?.kind || 'GUEST')
 const schoolItems = computed(() => Array.isArray(props.schools) ? props.schools : props.schools?.items || [])
+const guestPrefillLabel = computed(() => {
+  if (kind.value !== 'GUEST') return ''
+  const explicit = typeof props.prefillSchoolName === 'string' ? props.prefillSchoolName.trim() : ''
+  if (explicit) return explicit
+  const targetId = Number(props.initialSchoolId)
+  if (!Number.isFinite(targetId) || targetId <= 0) return ''
+  const matched = schoolItems.value.find((s) => Number(s?.id) === targetId)
+  return matched?.name || ''
+})
 const schoolLoading = computed(() => !Array.isArray(props.schools) && Boolean(props.schools?.loading))
 const schoolError = computed(() => !Array.isArray(props.schools) ? props.schools?.error || '' : '')
 const PUBLIC_SCHOOL_PAGE_SIZE = 6
@@ -225,14 +252,22 @@ watch(() => props.identityResetKey, () => {
   reviewError.value = ''
 })
 
+let lastAppliedPrefillSeq = 0
+
 watch(
-  [() => props.initialSchoolId, () => schoolItems.value.length, () => props.enrollment?.enrolled],
+  [() => kind.value, () => props.initialSchoolId, () => props.prefillSeq, () => schoolItems.value.length, () => props.enrollment?.enrolled],
   () => {
+    if (kind.value !== 'STUDENT') return
     const targetId = Number(props.initialSchoolId)
     if (!Number.isFinite(targetId) || targetId <= 0) return
-    if (props.enrollment?.enrolled || form.schoolId) return
+    if (props.enrollment?.enrolled) return
+    const isExplicitOverride = Number(props.prefillSeq) > lastAppliedPrefillSeq
+    if (!isExplicitOverride && form.schoolId) return
     const matched = schoolItems.value.find((s) => Number(s?.id) === targetId)
     if (matched) {
+      if (isExplicitOverride) {
+        lastAppliedPrefillSeq = Number(props.prefillSeq)
+      }
       form.schoolId = matched.id
       void handleSchoolChange(matched.id)
     }
@@ -370,6 +405,22 @@ h2 {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px 20px;
+}
+
+.prefill-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-block-end: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  border-radius: 10px;
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary-hover, #1d4ed8);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .public-enrollment h3,

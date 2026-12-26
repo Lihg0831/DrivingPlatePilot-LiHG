@@ -28,12 +28,16 @@ const api = vi.hoisted(() => ({
   reviewsPublicRecent: vi.fn(),
   schoolPublicDetail: vi.fn(),
   coachesPublicBySchool: vi.fn(),
+  publicReviewInsight: vi.fn(),
+  publicReviewInsightsBatch: vi.fn(),
   studentEnroll: vi.fn(),
   studentReview: vi.fn(),
   studentEnrollment: vi.fn(),
   wrongBookPage: vi.fn(),
   mockRecords: vi.fn(),
 }))
+
+const routerPush = vi.hoisted(() => vi.fn())
 
 const storeState = vi.hoisted(() => ({
   token: '',
@@ -48,7 +52,7 @@ vi.mock('@/api/biz', () => api)
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: routerPush }),
 }))
 vi.mock('@/router', () => ({ defaultWorkspacePath: () => '/app/appointments' }))
 
@@ -71,6 +75,9 @@ describe('HomePage orchestration', () => {
     api.coachesPublicRankings.mockResolvedValue([])
     api.reviewsPublicRecent.mockResolvedValue([])
     api.coachesPublicBySchool.mockResolvedValue([])
+    api.publicReviewInsightsBatch.mockResolvedValue({})
+    api.publicReviewInsight.mockResolvedValue(null)
+    routerPush.mockReset()
   })
 
   it('keeps primary action and other sections when one public ranking fails', async () => {
@@ -966,5 +973,114 @@ describe('HomePage orchestration', () => {
     expect(homeSource).not.toContain('#14241e')
     expect(homeSource).not.toContain('#faf7f0')
     expect(examHubSource).toContain('--exam-primary: #2563eb;')
+  })
+
+  it('loads public batch and detail review insights in HomePage and passes them into pure SchoolDiscoverySection', async () => {
+    api.schoolsPublicRankings.mockResolvedValueOnce([
+      { id: 1, name: '光谷星辰驾校', ratingAvg: 4.85, ratingCount: 18 },
+      { id: 2, name: '江夏阳光驾校', ratingAvg: 4.6, ratingCount: 9 },
+    ])
+    api.publicReviewInsightsBatch.mockResolvedValueOnce({
+      1: {
+        status: 'READY',
+        reviewCount: 18,
+        pros: [{ label: '教学耐心', count: 9 }, { label: '约车快', count: 6 }],
+      },
+    })
+    api.schoolPublicDetail.mockResolvedValueOnce({ id: 1, name: '光谷星辰驾校' })
+    api.publicReviewInsight.mockResolvedValueOnce({
+      targetType: 'SCHOOL',
+      targetId: 1,
+      status: 'READY',
+      reviewCount: 18,
+      avgStars: 4.85,
+      summaryText: '光谷星辰驾校教练耐心、收费透明。',
+      dimensions: [{ key: 'PATIENCE', label: '教学耐心', score: 4.9, mentionCount: 9 }],
+      pros: [{ label: '教学耐心', count: 9 }],
+      cons: [],
+      aiGenerated: true,
+    })
+
+    const wrapper = mount(HomePage, {
+      global: { stubs: { AiChatPanel: true, MockExamPanel: true, ElDialog: dialogStub } },
+    })
+    await flushPromises()
+
+    expect(api.publicReviewInsightsBatch).toHaveBeenCalledWith('SCHOOL', [1, 2], { silentError: true })
+    expect(wrapper.get('[data-testid="school-rank-tags-1"]').text()).toContain('教学耐心')
+
+    await wrapper.get('#schools .rank-panel li button').trigger('click')
+    await flushPromises()
+
+    expect(api.publicReviewInsight).toHaveBeenCalledWith('SCHOOL', 1, { silentError: true })
+    expect(wrapper.get('[role="dialog"]').text()).toContain('光谷星辰驾校教练耐心、收费透明。')
+  })
+
+  it('handles guest prefill-enroll banner + login/register redirect params, repeated student school switching, and start-smart-drill navigation', async () => {
+    api.schoolsPublic.mockResolvedValue([
+      { id: 1, name: '光谷星辰驾校' },
+      { id: 2, name: '江夏阳光驾校' },
+    ])
+    const aiChatStub = {
+      name: 'AiChatPanel',
+      template: `<div data-testid="ai-chat-stub">
+        <button data-testid="stub-prefill-1" @click="$emit('prefill-enroll', { schoolId: 1, schoolName: '光谷星辰驾校' })">预填1</button>
+        <button data-testid="stub-prefill-2" @click="$emit('prefill-enroll', { schoolId: 2, schoolName: '江夏阳光驾校' })">预填2</button>
+        <button data-testid="stub-drill" @click="$emit('start-smart-drill', { subject: 1, mode: 'smart-drill', chapter: '交通信号与标志', questionCount: 15, routePath: '/app/mock-exam' })">开练</button>
+      </div>`,
+      emits: ['prefill-enroll', 'inquire-school', 'start-smart-drill'],
+    }
+
+    // Guest prefill flow
+    const guestWrapper = mount(HomePage, {
+      attachTo: document.body,
+      global: { stubs: { AiChatPanel: aiChatStub, MockExamPanel: true } },
+    })
+    await flushPromises()
+
+    await guestWrapper.get('[data-testid="stub-prefill-1"]').trigger('click')
+    await flushPromises()
+    expect(guestWrapper.get('[data-testid="guest-prefill-banner"]').text()).toContain('已预选【光谷星辰驾校】，登录/注册学员后自动填充')
+
+    await guestWrapper.get('.header-actions button.quiet-action').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({
+      path: '/login',
+      query: { redirect: '/?scroll=enroll&enrollSchoolId=1' },
+    })
+
+    await guestWrapper.get('.header-actions button.small-primary').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({
+      path: '/register',
+      query: { scroll: 'enroll', enrollSchoolId: '1' },
+    })
+
+    // Smart drill launch flow
+    await guestWrapper.get('[data-testid="stub-drill"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({
+      path: '/app/mock-exam',
+      query: { subject: '1', mode: 'smart-drill', chapter: '交通信号与标志', count: '15' },
+    })
+    guestWrapper.unmount()
+
+    // Un-enrolled student repeated prefill overwrite flow
+    Object.assign(store, { token: 'student-token', user: { id: 7, roleCode: 'STUDENT', nickname: '小林' }, isStudent: true })
+    api.studentEnrollment.mockResolvedValue({ enrolled: false })
+    api.wrongBookPage.mockResolvedValue({ total: 0 })
+    api.mockRecords.mockResolvedValue({ records: [] })
+    api.coachesPublicBySchool.mockResolvedValue([])
+
+    const studentWrapper = mount(HomePage, {
+      attachTo: document.body,
+      global: { stubs: { AiChatPanel: aiChatStub, MockExamPanel: true } },
+    })
+    await flushPromises()
+
+    await studentWrapper.get('[data-testid="stub-prefill-1"]').trigger('click')
+    await flushPromises()
+    expect(api.coachesPublicBySchool).toHaveBeenCalledWith(1)
+
+    await studentWrapper.get('[data-testid="stub-prefill-2"]').trigger('click')
+    await flushPromises()
+    expect(api.coachesPublicBySchool).toHaveBeenCalledWith(2)
   })
 })

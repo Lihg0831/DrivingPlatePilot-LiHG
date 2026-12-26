@@ -31,6 +31,17 @@
                 <div class="rank-meta">
                   <strong>{{ school.name || '未命名驾校' }}</strong>
                   <small>{{ school.city || '城市待补充' }} · <span class="rating-stars" :style="starStyle(school.ratingAvg ?? school.rating ?? school.score)" :aria-label="`${formatRating(school.ratingAvg ?? school.rating ?? school.score)} 分`">★★★★★</span> {{ formatRating(school.ratingAvg ?? school.rating ?? school.score) }} 分 · {{ school.ratingCount ?? school.reviewCount ?? 0 }} 条评价</small>
+                  <div
+                    v-if="schoolTopPros(school.id).length"
+                    class="rank-insight-tags"
+                    :data-testid="`school-rank-tags-${school.id}`"
+                  >
+                    <span
+                      v-for="tag in schoolTopPros(school.id)"
+                      :key="tag"
+                      class="rank-insight-tag"
+                    >{{ tag }}</span>
+                  </div>
                 </div>
                 <button type="button" class="text-button detail-link" @click="openDetail(school.id)">查看详情</button>
               </li>
@@ -268,6 +279,19 @@
           <div><span>C1 价格</span><strong>{{ price(schoolDetail.priceC1) }}</strong></div>
           <div><span>C2 价格</span><strong>{{ price(schoolDetail.priceC2) }}</strong></div>
         </div>
+        <div
+          v-if="detailInsightLoading || detailInsight"
+          class="detail-insight-section"
+          data-testid="school-detail-insight"
+        >
+          <ReviewInsightCard
+            :insight="detailInsight"
+            :loading="detailInsightLoading"
+            mode="full"
+            title="AI 口碑多维洞察"
+            :refreshable="false"
+          />
+        </div>
         <div class="coach-section">
           <h4>教练团队</h4>
           <div v-if="schoolDetail.coaches?.length" class="coach-grid">
@@ -296,6 +320,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import StateBlock from './HomeStateBlock.vue'
+import ReviewInsightCard from '@/components/review/ReviewInsightCard.vue'
 
 const DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC = 26
 const REVIEW_STATIC_FALLBACK_THRESHOLD = 5
@@ -311,6 +336,9 @@ const props = defineProps({
   schoolError: { type: String, default: '' }, coachError: { type: String, default: '' }, reviewError: { type: String, default: '' },
   retrySchools: { type: Function, default: null }, retryCoaches: { type: Function, default: null }, retryReviews: { type: Function, default: null },
   retrySchoolDetail: { type: Function, default: null }, schoolDetail: { type: Object, default: null }, detailVisible: Boolean, detailLoading: Boolean, detailError: { type: String, default: '' },
+  schoolInsights: { type: Object, default: () => ({}) },
+  detailInsight: { type: Object, default: null },
+  detailInsightLoading: Boolean,
   reviewScrollSpeedPxPerSec: { type: Number, default: DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC },
 })
 const emit = defineEmits(['close-detail', 'open-school', 'inquire-school'])
@@ -834,6 +862,17 @@ function starStyle(value) {
   }
 }
 function price(value) { return value == null || value === '' ? '—' : `¥${value}` }
+function schoolTopPros(schoolId) {
+  if (schoolId == null) return []
+  const map = props.schoolInsights
+  if (!map || typeof map !== 'object') return []
+  const insight = map[schoolId] ?? map[String(schoolId)]
+  if (!insight || insight.status !== 'READY' || !Array.isArray(insight.pros)) return []
+  return insight.pros
+    .map((item) => (typeof item === 'string' ? item.trim() : (typeof item?.label === 'string' ? item.label.trim() : '')))
+    .filter(Boolean)
+    .slice(0, 2)
+}
 </script>
 
 <style scoped>
@@ -1593,6 +1632,29 @@ h2 {
   .detail-wide {
     grid-column: auto;
   }
+}
+
+.rank-insight-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-start: 5px;
+}
+
+.rank-insight-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--hp-success-line, #a7f3d0);
+  border-radius: 999px;
+  background: var(--hp-success-tint, #ecfdf5);
+  color: var(--hp-success, #047857);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.detail-insight-section {
+  margin-block-start: 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {

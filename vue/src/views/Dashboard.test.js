@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   reportExportTrainings: vi.fn(),
   reportExportExamRegs: vi.fn(),
   reportExportUsers: vi.fn(),
+  workspaceReviewInsight: vi.fn(),
+  refreshWorkspaceReviewInsight: vi.fn(),
 }))
 
 const download = vi.hoisted(() => ({
@@ -117,6 +119,14 @@ describe('Dashboard workspace (WsDashboard)', () => {
     api.reportExportTrainings.mockReset()
     api.reportExportExamRegs.mockReset()
     api.reportExportUsers.mockReset()
+    api.workspaceReviewInsight.mockReset()
+    api.refreshWorkspaceReviewInsight.mockReset()
+    api.workspaceReviewInsight.mockResolvedValue({
+      primary: { status: 'EMPTY', reviewCount: 0, dimensions: [], pros: [], cons: [] },
+      highlightCoaches: [],
+      attentionCoaches: [],
+      cooldownRemainingSeconds: 0,
+    })
     download.downloadBlob.mockReset()
     message.success.mockReset()
     message.error.mockReset()
@@ -694,5 +704,88 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(trendCard.text()).toContain('4.69')
     expect(trendCard.text()).toContain('93.75%')
     expect(trendCard.find('[data-testid="ai-review-trend-chart"]').exists()).toBe(true)
+  })
+
+  it('renders ReviewInsightCard below review trend card with school highlight/attention coaches and supports cooldown refresh without extra ECharts or WsStatCard', async () => {
+    store.isAdmin = false
+    store.isSchool = true
+    store.user = { roleCode: 'SCHOOL' }
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 20,
+      mockAvgScore: 90,
+      enrollmentByStatus: { APPROVED: 8 },
+      appointmentByStatus: { COMPLETED: 10 },
+      examRegByStatus: { PASSED: 5 },
+    })
+    api.workspaceReviewInsight.mockResolvedValue({
+      primary: {
+        targetType: 'SCHOOL',
+        targetId: 1,
+        status: 'READY',
+        reviewCount: 16,
+        avgStars: 4.75,
+        summaryText: '本校教练耐心细致，仅周末约车存在轻微排队。',
+        dimensions: [
+          { key: 'PATIENCE', label: '教学耐心', score: 4.9, mentionCount: 10 },
+          { key: 'BOOKING', label: '约车响应', score: 4.1, mentionCount: 6 },
+          { key: 'FACILITY', label: '场地车况', score: null, mentionCount: 0 },
+          { key: 'PRICING', label: '收费透明', score: 4.8, mentionCount: 5 },
+          { key: 'EFFICIENCY', label: '拿证效率', score: 4.6, mentionCount: 4 },
+        ],
+        pros: [{ label: '教学耐心', count: 10 }],
+        cons: [{ label: '周末约车紧张', count: 2 }],
+        aiGenerated: true,
+        generatedAt: '2026-12-26 18:00:00',
+      },
+      highlightCoaches: [
+        { coachId: 3, coachName: '张教练', reviewCount: 10, avgStars: 4.9, topTags: ['教学耐心', '一把过'] },
+      ],
+      attentionCoaches: [
+        { coachId: 5, coachName: '王教练', reviewCount: 4, avgStars: 3.5, topTags: ['约车难'] },
+      ],
+      cooldownRemainingSeconds: 0,
+    })
+    api.refreshWorkspaceReviewInsight.mockResolvedValueOnce({
+      primary: {
+        targetType: 'SCHOOL',
+        targetId: 1,
+        status: 'READY',
+        reviewCount: 16,
+        avgStars: 4.75,
+        summaryText: '重新提炼后的本校口碑结论。',
+        dimensions: [{ key: 'PATIENCE', label: '教学耐心', score: 4.9, mentionCount: 10 }],
+        pros: [{ label: '教学耐心', count: 10 }],
+        cons: [],
+        aiGenerated: true,
+        generatedAt: '2026-12-26 18:05:00',
+      },
+      highlightCoaches: [
+        { coachId: 3, coachName: '张教练', reviewCount: 10, avgStars: 4.9, topTags: ['教学耐心'] },
+      ],
+      attentionCoaches: [],
+      cooldownRemainingSeconds: 25,
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+    await nextTick()
+
+    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('[data-slot="ws-stat-card"]')).toHaveLength(4)
+
+    const insightCard = wrapper.get('[data-testid="dashboard-review-insight-card"]')
+    expect(insightCard.text()).toContain('本校教练耐心细致')
+    expect(insightCard.get('[data-testid="dashboard-highlight-coaches"]').text()).toContain('张教练')
+    expect(insightCard.get('[data-testid="dashboard-attention-coaches"]').text()).toContain('王教练')
+
+    const refreshBtn = insightCard.get('[data-testid="review-insight-refresh-btn"]')
+    expect(refreshBtn.text()).toBe('重新提炼口碑')
+    await refreshBtn.trigger('click')
+    await flushPromises()
+
+    expect(api.refreshWorkspaceReviewInsight).toHaveBeenCalledTimes(1)
+    expect(insightCard.text()).toContain('重新提炼后的本校口碑结论。')
+    expect(refreshBtn.element.disabled).toBe(true)
+    expect(refreshBtn.text()).toContain('25')
   })
 })

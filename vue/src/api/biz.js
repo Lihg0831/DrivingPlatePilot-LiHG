@@ -6,6 +6,30 @@ export const schoolPublicDetail = (id) => request.get(`/schools/public/${id}/det
 export const coachesPublicRankings = () => request.get('/coaches/public/rankings')
 export const reviewsPublicRecent = (limit = 20) =>
   request.get('/reviews/public/recent', { params: { limit } })
+export const publicReviewInsight = (targetType, targetId, config) =>
+  request.get(
+    '/reviews/public/insights',
+    config
+      ? { ...config, params: { ...(config.params || {}), targetType, targetId } }
+      : { params: { targetType, targetId } },
+  )
+export const publicReviewInsightsBatch = (targetType, ids = [], config) => {
+  const idList = Array.isArray(ids)
+    ? ids.filter((id) => id !== null && id !== undefined && id !== '').join(',')
+    : String(ids || '')
+  return request.get(
+    '/reviews/public/insights/batch',
+    config
+      ? { ...config, params: { ...(config.params || {}), targetType, ids: idList } }
+      : { params: { targetType, ids: idList } },
+  )
+}
+export const workspaceReviewInsight = (config) =>
+  (config ? request.get('/reviews/insights/workspace', config) : request.get('/reviews/insights/workspace'))
+export const refreshWorkspaceReviewInsight = (config) =>
+  (config
+    ? request.post('/reviews/insights/workspace/refresh', null, config)
+    : request.post('/reviews/insights/workspace/refresh'))
 export const coachMyStudents = () => request.get('/coaches/my-students')
 export const coachesPublicBySchool = (schoolId) =>
   request.get('/coaches/public/by-school', { params: { schoolId } })

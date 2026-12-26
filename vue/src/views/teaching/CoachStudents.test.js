@@ -6,12 +6,16 @@ import CoachStudents from './CoachStudents.vue'
 const api = vi.hoisted(() => ({
   coachMyStudents: vi.fn(),
   rosterLearningStage: vi.fn(),
+  workspaceReviewInsight: vi.fn(),
+  refreshWorkspaceReviewInsight: vi.fn(),
 }))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
 vi.mock('@/api/biz', () => ({
   coachMyStudents: api.coachMyStudents,
   rosterLearningStage: api.rosterLearningStage,
+  workspaceReviewInsight: api.workspaceReviewInsight,
+  refreshWorkspaceReviewInsight: api.refreshWorkspaceReviewInsight,
 }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ isCoach: true }) }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
@@ -34,6 +38,14 @@ describe('CoachStudents resilience', () => {
     api.coachMyStudents.mockReset()
     api.rosterLearningStage.mockReset()
     api.rosterLearningStage.mockResolvedValue({})
+    api.workspaceReviewInsight.mockReset()
+    api.refreshWorkspaceReviewInsight.mockReset()
+    api.workspaceReviewInsight.mockResolvedValue({
+      primary: { status: 'EMPTY', reviewCount: 0, dimensions: [], pros: [], cons: [] },
+      highlightCoaches: [],
+      attentionCoaches: [],
+      cooldownRemainingSeconds: 0,
+    })
     message.success.mockReset()
     message.error.mockReset()
   })
@@ -135,6 +147,32 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
     api.coachMyStudents.mockReset()
     api.rosterLearningStage.mockReset()
     api.rosterLearningStage.mockResolvedValue({})
+    api.workspaceReviewInsight.mockReset()
+    api.refreshWorkspaceReviewInsight.mockReset()
+    api.workspaceReviewInsight.mockResolvedValue({
+      primary: {
+        targetType: 'COACH',
+        targetId: 3,
+        status: 'READY',
+        reviewCount: 12,
+        avgStars: 4.92,
+        summaryText: '讲解耐心细致，科二点位指导清晰。',
+        dimensions: [
+          { key: 'PATIENCE', label: '教学耐心', score: 4.9, mentionCount: 8 },
+          { key: 'BOOKING', label: '约车响应', score: 4.7, mentionCount: 5 },
+          { key: 'FACILITY', label: '场地车况', score: null, mentionCount: 0 },
+          { key: 'PRICING', label: '收费透明', score: 4.8, mentionCount: 3 },
+          { key: 'EFFICIENCY', label: '拿证效率', score: 4.8, mentionCount: 4 },
+        ],
+        pros: [{ label: '教学耐心', count: 8 }, { label: '点位清晰', count: 5 }],
+        cons: [],
+        aiGenerated: true,
+        generatedAt: '2026-12-26 18:00:00',
+      },
+      highlightCoaches: [],
+      attentionCoaches: [],
+      cooldownRemainingSeconds: 0,
+    })
     message.success.mockReset()
     message.error.mockReset()
     api.coachMyStudents.mockResolvedValue([
@@ -369,5 +407,45 @@ describe('CoachStudents Precision Zinc Studio workspace (WsCoachStudents)', () =
     expect(api.rosterLearningStage).toHaveBeenCalledWith(101, 2)
     expect(wrapper.vm.current.learningStage).toBe(2)
     expect(message.success).toHaveBeenCalledWith('学车阶段已更新')
+  })
+
+  it('renders collapsible personal teaching review insight card below stat cards without adding WsStatCard, WsStatusBadge, WsEmptyState, or duplicate 刷新 button', async () => {
+    api.refreshWorkspaceReviewInsight.mockResolvedValueOnce({
+      primary: {
+        targetType: 'COACH',
+        targetId: 3,
+        status: 'READY',
+        reviewCount: 12,
+        avgStars: 4.92,
+        summaryText: '最新提炼的本人教学口碑摘要。',
+        dimensions: [{ key: 'PATIENCE', label: '教学耐心', score: 5.0, mentionCount: 9 }],
+        pros: [{ label: '教学耐心', count: 9 }],
+        cons: [],
+        aiGenerated: true,
+      },
+      cooldownRemainingSeconds: 0,
+    })
+
+    const wrapper = mountWs()
+    await flushPromises()
+
+    // Exact existing stat card and refresh button counts stay intact
+    expect(wrapper.findAll('[data-slot="ws-stat-card"]')).toHaveLength(3)
+    expect(wrapper.findAll('button').filter((b) => b.text() === '刷新')).toHaveLength(1)
+
+    const panel = wrapper.get('[data-testid="coach-review-insight-panel"]')
+    expect(panel.text()).toContain('我的教学口碑 AI 洞察')
+    expect(panel.text()).toContain('教学耐心')
+
+    // Expand full 5-dimension insight card and trigger 重新提炼口碑
+    await panel.get('[data-testid="coach-insight-toggle"]').trigger('click')
+    await nextTick()
+    expect(panel.text()).toContain('讲解耐心细致，科二点位指导清晰。')
+    expect(panel.findAll('[data-slot="ws-status-badge"]')).toHaveLength(0)
+
+    await panel.get('[data-testid="review-insight-refresh-btn"]').trigger('click')
+    await flushPromises()
+    expect(api.refreshWorkspaceReviewInsight).toHaveBeenCalledTimes(1)
+    expect(panel.text()).toContain('最新提炼的本人教学口碑摘要。')
   })
 })

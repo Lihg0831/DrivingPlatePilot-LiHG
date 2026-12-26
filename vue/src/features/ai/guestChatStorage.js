@@ -2,6 +2,7 @@ const KEY = 'ydt.ai.guest.v1'
 const VERSION = 1
 const MAX_MESSAGES = 50
 const MAX_CHARS = 64000
+const ACTION_CARD_TYPES = new Set(['SCHOOL_COMPARE', 'APPOINTMENT_PREFILL', 'SMART_DRILL_LAUNCH'])
 
 function valid(row) {
   return row
@@ -23,11 +24,19 @@ function sanitizeCharts(list) {
     .slice(0, 2)
 }
 
+function sanitizeActionCards(list) {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((item) => item && typeof item === 'object' && ACTION_CARD_TYPES.has(item.type))
+    .slice(0, 2)
+}
+
 function sanitizeRow(row) {
   const hasDataSources = Object.prototype.hasOwnProperty.call(row, 'dataSources')
   const hasSuggestions = Object.prototype.hasOwnProperty.call(row, 'suggestions')
   const hasCharts = Object.prototype.hasOwnProperty.call(row, 'charts')
-  if (!hasDataSources && !hasSuggestions && !hasCharts) return row
+  const hasActionCards = Object.prototype.hasOwnProperty.call(row, 'actionCards')
+  if (!hasDataSources && !hasSuggestions && !hasCharts && !hasActionCards) return row
   const next = { ...row }
   if (hasDataSources) {
     const cleaned = Array.isArray(row.dataSources) ? sanitizeStringList(row.dataSources, 12) : []
@@ -44,6 +53,11 @@ function sanitizeRow(row) {
     if (cleaned.length) next.charts = cleaned
     else delete next.charts
   }
+  if (hasActionCards) {
+    const cleaned = sanitizeActionCards(row.actionCards)
+    if (cleaned.length) next.actionCards = cleaned
+    else delete next.actionCards
+  }
   return next
 }
 
@@ -52,6 +66,13 @@ function rowBudgetSize(row) {
   if (Array.isArray(row.charts) && row.charts.length) {
     try {
       size += JSON.stringify(row.charts).length
+    } catch {
+      size += 1024
+    }
+  }
+  if (Array.isArray(row.actionCards) && row.actionCards.length) {
+    try {
+      size += JSON.stringify(row.actionCards).length
     } catch {
       size += 1024
     }
