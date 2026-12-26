@@ -1,6 +1,8 @@
 package com.jiakao.ydt.feedback.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -20,6 +22,18 @@ public class BizPlatformFeedback {
     private String title;
     private String content;
     private String contextSnapshotJson;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private String aiSentiment;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private String aiUrgency;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private String aiClusterKey;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private String aiSummary;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private String aiTriageSource;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private LocalDateTime aiTriagedAt;
     private String status;
     private Integer unreadByAdmin;
     private Integer unreadBySubmitter;

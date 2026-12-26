@@ -66,8 +66,8 @@ class FlywayMySqlIntegrationTest {
 
             MigrateResult result = flyway.migrate();
             assertThat(result.success).isTrue();
-            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(18);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261227");
+            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(19);
+            assertThat(result.targetSchemaVersion).isEqualTo("20261228");
 
             // Confirm baseline did not import data rows (except singleton sys_ai_rag_index_state)
             try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
@@ -155,13 +155,13 @@ class FlywayMySqlIntegrationTest {
                     }
                 }
             }
-            Files.writeString(tempDir.resolve("V20261228__simulated_followup.sql"),
+            Files.writeString(tempDir.resolve("V20261229__simulated_followup.sql"),
                     "CREATE TABLE `tmp_flyway_followup_check` (`id` bigint NOT NULL PRIMARY KEY) ENGINE=InnoDB;\n");
 
             Flyway existingFlyway = Flyway.configure()
                     .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
                     .locations("filesystem:" + tempDir.toAbsolutePath())
-                    .baselineVersion("20261227")
+                    .baselineVersion("20261228")
                     .baselineOnMigrate(false)
                     .validateOnMigrate(true)
                     .cleanDisabled(true)
@@ -171,10 +171,10 @@ class FlywayMySqlIntegrationTest {
             MigrateResult result = existingFlyway.migrate();
             assertThat(result.success).isTrue();
             assertThat(result.migrationsExecuted).isEqualTo(1);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261228");
+            assertThat(result.targetSchemaVersion).isEqualTo("20261229");
 
             MigrationInfo[] applied = existingFlyway.info().applied();
-            assertThat(applied).hasSize(2); // Baseline 20261227 + V20261228
+            assertThat(applied).hasSize(2); // Baseline 20261228 + V20261229
         } finally {
             try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
                  Statement st = admin.createStatement()) {
@@ -359,6 +359,94 @@ class FlywayMySqlIntegrationTest {
             assertThat(reapply.success).isTrue();
             assertThat(reapply.migrationsExecuted).isEqualTo(1);
             assertThat(reapply.targetSchemaVersion).isEqualTo("20261227");
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+                 Statement st = admin.createStatement()) {
+                st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            }
+        }
+    }
+
+    @Test
+    void v20261228ForwardRollbackAndReapplyDrillOnIsolatedDatabase() throws Exception {
+        String tempDb = "jiakao_flyway_v20261228_drill";
+        try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+             Statement st = admin.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            st.execute("CREATE DATABASE `" + tempDb + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            // 1) Migrate to 20261227 and snapshot
+            Flyway beforeFlyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .target("20261227")
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+            assertThat(beforeFlyway.migrate().success).isTrue();
+
+            Map<String, TableSnapshot> beforeSnap;
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                beforeSnap = readSchema(admin, tempDb);
+                beforeSnap.remove("flyway_schema_history");
+            }
+
+            // 2) Forward migrate to 20261228 and verify 6 nullable AI triage columns + idx_fb_ai_cluster
+            Flyway latestFlyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .target("20261228")
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+            MigrateResult forward = latestFlyway.migrate();
+            assertThat(forward.success).isTrue();
+            assertThat(forward.targetSchemaVersion).isEqualTo("20261228");
+
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                Map<String, TableSnapshot> afterForward = readSchema(admin, tempDb);
+                TableSnapshot fb = afterForward.get("biz_platform_feedback");
+                assertThat(fb).isNotNull();
+                assertThat(fb.columns).containsKeys(
+                        "ai_sentiment",
+                        "ai_urgency",
+                        "ai_cluster_key",
+                        "ai_summary",
+                        "ai_triage_source",
+                        "ai_triaged_at");
+                assertThat(fb.indexes).anyMatch(idx -> idx.startsWith("idx_fb_ai_cluster|"));
+            }
+
+            // 3) Apply R20261228 rollback script + remove 20261228 history row and assert zero drift vs 20261227
+            String rollbackSql = Files.readString(Path.of("..", "database", "migrations", "R20261228__feedback_ai_triage_metadata.sql"));
+            try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
+                 Statement st = conn.createStatement()) {
+                for (String stmt : rollbackSql.split(";")) {
+                    String trimmed = stmt.replaceAll("(?m)^--.*$", "").trim();
+                    if (!trimmed.isEmpty()) {
+                        st.execute(trimmed);
+                    }
+                }
+                st.execute("DELETE FROM flyway_schema_history WHERE version = '20261228'");
+            }
+
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                Map<String, TableSnapshot> afterRollback = readSchema(admin, tempDb);
+                afterRollback.remove("flyway_schema_history");
+                assertThat(afterRollback.keySet()).containsExactlyElementsOf(beforeSnap.keySet());
+                for (String table : beforeSnap.keySet()) {
+                    assertThat(afterRollback.get(table).columns).isEqualTo(beforeSnap.get(table).columns);
+                    assertThat(afterRollback.get(table).indexes).isEqualTo(beforeSnap.get(table).indexes);
+                }
+            }
+
+            // 4) Re-apply 20261228 cleanly
+            MigrateResult reapply = latestFlyway.migrate();
+            assertThat(reapply.success).isTrue();
+            assertThat(reapply.migrationsExecuted).isEqualTo(1);
+            assertThat(reapply.targetSchemaVersion).isEqualTo("20261228");
         } finally {
             try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
                  Statement st = admin.createStatement()) {

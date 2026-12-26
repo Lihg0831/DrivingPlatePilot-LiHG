@@ -193,4 +193,33 @@ class AiRequestGuardTest {
         assertThatCode(() -> pkg3Guard.checkChatCopilot(coach)).doesNotThrowAnyException();
         assertThatThrownBy(() -> pkg3Guard.checkChatCopilot(coach)).hasMessageContaining("过于频繁");
     }
+
+    @Test
+    void enforcesPkg4FeedbackQuestionAndOpsBriefRateLimitsIndependently() {
+        AiRateLimitProperties props = new AiRateLimitProperties();
+        props.setEnabled(true);
+        props.setWindowSeconds(60);
+        props.setFeedbackCopilotRequestsPerWindow(1);
+        props.setQuestionCopilotRequestsPerWindow(2);
+        props.setOpsBriefRequestsPerWindow(1);
+        AiRequestGuard pkg4Guard = new AiRequestGuard(props);
+
+        SecurityUser admin = new SecurityUser(1L, "admin", "", "ADMIN", null, true);
+
+        assertThatThrownBy(() -> pkg4Guard.checkFeedbackCopilot(null)).hasMessageContaining("未登录");
+        assertThatThrownBy(() -> pkg4Guard.checkQuestionCopilot(null)).hasMessageContaining("未登录");
+        assertThatThrownBy(() -> pkg4Guard.checkOpsBrief(null)).hasMessageContaining("未登录");
+
+        assertThatCode(() -> pkg4Guard.checkFeedbackCopilot(admin)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg4Guard.checkFeedbackCopilot(admin)).hasMessageContaining("过于频繁");
+
+        // Independent bucket: questionCopilot still has full quota
+        assertThatCode(() -> pkg4Guard.checkQuestionCopilot(admin)).doesNotThrowAnyException();
+        assertThatCode(() -> pkg4Guard.checkQuestionCopilot(admin)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg4Guard.checkQuestionCopilot(admin)).hasMessageContaining("过于频繁");
+
+        // Independent bucket: opsBrief still has full quota
+        assertThatCode(() -> pkg4Guard.checkOpsBrief(admin)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> pkg4Guard.checkOpsBrief(admin)).hasMessageContaining("过于频繁");
+    }
 }

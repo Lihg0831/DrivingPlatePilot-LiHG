@@ -58,4 +58,19 @@ public final class FeedbackCategoryCatalog {
                 .findFirst()
                 .orElse(categoryCode);
     }
+
+    public static String labelOfAnyRole(String categoryCode) {
+        if (categoryCode == null || categoryCode.isBlank()) {
+            return "";
+        }
+        String norm = categoryCode.trim();
+        for (List<CategoryOption> options : BY_ROLE.values()) {
+            for (CategoryOption option : options) {
+                if (option.code().equalsIgnoreCase(norm)) {
+                    return option.label();
+                }
+            }
+        }
+        return norm;
+    }
 }

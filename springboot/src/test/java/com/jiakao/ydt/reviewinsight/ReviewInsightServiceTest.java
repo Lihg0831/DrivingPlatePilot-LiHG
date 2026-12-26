@@ -412,6 +412,24 @@ class ReviewInsightServiceTest {
         verify(llmRefiner, times(1)).refine(eq("SCHOOL"), any(), eq(reviews));
     }
 
+    @Test
+    void getPlatformInsightReadOnlyPerformsZeroDbWritesAndZeroLlmCalls() {
+        List<BizReview> reviews = List.of(
+                review(1L, 1L, 10L, 5, 5, "教学耐心细致，收费透明"),
+                review(2L, 2L, 20L, 4, 4, "练车场地宽敞"));
+        when(reviewMapper.selectList(any())).thenReturn(reviews);
+        when(insightMapper.selectOne(any())).thenReturn(null);
+
+        ReviewInsightVO vo = service.getPlatformInsightReadOnly();
+
+        assertThat(vo.targetType()).isEqualTo("PLATFORM");
+        assertThat(vo.targetId()).isEqualTo(0L);
+        assertThat(vo.reviewCount()).isEqualTo(2);
+        assertThat(vo.aiGenerated()).isFalse();
+        verify(insightMapper, never()).upsertInsight(any());
+        verify(llmRefiner, never()).refine(any(), any(), any());
+    }
+
     private static SysSchool school(Long id, String name, int status) {
         SysSchool s = new SysSchool();
         s.setId(id);
