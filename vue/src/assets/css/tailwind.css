@@ -370,3 +370,43 @@
     vertical-align: middle;
   }
 }
+
+/* Operating Brief Print Sheet — hidden on screen; printed clean white-bg full-width only when body.ydt-printing-ops-brief is active */
+.ops-brief-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body.ydt-printing-ops-brief {
+    background: #ffffff !important;
+    color: #09090b !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.ydt-printing-ops-brief > :not(.ops-brief-print-sheet) {
+    display: none !important;
+  }
+
+  body.ydt-printing-ops-brief .ops-brief-print-sheet {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    color: #09090b !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.55;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.ydt-printing-ops-brief .ops-brief-print-sheet .ops-brief-print-section,
+  body.ydt-printing-ops-brief .ops-brief-print-sheet .ops-brief-print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -65,9 +65,11 @@ public class PlatformFeedbackController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String urgency,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String clusterKey,
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "20") long size) {
-        return R.ok(feedbackService.listAdminInbox(SecurityUtils.requireUser(), role, category, urgency, status, current, size));
+        return R.ok(feedbackService.listAdminInbox(
+                SecurityUtils.requireUser(), role, category, urgency, status, clusterKey, current, size));
     }
 
     @GetMapping("/{id}")

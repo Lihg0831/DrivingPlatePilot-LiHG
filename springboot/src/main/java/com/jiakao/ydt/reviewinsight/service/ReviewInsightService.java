@@ -207,6 +207,17 @@ public class ReviewInsightService {
         return result;
     }
 
+    /**
+     * 纯只读查询全平台口碑洞察（0 写库、0 LLM），供管理员经营简报（#10B）安全复用。
+     */
+    public ReviewInsightVO getPlatformInsightReadOnly() {
+        if (!properties.isEnabled()) {
+            return lexiconAnalyzer.emptyInsight("PLATFORM", 0L, nowLocal());
+        }
+        List<BizReview> reviews = loadReviews("PLATFORM", 0L);
+        return readCachedOrDeterministicOnly("PLATFORM", 0L, reviews);
+    }
+
     public WorkspaceReviewInsightVO getWorkspaceInsight(SecurityUser user) {
         TargetScope scope = resolveWorkspaceScope(user);
         if (!properties.isEnabled()) {

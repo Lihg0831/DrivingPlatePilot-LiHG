@@ -14,6 +14,14 @@ import {
   chatAiReplyDraft,
   coachStudentPrepCard,
   coachTrainingCommentExpand,
+  feedbackAiClusters,
+  feedbackAiReplyDraft,
+  feedbackAiTriage,
+  opsBriefGenerate,
+  questionAiAssist,
+  questionAiAudit,
+  questionAiBatchAnalysisDrafts,
+  questionAiDetail,
   venueRouteTips,
 } from './copilot'
 
@@ -68,5 +76,87 @@ describe('copilot API wrappers', () => {
     const payload = { limit: 50, forceRefresh: false }
     chatAiGroupSummary(501, payload)
     expect(mocks.post).toHaveBeenCalledWith('/chat/conversations/501/ai/group-summary', payload)
+  })
+
+  it('calls GET /ai/feedback/clusters with optional params and config', () => {
+    feedbackAiClusters()
+    expect(mocks.get).toHaveBeenCalledWith('/ai/feedback/clusters')
+
+    mocks.get.mockClear()
+    feedbackAiClusters({ days: 30, limit: 6 })
+    expect(mocks.get).toHaveBeenCalledWith('/ai/feedback/clusters', { params: { days: 30, limit: 6 } })
+
+    mocks.get.mockClear()
+    feedbackAiClusters({ days: 14 }, { silentError: true })
+    expect(mocks.get).toHaveBeenCalledWith('/ai/feedback/clusters', {
+      silentError: true,
+      params: { days: 14 },
+    })
+  })
+
+  it('calls POST /ai/feedback/{id}/triage', () => {
+    feedbackAiTriage(88, { forceRefresh: true })
+    expect(mocks.post).toHaveBeenCalledWith('/ai/feedback/88/triage', { forceRefresh: true })
+
+    mocks.post.mockClear()
+    feedbackAiTriage(88)
+    expect(mocks.post).toHaveBeenCalledWith('/ai/feedback/88/triage', {})
+
+    mocks.post.mockClear()
+    feedbackAiTriage(88, { forceRefresh: false }, { silentError: true })
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/ai/feedback/88/triage',
+      { forceRefresh: false },
+      { silentError: true },
+    )
+  })
+
+  it('calls POST /ai/feedback/{id}/reply-draft', () => {
+    feedbackAiReplyDraft(88, { tone: 'EMPATHETIC' }, { silentError: true })
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/ai/feedback/88/reply-draft',
+      { tone: 'EMPATHETIC' },
+      { silentError: true },
+    )
+  })
+
+  it('calls GET /ai/questions/{id} with optional config', () => {
+    questionAiDetail(42)
+    expect(mocks.get).toHaveBeenCalledWith('/ai/questions/42')
+
+    mocks.get.mockClear()
+    questionAiDetail(42, { silentError: true })
+    expect(mocks.get).toHaveBeenCalledWith('/ai/questions/42', { silentError: true })
+  })
+
+  it('calls POST /ai/questions/assist', () => {
+    const payload = { subject: 1, qType: 1, title: '高速倒车扣几分？', answer: 'A' }
+    questionAiAssist(payload, { silentError: true })
+    expect(mocks.post).toHaveBeenCalledWith('/ai/questions/assist', payload, { silentError: true })
+  })
+
+  it('calls POST /ai/questions/audit', () => {
+    questionAiAudit({ subject: 1 })
+    expect(mocks.post).toHaveBeenCalledWith('/ai/questions/audit', { subject: 1 })
+
+    mocks.post.mockClear()
+    questionAiAudit()
+    expect(mocks.post).toHaveBeenCalledWith('/ai/questions/audit', {})
+  })
+
+  it('calls POST /ai/questions/batch-analysis-drafts', () => {
+    const payload = { questionIds: [101, 102] }
+    questionAiBatchAnalysisDrafts(payload, { silentError: true })
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/ai/questions/batch-analysis-drafts',
+      payload,
+      { silentError: true },
+    )
+  })
+
+  it('calls POST /ai/reports/brief', () => {
+    const payload = { periodType: 'WEEKLY', focus: '通过率', forceRefresh: false }
+    opsBriefGenerate(payload, { silentError: true })
+    expect(mocks.post).toHaveBeenCalledWith('/ai/reports/brief', payload, { silentError: true })
   })
 })

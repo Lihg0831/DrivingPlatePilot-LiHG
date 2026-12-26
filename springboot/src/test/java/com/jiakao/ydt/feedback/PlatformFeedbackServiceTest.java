@@ -1,6 +1,10 @@
 package com.jiakao.ydt.feedback;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import com.jiakao.ydt.alert.service.AlertNotificationService;
 import com.jiakao.ydt.chat.ws.ChatRealtimeBroadcaster;
 import com.jiakao.ydt.common.Roles;
@@ -44,6 +48,13 @@ class PlatformFeedbackServiceTest {
     private ChatRealtimeBroadcaster broadcaster;
     private ObjectMapper objectMapper;
     private PlatformFeedbackService service;
+
+    @BeforeAll
+    static void initMybatisLambdaCache() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+                BizPlatformFeedback.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -160,6 +171,74 @@ class PlatformFeedbackServiceTest {
         service.resolve(studentSu, 700L);
         assertThat(fb.getStatus()).isEqualTo("RESOLVED");
         assertThat(fb.getResolvedAt()).isNotNull();
+    }
+
+    @Test
+    void aiTriageIsVisibleOnlyToAdminAndHiddenFromSubmitterAcrossAllReadPaths() {
+        BizPlatformFeedback fb = new BizPlatformFeedback();
+        fb.setId(801L);
+        fb.setSubmitterUserId(10L);
+        fb.setSubmitterRole(Roles.STUDENT);
+        fb.setCategory("QUESTION_AI");
+        fb.setUrgency("NORMAL");
+        fb.setTitle("解析年份旧");
+        fb.setContent("希望更新为新规解析");
+        fb.setStatus("SUBMITTED");
+        fb.setUnreadByAdmin(1);
+        fb.setUnreadBySubmitter(0);
+        fb.setAiSentiment("FRUSTRATED");
+        fb.setAiUrgency("HIGH");
+        fb.setAiClusterKey("QUESTION_AI:题目解析纠错");
+        fb.setAiSummary("学员反馈题目解析需更新");
+        fb.setAiTriageSource("LLM");
+        fb.setAiTriagedAt(LocalDateTime.of(2026, 12, 26, 12, 0));
+        fb.setCreateTime(LocalDateTime.of(2026, 12, 26, 11, 0));
+
+        BizPlatformFeedback peer = new BizPlatformFeedback();
+        peer.setId(802L);
+        peer.setTitle("另一题解析错误");
+        peer.setStatus("IN_PROGRESS");
+        peer.setUrgency("URGENT");
+        peer.setAiUrgency("HIGH");
+        peer.setAiClusterKey("QUESTION_AI:题目解析纠错");
+        peer.setCreateTime(LocalDateTime.of(2026, 12, 26, 10, 0));
+
+        when(feedbackMapper.selectById(801L)).thenReturn(fb);
+        when(replyMapper.selectList(any())).thenReturn(List.of());
+        when(userMapper.selectById(10L)).thenReturn(user(10L, Roles.STUDENT, "学员甲", null));
+        when(feedbackMapper.selectList(any())).thenReturn(List.of(fb, peer));
+
+        SecurityUser studentSu = new SecurityUser(10L, "stu1", "p", Roles.STUDENT, 1L, true);
+        SecurityUser adminSu = new SecurityUser(1L, "admin", "p", Roles.ADMIN, null, true);
+
+        // Non-admin detail MUST hide aiTriage
+        var stuDetail = service.getDetail(studentSu, 801L);
+        assertThat(stuDetail.aiTriage()).isNull();
+
+        // Admin detail exposes aiTriage with urgencyMismatch & similarFeedbacks
+        var adminDetail = service.getDetail(adminSu, 801L);
+        assertThat(adminDetail.aiTriage()).isNotNull();
+        assertThat(adminDetail.aiTriage().aiUrgency()).isEqualTo("HIGH");
+        assertThat(adminDetail.aiTriage().urgencyMismatch()).isTrue();
+        assertThat(adminDetail.aiTriage().similarCount()).isEqualTo(1);
+        assertThat(adminDetail.aiTriage().similarFeedbacks()).hasSize(1);
+        assertThat(adminDetail.aiTriage().similarFeedbacks().get(0).id()).isEqualTo(802L);
+
+        // Admin inbox populates batch similarCount (excluding self) while myFeedbacks hides aiTriage
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<BizPlatformFeedback> p =
+                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 20, 1);
+        p.setRecords(List.of(fb));
+        when(feedbackMapper.selectPage(any(), any())).thenReturn(p);
+
+        var adminPage = service.listAdminInbox(adminSu, null, null, null, null, "QUESTION_AI:题目解析纠错", 1, 20);
+        assertThat(adminPage.getRecords()).hasSize(1);
+        assertThat(adminPage.getRecords().get(0).aiTriage()).isNotNull();
+        assertThat(adminPage.getRecords().get(0).aiTriage().similarCount()).isEqualTo(1);
+        assertThat(adminPage.getRecords().get(0).aiTriage().similarFeedbacks()).isEmpty();
+
+        var myPage = service.listMyFeedbacks(studentSu, 1, 20);
+        assertThat(myPage.getRecords()).hasSize(1);
+        assertThat(myPage.getRecords().get(0).aiTriage()).isNull();
     }
 
     private static SysUser user(Long id, String role, String nick, String phone) {

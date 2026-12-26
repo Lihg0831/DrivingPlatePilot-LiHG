@@ -195,4 +195,18 @@ describe('ReportExport workspace (WsReportExport)', () => {
     expect(button.attributes('data-loading')).toBe('false')
     expect(button.attributes('disabled')).toBeUndefined()
   })
+
+  it('embeds OperatingBriefCard above CSV cards without changing export-card count or reading store.user', () => {
+    const adminWrapper = mountPage()
+    expect(adminWrapper.find('[data-testid="operating-brief-card"]').exists()).toBe(true)
+    expect(adminWrapper.text()).toContain('AI 平台治理经营简报')
+    expect(adminWrapper.findAll('[data-testid="export-card"]')).toHaveLength(6)
+
+    store.isAdmin = false
+    store.isSchool = true
+    const schoolWrapper = mountPage()
+    expect(schoolWrapper.find('[data-testid="operating-brief-card"]').exists()).toBe(true)
+    expect(schoolWrapper.text()).toContain('AI 本校经营简报')
+    expect(schoolWrapper.findAll('[data-testid="export-card"]')).toHaveLength(5)
+  })
 })

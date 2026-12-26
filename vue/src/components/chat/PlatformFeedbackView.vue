@@ -29,27 +29,83 @@
     <!-- Admin Filter Bar -->
     <div
       v-if="isAdmin"
-      class="px-5 py-2.5 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)]/90 flex flex-wrap items-center gap-2 text-xs shrink-0"
+      class="px-5 py-2.5 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)]/90 space-y-2 text-xs shrink-0"
     >
-      <select v-model="filters.role" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
-        <option value="ALL">全部角色</option>
-        <option value="STUDENT">学员</option>
-        <option value="COACH">教练</option>
-        <option value="SCHOOL">驾校</option>
-      </select>
-      <select v-model="filters.urgency" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
-        <option value="ALL">全部紧急度</option>
-        <option value="URGENT">紧急申诉</option>
-        <option value="NORMAL">影响使用</option>
-        <option value="INFO">普通建议</option>
-      </select>
-      <select v-model="filters.status" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
-        <option value="ALL">全部状态</option>
-        <option value="SUBMITTED">待查看</option>
-        <option value="IN_PROGRESS">处理中</option>
-        <option value="REPLIED">已回复</option>
-        <option value="RESOLVED">已解决</option>
-      </select>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <select v-model="filters.role" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
+            <option value="ALL">全部角色</option>
+            <option value="STUDENT">学员</option>
+            <option value="COACH">教练</option>
+            <option value="SCHOOL">驾校</option>
+          </select>
+          <select v-model="filters.urgency" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
+            <option value="ALL">全部紧急度</option>
+            <option value="URGENT">紧急申诉</option>
+            <option value="NORMAL">影响使用</option>
+            <option value="INFO">普通建议</option>
+          </select>
+          <select v-model="filters.status" class="h-8 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent" @change="loadList">
+            <option value="ALL">全部状态</option>
+            <option value="SUBMITTED">待查看</option>
+            <option value="IN_PROGRESS">处理中</option>
+            <option value="REPLIED">已回复</option>
+            <option value="RESOLVED">已解决</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          data-testid="feedback-load-clusters-btn"
+          class="h-8 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 text-xs font-semibold cursor-pointer disabled:opacity-50"
+          :disabled="clustersLoading"
+          @click="loadClusters({ manual: true })"
+        >
+          {{ clustersLoading ? '聚类分析中...' : clusters.length ? '✨ 刷新共性聚类' : '✨ AI 共性聚类' }}
+        </button>
+      </div>
+
+      <!-- Common Issue Cluster Focus Strip (Admin Only) -->
+      <div
+        v-if="clusters.length || clustersError || filters.clusterKey"
+        data-testid="feedback-cluster-bar"
+        class="flex flex-wrap items-center gap-1.5 pt-0.5"
+      >
+        <span class="text-[11px] font-medium text-slate-500">近 30 天共性聚焦：</span>
+        <button
+          v-for="c in clusters"
+          :key="c.clusterKey"
+          type="button"
+          :data-testid="`feedback-cluster-chip-${c.clusterKey}`"
+          class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium border cursor-pointer transition-colors"
+          :class="filters.clusterKey === c.clusterKey
+            ? 'border-indigo-500 bg-indigo-600 text-white'
+            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-slate-700 dark:text-slate-200 hover:border-indigo-300'"
+          @click="toggleClusterFilter(c.clusterKey)"
+        >
+          <span>{{ c.clusterLabel || c.clusterKey }}</span>
+          <span class="opacity-85 tabular-nums">({{ c.openCount ?? c.totalCount ?? 0 }})</span>
+          <span
+            v-if="Number(c.highUrgencyCount) > 0"
+            class="rounded-full px-1 text-[10px] font-semibold"
+            :class="filters.clusterKey === c.clusterKey ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'"
+          >
+            高危{{ c.highUrgencyCount }}
+          </span>
+        </button>
+        <button
+          v-if="filters.clusterKey"
+          type="button"
+          data-testid="feedback-cluster-clear-btn"
+          class="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer ml-1"
+          @click="clearClusterFilter"
+        >
+          清除聚类筛选
+        </button>
+        <span v-if="clustersError" class="text-[11px] text-amber-600 dark:text-amber-400">
+          {{ clustersError }}
+        </span>
+      </div>
     </div>
 
     <!-- Split Content: Left Service Notification Card Stream / Right Detail Thread -->
@@ -99,6 +155,37 @@
             <span v-if="item.contextSnapshot?.schoolName && item.contextSnapshot.schoolName !== item.submitterName">· {{ item.contextSnapshot.schoolName }}</span>
           </div>
 
+          <div
+            v-if="isAdmin && item.aiTriage"
+            :data-testid="`feedback-card-triage-${item.id}`"
+            class="flex flex-wrap items-center gap-1"
+          >
+            <span
+              class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+              :class="triageSentimentClass(item.aiTriage.sentiment)"
+            >
+              {{ triageSentimentLabel(item.aiTriage.sentiment) }}
+            </span>
+            <span
+              class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+              :class="triageUrgencyClass(item.aiTriage.aiUrgency)"
+            >
+              AI:{{ triageUrgencyLabel(item.aiTriage.aiUrgency) }}
+            </span>
+            <span
+              v-if="item.aiTriage.urgencyMismatch"
+              class="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+            >
+              偏离
+            </span>
+            <span
+              v-if="Number(item.aiTriage.similarCount) > 0"
+              class="rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 tabular-nums"
+            >
+              同簇 {{ item.aiTriage.similarCount }}
+            </span>
+          </div>
+
           <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{{ item.contentPreview }}</p>
 
           <div
@@ -130,7 +217,7 @@
               type="button"
               data-testid="feedback-mobile-back"
               class="md:hidden inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline cursor-pointer mb-1"
-              @click="detail = null; selectedId = null"
+              @click="closeDetailMobile"
             >
               ← 返回反馈列表
             </button>
@@ -168,6 +255,18 @@
 
           <!-- Official Replies & Follow-ups -->
           <div class="flex-1 min-h-0 overflow-y-auto p-5 space-y-3 chat-scroller">
+            <FeedbackAiTriagePanel
+              v-if="isAdmin"
+              :triage="detail.aiTriage || null"
+              :feedback-id="detail.id"
+              :loading="triageLoading"
+              :error="triageError"
+              :cooldown-remaining="triageCooldownRemaining"
+              @retriage="handleReTriage"
+              @select-feedback="openDetail"
+              @filter-cluster="toggleClusterFilter"
+            />
+
             <div v-if="!detail.replies?.length" class="py-6 text-center text-xs text-slate-400">
               {{ isAdmin ? '尚未回复，请在下方发送官方处理通知' : '平台管理员已收到通知，正在处理中' }}
             </div>
@@ -192,23 +291,146 @@
 
           <!-- Reply Box -->
           <div class="p-4 border-t border-[var(--ws-border,#e2e8f0)] space-y-2 shrink-0">
-            <div v-if="isAdmin" class="flex items-center gap-2 text-xs">
-              <span class="text-slate-500">回复后流转状态：</span>
-              <select v-model="replyTargetStatus" class="h-7 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent">
-                <option value="REPLIED">已回复</option>
-                <option value="IN_PROGRESS">处理中</option>
-                <option value="RESOLVED">已解决</option>
-              </select>
+            <div v-if="isAdmin" class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="text-slate-500">回复后流转状态：</span>
+                <select
+                  v-model="replyTargetStatus"
+                  data-testid="feedback-reply-status-select"
+                  class="h-7 rounded-lg border border-[var(--ws-border,#e2e8f0)] px-2 bg-transparent"
+                >
+                  <option value="REPLIED">已回复</option>
+                  <option value="IN_PROGRESS">处理中</option>
+                  <option value="RESOLVED">已解决</option>
+                </select>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex items-center rounded-lg border border-[var(--ws-border,#e2e8f0)] p-0.5 text-[11px]">
+                  <button
+                    v-for="tone in REPLY_TONES"
+                    :key="tone.value"
+                    type="button"
+                    :data-testid="`feedback-ai-tone-${tone.value}`"
+                    class="px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                    :class="replyDraftTone === tone.value
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'"
+                    @click="selectReplyTone(tone.value)"
+                  >
+                    {{ tone.label }}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="feedback-ai-reply-btn"
+                  class="h-7 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  :disabled="replyDraftLoading || !detail?.id"
+                  @click="handleGenerateReplyDraft()"
+                >
+                  {{ replyDraftLoading ? 'AI 拟稿中...' : '✨ AI 拟官方回复' }}
+                </button>
+              </div>
             </div>
+
+            <!-- AI Reply Draft Preview Panel (Admin Only, Never Auto-Sends) -->
+            <div
+              v-if="isAdmin && replyDraftOpen"
+              data-testid="feedback-ai-reply-panel"
+              role="region"
+              aria-label="AI 官方回复草稿"
+              class="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/45 dark:bg-indigo-950/25 p-3 space-y-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-semibold text-indigo-700 dark:text-indigo-300">✨ AI 官方回复草稿</span>
+                  <span
+                    v-if="replyDraft?.source"
+                    class="rounded px-1.5 py-0.5 text-[10px] font-medium bg-white/80 dark:bg-slate-900/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"
+                  >
+                    {{ replyDraft.source === 'LLM' ? 'AI 生成' : '规则模板' }}
+                  </span>
+                  <span
+                    v-if="replyDraft?.suggestedStatus"
+                    data-testid="feedback-ai-reply-suggested-status"
+                    class="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                    :class="statusClass(replyDraft.suggestedStatus)"
+                  >
+                    建议状态：{{ statusLabel(replyDraft.suggestedStatus) }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="feedback-ai-reply-close"
+                  class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer text-[11px]"
+                  @click="resetReplyDraftState"
+                >
+                  收起
+                </button>
+              </div>
+
+              <div v-if="replyDraftLoading" class="py-1.5 text-slate-500">
+                正在结合脱敏工单上下文与平台规范生成官方回复草稿...
+              </div>
+              <div
+                v-else-if="replyDraftError"
+                data-testid="feedback-ai-reply-error"
+                class="text-rose-600 dark:text-rose-300"
+              >
+                {{ replyDraftError }}
+              </div>
+              <template v-else-if="replyDraft">
+                <p
+                  data-testid="feedback-ai-reply-text"
+                  class="rounded-lg bg-white/90 dark:bg-slate-900/75 border border-indigo-100 dark:border-indigo-900/50 p-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-[var(--ws-ink,#0f172a)]"
+                >
+                  {{ replyDraft.draftText }}
+                </p>
+
+                <div v-if="replyDraft.checkPoints?.length" data-testid="feedback-ai-reply-checkpoints" class="space-y-1">
+                  <div class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">发送前建议核查清单：</div>
+                  <ul class="space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    <li v-for="(cp, idx) in replyDraft.checkPoints" :key="idx">• {{ cp }}</li>
+                  </ul>
+                </div>
+
+                <div v-if="replyDraft.ragEvidence?.length" data-testid="feedback-ai-reply-rag" class="flex flex-wrap items-center gap-1">
+                  <span class="text-[10.5px] text-slate-500">参考依据：</span>
+                  <span
+                    v-for="(doc, idx) in replyDraft.ragEvidence"
+                    :key="idx"
+                    class="rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-[10.5px] text-blue-700 dark:text-blue-300"
+                  >
+                    {{ doc }}
+                  </span>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                  <span class="text-[10.5px] text-slate-500">仅填入下方输入框供您审校，绝不自动发送</span>
+                  <button
+                    type="button"
+                    data-testid="feedback-ai-reply-apply"
+                    class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                    @click="applyReplyDraft"
+                  >
+                    填入回复框
+                  </button>
+                </div>
+              </template>
+            </div>
+
             <div class="flex items-end gap-2">
               <textarea
                 v-model="replyContent"
+                data-testid="feedback-reply-input"
                 rows="2"
                 :placeholder="isAdmin ? '输入官方回复通知，将实时推送给提交人...' : '如需补充说明请在此输入，提交后将再次通知管理员...'"
                 class="flex-1 resize-none rounded-xl border border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface-muted,#f8fafc)] px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               />
               <button
                 type="button"
+                data-testid="feedback-send-reply-btn"
                 class="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer shrink-0"
                 :disabled="!replyContent.trim() || replying"
                 @click="handleSendReply"
@@ -286,7 +508,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   feedbackAddReply,
@@ -299,10 +521,19 @@ import {
 } from '@/api/feedback'
 import { useUserStore } from '@/stores/user'
 import { useChatStore } from '@/stores/chat'
+import FeedbackAiTriagePanel from './FeedbackAiTriagePanel.vue'
 
 const props = defineProps({
   initialFeedbackId: { type: Number, default: null },
 })
+
+const REPLY_TONES = [
+  { value: 'OFFICIAL', label: '规范官方' },
+  { value: 'EMPATHETIC', label: '温和安抚' },
+  { value: 'CONCISE', label: '简明高效' },
+]
+
+const VALID_REPLY_STATUSES = new Set(['REPLIED', 'IN_PROGRESS', 'RESOLVED'])
 
 const userStore = useUserStore()
 const chatStore = useChatStore()
@@ -320,25 +551,144 @@ const replying = ref(false)
 const replyContent = ref('')
 const replyTargetStatus = ref('REPLIED')
 
-const filters = reactive({ role: 'ALL', urgency: 'ALL', status: 'ALL' })
+const clusters = ref([])
+const clustersLoading = ref(false)
+const clustersError = ref('')
+const triageLoading = ref(false)
+const triageError = ref('')
+const triageCooldownRemaining = ref(0)
+
+const replyDraftOpen = ref(false)
+const replyDraftTone = ref('OFFICIAL')
+const replyDraftLoading = ref(false)
+const replyDraftError = ref('')
+const replyDraft = ref(null)
+
+const filters = reactive({ role: 'ALL', urgency: 'ALL', status: 'ALL', clusterKey: '' })
 const form = reactive({ category: '', urgency: 'NORMAL', title: '', content: '' })
 
+let disposed = false
+let listReqSeq = 0
+let detailReqSeq = 0
+let clusterReqSeq = 0
+let triageReqSeq = 0
+let replyDraftReqSeq = 0
+let clustersAutoTriggered = false
+let copilotModulePromise = null
+let triageCooldownTimer = null
+const triageCooldownDeadlineById = new Map()
+
+async function loadCopilotApi() {
+  if (!isAdmin.value) return null
+  try {
+    if (!copilotModulePromise) {
+      copilotModulePromise = import('@/api/copilot')
+    }
+    const mod = await copilotModulePromise
+    return mod && typeof mod === 'object' ? mod : null
+  } catch {
+    copilotModulePromise = null
+    return null
+  }
+}
+
+function stopTriageCooldownTimer() {
+  if (triageCooldownTimer !== null) {
+    globalThis.clearInterval(triageCooldownTimer)
+    triageCooldownTimer = null
+  }
+}
+
+function syncTriageCooldown(feedbackId) {
+  stopTriageCooldownTimer()
+  if (feedbackId == null) {
+    triageCooldownRemaining.value = 0
+    return
+  }
+  const deadline = triageCooldownDeadlineById.get(feedbackId) || 0
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+    triageCooldownRemaining.value = left
+    if (left <= 0) {
+      triageCooldownDeadlineById.delete(feedbackId)
+      stopTriageCooldownTimer()
+    }
+  }
+  tick()
+  if (triageCooldownRemaining.value > 0) {
+    triageCooldownTimer = globalThis.setInterval(tick, 1000)
+  }
+}
+
+function recordTriageCooldown(feedbackId, seconds) {
+  const sec = Math.max(0, Math.ceil(Number(seconds) || 0))
+  if (feedbackId == null || sec <= 0) return
+  triageCooldownDeadlineById.set(feedbackId, Date.now() + sec * 1000)
+  if (selectedId.value === feedbackId) {
+    syncTriageCooldown(feedbackId)
+  }
+}
+
+function resetReplyDraftState() {
+  replyDraftReqSeq += 1
+  replyDraftOpen.value = false
+  replyDraftLoading.value = false
+  replyDraftError.value = ''
+  replyDraft.value = null
+}
+
+function closeDetailMobile() {
+  detailReqSeq += 1
+  triageReqSeq += 1
+  triageLoading.value = false
+  triageError.value = ''
+  stopTriageCooldownTimer()
+  triageCooldownRemaining.value = 0
+  resetReplyDraftState()
+  detail.value = null
+  selectedId.value = null
+}
+
 onMounted(async () => {
+  disposed = false
   if (!isAdmin.value) {
     try {
       const cats = await feedbackCategories()
-      categories.value = Array.isArray(cats) ? cats : []
-      if (categories.value.length) form.category = categories.value[0].code
+      if (!disposed) {
+        categories.value = Array.isArray(cats) ? cats : []
+        if (categories.value.length) form.category = categories.value[0].code
+      }
     } catch {
       // ignore
     }
   }
   await loadList()
+  if (disposed) return
   if (props.initialFeedbackId) {
     await openDetail(props.initialFeedbackId)
   } else if (items.value.length) {
     await openDetail(items.value[0].id)
   }
+})
+
+onActivated(() => {
+  if (isAdmin.value) {
+    syncTriageCooldown(selectedId.value)
+  }
+})
+
+onDeactivated(() => {
+  stopTriageCooldownTimer()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  listReqSeq += 1
+  detailReqSeq += 1
+  clusterReqSeq += 1
+  triageReqSeq += 1
+  replyDraftReqSeq += 1
+  stopTriageCooldownTimer()
 })
 
 watch(() => props.initialFeedbackId, (id) => {
@@ -351,27 +701,211 @@ watch(() => chatStore.latestFeedbackNotify, () => {
 })
 
 async function loadList() {
+  const seq = ++listReqSeq
   loading.value = true
   try {
-    const res = isAdmin.value
-      ? await feedbackListAdmin({ ...filters, current: 1, size: 30 })
-      : await feedbackListMine({ current: 1, size: 30 })
+    let res
+    if (isAdmin.value) {
+      const params = {
+        role: filters.role,
+        urgency: filters.urgency,
+        status: filters.status,
+        current: 1,
+        size: 30,
+      }
+      if (filters.clusterKey) {
+        params.clusterKey = filters.clusterKey
+      }
+      res = await feedbackListAdmin(params)
+    } else {
+      res = await feedbackListMine({ current: 1, size: 30 })
+    }
+    if (disposed || seq !== listReqSeq) return
     items.value = Array.isArray(res?.records) ? res.records : []
+    if (isAdmin.value && !clustersAutoTriggered && items.value.some((it) => it && it.aiTriage)) {
+      clustersAutoTriggered = true
+      void loadClusters({ manual: false })
+    }
   } catch {
-    items.value = []
+    if (!disposed && seq === listReqSeq) {
+      items.value = []
+    }
   } finally {
-    loading.value = false
+    if (!disposed && seq === listReqSeq) {
+      loading.value = false
+    }
   }
 }
 
-async function openDetail(id) {
-  selectedId.value = id
+async function loadClusters({ manual = false } = {}) {
+  if (!isAdmin.value) return
+  const seq = ++clusterReqSeq
+  clustersLoading.value = true
+  if (manual) clustersError.value = ''
   try {
-    detail.value = await feedbackDetail(id)
+    const mod = await loadCopilotApi()
+    if (!mod || typeof mod.feedbackAiClusters !== 'function') {
+      if (manual && !disposed && seq === clusterReqSeq) {
+        clustersError.value = '暂无法加载共性聚类'
+      }
+      return
+    }
+    const list = await mod.feedbackAiClusters({ days: 30, limit: 6 }, { silentError: true })
+    if (disposed || seq !== clusterReqSeq) return
+    clusters.value = Array.isArray(list) ? list : []
+    clustersError.value = ''
+  } catch (err) {
+    if (disposed || seq !== clusterReqSeq) return
+    if (manual) {
+      clustersError.value = err?.displayMessage || err?.message || '共性聚类加载失败，请稍后重试'
+    }
+  } finally {
+    if (!disposed && seq === clusterReqSeq) {
+      clustersLoading.value = false
+    }
+  }
+}
+
+function toggleClusterFilter(clusterKey) {
+  if (!isAdmin.value || !clusterKey) return
+  filters.clusterKey = filters.clusterKey === clusterKey ? '' : clusterKey
+  void loadList()
+}
+
+function clearClusterFilter() {
+  if (!isAdmin.value) return
+  filters.clusterKey = ''
+  void loadList()
+}
+
+async function openDetail(id) {
+  if (id == null) return
+  const prevId = selectedId.value
+  const switched = id !== prevId
+  selectedId.value = id
+  if (switched) {
+    replyContent.value = ''
+    replyTargetStatus.value = 'REPLIED'
+    resetReplyDraftState()
+    triageError.value = ''
+    triageLoading.value = false
+    triageReqSeq += 1
+    syncTriageCooldown(id)
+  }
+
+  const seq = ++detailReqSeq
+  try {
+    const res = await feedbackDetail(id)
+    if (disposed || seq !== detailReqSeq || selectedId.value !== id) return
+    detail.value = res
+    if (isAdmin.value && Number(res?.aiTriage?.cooldownRemainingSeconds) > 0) {
+      recordTriageCooldown(id, res.aiTriage.cooldownRemainingSeconds)
+    }
     items.value = items.value.map((it) => (it.id === id ? { ...it, unread: false } : it))
     void chatStore.refreshFeedbackUnread()
   } catch {
-    detail.value = null
+    if (!disposed && seq === detailReqSeq && selectedId.value === id) {
+      detail.value = null
+    }
+  }
+}
+
+async function handleReTriage() {
+  if (!isAdmin.value || !detail.value?.id || triageLoading.value || triageCooldownRemaining.value > 0) return
+  const targetId = detail.value.id
+  const seq = ++triageReqSeq
+  triageLoading.value = true
+  triageError.value = ''
+  try {
+    const mod = await loadCopilotApi()
+    if (!mod || typeof mod.feedbackAiTriage !== 'function') {
+      if (!disposed && seq === triageReqSeq && selectedId.value === targetId) {
+        triageError.value = 'AI 分诊服务暂不可用'
+      }
+      return
+    }
+    const res = await mod.feedbackAiTriage(targetId, { forceRefresh: true }, { silentError: true })
+    if (disposed || seq !== triageReqSeq || selectedId.value !== targetId) return
+    if (res && typeof res === 'object') {
+      if (detail.value && detail.value.id === targetId) {
+        detail.value = { ...detail.value, aiTriage: res }
+      }
+      items.value = items.value.map((it) =>
+        it.id === targetId
+          ? {
+              ...it,
+              aiTriage: {
+                ...res,
+                similarFeedbacks: [],
+              },
+            }
+          : it,
+      )
+      if (Number(res.cooldownRemainingSeconds) > 0) {
+        recordTriageCooldown(targetId, res.cooldownRemainingSeconds)
+      }
+      void loadClusters({ manual: false })
+    }
+  } catch (err) {
+    if (!disposed && seq === triageReqSeq && selectedId.value === targetId) {
+      triageError.value = err?.displayMessage || err?.message || 'AI 分诊失败，请稍后重试'
+    }
+  } finally {
+    if (!disposed && seq === triageReqSeq) {
+      triageLoading.value = false
+    }
+  }
+}
+
+function selectReplyTone(tone) {
+  if (!isAdmin.value) return
+  replyDraftTone.value = tone
+  if (replyDraftOpen.value && detail.value?.id) {
+    void handleGenerateReplyDraft(tone)
+  }
+}
+
+async function handleGenerateReplyDraft(toneOverride) {
+  if (!isAdmin.value || !detail.value?.id) return
+  if (toneOverride) {
+    replyDraftTone.value = toneOverride
+  }
+  const targetId = detail.value.id
+  const seq = ++replyDraftReqSeq
+  replyDraftOpen.value = true
+  replyDraftLoading.value = true
+  replyDraftError.value = ''
+  try {
+    const mod = await loadCopilotApi()
+    if (!mod || typeof mod.feedbackAiReplyDraft !== 'function') {
+      if (!disposed && seq === replyDraftReqSeq && selectedId.value === targetId) {
+        replyDraftError.value = 'AI 回复草稿服务暂不可用'
+      }
+      return
+    }
+    const res = await mod.feedbackAiReplyDraft(
+      targetId,
+      { tone: replyDraftTone.value },
+      { silentError: true },
+    )
+    if (disposed || seq !== replyDraftReqSeq || selectedId.value !== targetId) return
+    replyDraft.value = res && typeof res === 'object' ? res : null
+  } catch (err) {
+    if (!disposed && seq === replyDraftReqSeq && selectedId.value === targetId) {
+      replyDraftError.value = err?.displayMessage || err?.message || 'AI 拟稿失败，请稍后重试'
+    }
+  } finally {
+    if (!disposed && seq === replyDraftReqSeq) {
+      replyDraftLoading.value = false
+    }
+  }
+}
+
+function applyReplyDraft() {
+  if (!isAdmin.value || !replyDraft.value?.draftText) return
+  replyContent.value = replyDraft.value.draftText
+  if (VALID_REPLY_STATUSES.has(replyDraft.value.suggestedStatus)) {
+    replyTargetStatus.value = replyDraft.value.suggestedStatus
   }
 }
 
@@ -407,6 +941,7 @@ async function handleSendReply() {
       targetStatus: isAdmin.value ? replyTargetStatus.value : null,
     })
     replyContent.value = ''
+    resetReplyDraftState()
     ElMessage.success(isAdmin.value ? '官方回复通知已发送' : '补充说明已提交')
     await loadList()
   } catch {
@@ -440,5 +975,31 @@ function statusClass(status) {
   if (status === 'REPLIED') return 'bg-blue-50 text-blue-700'
   if (status === 'IN_PROGRESS') return 'bg-amber-50 text-amber-700'
   return 'bg-slate-100 text-slate-600'
+}
+
+function triageSentimentLabel(sentiment) {
+  return (
+    { POSITIVE: '正向', NEUTRAL: '中性', FRUSTRATED: '不满', ANGRY: '愤怒' }[sentiment] ||
+    sentiment ||
+    ''
+  )
+}
+
+function triageSentimentClass(sentiment) {
+  if (sentiment === 'ANGRY') return 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+  if (sentiment === 'FRUSTRATED') return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+  if (sentiment === 'POSITIVE') return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+  return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+}
+
+function triageUrgencyLabel(urgency) {
+  return { LOW: '低', MEDIUM: '中', HIGH: '高', CRITICAL: '危急' }[urgency] || urgency || ''
+}
+
+function triageUrgencyClass(urgency) {
+  if (urgency === 'CRITICAL') return 'bg-rose-600 text-white'
+  if (urgency === 'HIGH') return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+  if (urgency === 'MEDIUM') return 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+  return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
 }
 </script>
