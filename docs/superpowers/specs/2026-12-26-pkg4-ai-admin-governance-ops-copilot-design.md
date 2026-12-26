@@ -1,11 +1,11 @@
-# 包 4：平台反馈智能分诊、题库 AI 质检与经营简报详细设计（v1.1 终审稿）
+# 包 4：平台反馈智能分诊、题库 AI 质检与经营简报详细设计（v1.1 已终审通过）
 
 - **日期**：2026-12-26
 - **所属总路线图**：[2026-12-26-ai-ux-empowerment-roadmap.md](2026-12-26-ai-ux-empowerment-roadmap.md)（v1.1，已终审通过）
 - **基线版本**：`main @ post-pkg3-ai-venue-coach-im-copilot`（Flyway 18 份 `V*.sql`，MySQL 8 本地已同步 `v20261227`）
 - **规划特性分支**：`feat/ai-admin-governance-ops-copilot`
 - **规划锚点标签**：`post-pkg4-ai-admin-governance-ops-copilot`
-- **评审修订状态**：v1.0 已通过 `pkg4-backend-reviewer` 与 `pkg4-frontend-reviewer` 双视角只读源码/单测审校，**全部 10 项 P0 与 7 项 P1 发现均已完整吸收收敛至本 v1.1 终审稿**。
+- **评审修订状态**：**已终审通过**（v1.0 经 `pkg4-backend-reviewer` 与 `pkg4-frontend-reviewer` 双视角只读审校，全部 10 项 P0 与 7 项 P1 发现均已完整吸收收敛至本 v1.1 终稿）。
 - **覆盖条目（四包总路线图收官包）**：
   - `#9` 平台反馈收件箱（`PlatformFeedbackView.vue`）：AI 情绪与真实紧急度分诊、闭集规范共性工单聚类与服务端筛选、结合脱敏 `contextSnapshotJson` 与文档 RAG 一键生成官方回复草稿（**严格仅管理员可见，零透出给提交人**）
   - `#10A` 题库管理（`QuestionList.vue`）：新增/编辑弹窗 AI 一键生成规范解析、推荐标准章节、答案反向核验与双引擎（向量 + 纯文本 CJK/数字 Bigram）相似题查重 + 题库一键体检抽屉（缺解析/脏章节/格式异常/倒排索引查重 + 最多 10 题批量生成待审草稿，带完整权威快照走既有 `PUT /questions/{id}` 联动缓存与 RAG 脏标记）
