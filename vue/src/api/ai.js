@@ -49,6 +49,43 @@ export function aiChatStream(payload, { onEvent, signal } = {}) {
   }).then((response) => consumeSse(response, handleEvent))
 }
 
+export const EXAM_TUTOR_TERMINAL_EVENTS = Object.freeze(['done'])
+
+export function streamExamQuestionTutor(payload, { guest = false, onEvent, signal } = {}) {
+  const headers = {
+    Accept: 'text/event-stream',
+    'Content-Type': 'application/json',
+  }
+  if (!guest) {
+    const store = useUserStore()
+    if (store?.token) {
+      if (isJwtExpired(store.token)) {
+        store.clearAuth?.()
+      } else {
+        headers.Authorization = `Bearer ${store.token}`
+      }
+    }
+  }
+  const url = guest ? '/api/ai/exam-tutor/public/stream' : '/api/ai/exam-tutor/stream'
+  return fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  }).then((response) => consumeSse(response, onEvent, { terminalEvents: EXAM_TUTOR_TERMINAL_EVENTS }))
+}
+
+export function fetchExamResultReview(payload, { guest = false, signal } = {}) {
+  const config = { silentError: true }
+  if (signal) config.signal = signal
+  if (guest) {
+    config.skipAuth = true
+    config.skipUnauthorizedRedirect = true
+    return request.post('/ai/exam-review/public', payload, config)
+  }
+  return request.post('/ai/exam-review', payload, config)
+}
+
 export function createAiConversation() {
   return request.post('/ai/conversations')
 }

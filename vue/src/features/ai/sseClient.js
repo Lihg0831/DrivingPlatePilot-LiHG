@@ -40,8 +40,32 @@ async function responseError(response) {
 
 const DEFAULT_TERMINAL_EVENTS = Object.freeze(['complete', 'partial'])
 
+function readContentType(headers) {
+  if (!headers) return ''
+  if (typeof headers.get === 'function') {
+    return headers.get('content-type') || headers.get('Content-Type') || ''
+  }
+  return headers['content-type'] || headers['Content-Type'] || ''
+}
+
 export async function consumeSse(response, onEvent = () => {}, options = {}) {
   if (!response?.ok) return responseError(response)
+  const contentType = readContentType(response.headers)
+  if (typeof contentType === 'string' && contentType.toLowerCase().includes('application/json')) {
+    let message = 'AI 请求失败'
+    let code
+    try {
+      const body = await response.json()
+      if (body?.message) message = body.message
+      if (body?.code !== undefined) code = body.code
+    } catch {
+      // Ignore malformed JSON envelope
+    }
+    const error = new Error(message)
+    if (code !== undefined) error.code = code
+    if (typeof response?.status === 'number') error.httpStatus = response.status
+    throw error
+  }
   const reader = response.body?.getReader?.()
   if (!reader) throw new Error('浏览器不支持流式响应')
 
@@ -74,7 +98,10 @@ export async function consumeSse(response, onEvent = () => {}, options = {}) {
     const parsed = parseEventFrame(frame)
     if (!parsed) return
     if (parsed.event === 'error') {
-      throw new Error(parsed.data?.message || 'AI 服务暂时不可用，请稍后重试')
+      const error = new Error(parsed.data?.message || 'AI 服务暂时不可用，请稍后重试')
+      if (parsed.data?.code !== undefined) error.code = parsed.data.code
+      if (parsed.data?.errorCode !== undefined) error.errorCode = parsed.data.errorCode
+      throw error
     }
     onEvent(parsed)
     if (terminalSet.has(parsed.event)) notifyTerminal(parsed)

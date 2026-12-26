@@ -1,5 +1,9 @@
 <template>
   <article class="exam-question" :aria-labelledby="questionTitleId">
+    <div v-if="question?.drillTag" class="drill-tag-row" data-testid="question-drill-badge">
+      <span class="drill-tag-pill">{{ question.drillTag }}</span>
+      <span v-if="question?.drillReason" class="drill-tag-reason">{{ question.drillReason }}</span>
+    </div>
     <header class="question-header">
       <h2 :id="questionTitleId">{{ question?.title || '暂无题目' }}</h2>
       <div class="question-actions">
@@ -38,7 +42,17 @@
         <el-radio v-for="option in booleanOptions" :key="option.value" :value="option.value" :data-answer="option.value">{{ option.label }}</el-radio>
       </el-radio-group>
     </div>
-    <ExamFeedback v-if="feedback" :feedback="feedback" :user-answer="answer" :question="question" @retry="$emit('retry')" />
+    <ExamFeedback
+      v-if="feedback"
+      :feedback="feedback"
+      :user-answer="answer"
+      :question="question"
+      :allow-tutor="allowTutor"
+      :session-id="sessionId"
+      :guest="guest"
+      :identity-key="identityKey"
+      @retry="$emit('retry')"
+    />
   </article>
 </template>
 
@@ -54,6 +68,10 @@ const props = defineProps({
   favorite: { type: Boolean, default: false },
   marked: { type: Boolean, default: false },
   submitting: { type: Boolean, default: false },
+  allowTutor: { type: Boolean, default: true },
+  sessionId: { type: String, default: '' },
+  guest: { type: Boolean, default: false },
+  identityKey: { type: [String, Number], default: '' },
 })
 const emit = defineEmits(['update-answer', 'retry', 'toggle-favorite', 'toggle-marked'])
 const questionTitleId = computed(() => `exam-question-${props.question?.id ?? 'current'}`)
@@ -72,6 +90,31 @@ function updateAnswer(value) {
 .exam-question {
   min-width: 0;
   color: var(--exam-ink, var(--hp-ink, #17231e));
+}
+
+.drill-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.drill-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  border-radius: 999px;
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.drill-tag-reason {
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 12px;
 }
 
 .question-header {

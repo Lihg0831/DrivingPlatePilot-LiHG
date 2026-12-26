@@ -163,4 +163,50 @@ describe('consumeSse', () => {
     expect(events).toEqual([{ event: 'complete', data: { reply: '完成', sources: [] } }])
     expect(result).toEqual({ reply: '完成', sources: [] })
   })
+
+  it('throws the envelope message and code when an HTTP 200 response returns application/json', async () => {
+    const jsonResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json;charset=UTF-8' }),
+      json: async () => ({ code: 403, message: '暂无权限执行此操作' }),
+      body: { getReader: () => { throw new Error('should not read body as SSE stream') } },
+    }
+
+    await expect(consumeSse(jsonResponse)).rejects.toMatchObject({
+      message: '暂无权限执行此操作',
+      code: 403,
+      httpStatus: 200,
+    })
+  })
+
+  it('resolves on custom terminalEvents such as done and preserves errorCode on SSE error frames', async () => {
+    const events = []
+    const result = await consumeSse(
+      responseFrom([
+        'event: meta\ndata: {"questionId":1024,"cacheHit":false}\n\n',
+        'event: delta\ndata: {"content":"**错因纠偏**\\n选错了"}\n\n',
+        'event: done\ndata: {"cached":false,"degraded":false,"remainingFollowUps":3}\n\n',
+      ]),
+      (event) => events.push(event),
+      { terminalEvents: ['done'] },
+    )
+
+    expect(events.map((e) => e.event)).toEqual(['meta', 'delta', 'done'])
+    expect(result).toEqual({ cached: false, degraded: false, remainingFollowUps: 3 })
+
+    await expect(
+      consumeSse(
+        responseFrom([
+          'event: error\ndata: {"code":400,"errorCode":"EXAM_TUTOR_FORBIDDEN_DURING_SIMULATION","message":"实战模拟交卷前暂不支持 AI 讲题"}\n\n',
+        ]),
+        () => {},
+        { terminalEvents: ['done'] },
+      ),
+    ).rejects.toMatchObject({
+      message: '实战模拟交卷前暂不支持 AI 讲题',
+      code: 400,
+      errorCode: 'EXAM_TUTOR_FORBIDDEN_DURING_SIMULATION',
+    })
+  })
 })

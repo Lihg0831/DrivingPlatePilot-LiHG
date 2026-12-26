@@ -35,4 +35,37 @@ describe('ExamFeedback', () => {
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('retry')).toHaveLength(1)
   })
+
+  it('places the AI tutor toggle after the retry button and hides it when allowTutor is false', async () => {
+    const wrapper = mount(ExamFeedback, {
+      props: {
+        question: { id: 101, answer: 'A', chapter: '交通标志' },
+        userAnswer: 'B',
+        feedback: { correct: false, correctAnswer: 'A', analysis: '解析' },
+        allowTutor: true,
+        sessionId: 'sess-1',
+        guest: true,
+      },
+      global: {
+        stubs: {
+          QuestionAiTutorDrawer: {
+            props: ['open', 'sourceContext', 'sessionId', 'guest'],
+            template: '<div v-if="open" data-testid="stub-tutor-drawer" :data-ctx="sourceContext" :data-guest="String(guest)" />',
+          },
+        },
+      },
+    })
+
+    const buttons = wrapper.findAll('button')
+    expect(buttons[0].classes()).toContain('retry-button')
+    expect(wrapper.find('[data-testid="feedback-ai-tutor-btn"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="feedback-ai-tutor-btn"]').trigger('click')
+    const drawer = wrapper.get('[data-testid="stub-tutor-drawer"]')
+    expect(drawer.attributes('data-ctx')).toBe('PRACTICE_FEEDBACK')
+    expect(drawer.attributes('data-guest')).toBe('true')
+
+    await wrapper.setProps({ allowTutor: false })
+    expect(wrapper.find('[data-testid="feedback-ai-tutor-btn"]').exists()).toBe(false)
+  })
 })

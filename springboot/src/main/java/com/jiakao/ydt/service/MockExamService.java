@@ -26,6 +26,8 @@ import com.jiakao.ydt.entity.BizWrongBook;
 import com.jiakao.ydt.entity.BizQuestionAction;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
+import com.jiakao.ydt.examai.dto.SmartDrillPlanVO;
+import com.jiakao.ydt.examai.service.SmartDrillAssembler;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
 import com.jiakao.ydt.mapper.BizMockExamSessionMapper;
 import com.jiakao.ydt.mapper.BizWrongBookMapper;
@@ -34,6 +36,7 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -42,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,9 +67,12 @@ import java.util.stream.Collectors;
 @Service
 public class MockExamService {
 
+    public static final String TUTOR_FORBIDDEN_SIMULATION_CODE = "EXAM_TUTOR_FORBIDDEN_DURING_SIMULATION";
+
     private static final int PASS_SCORE = 90;
     private static final long SESSION_TTL_MINUTES = 45;
     private static final String SESSION_ACTIVE = "ACTIVE";
+    private static final String MODE_SMART_DRILL = "SMART_DRILL";
     private static final String INVALID_SUBJECT_MESSAGE =
             "EXAM_SUBJECT_INVALID: 只支持科目一和科目四";
     private static final String WRONG_BOOK_EMPTY_MESSAGE =
@@ -87,6 +94,7 @@ public class MockExamService {
     private static final String SESSION_SUBMITTED = "SUBMITTED";
     private static final int MAX_GUEST_SESSION_COUNT = 4096;
     private static final long GUEST_SESSION_RETENTION_MINUTES = 5;
+    private static final long GUEST_SUBMITTED_RETENTION_MINUTES = 30;
     private static final SecureRandom SESSION_RANDOM = new SecureRandom();
 
     private final QuestionQueryService questionQueryService;
@@ -98,6 +106,8 @@ public class MockExamService {
     private final ObjectMapper objectMapper;
     private final BizQuestionActionMapper actionMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final SmartDrillAssembler smartDrillAssembler;
+    private final Clock clock;
     private final GuestSessionStore guestSessionStore = new GuestSessionStore();
 
     public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
@@ -105,7 +115,7 @@ public class MockExamService {
                            SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
                            ObjectMapper objectMapper) {
         this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
-                sessionMapper, objectMapper, null, null);
+                sessionMapper, objectMapper, null, null, (SmartDrillAssembler) null, Clock.systemDefaultZone());
     }
 
     public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
@@ -113,7 +123,17 @@ public class MockExamService {
                            SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
                            ObjectMapper objectMapper, BizQuestionActionMapper actionMapper) {
         this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
-                sessionMapper, objectMapper, actionMapper, null);
+                sessionMapper, objectMapper, actionMapper, null, (SmartDrillAssembler) null, Clock.systemDefaultZone());
+    }
+
+    public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
+                           BizWrongBookMapper wrongBookMapper, SysCoachMapper coachMapper,
+                           SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
+                           ObjectMapper objectMapper, BizQuestionActionMapper actionMapper,
+                           ApplicationEventPublisher eventPublisher) {
+        this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
+                sessionMapper, objectMapper, actionMapper, eventPublisher,
+                (SmartDrillAssembler) null, Clock.systemDefaultZone());
     }
 
     @Autowired
@@ -121,7 +141,21 @@ public class MockExamService {
                            BizWrongBookMapper wrongBookMapper, SysCoachMapper coachMapper,
                            SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
                            ObjectMapper objectMapper, BizQuestionActionMapper actionMapper,
-                           ApplicationEventPublisher eventPublisher) {
+                           ApplicationEventPublisher eventPublisher,
+                           ObjectProvider<SmartDrillAssembler> smartDrillAssemblerProvider) {
+        this(questionQueryService, mockExamMapper, wrongBookMapper, coachMapper, studentMapper,
+                sessionMapper, objectMapper, actionMapper, eventPublisher,
+                smartDrillAssemblerProvider == null ? null : smartDrillAssemblerProvider.getIfAvailable(),
+                Clock.systemDefaultZone());
+    }
+
+    public MockExamService(QuestionQueryService questionQueryService, BizMockExamMapper mockExamMapper,
+                           BizWrongBookMapper wrongBookMapper, SysCoachMapper coachMapper,
+                           SysStudentMapper studentMapper, BizMockExamSessionMapper sessionMapper,
+                           ObjectMapper objectMapper, BizQuestionActionMapper actionMapper,
+                           ApplicationEventPublisher eventPublisher,
+                           SmartDrillAssembler smartDrillAssembler,
+                           Clock clock) {
         this.questionQueryService = questionQueryService;
         this.mockExamMapper = mockExamMapper;
         this.wrongBookMapper = wrongBookMapper;
@@ -131,6 +165,8 @@ public class MockExamService {
         this.objectMapper = objectMapper;
         this.actionMapper = actionMapper;
         this.eventPublisher = eventPublisher;
+        this.smartDrillAssembler = smartDrillAssembler;
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
     }
 
     /**
@@ -144,6 +180,13 @@ public class MockExamService {
         if (req.isWrongBook() && "SIMULATION".equals(mode)) {
             throw new BusinessException(400, MODE_INVALID_PREFIX + "错题本练习不支持实战模拟");
         }
+        if (req.isWrongBook() && MODE_SMART_DRILL.equals(mode)) {
+            throw new BusinessException(400, MODE_INVALID_PREFIX + "AI 靶向特训与错题本练习不能同时开启");
+        }
+        if (userId == null && MODE_SMART_DRILL.equals(mode)
+                && (req.getSeedQuestionIds() == null || req.getSeedQuestionIds().isEmpty())) {
+            throw new BusinessException(400, FORBIDDEN_PREFIX + "游客模式仅支持基于本场错题的变体巩固");
+        }
         List<BizQuestion> list = questionsForStart(userId, req);
         if (list.isEmpty()) {
             if (req.isWrongBook()) {
@@ -154,34 +197,52 @@ public class MockExamService {
                     "EXAM_QUESTION_POOL_EMPTY: " + subjectLabel + "题库暂无可用题目");
         }
 
-        int n;
-        if ("SIMULATION".equals(mode)) {
-            n = requiredSimulationCount(req.getSubject());
-            if (list.size() < n) {
-                throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
+        List<QuestionExamVO> examVos;
+        SmartDrillPlanVO drillPlan = null;
+        if (MODE_SMART_DRILL.equals(mode)) {
+            if (smartDrillAssembler != null) {
+                boolean allowVector = userId != null;
+                SmartDrillAssembler.SmartDrillSelection selection =
+                        smartDrillAssembler.assemble(userId, req, list, allowVector);
+                examVos = selection.items();
+                drillPlan = selection.plan();
+            } else {
+                int smartLimit = Math.min(SmartDrillAssembler.MAX_SMART_DRILL_COUNT,
+                        req.getQuestionCount() == null ? SmartDrillAssembler.DEFAULT_SMART_DRILL_COUNT : req.getQuestionCount());
+                Collections.shuffle(list);
+                examVos = list.stream().limit(Math.min(smartLimit, list.size())).map(this::toExamVo).toList();
             }
-            Collections.shuffle(list);
-        } else if ("SEQUENTIAL".equals(mode)) {
-            int startNo = req.getStartQuestionNo() == null ? 1 : req.getStartQuestionNo();
-            if (startNo > list.size()) {
-                throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
-            }
-            list = new ArrayList<>(list.subList(startNo - 1, list.size()));
-            n = Math.min(requestedQuestionCount(req), list.size());
         } else {
-            Collections.shuffle(list);
-            n = Math.min(requestedQuestionCount(req), list.size());
+            int n;
+            if ("SIMULATION".equals(mode)) {
+                n = requiredSimulationCount(req.getSubject());
+                if (list.size() < n) {
+                    throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
+                }
+                Collections.shuffle(list);
+            } else if ("SEQUENTIAL".equals(mode)) {
+                int startNo = req.getStartQuestionNo() == null ? 1 : req.getStartQuestionNo();
+                if (startNo > list.size()) {
+                    throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
+                }
+                list = new ArrayList<>(list.subList(startNo - 1, list.size()));
+                n = Math.min(requestedQuestionCount(req), list.size());
+            } else {
+                Collections.shuffle(list);
+                n = Math.min(requestedQuestionCount(req), list.size());
+            }
+            List<BizQuestion> selected = list.stream().limit(n).toList();
+            examVos = selected.stream().map(this::toExamVo).collect(Collectors.toList());
         }
 
-        List<BizQuestion> selected = list.stream().limit(n).toList();
-        if (selected.isEmpty()) {
+        if (examVos.isEmpty()) {
             throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
         }
-        List<Long> questionIds = selected.stream().map(BizQuestion::getId).toList();
+        List<Long> questionIds = examVos.stream().map(QuestionExamVO::getId).toList();
         if (questionIds.stream().anyMatch(Objects::isNull)) {
             throw new BusinessException(400, SESSION_INVALID_PREFIX + "题库存在无效题目编号");
         }
-        LocalDateTime startedAt = LocalDateTime.now();
+        LocalDateTime startedAt = LocalDateTime.now(clock);
         LocalDateTime expiresAt = startedAt.plusMinutes(SESSION_TTL_MINUTES);
         String rawToken = newSessionToken();
 
@@ -195,7 +256,7 @@ public class MockExamService {
         session.setExpiresAt(expiresAt);
         session.setStatus(SESSION_ACTIVE);
         if (userId == null) {
-            guestSessionStore.put(session);
+            guestSessionStore.put(session, startedAt);
         } else {
             int inserted;
             try {
@@ -226,8 +287,7 @@ public class MockExamService {
                             Boolean.TRUE.equals(action.getFavorite()), Boolean.TRUE.equals(action.getMarked())),
                     (left, right) -> right));
         }
-        return new MockStartResponse(rawToken, expiresAt,
-                selected.stream().map(this::toExamVo).collect(Collectors.toList()), actions);
+        return new MockStartResponse(rawToken, expiresAt, examVos, actions, drillPlan);
     }
 
     private List<BizQuestion> questionsForStart(Long userId, MockStartRequest req) {
@@ -341,7 +401,7 @@ public class MockExamService {
         if ("SIMULATION".equals(mode)) {
             throw new BusinessException(400, MODE_INVALID_PREFIX + "实战模拟考试不支持逐题答案检查");
         }
-        if (!"RANDOM".equals(mode) && !"SEQUENTIAL".equals(mode)) {
+        if (!"RANDOM".equals(mode) && !"SEQUENTIAL".equals(mode) && !MODE_SMART_DRILL.equals(mode)) {
             throw new BusinessException(400, MODE_INVALID_PREFIX + "当前考试模式不支持逐题答案检查");
         }
 
@@ -391,6 +451,12 @@ public class MockExamService {
         if (req.getStartQuestionNo() != null && req.getStartQuestionNo() < 1) {
             throw new BusinessException(400, QUESTION_COUNT_INVALID_MESSAGE);
         }
+        if (req.getChapter() != null && req.getChapter().codePointCount(0, req.getChapter().length()) > 64) {
+            throw new BusinessException(400, MODE_INVALID_PREFIX + "章节名称不能超过 64 个字符");
+        }
+        if (req.getSeedQuestionIds() != null && req.getSeedQuestionIds().size() > SmartDrillAssembler.MAX_SEED_QUESTIONS) {
+            throw new BusinessException(400, MODE_INVALID_PREFIX + "种子题目最多支持 " + SmartDrillAssembler.MAX_SEED_QUESTIONS + " 道");
+        }
     }
 
     private int requestedQuestionCount(MockStartRequest req) {
@@ -402,7 +468,8 @@ public class MockExamService {
             return "RANDOM";
         }
         String mode = raw.trim().toUpperCase(Locale.ROOT);
-        if ("RANDOM".equals(mode) || "SEQUENTIAL".equals(mode) || "SIMULATION".equals(mode)) {
+        if ("RANDOM".equals(mode) || "SEQUENTIAL".equals(mode)
+                || "SIMULATION".equals(mode) || MODE_SMART_DRILL.equals(mode)) {
             return mode;
         }
         throw new BusinessException(400, MODE_INVALID_PREFIX + "不支持的考试模式: " + raw);
@@ -425,7 +492,7 @@ public class MockExamService {
     public BizMockExam submit(Long userId, MockSubmitRequest req) {
         Submission submission = prepareSubmission(userId, req);
         claimSession(submission.session());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         for (WrongAnswer wrong : submission.graded().wrongAnswers()) {
             upsertWrong(userId, wrong, now);
         }
@@ -470,7 +537,7 @@ public class MockExamService {
     }
 
     private void claimSession(BizMockExamSession session) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         if (session.getUserId() == null) {
             guestSessionStore.claim(session.getSessionToken(), now);
             return;
@@ -499,9 +566,10 @@ public class MockExamService {
             throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不能为空");
         }
         String sessionToken = hashSessionToken(rawToken.trim());
+        LocalDateTime now = LocalDateTime.now(clock);
         BizMockExamSession session;
         if (userId == null) {
-            session = guestSessionStore.find(sessionToken, LocalDateTime.now());
+            session = guestSessionStore.find(sessionToken, now);
         } else {
             try {
                 session = sessionMapper.selectOne(new LambdaQueryWrapper<BizMockExamSession>()
@@ -524,7 +592,6 @@ public class MockExamService {
         if (!SESSION_ACTIVE.equals(session.getStatus())) {
             throw new BusinessException(400, STATE_INVALID_PREFIX + "考试会话已提交或已失效");
         }
-        LocalDateTime now = LocalDateTime.now();
         if (session.getExpiresAt() == null || !session.getExpiresAt().isAfter(now)) {
             if (userId == null) {
                 if (markExpired) {
@@ -880,6 +947,195 @@ public class MockExamService {
     }
 
     /**
+     * Validates anti-cheat and ownership boundaries before AI question tutoring is permitted.
+     */
+    @Transactional(readOnly = true)
+    public void validateTutorAccess(
+            SecurityUser user,
+            boolean publicEndpoint,
+            String sourceContext,
+            String sessionId,
+            Long examId,
+            Long questionId) {
+        if (questionId == null) {
+            throw new BusinessException(400, QUESTION_NOT_FOUND_PREFIX + "题目编号不能为空");
+        }
+        String context = sourceContext == null ? "" : sourceContext.trim().toUpperCase(Locale.ROOT);
+        if (!"PRACTICE_FEEDBACK".equals(context) && !"EXAM_RESULT".equals(context) && !"WRONG_BOOK".equals(context)) {
+            throw new BusinessException(400, "EXAM_TUTOR_CONTEXT_INVALID: 不支持的讲题场景");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        Long authenticatedUserId = (user != null && user.getId() != null) ? user.getId() : null;
+
+        // Global anti-cheat red line: an authenticated user with an active SIMULATION containing questionId
+        // is strictly blocked regardless of sourceContext or endpoint.
+        if (authenticatedUserId != null) {
+            assertNoActiveSimulationContains(authenticatedUserId, questionId, now);
+        }
+
+        if ("PRACTICE_FEEDBACK".equals(context)) {
+            if (sessionId == null || sessionId.isBlank()) {
+                throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "缺少有效的练习会话");
+            }
+            BizMockExamSession session = findSessionForTutor(publicEndpoint ? null : authenticatedUserId,
+                    publicEndpoint, sessionId, now);
+            if (session == null) {
+                throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不存在或已失效");
+            }
+            if (!publicEndpoint && !Objects.equals(session.getUserId(), authenticatedUserId)) {
+                throw new BusinessException(403, FORBIDDEN_PREFIX + "考试会话不属于当前用户");
+            }
+            if ("SIMULATION".equalsIgnoreCase(session.getMode())) {
+                throw new BusinessException(400,
+                        TUTOR_FORBIDDEN_SIMULATION_CODE + ": 实战模拟交卷前暂不支持 AI 讲题，交卷后可一键复盘");
+            }
+            if (!SESSION_ACTIVE.equals(session.getStatus())
+                    || session.getExpiresAt() == null || !session.getExpiresAt().isAfter(now)) {
+                throw new BusinessException(400, STATE_INVALID_PREFIX + "练习会话已结束或已过期");
+            }
+            if (!parseQuestionIds(session.getQuestionIdsJson()).contains(questionId)) {
+                throw new BusinessException(400, QUESTION_NOT_IN_SESSION_PREFIX + "题目不属于当前练习会话");
+            }
+            return;
+        }
+
+        if ("EXAM_RESULT".equals(context)) {
+            if (publicEndpoint) {
+                // Strict no-backdoor policy: guest EXAM_RESULT MUST provide a valid SUBMITTED guest sessionId.
+                if (sessionId == null || sessionId.isBlank()) {
+                    throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "公开交卷复盘必须提供有效的考试会话编号");
+                }
+                BizMockExamSession session = guestSessionStore.find(hashSessionToken(sessionId.trim()), now);
+                if (session == null) {
+                    throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不存在或已过期");
+                }
+                if (SESSION_ACTIVE.equals(session.getStatus()) && "SIMULATION".equalsIgnoreCase(session.getMode())) {
+                    throw new BusinessException(400,
+                            TUTOR_FORBIDDEN_SIMULATION_CODE + ": 实战模拟交卷前暂不支持 AI 讲题，交卷后可一键复盘");
+                }
+                if (!SESSION_SUBMITTED.equals(session.getStatus())) {
+                    throw new BusinessException(400, STATE_INVALID_PREFIX + "请先交卷后再使用 AI 讲题复盘");
+                }
+                if (!parseQuestionIds(session.getQuestionIdsJson()).contains(questionId)) {
+                    throw new BusinessException(400, QUESTION_NOT_IN_SESSION_PREFIX + "题目不属于当前交卷记录");
+                }
+                return;
+            }
+            if (authenticatedUserId == null) {
+                throw new BusinessException(401, FORBIDDEN_PREFIX + "请先登录");
+            }
+            if (examId != null) {
+                BizMockExam exam = loadOwnedExam(authenticatedUserId, examId);
+                boolean matched = parseDetails(exam.getDetailJson()).stream()
+                        .anyMatch(d -> Objects.equals(d.getQuestionId(), questionId));
+                if (!matched) {
+                    throw new BusinessException(400, QUESTION_NOT_IN_SESSION_PREFIX + "题目不属于当前交卷记录");
+                }
+                return;
+            }
+            if (sessionId != null && !sessionId.isBlank()) {
+                BizMockExamSession session = findSessionForTutor(authenticatedUserId, false, sessionId, now);
+                if (session == null) {
+                    throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不存在或已失效");
+                }
+                if (!Objects.equals(session.getUserId(), authenticatedUserId)) {
+                    throw new BusinessException(403, FORBIDDEN_PREFIX + "考试会话不属于当前用户");
+                }
+                if (SESSION_ACTIVE.equals(session.getStatus()) && "SIMULATION".equalsIgnoreCase(session.getMode())) {
+                    throw new BusinessException(400,
+                            TUTOR_FORBIDDEN_SIMULATION_CODE + ": 实战模拟交卷前暂不支持 AI 讲题，交卷后可一键复盘");
+                }
+                if (!SESSION_SUBMITTED.equals(session.getStatus())) {
+                    throw new BusinessException(400, STATE_INVALID_PREFIX + "请先交卷后再使用 AI 讲题复盘");
+                }
+                if (!parseQuestionIds(session.getQuestionIdsJson()).contains(questionId)) {
+                    throw new BusinessException(400, QUESTION_NOT_IN_SESSION_PREFIX + "题目不属于当前交卷记录");
+                }
+                return;
+            }
+            throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "请提供有效的考试记录编号或已交卷会话编号");
+        }
+
+        // WRONG_BOOK
+        if (publicEndpoint || authenticatedUserId == null) {
+            throw new BusinessException(400, FORBIDDEN_PREFIX + "错题本 AI 讲题需要学员登录");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public SubmittedGuestSession loadSubmittedGuestSession(String rawSessionId) {
+        if (rawSessionId == null || rawSessionId.isBlank()) {
+            throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不能为空");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        BizMockExamSession session = guestSessionStore.find(hashSessionToken(rawSessionId.trim()), now);
+        if (session == null) {
+            throw new BusinessException(400, SESSION_NOT_FOUND_PREFIX + "考试会话不存在或已失效");
+        }
+        if (!SESSION_SUBMITTED.equals(session.getStatus())) {
+            throw new BusinessException(400, STATE_INVALID_PREFIX + "考试尚未交卷，无法生成交卷复盘");
+        }
+        return new SubmittedGuestSession(
+                session.getSubject(),
+                session.getMode(),
+                List.copyOf(parseQuestionIds(session.getQuestionIdsJson())),
+                session.getSubmittedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public BizMockExam loadOwnedExam(Long userId, Long examId) {
+        if (userId == null || examId == null) {
+            throw new BusinessException(400, FORBIDDEN_PREFIX + "考试记录参数无效");
+        }
+        BizMockExam exam = mockExamMapper.selectById(examId);
+        if (exam == null || !Objects.equals(exam.getUserId(), userId)) {
+            throw new BusinessException(400, FORBIDDEN_PREFIX + "考试记录不存在或无权访问");
+        }
+        return exam;
+    }
+
+    public List<MockExamDetailVO> parseExamDetails(String detailJson) {
+        return parseDetails(detailJson);
+    }
+
+    private void assertNoActiveSimulationContains(Long userId, Long questionId, LocalDateTime now) {
+        List<BizMockExamSession> activeSimulations = sessionMapper.selectList(
+                new LambdaQueryWrapper<BizMockExamSession>()
+                        .eq(BizMockExamSession::getUserId, userId)
+                        .eq(BizMockExamSession::getStatus, SESSION_ACTIVE)
+                        .eq(BizMockExamSession::getMode, "SIMULATION")
+                        .gt(BizMockExamSession::getExpiresAt, now));
+        if (activeSimulations == null || activeSimulations.isEmpty()) {
+            return;
+        }
+        for (BizMockExamSession activeSim : activeSimulations) {
+            if (activeSim == null) {
+                continue;
+            }
+            if (activeSim.getExpiresAt() != null && !activeSim.getExpiresAt().isAfter(now)) {
+                continue;
+            }
+            if (parseQuestionIds(activeSim.getQuestionIdsJson()).contains(questionId)) {
+                throw new BusinessException(400,
+                        TUTOR_FORBIDDEN_SIMULATION_CODE + ": 实战模拟交卷前暂不支持 AI 讲题，交卷后可一键复盘");
+            }
+        }
+    }
+
+    private BizMockExamSession findSessionForTutor(
+            Long userId,
+            boolean publicEndpoint,
+            String rawSessionId,
+            LocalDateTime now) {
+        String hashed = hashSessionToken(rawSessionId.trim());
+        if (publicEndpoint || userId == null) {
+            return guestSessionStore.find(hashed, now);
+        }
+        return sessionMapper.selectOne(new LambdaQueryWrapper<BizMockExamSession>()
+                .eq(BizMockExamSession::getSessionToken, hashed));
+    }
+
+    /**
      * Guest sessions are deliberately process-local: they carry only the
      * server-owned snapshot and never reach the exam-session table. The hard
      * cap and expiry retention keep abandoned browser sessions bounded.
@@ -887,8 +1143,7 @@ public class MockExamService {
     private static final class GuestSessionStore {
         private final Map<String, BizMockExamSession> sessions = new LinkedHashMap<>();
 
-        synchronized void put(BizMockExamSession session) {
-            LocalDateTime now = LocalDateTime.now();
+        synchronized void put(BizMockExamSession session, LocalDateTime now) {
             purge(now);
             if (sessions.size() >= MAX_GUEST_SESSION_COUNT) {
                 Iterator<String> iterator = sessions.keySet().iterator();
@@ -933,12 +1188,30 @@ public class MockExamService {
             Iterator<Map.Entry<String, BizMockExamSession>> iterator = sessions.entrySet().iterator();
             while (iterator.hasNext()) {
                 BizMockExamSession session = iterator.next().getValue();
-                if (session == null || session.getExpiresAt() == null
-                        || !session.getExpiresAt().plusMinutes(GUEST_SESSION_RETENTION_MINUTES).isAfter(now)) {
+                if (session == null || session.getExpiresAt() == null) {
+                    iterator.remove();
+                    continue;
+                }
+                LocalDateTime retainUntil = session.getExpiresAt().plusMinutes(GUEST_SESSION_RETENTION_MINUTES);
+                if (SESSION_SUBMITTED.equals(session.getStatus()) && session.getSubmittedAt() != null) {
+                    LocalDateTime submittedUntil = session.getSubmittedAt().plusMinutes(GUEST_SUBMITTED_RETENTION_MINUTES);
+                    if (submittedUntil.isAfter(retainUntil)) {
+                        retainUntil = submittedUntil;
+                    }
+                }
+                if (!retainUntil.isAfter(now)) {
                     iterator.remove();
                 }
             }
         }
+    }
+
+    public record SubmittedGuestSession(
+            Integer subject,
+            String mode,
+            List<Long> questionIds,
+            LocalDateTime submittedAt
+    ) {
     }
 
     private record WrongAnswer(Long questionId, String userAnswer, String correctAnswer) {

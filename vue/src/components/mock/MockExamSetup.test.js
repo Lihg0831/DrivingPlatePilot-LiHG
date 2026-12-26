@@ -133,4 +133,88 @@ describe('MockExamSetup', () => {
     await simWrapper.setProps({ mode: 'RANDOM' })
     expect(simWrapper.get('input[type="number"]').element.value).toBe('20')
   })
+
+  it('shows SMART_DRILL only when !guest && !wrongBook, uses 10/15/20/30 presets & chapter select, and omits chapter outside SMART_DRILL', async () => {
+    const modeStubs = {
+      ...stubs,
+      'el-radio-button': {
+        props: ['value'],
+        template: '<button type="button" :data-mode-btn="value"><slot /></button>',
+      },
+      'el-select': {
+        props: ['modelValue'],
+        emits: ['update:modelValue'],
+        template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+      },
+      'el-option': {
+        props: ['value', 'label'],
+        template: '<option :value="value">{{ label }}</option>',
+      },
+      'el-input-number': {
+        props: ['modelValue', 'disabled', 'min', 'max'],
+        emits: ['update:modelValue'],
+        template: '<input type="number" :value="modelValue" :disabled="disabled" :min="min" :max="max" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
+      },
+    }
+
+    const guestWrapper = mount(MockExamSetup, {
+      props: { subject: 1, mode: 'RANDOM', guest: true, chapters: ['交通标志', '灯光使用'] },
+      global: { stubs: modeStubs },
+    })
+    expect(guestWrapper.find('[data-mode-btn="SMART_DRILL"]').exists()).toBe(false)
+
+    const studentWrapper = mount(MockExamSetup, {
+      props: {
+        subject: 1,
+        mode: 'SMART_DRILL',
+        questionCount: 15,
+        guest: false,
+        chapters: ['交通标志', '灯光使用'],
+        chapter: '交通标志',
+      },
+      global: { stubs: modeStubs },
+    })
+    expect(studentWrapper.find('[data-mode-btn="SMART_DRILL"]').exists()).toBe(true)
+    expect(studentWrapper.find('[data-testid="setup-chapter-field"]').exists()).toBe(true)
+    expect(
+      studentWrapper.findAll('[data-testid="question-count-preset"]').map((btn) => btn.text().trim()),
+    ).toEqual(['10 题', '15 题', '20 题', '30 题'])
+    expect(studentWrapper.get('input[type="number"]').attributes('max')).toBe('50')
+
+    await studentWrapper.get('form').trigger('submit')
+    expect(studentWrapper.emitted('start')[0][0]).toEqual({
+      subject: 1,
+      mode: 'SMART_DRILL',
+      questionCount: 15,
+      startQuestionNo: 1,
+      chapter: '交通标志',
+    })
+
+    // Switching back to RANDOM hides chapter field, restores [10, 20, 50] presets, and does NOT emit chapter
+    await studentWrapper.setProps({ mode: 'RANDOM', questionCount: 10 })
+    expect(studentWrapper.find('[data-testid="setup-chapter-field"]').exists()).toBe(false)
+    expect(
+      studentWrapper.findAll('[data-testid="question-count-preset"]').map((btn) => btn.text().trim()),
+    ).toEqual(['10 题', '20 题', '50 题'])
+    await studentWrapper.get('form').trigger('submit')
+    expect(studentWrapper.emitted('start')[1][0]).toEqual({
+      subject: 1,
+      mode: 'RANDOM',
+      questionCount: 10,
+      startQuestionNo: 1,
+    })
+    expect('chapter' in studentWrapper.emitted('start')[1][0]).toBe(false)
+
+    // P0 regression: KeepAlive prop-sync to SMART_DRILL must preserve Agent-supplied questionCount (e.g. 25), not reset to 15
+    await studentWrapper.setProps({ mode: 'SMART_DRILL', questionCount: 25, chapter: '灯光使用' })
+    expect(studentWrapper.get('input[type="number"]').element.value).toBe('25')
+    await studentWrapper.get('form').trigger('submit')
+    expect(studentWrapper.emitted('start')[2][0]).toEqual({
+      subject: 1,
+      mode: 'SMART_DRILL',
+      questionCount: 25,
+      startQuestionNo: 1,
+      chapter: '灯光使用',
+    })
+  })
 })

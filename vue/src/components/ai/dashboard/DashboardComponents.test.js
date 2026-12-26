@@ -710,6 +710,18 @@ describe('dashboardFallback.js (AC-04-12)', () => {
       label: '去练该章错题',
     })
 
+    expect(
+      normalizeActionRoute({
+        path: '/app/mock-exam',
+        query: { subject: 1, mode: 'smart-drill', count: 20, chapter: '交通标志' },
+        label: '按今日方案 AI 靶向开练',
+      }),
+    ).toEqual({
+      path: '/app/mock-exam',
+      query: { chapter: '交通标志', count: '20', mode: 'smart-drill', subject: '1' },
+      label: '按今日方案 AI 靶向开练',
+    })
+
     // Non-primitive query values (objects, arrays, booleans, NaN) must be dropped
     expect(
       normalizeActionRoute({

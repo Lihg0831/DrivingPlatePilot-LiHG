@@ -12,6 +12,18 @@
       <span v-if="state.startedMode === 'SIMULATION'" class="sr-only" data-countdown-live aria-live="assertive" aria-atomic="true">{{ countdownAnnouncement }}</span>
       <el-button type="danger" link @click="$emit('abandon')">放弃</el-button>
     </header>
+    <div
+      v-if="state.startedMode === 'SMART_DRILL' && state.drillPlan"
+      class="drill-plan-banner"
+      data-testid="workspace-drill-plan"
+      :inert="submitConfirming || undefined"
+    >
+      <span class="drill-plan-label">{{ state.drillPlan.strategyLabel || 'AI 靶向举一反三特训' }}</span>
+      <span v-if="drillFocusText" class="drill-plan-focus">聚焦：{{ drillFocusText }}</span>
+      <span class="drill-plan-engine">
+        {{ state.drillPlan.vectorEngineUsed ? '向量语义召回' : '章节词项匹配' }}
+      </span>
+    </div>
     <el-progress :inert="submitConfirming || undefined" :percentage="progress" :stroke-width="12" :show-text="true" class="workspace-progress" />
     <div v-if="state.error" :inert="submitConfirming || undefined" class="workspace-error" role="alert" aria-live="assertive">{{ state.error }}</div>
     <div v-if="submitConfirming" class="submit-confirmation-backdrop" aria-hidden="true"></div>
@@ -43,6 +55,10 @@
           :favorite="currentFavorite"
           :marked="currentMarked"
           :submitting="state.submitting"
+          :allow-tutor="state.startedMode !== 'SIMULATION'"
+          :session-id="state.sessionId || ''"
+          :guest="guest"
+          :identity-key="identityKey"
           @update-answer="$emit('update-answer', $event)"
           @retry="$emit('retry')"
           @toggle-favorite="$emit('toggle-favorite')"
@@ -72,6 +88,8 @@ import ExamQuestion from './ExamQuestion.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
+  guest: { type: Boolean, default: false },
+  identityKey: { type: [String, Number], default: '' },
 })
 const emit = defineEmits(['update-answer', 'previous', 'confirm', 'next', 'jump', 'retry', 'toggle-favorite', 'toggle-marked', 'abandon'])
 const sheetOpen = ref(false)
@@ -92,8 +110,17 @@ const isLastQuestion = computed(() => props.state.currentIndex >= props.state.qu
 const nextDisabled = computed(() => props.state.startedMode !== 'SIMULATION' && !currentConfirmed.value)
 const progress = computed(() => props.state.questions.length ? Math.round(((props.state.currentIndex + 1) / props.state.questions.length) * 100) : 0)
 const modeLabel = computed(() => {
-  const base = { RANDOM: '随机做题', SEQUENTIAL: '顺序做题', SIMULATION: '实战模拟' }[props.state.startedMode] || props.state.startedMode
+  const base = {
+    RANDOM: '随机做题',
+    SEQUENTIAL: '顺序做题',
+    SIMULATION: '实战模拟',
+    SMART_DRILL: 'AI 靶向特训',
+  }[props.state.startedMode] || props.state.startedMode
   return props.state.wrongBook ? `错题巩固 · ${base}` : base
+})
+const drillFocusText = computed(() => {
+  const chapters = props.state.drillPlan?.focusChapters
+  return Array.isArray(chapters) && chapters.length ? chapters.slice(0, 3).join('、') : ''
 })
 const remainText = computed(() => {
   const sec = Math.max(0, Number(props.state.remainingSec) || 0)
@@ -258,6 +285,40 @@ onDeactivated(() => {
 
 .workspace-progress {
   margin-bottom: 18px;
+}
+
+.drill-plan-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--exam-primary-border, var(--hp-green-line, #b5dfcc));
+  border-radius: 9px;
+  background: var(--exam-primary-soft, var(--hp-green-tint, #eaf7f1));
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font-size: 12.5px;
+}
+
+.drill-plan-label {
+  color: var(--exam-primary, var(--hp-green, #0e6b4b));
+  font-weight: 600;
+}
+
+.drill-plan-focus {
+  color: var(--exam-ink-secondary, var(--hp-ink-secondary, #485850));
+}
+
+.drill-plan-engine {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .workspace-error {

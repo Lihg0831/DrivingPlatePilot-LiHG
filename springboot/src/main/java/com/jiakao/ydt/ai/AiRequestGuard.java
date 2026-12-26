@@ -127,6 +127,41 @@ public class AiRequestGuard {
                 "推荐提示词请求过于频繁，请稍后重试");
     }
 
+    public void checkExamTutor(SecurityUser user, String clientIp) {
+        rejectMalformedAuthenticatedUser(user);
+        if (user == null) {
+            checkRate(
+                    "exam-tutor-guest",
+                    "guest:" + safeClientKey(clientIp),
+                    properties.getGuestExamTutorRequestsPerWindow(),
+                    "AI 讲题请求过于频繁，请稍后重试");
+        } else {
+            checkRate(
+                    "exam-tutor",
+                    "user:" + user.getId(),
+                    properties.getExamTutorRequestsPerWindow(),
+                    "AI 讲题请求过于频繁，请稍后重试");
+        }
+    }
+
+    public void checkExamReview(SecurityUser user, String clientIp) {
+        rejectMalformedAuthenticatedUser(user);
+        String rateKey = user == null ? "guest:" + safeClientKey(clientIp) : "user:" + user.getId();
+        checkRate(
+                "exam-review",
+                rateKey,
+                properties.getExamReviewRequestsPerWindow(),
+                "交卷复盘请求过于频繁，请稍后重试");
+    }
+
+    public void checkGuestSmartDrill(String clientIp) {
+        checkRate(
+                "guest-smart-drill",
+                "guest:" + safeClientKey(clientIp),
+                properties.getGuestSmartDrillRequestsPerWindow(),
+                "游客变体巩固请求过于频繁，请稍后重试");
+    }
+
     private void rejectMalformedAuthenticatedUser(SecurityUser user) {
         if (user != null && user.getId() == null) {
             throw new BusinessException(401, "登录状态无效");

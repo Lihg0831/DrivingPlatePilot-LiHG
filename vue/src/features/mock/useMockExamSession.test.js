@@ -1420,4 +1420,57 @@ describe('useMockExamSession', () => {
     expect(session.state.resultDetailIndex).toBe(1)
     expect(session.state.selectedResultIndex).toBe(1)
   })
+
+  it('supports SMART_DRILL with conditional chapter/seedQuestionIds, stores drillPlan, forces wrongBook off, and allows check()', async () => {
+    const drillPlan = {
+      strategyLabel: '高频错题 + 相似变体',
+      focusChapters: ['交通标志'],
+      vectorEngineUsed: true,
+      bucketCounts: { wrong: 6, similar: 6, weak: 3 },
+    }
+    const start = vi.fn().mockResolvedValue({
+      sessionId: 'drill-sess-1',
+      drillPlan,
+      questions: [{ ...question(10), drillTag: '高频错题', drillReason: '曾错 3 次' }],
+      actions: {},
+    })
+    const check = vi.fn().mockResolvedValue({ questionId: 10, userAnswer: 'A', correct: true, correctAnswer: 'A' })
+    const session = useMockExamSession({ guest: false, subject: 1, api: { start, check, submit: vi.fn() } })
+
+    await session.start({
+      mode: 'SMART_DRILL',
+      questionCount: 15,
+      chapter: '交通标志',
+      seedQuestionIds: [101, 102],
+      wrongBook: true,
+      boundaryMode: 'WRONG_BOOK',
+    })
+
+    expect(start).toHaveBeenCalledWith({
+      subject: 1,
+      mode: 'SMART_DRILL',
+      questionCount: 15,
+      startQuestionNo: 1,
+      chapter: '交通标志',
+      seedQuestionIds: [101, 102],
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(session.state.wrongBook).toBe(false)
+    expect(session.state.boundaryMode).toBeNull()
+    expect(session.state.startedMode).toBe('SMART_DRILL')
+    expect(session.state.drillPlan).toEqual(drillPlan)
+
+    session.selectAnswer('A')
+    await session.confirmAnswer()
+    expect(check).toHaveBeenCalledOnce()
+
+    // Non-SMART_DRILL must NOT leak chapter/seedQuestionIds into payload
+    await session.start({ mode: 'RANDOM', questionCount: 10 })
+    expect(start).toHaveBeenLastCalledWith({
+      subject: 1,
+      mode: 'RANDOM',
+      questionCount: 10,
+      startQuestionNo: 1,
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(session.state.drillPlan).toBeNull()
+  })
 })

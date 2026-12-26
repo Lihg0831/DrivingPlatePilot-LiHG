@@ -14,7 +14,7 @@ import { isHandledApiError } from '@/api/request'
 import { createGuestActions } from './questionActions'
 
 const SIMULATION_LIMIT_SEC = 45 * 60
-const MODES = new Set(['RANDOM', 'SEQUENTIAL', 'SIMULATION'])
+const MODES = new Set(['RANDOM', 'SEQUENTIAL', 'SIMULATION', 'SMART_DRILL'])
 const SESSION_ERROR_PATTERN = /考试会话(?:不存在|已失效|已提交|已过期|不属于当前用户)|不能重复交卷|session.*(?:not found|invalid|expired|submitted|belong)|already submitted/i
 
 function stripErrorCodePrefix(msg) {
@@ -44,7 +44,7 @@ export function useMockExamSession(options = {}) {
   const api = options.api || {}
   const state = reactive({
     phase: 'SETUP', sessionId: '', subject: subjectDefault, mode: 'RANDOM', startedMode: 'RANDOM', boundaryMode: null, wrongBook: false, wrongCount: null,
-    questionCount: null, startQuestionNo: 1,
+    questionCount: null, startQuestionNo: 1, chapter: '', seedQuestionIds: [], drillPlan: null,
     questions: [], currentIndex: 0, answers: {}, confirmed: {}, feedbackByQuestion: {},
     favoriteByQuestion: {}, markedByQuestion: {}, remainingSec: 0, result: null,
     submitting: false, checking: false, submissionFailed: false, error: null, errorHandled: false,
@@ -153,12 +153,24 @@ export function useMockExamSession(options = {}) {
     const reuseSetup = state.submissionFailed
     const subject = config.subject ?? (reuseSetup ? state.subject : subjectDefault)
     const mode = MODES.has(config.mode) ? config.mode : (reuseSetup ? state.mode : 'RANDOM')
+    const isSmartDrill = mode === 'SMART_DRILL'
     const questionCount = config.questionCount ?? (reuseSetup ? state.questionCount : null)
-      ?? (mode === 'SIMULATION' ? (subject === 1 ? 100 : 50) : 10)
+      ?? (mode === 'SIMULATION' ? (subject === 1 ? 100 : 50) : (isSmartDrill ? 15 : 10))
     const startQuestionNo = config.startQuestionNo ?? (reuseSetup ? state.startQuestionNo : 1)
-    const boundaryMode = config.boundaryMode ?? (reuseSetup ? state.boundaryMode : null)
-    const wrongBook = config.wrongBook === true || (reuseSetup && state.wrongBook) || boundaryMode === 'WRONG_BOOK'
-    const wrongCount = config.wrongCount ?? (reuseSetup ? state.wrongCount : null)
+    const rawBoundaryMode = config.boundaryMode ?? (reuseSetup ? state.boundaryMode : null)
+    const boundaryMode = isSmartDrill ? null : rawBoundaryMode
+    const wrongBook = isSmartDrill
+      ? false
+      : (config.wrongBook === true || (reuseSetup && state.wrongBook) || boundaryMode === 'WRONG_BOOK')
+    const wrongCount = isSmartDrill ? null : (config.wrongCount ?? (reuseSetup ? state.wrongCount : null))
+    const rawChapter = config.chapter !== undefined ? config.chapter : (reuseSetup ? state.chapter : '')
+    const chapter = isSmartDrill && typeof rawChapter === 'string' && rawChapter.trim() ? rawChapter.trim() : ''
+    const rawSeeds = config.seedQuestionIds !== undefined
+      ? config.seedQuestionIds
+      : (reuseSetup ? state.seedQuestionIds : [])
+    const seedQuestionIds = isSmartDrill && Array.isArray(rawSeeds)
+      ? rawSeeds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
+      : []
     const generation = ++sessionGeneration
     submitToken += 1
     abortActiveRequests()
@@ -166,6 +178,7 @@ export function useMockExamSession(options = {}) {
     state.error = null
     state.errorHandled = false
     state.result = null
+    state.drillPlan = null
     state.phase = 'SETUP'
     state.sessionId = ''
     state.questions = []
@@ -189,17 +202,21 @@ export function useMockExamSession(options = {}) {
     actionQueues.clear()
     state.subject = subject
     state.mode = mode
-    state.boundaryMode = boundaryMode || (wrongBook ? 'WRONG_BOOK' : null)
-    state.wrongBook = wrongBook || state.boundaryMode === 'WRONG_BOOK'
+    state.boundaryMode = isSmartDrill ? null : (boundaryMode || (wrongBook ? 'WRONG_BOOK' : null))
+    state.wrongBook = isSmartDrill ? false : (wrongBook || state.boundaryMode === 'WRONG_BOOK')
     state.wrongCount = wrongCount
     state.questionCount = questionCount
     state.startQuestionNo = startQuestionNo
+    state.chapter = chapter
+    state.seedQuestionIds = seedQuestionIds
     const payload = {
       subject: state.subject,
       mode: state.mode,
       questionCount: state.questionCount,
       startQuestionNo: state.startQuestionNo,
       ...(state.wrongBook ? { wrongBook: true } : {}),
+      ...(chapter ? { chapter } : {}),
+      ...(seedQuestionIds.length ? { seedQuestionIds } : {}),
     }
     const controller = beginRequest()
     try {
@@ -208,6 +225,7 @@ export function useMockExamSession(options = {}) {
       if (generation !== sessionGeneration) return false
       state.sessionId = response?.sessionId || ''
       state.questions = Array.isArray(response?.questions) ? response.questions : []
+      state.drillPlan = state.mode === 'SMART_DRILL' ? (response?.drillPlan || null) : null
       if (!state.sessionId || !state.questions.length) throw new Error('未获取到可用考试题目')
       state.startedMode = state.mode
       state.currentIndex = 0
@@ -300,6 +318,7 @@ export function useMockExamSession(options = {}) {
     state.markedByQuestion = {}
     state.remainingSec = 0
     state.result = null
+    state.drillPlan = null
     state.submitting = false
     state.checking = false
     state.submissionFailed = true
@@ -675,6 +694,7 @@ export function useMockExamSession(options = {}) {
     state.markedByQuestion = {}
     state.remainingSec = 0
     state.result = null
+    state.drillPlan = null
     state.submitting = false
     state.checking = false
     state.submissionFailed = false

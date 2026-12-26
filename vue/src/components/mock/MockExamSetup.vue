@@ -48,10 +48,28 @@
           <el-radio-button value="RANDOM">随机做题</el-radio-button>
           <el-radio-button value="SEQUENTIAL">顺序做题</el-radio-button>
           <el-radio-button v-if="!localWrongBook" value="SIMULATION">实战模拟</el-radio-button>
+          <el-radio-button v-if="!guest && !localWrongBook" value="SMART_DRILL">AI 靶向特训</el-radio-button>
         </el-radio-group>
         <span v-if="localWrongBook" class="field-hint field-hint--block">
           错题巩固支持随机做题与顺序做题，答题后立即核对解析
         </span>
+        <span v-else-if="localMode === 'SMART_DRILL'" class="field-hint field-hint--block">
+          按 40% 高频错题 + 40% 相似变体 + 20% 薄弱强化智能组卷
+        </span>
+      </el-form-item>
+      <el-form-item v-if="localMode === 'SMART_DRILL'" label="聚焦章节（可选）" class="field-wide">
+        <div data-testid="setup-chapter-field">
+          <el-select
+            v-model="localChapter"
+            clearable
+            filterable
+            placeholder="智能综合全科薄弱点（可指定章节）"
+            aria-label="选择聚焦章节"
+          >
+            <el-option value="" label="智能综合全科薄弱点" />
+            <el-option v-for="item in chapterOptions" :key="item" :value="item" :label="item" />
+          </el-select>
+        </div>
       </el-form-item>
       <el-form-item v-if="localMode === 'SEQUENTIAL'" label="起始题号">
         <el-input-number v-model="localStartQuestionNo" :min="1" :max="9999" aria-label="起始题号" />
@@ -61,7 +79,7 @@
           <el-input-number
             v-model="displayedQuestionCount"
             :min="localWrongBook ? 1 : 5"
-            :max="100"
+            :max="localMode === 'SMART_DRILL' ? 50 : 100"
             :disabled="localMode === 'SIMULATION'"
             aria-label="题量"
           />
@@ -104,19 +122,43 @@ const props = defineProps({
   wrongBook: { type: Boolean, default: false },
   wrongCount: { type: Number, default: null },
   allowWrongBookToggle: { type: Boolean, default: false },
+  guest: { type: Boolean, default: false },
+  chapters: { type: Array, default: () => [] },
+  chapter: { type: String, default: '' },
   actionLabel: { type: String, default: '开始考试' },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
 })
 const emit = defineEmits(['start'])
 const QUESTION_COUNT_PRESETS = [10, 20, 50]
+const SMART_DRILL_COUNT_PRESETS = [10, 15, 20, 30]
+
+function sanitizeMode(mode, wrongBook, guest) {
+  if (wrongBook && (mode === 'SIMULATION' || mode === 'SMART_DRILL')) return 'RANDOM'
+  if (guest && mode === 'SMART_DRILL') return 'RANDOM'
+  return mode
+}
+
 const localSubject = ref(props.subject || 1)
 const localWrongBook = ref(Boolean(props.wrongBook))
-const localMode = ref(localWrongBook.value && props.mode === 'SIMULATION' ? 'RANDOM' : props.mode)
+const localMode = ref(sanitizeMode(props.mode, localWrongBook.value, props.guest))
 const localQuestionCount = ref(props.questionCount)
 const localStartQuestionNo = ref(props.startQuestionNo)
+const localChapter = ref(typeof props.chapter === 'string' ? props.chapter.trim() : '')
+let syncingFromProps = false
+
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
 const fixedSimulationCount = computed(() => (localSubject.value === 4 ? 50 : 100))
+const chapterOptions = computed(() => {
+  const list = Array.isArray(props.chapters)
+    ? props.chapters.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
+    : []
+  const unique = [...new Set(list)]
+  if (localChapter.value && !unique.includes(localChapter.value)) {
+    unique.unshift(localChapter.value)
+  }
+  return unique
+})
 const displayedQuestionCount = computed({
   get: () => (localMode.value === 'SIMULATION' ? fixedSimulationCount.value : localQuestionCount.value),
   set: (value) => {
@@ -127,6 +169,9 @@ const displayedQuestionCount = computed({
 })
 const visibleCountPresets = computed(() => {
   if (localMode.value === 'SIMULATION') return []
+  if (localMode.value === 'SMART_DRILL') {
+    return SMART_DRILL_COUNT_PRESETS.map((count) => ({ value: count, label: `${count} 题` }))
+  }
   const wrongPool = Number(props.wrongCount)
   if (localWrongBook.value && Number.isFinite(wrongPool) && wrongPool > 0) {
     const cappedPool = Math.min(100, Math.floor(wrongPool))
@@ -141,41 +186,66 @@ const visibleCountPresets = computed(() => {
 
 watch(() => props.subject, (value) => { if (value) localSubject.value = value })
 watch(
-  [() => props.wrongBook, () => props.mode],
-  ([nextWrongBook, nextMode], [prevWrongBook, prevMode]) => {
-    if (nextWrongBook !== prevWrongBook) {
-      localWrongBook.value = Boolean(nextWrongBook)
-    }
-    if (nextMode && nextMode !== prevMode) {
-      localMode.value = localWrongBook.value && nextMode === 'SIMULATION' ? 'RANDOM' : nextMode
-    } else if (localWrongBook.value && localMode.value === 'SIMULATION') {
-      localMode.value = 'RANDOM'
+  [() => props.wrongBook, () => props.guest, () => props.mode, () => props.questionCount, () => props.chapter],
+  ([nextWrongBook, nextGuest, nextMode, nextCount, nextChapter], [prevWrongBook, prevGuest, prevMode, prevCount, prevChapter]) => {
+    syncingFromProps = true
+    try {
+      if (nextWrongBook !== prevWrongBook) {
+        localWrongBook.value = Boolean(nextWrongBook)
+      }
+      if (nextCount && nextCount !== prevCount) {
+        localQuestionCount.value = nextCount
+      }
+      if (nextChapter !== prevChapter) {
+        localChapter.value = typeof nextChapter === 'string' ? nextChapter.trim() : ''
+      }
+      if (nextMode && nextMode !== prevMode) {
+        localMode.value = sanitizeMode(nextMode, localWrongBook.value, nextGuest)
+      } else if (nextWrongBook !== prevWrongBook || nextGuest !== prevGuest) {
+        localMode.value = sanitizeMode(localMode.value, localWrongBook.value, nextGuest)
+      }
+    } finally {
+      syncingFromProps = false
     }
   },
 )
-watch(() => props.questionCount, (value) => { if (value) localQuestionCount.value = value })
+watch(
+  localMode,
+  (next, prev) => {
+    if (syncingFromProps) return
+    if (next === 'SMART_DRILL' && prev !== 'SMART_DRILL') {
+      localQuestionCount.value = 15
+    }
+  },
+  { flush: 'sync' },
+)
 watch(() => props.startQuestionNo, (value) => { if (value) localStartQuestionNo.value = value })
 
 function setWrongBook(next) {
   localWrongBook.value = Boolean(next)
-  if (localWrongBook.value && localMode.value === 'SIMULATION') {
-    localMode.value = 'RANDOM'
-  }
+  localMode.value = sanitizeMode(localMode.value, localWrongBook.value, props.guest)
 }
 
 function start(event) {
   event?.preventDefault?.()
-  const effectiveMode = localWrongBook.value && localMode.value === 'SIMULATION' ? 'RANDOM' : localMode.value
+  const effectiveMode = sanitizeMode(localMode.value, localWrongBook.value, props.guest)
+  const effectiveQuestionCount = effectiveMode === 'SIMULATION'
+    ? (localSubject.value === 1 ? 100 : 50)
+    : (effectiveMode === 'SMART_DRILL'
+      ? Math.min(50, Math.max(5, Number(localQuestionCount.value) || 15))
+      : localQuestionCount.value)
   const payload = {
     subject: localSubject.value,
     mode: effectiveMode,
-    questionCount: effectiveMode === 'SIMULATION'
-      ? (localSubject.value === 1 ? 100 : 50)
-      : localQuestionCount.value,
+    questionCount: effectiveQuestionCount,
     startQuestionNo: effectiveMode === 'SEQUENTIAL' ? localStartQuestionNo.value : 1,
   }
   if (localWrongBook.value) {
     payload.wrongBook = true
+  }
+  const trimmedChapter = typeof localChapter.value === 'string' ? localChapter.value.trim() : ''
+  if (effectiveMode === 'SMART_DRILL' && trimmedChapter) {
+    payload.chapter = trimmedChapter
   }
   emit('start', payload)
 }

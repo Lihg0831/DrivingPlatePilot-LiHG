@@ -15,7 +15,7 @@ export const ALLOWED_ACTION_PATHS = new Set([
   '/app/enrollments',
   '/app/dashboard',
 ])
-export const ALLOWED_ACTION_QUERY_KEYS = new Set(['subject', 'chapter', 'mode', 'status', 'keyword'])
+export const ALLOWED_ACTION_QUERY_KEYS = new Set(['subject', 'chapter', 'mode', 'status', 'keyword', 'count'])
 const VALID_REMIND_TARGET_TYPES = new Set(['STUDENT', 'COACH'])
 const AGENT_TYPE_TO_ROLE = {
   STUDENT_DRIVING: 'STUDENT',

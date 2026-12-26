@@ -5,12 +5,14 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 public class MockStartRequest {
     @NotNull(message = "科目不能为空")
     private Integer subject;
 
-    /** RANDOM / SEQUENTIAL / SIMULATION */
+    /** RANDOM / SEQUENTIAL / SIMULATION / SMART_DRILL */
     private String mode = "RANDOM";
 
     /** 顺序做题起始题号（1-based） */
@@ -23,4 +25,10 @@ public class MockStartRequest {
 
     /** Whether to select from the authenticated user's wrong-book questions. */
     private boolean wrongBook = false;
+
+    /** SMART_DRILL 可选聚焦章节（最多 64 码点） */
+    private String chapter;
+
+    /** SMART_DRILL 可选种子题 ID 列表（最多 20 题） */
+    private List<Long> seedQuestionIds;
 }

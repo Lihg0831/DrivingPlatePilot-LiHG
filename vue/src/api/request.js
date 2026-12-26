@@ -12,6 +12,8 @@ const STRICTLY_PUBLIC_PREFIXES = [
   '/reviews/public/',
   '/auth/login',
   '/auth/register',
+  '/ai/exam-tutor/public/',
+  '/ai/exam-review/public',
 ]
 
 let lastUnauthorizedToastAt = 0

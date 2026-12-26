@@ -26,4 +26,8 @@ public class AiRateLimitProperties {
     private int maxRoleAgentFocusChars = 200;
     private int adminModelTestRequestsPerWindow = 10;
     private int suggestionsRequestsPerWindow = 60;
+    private int examTutorRequestsPerWindow = 20;
+    private int guestExamTutorRequestsPerWindow = 12;
+    private int examReviewRequestsPerWindow = 15;
+    private int guestSmartDrillRequestsPerWindow = 10;
 }

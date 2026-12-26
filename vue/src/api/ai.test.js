@@ -14,7 +14,12 @@ const userStoreMock = vi.hoisted(() => ({
 vi.mock('./request', () => ({ default: mocks }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => userStoreMock }))
 
-import { deleteAgentRun, streamAgentRunEvents } from './ai'
+import {
+  deleteAgentRun,
+  fetchExamResultReview,
+  streamAgentRunEvents,
+  streamExamQuestionTutor,
+} from './ai'
 
 function sseResponse(chunks, { ok = true, status = 200 } = {}) {
   const encoder = new TextEncoder()
@@ -128,5 +133,100 @@ describe('streamAgentRunEvents', () => {
     await expect(streamAgentRunEvents(44)).rejects.toMatchObject({
       httpStatus: 403,
     })
+  })
+})
+
+describe('exam tutor & exam review API wrappers', () => {
+  const originalFetch = globalThis.fetch
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    userStoreMock.token = 'jwt-coach-token'
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    vi.restoreAllMocks()
+  })
+
+  it('streamExamQuestionTutor omits Authorization when guest=true even if user store has a token and terminates on done', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn().mockResolvedValue(
+      sseResponse([
+        'event: meta\ndata: {"questionId":10,"cacheHit":false}\n\n',
+        'event: delta\ndata: {"content":"讲解正文"}\n\n',
+        'event: done\ndata: {"cached":false,"degraded":false,"remainingFollowUps":3}\n\n',
+      ]),
+    )
+    globalThis.fetch = fetchMock
+
+    const received = []
+    const terminal = await streamExamQuestionTutor(
+      { questionId: 10, sourceContext: 'PRACTICE_FEEDBACK', sessionId: 'guest-s1', userAnswer: 'B' },
+      { guest: true, onEvent: (ev) => received.push(ev), signal: controller.signal },
+    )
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/ai/exam-tutor/public/stream', {
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ questionId: 10, sourceContext: 'PRACTICE_FEEDBACK', sessionId: 'guest-s1', userAnswer: 'B' }),
+      signal: controller.signal,
+    })
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined()
+    expect(received.map((e) => e.event)).toEqual(['meta', 'delta', 'done'])
+    expect(terminal).toEqual({ cached: false, degraded: false, remainingFollowUps: 3 })
+  })
+
+  it('streamExamQuestionTutor sends Bearer token to student endpoint when guest=false', async () => {
+    userStoreMock.token = 'jwt-student-token'
+    const fetchMock = vi.fn().mockResolvedValue(
+      sseResponse([
+        'event: done\ndata: {"cached":true,"degraded":false,"remainingFollowUps":3}\n\n',
+      ]),
+    )
+    globalThis.fetch = fetchMock
+
+    const terminal = await streamExamQuestionTutor(
+      { questionId: 10, sourceContext: 'WRONG_BOOK', userAnswer: '' },
+      { guest: false, onEvent: vi.fn() },
+    )
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/ai/exam-tutor/stream', {
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer jwt-student-token',
+      },
+      body: JSON.stringify({ questionId: 10, sourceContext: 'WRONG_BOOK', userAnswer: '' }),
+      signal: undefined,
+    })
+    expect(terminal).toEqual({ cached: true, degraded: false, remainingFollowUps: 3 })
+  })
+
+  it('fetchExamResultReview routes to public endpoint with skipAuth when guest=true and student endpoint when guest=false', () => {
+    const controller = new AbortController()
+    const guestPayload = { sessionId: 'guest-s1', durationSec: 120, wrongQuestionIds: [1, 2] }
+    fetchExamResultReview(guestPayload, { guest: true, signal: controller.signal })
+
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/ai/exam-review/public',
+      guestPayload,
+      expect.objectContaining({ skipAuth: true, signal: controller.signal }),
+    )
+
+    mocks.post.mockClear()
+    const studentPayload = { examId: 88 }
+    fetchExamResultReview(studentPayload, { guest: false, signal: controller.signal })
+
+    expect(mocks.post).toHaveBeenCalledWith(
+      '/ai/exam-review',
+      studentPayload,
+      expect.objectContaining({ signal: controller.signal }),
+    )
+    expect(mocks.post.mock.calls[0][2].skipAuth).toBeUndefined()
   })
 })

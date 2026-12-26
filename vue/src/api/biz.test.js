@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 
 vi.mock('./request', () => ({ default: mocks }))
 
 import {
   mockCheck,
+  mockExamChapters,
   mockProgress,
   mockPublicStart,
   mockPublicCheck,
@@ -44,5 +45,12 @@ describe('mock exam API wrappers', () => {
 
     expect(mocks.put).toHaveBeenCalledWith('/mock-exams/actions', payload, config)
     mocks.put.mockClear()
+  })
+
+  it('fetches normalized student chapters via GET /mock-exams/chapters', () => {
+    mockExamChapters(1)
+
+    expect(mocks.get).toHaveBeenCalledWith('/mock-exams/chapters', { params: { subject: 1 } })
+    mocks.get.mockClear()
   })
 })

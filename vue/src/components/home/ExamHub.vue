@@ -76,6 +76,7 @@
             :start-config="focusedExam.startConfig"
             @start="handlePanelStart"
             @phase-change="handlePanelPhaseChange"
+            @mode-change="handlePanelModeChange"
             @close="closeExam"
           />
         </div>
@@ -104,6 +105,7 @@ const dialogRef = ref(null)
 const panelRef = ref(null)
 const panelKey = ref(0)
 const panelPhase = ref('SETUP')
+const activePanelMode = ref(null)
 let openerElement = null
 let inertTarget = null
 let originalInert = null
@@ -119,12 +121,17 @@ let disposed = false
 const canTeleport = typeof document !== 'undefined' && !!document.body
 const guest = computed(() => props.persona?.kind !== 'STUDENT')
 const subjectName = computed(() => exams.find((exam) => exam.subject === focusedExam.value?.subject)?.title || '科目一')
-const dialogTitle = computed(() => (
-  focusedExam.value?.mode === 'SIMULATION' ? `${subjectName.value}实战模拟` : `${subjectName.value}练习`
-))
+const dialogTitle = computed(() => {
+  const effectiveMode = activePanelMode.value || focusedExam.value?.mode
+  if (effectiveMode === 'SMART_DRILL') return `${subjectName.value} AI 靶向巩固`
+  if (effectiveMode === 'SIMULATION') return `${subjectName.value}实战模拟`
+  return `${subjectName.value}练习`
+})
 const dialogTitleId = 'focused-exam-title'
 
-function normalizeMode(mode) { return mode === 'SEQUENTIAL' || mode === 'SIMULATION' ? mode : 'RANDOM' }
+function normalizeMode(mode) {
+  return mode === 'SEQUENTIAL' || mode === 'SIMULATION' || mode === 'SMART_DRILL' ? mode : 'RANDOM'
+}
 function buildStartConfig(subject, options = {}) {
   const wrongBook = options.wrongBook === true || options.mode === 'WRONG_BOOK'
   const rawMode = normalizeMode(options.mode)
@@ -189,6 +196,7 @@ function replaceFocusedExam(nextExam, token) {
     if (abandoned === false || !isCurrentOperation(token)) return false
     panelStarted = false
     panelPhase.value = 'SETUP'
+    activePanelMode.value = null
     panelKey.value += 1
     focusedExam.value = nextExam
     return true
@@ -234,6 +242,7 @@ function closeExam() {
       if (abandoned === false || !isCurrentOperation(token)) return false
       focusedExam.value = null
       panelPhase.value = 'SETUP'
+      activePanelMode.value = null
       const opener = openerElement
       openerElement = null
       panelStarted = false
@@ -278,9 +287,21 @@ function requestPanelAbandon(token) {
 }
 function handlePanelPhaseChange(phase) {
   panelPhase.value = phase === 'ACTIVE' || phase === 'RESULT' ? phase : 'SETUP'
+  if (panelPhase.value === 'SETUP') {
+    activePanelMode.value = null
+  }
+}
+function handlePanelModeChange(mode) {
+  if (focusedExam.value && mode) {
+    activePanelMode.value = mode
+  }
 }
 function handlePanelStart(actualPayload = {}) {
-  if (!focusedExam.value || panelStarted) return
+  if (!focusedExam.value) return
+  if (actualPayload.mode) {
+    activePanelMode.value = actualPayload.mode
+  }
+  if (panelStarted) return
   const boundaryPayload = focusedExam.value.boundaryPayload
   const payload = { ...boundaryPayload, ...actualPayload }
   if (boundaryPayload.mode && boundaryPayload.mode !== actualPayload.mode) payload.boundaryMode = boundaryPayload.mode

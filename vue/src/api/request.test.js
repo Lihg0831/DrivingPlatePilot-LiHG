@@ -260,6 +260,8 @@ describe('api/request hardening', () => {
       '/reviews/public/recent',
       '/auth/login',
       '/auth/register/student',
+      '/ai/exam-tutor/public/stream',
+      '/ai/exam-review/public',
     ]
 
     for (const url of publicUrls) {

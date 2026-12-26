@@ -101,6 +101,17 @@ ai:
     suggestion-timeout-millis: ${AI_CHAT_SUGGESTION_TIMEOUT_MILLIS:3000}
     suggestion-max-tokens: ${AI_CHAT_SUGGESTION_MAX_TOKENS:180}
     temperature: ${AI_CHAT_TEMPERATURE:0.4}
+  exam-tutor:
+    enabled: ${AI_EXAM_TUTOR_ENABLED:true}
+    max-follow-up-turns: ${AI_EXAM_TUTOR_MAX_FOLLOW_UP_TURNS:3}
+    stream-timeout-ms: ${AI_EXAM_TUTOR_STREAM_TIMEOUT_MS:45000}
+    review-timeout-ms: ${AI_EXAM_TUTOR_REVIEW_TIMEOUT_MS:6000}
+    meta-rag-timeout-ms: ${AI_EXAM_TUTOR_META_RAG_TIMEOUT_MS:1500}
+    similar-vector-timeout-ms: ${AI_EXAM_TUTOR_SIMILAR_VECTOR_TIMEOUT_MS:2500}
+    vector-circuit-cooldown-seconds: ${AI_EXAM_TUTOR_VECTOR_COOLDOWN_SECONDS:60}
+    cache-enabled: ${AI_EXAM_TUTOR_CACHE_ENABLED:true}
+    cache-max-entries: ${AI_EXAM_TUTOR_CACHE_MAX_ENTRIES:1000}
+    cache-ttl-hours: ${AI_EXAM_TUTOR_CACHE_TTL_HOURS:24}
   rate-limit:
     enabled: ${AI_RATE_LIMIT_ENABLED:true}
     window-seconds: ${AI_RATE_LIMIT_WINDOW_SECONDS:60}
@@ -113,6 +124,10 @@ ai:
     role-agent-requests-per-window: ${AI_ROLE_AGENT_REQUESTS_PER_WINDOW:10}
     admin-model-test-requests-per-window: ${AI_ADMIN_MODEL_TEST_REQUESTS_PER_WINDOW:10}
     suggestions-requests-per-window: ${AI_SUGGESTIONS_REQUESTS_PER_WINDOW:60}
+    exam-tutor-requests-per-window: ${AI_EXAM_TUTOR_REQUESTS_PER_WINDOW:20}
+    guest-exam-tutor-requests-per-window: ${AI_GUEST_EXAM_TUTOR_REQUESTS_PER_WINDOW:12}
+    exam-review-requests-per-window: ${AI_EXAM_REVIEW_REQUESTS_PER_WINDOW:15}
+    guest-smart-drill-requests-per-window: ${AI_GUEST_SMART_DRILL_REQUESTS_PER_WINDOW:10}
     max-role-agent-focus-chars: ${AI_MAX_ROLE_AGENT_FOCUS_CHARS:200}
   agent:
     # 本地默认开启；可用 AI_AGENT_ENABLED=false 显式关闭。
