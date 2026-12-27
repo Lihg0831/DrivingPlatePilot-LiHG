@@ -6,6 +6,8 @@ import ExamRegistration, { resetOfficialInfoCache } from './ExamRegistration.vue
 const api = vi.hoisted(() => ({
   examRegPage: vi.fn(),
   examRegCreate: vi.fn(),
+  examRegReadiness: vi.fn(),
+  examRegOfficialBooking: vi.fn(),
   examRegStatus: vi.fn(),
   officialExamScheduleInfo: vi.fn(),
   reportExportExamRegs: vi.fn(),
@@ -54,6 +56,21 @@ describe('ExamRegistration resilience', () => {
     Object.assign(store, { isCoach: false, isStudent: true, isAdmin: false, isSchool: false })
     api.examRegPage.mockResolvedValue({ records: [], total: 0 })
     api.examRegCreate.mockResolvedValue({})
+    api.examRegReadiness.mockResolvedValue({
+      examSubject: 'SUBJECT2',
+      subjectLabel: '科目二',
+      enrolled: true,
+      currentLearningStage: 2,
+      readyToSubmit: true,
+      overallLevel: 'READY',
+      summary: '科目二考前自检全部通过',
+      earliestRecommendedDate: '2026-12-30',
+      cooldownDaysRemaining: 0,
+      hasActiveRegistration: false,
+      checks: [],
+      preparationChecklist: [],
+    })
+    api.examRegOfficialBooking.mockResolvedValue({})
     api.examRegStatus.mockResolvedValue({})
     api.officialExamScheduleInfo.mockResolvedValue({
       title: '官方考试能力 / 时间查询',
@@ -449,6 +466,21 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     Object.assign(store, { isCoach: false, isStudent: true, isAdmin: false, isSchool: false })
     api.examRegPage.mockResolvedValue({ records: [], total: 0 })
     api.examRegCreate.mockResolvedValue({})
+    api.examRegReadiness.mockResolvedValue({
+      examSubject: 'SUBJECT2',
+      subjectLabel: '科目二',
+      enrolled: true,
+      currentLearningStage: 2,
+      readyToSubmit: true,
+      overallLevel: 'READY',
+      summary: '科目二考前自检全部通过',
+      earliestRecommendedDate: '2026-12-30',
+      cooldownDaysRemaining: 0,
+      hasActiveRegistration: false,
+      checks: [],
+      preparationChecklist: [],
+    })
+    api.examRegOfficialBooking.mockResolvedValue({})
     api.examRegStatus.mockResolvedValue({})
     api.officialExamScheduleInfo.mockResolvedValue({
       title: '12123 官方考试能力 / 时间查询',
@@ -699,6 +731,55 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     await flushPromises()
 
     expect(api.examRegStatus).toHaveBeenLastCalledWith(88, 'FAILED', 72)
+  })
+
+  it('loads student 12123 readiness workbench, prefills registration from self-check, and syncs official 12123 receipt', async () => {
+    api.examRegPage.mockResolvedValue({
+      records: [
+        {
+          id: 95,
+          studentNickname: '小陈',
+          examSubject: 'SUBJECT2',
+          venueName: '光谷考场',
+          examDate: '2026-12-31',
+          status: 'APPROVED',
+          officialBookingStatus: 'NOT_BOOKED',
+          officialReceiptNo: null,
+        },
+      ],
+      total: 1,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await nextTick()
+
+    expect(api.examRegReadiness).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="exam-collaboration-workbench"]').text()).toContain('光谷考场')
+    expect(wrapper.get('[data-testid="exam-reg-official-sync-95"]').text()).toContain('待 12123 预约')
+
+    await wrapper.get('[data-testid="open-official-sync-95"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    const bookedBtn = document.body.querySelector('[data-testid="official-status-BOOKED"]')
+    expect(bookedBtn).toBeTruthy()
+    bookedBtn.click()
+    await nextTick()
+
+    const receiptInput = document.body.querySelector('[data-testid="official-receipt-input"]')
+    receiptInput.value = '12123-889900'
+    receiptInput.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    document.body.querySelector('[data-testid="official-sync-form"]').dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+
+    expect(api.examRegOfficialBooking).toHaveBeenCalledWith(95, {
+      officialBookingStatus: 'BOOKED',
+      officialReceiptNo: '12123-889900',
+    })
+    expect(message.success).toHaveBeenCalledWith('已保存交管 12123 约考进度')
   })
 })
 

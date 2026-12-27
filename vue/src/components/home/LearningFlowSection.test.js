@@ -129,4 +129,68 @@ describe('LearningFlowSection', () => {
     expect(wrapper.get('#learning-flow-stage-1-detail').element.style.display).toBe('none')
     expect(wrapper.get('#learning-flow-stage-1-detail').attributes('aria-hidden')).toBe('true')
   })
+
+  it('renders milestone progress summary and completed/active/upcoming states for students and guests', async () => {
+    const guestWrapper = mountFlow({ kind: 'GUEST' })
+    expect(guestWrapper.get('[data-testid="roadmap-progress-summary"]').text()).toContain('4 科全流程')
+    expect(guestWrapper.get('[data-testid="roadmap-progress-summary"]').text()).toContain('45–60 天')
+
+    const studentWrapper = mountFlow({ kind: 'STUDENT', learningStage: 3 })
+    const steps = studentWrapper.findAll('.flow-step')
+    expect(steps[0].classes()).toContain('is-completed')
+    expect(steps[1].classes()).toContain('is-completed')
+    expect(steps[2].classes()).toContain('active')
+    expect(steps[3].classes()).toContain('is-upcoming')
+    expect(studentWrapper.get('[data-testid="roadmap-progress-summary"]').text()).toContain('已完成 2/4 科')
+
+    await studentWrapper.setProps({ persona: { kind: 'STUDENT', learningStage: 5, reviewSubmitted: false } })
+    const completedSteps = studentWrapper.findAll('.flow-step')
+    expect(completedSteps.every((step) => step.classes().includes('is-completed'))).toBe(true)
+    expect(studentWrapper.get('[data-testid="roadmap-progress-summary"]').text()).toContain('4/4')
+  })
+
+  it('supports expanding all stages for side-by-side comparison and collapsing back to active stage', async () => {
+    const wrapper = mountFlow({ kind: 'STUDENT', learningStage: 2 })
+    const toggleAll = wrapper.get('[data-testid="roadmap-toggle-all"]')
+
+    expect(toggleAll.attributes('aria-expanded')).toBe('false')
+    await toggleAll.trigger('click')
+
+    expect(toggleAll.attributes('aria-expanded')).toBe('true')
+    for (const id of [1, 2, 3, 4]) {
+      expect(wrapper.get(`#learning-flow-stage-${id}-detail`).element.style.display).toBe('')
+    }
+
+    await toggleAll.trigger('click')
+    expect(toggleAll.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#learning-flow-stage-2-detail').element.style.display).toBe('')
+    expect(wrapper.get('#learning-flow-stage-1-detail').element.style.display).toBe('none')
+  })
+
+  it('displays structured exam specs, core items, practical tips, and emits real stage quick actions', async () => {
+    const wrapper = mountFlow({ kind: 'GUEST' })
+    await wrapper.get('[data-testid="roadmap-toggle-all"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="stage-1-specs"]').text()).toContain('90 分')
+    expect(wrapper.get('[data-testid="stage-2-topics"]').text()).toContain('倒车入库')
+    expect(wrapper.get('[data-testid="stage-2-topics"]').text()).toContain('侧方停车')
+    expect(wrapper.get('[data-testid="stage-3-topics"]').text()).toContain('模拟灯光')
+    expect(wrapper.get('[data-testid="stage-4-specs"]').text()).toContain('50 题')
+    expect(wrapper.get('[data-testid="stage-1-tips"]').text().length).toBeGreaterThan(10)
+
+    await wrapper.get('[data-testid="stage-1-primary-action"]').trigger('click')
+    expect(wrapper.emitted('start-practice')).toEqual([[{ subject: 1 }]])
+
+    await wrapper.get('[data-testid="stage-2-primary-action"]').trigger('click')
+    expect(wrapper.emitted('find-school')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="stage-3-primary-action"]').trigger('click')
+    expect(wrapper.emitted('open-lighting')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="stage-4-primary-action"]').trigger('click')
+    expect(wrapper.emitted('start-practice')).toEqual([[{ subject: 1 }], [{ subject: 4 }]])
+
+    await wrapper.get('[data-testid="stage-2-ai-action"]').trigger('click')
+    expect(wrapper.emitted('ask-ai')?.[0]?.[0]).toContain('科目二')
+  })
 })

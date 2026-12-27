@@ -105,7 +105,13 @@
       </div>
 
       <div class="flow-exam-band section-constrained" data-reveal>
-        <LearningFlowSection :persona="persona" />
+        <LearningFlowSection
+          :persona="persona"
+          @start-practice="startPractice"
+          @find-school="findSchool"
+          @open-lighting="openLightingSimulator"
+          @ask-ai="openAiWithPrompt"
+        />
         <div class="exam-column">
           <ExamHub
             ref="examHub"
@@ -522,6 +528,11 @@ function scrollTo(id) {
   element.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
 }
 function startPractice(payload) { scrollTo('exam'); examHub.value?.openPractice(payload?.subject || 1, payload) }
+function openLightingSimulator() { scrollTo('exam'); examHub.value?.openLightingSimulator?.() }
+function openAiWithPrompt(promptText) {
+  scrollTo('ai')
+  homeAiSection.value?.prefillPrompt?.(promptText, { preventScroll: true })
+}
 function saveExam(payload) { focusedExam.value = payload }
 function openPractice(payload) { saveExam(payload); scrollTo('exam') }
 function startExam(payload) { saveExam(payload); scrollTo('exam') }
@@ -1057,10 +1068,10 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 .flow-exam-band {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 24px;
+  grid-template-columns: 1fr;
+  gap: 36px;
   align-items: stretch;
-  margin-block-start: 52px;
+  margin-block-start: 48px;
 }
 
 .exam-column {

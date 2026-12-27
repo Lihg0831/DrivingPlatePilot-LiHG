@@ -3,6 +3,7 @@
     v-if="state.active"
     class="portal-overlay"
     :class="phaseClass"
+    :data-portal-theme="portalTheme"
     :style="portalStyle"
     role="status"
     aria-live="polite"
@@ -17,9 +18,9 @@
         <svg class="portal-ring" viewBox="0 0 88 88" aria-hidden="true" focusable="false">
           <defs>
             <linearGradient id="portal-cobalt-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="rgba(59, 130, 246, 0)" />
-              <stop offset="60%" stop-color="#3b82f6" />
-              <stop offset="100%" stop-color="#93c5fd" />
+              <stop offset="0%" stop-color="var(--portal-ring-start, rgba(37, 99, 235, 0))" />
+              <stop offset="60%" stop-color="var(--portal-ring-mid, #2563eb)" />
+              <stop offset="100%" stop-color="var(--portal-ring-end, #60a5fa)" />
             </linearGradient>
           </defs>
           <circle class="portal-ring-track" cx="44" cy="44" r="36" />
@@ -52,9 +53,12 @@
 import { computed } from 'vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
+import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 
 const { state } = useWorkspacePortal()
+const { isDark } = useWorkspaceTheme()
 
+const portalTheme = computed(() => (isDark.value ? 'dark' : 'light'))
 const phaseClass = computed(() => `is-phase-${state.phase || 'idle'}`)
 
 const portalStyle = computed(() => ({
@@ -65,6 +69,30 @@ const portalStyle = computed(() => ({
 
 <style scoped>
 .portal-overlay {
+  color-scheme: light;
+  --portal-ring-start: rgba(37, 99, 235, 0);
+  --portal-ring-mid: #2563eb;
+  --portal-ring-end: #60a5fa;
+  --portal-grid-line: rgba(15, 23, 42, 0.045);
+  --portal-horizon-edge: rgba(37, 99, 235, 0.12);
+  --portal-horizon-core: rgba(37, 99, 235, 0.34);
+  --portal-ring-track: rgba(15, 23, 42, 0.09);
+  --portal-ring-node: #2563eb;
+  --portal-ring-node-glow: rgba(37, 99, 235, 0.45);
+  --portal-badge-border: rgba(37, 99, 235, 0.22);
+  --portal-badge-bg: linear-gradient(155deg, #ffffff 0%, #eff6ff 100%);
+  --portal-badge-fg: #2563eb;
+  --portal-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 10px 28px rgba(37, 99, 235, 0.14);
+  --portal-pill-border: #bfdbfe;
+  --portal-pill-bg: #eff6ff;
+  --portal-pill-fg: #1d4ed8;
+  --portal-dot-bg: #2563eb;
+  --portal-dot-glow: rgba(37, 99, 235, 0.45);
+  --portal-subtitle-fg: #0f172a;
+  --portal-beam-track: rgba(15, 23, 42, 0.08);
+  --portal-beam-fill: linear-gradient(90deg, rgba(37, 99, 235, 0.28) 0%, #2563eb 60%, #60a5fa 100%);
+  --portal-beam-glow: rgba(37, 99, 235, 0.32);
+
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -72,13 +100,45 @@ const portalStyle = computed(() => ({
   place-items: center;
   padding: 24px;
   overflow: hidden;
+  background-color: #f7f8fa;
+  background-image:
+    radial-gradient(640px circle at var(--portal-x, 50%) var(--portal-y, 50%), rgba(37, 99, 235, 0.12), transparent 58%),
+    radial-gradient(520px circle at 50% 42%, rgba(59, 130, 246, 0.08), transparent 64%);
+  color: #0f172a;
+  user-select: none;
+  will-change: clip-path, opacity;
+}
+
+.portal-overlay[data-portal-theme="dark"] {
+  color-scheme: dark;
+  --portal-ring-start: rgba(59, 130, 246, 0);
+  --portal-ring-mid: #3b82f6;
+  --portal-ring-end: #93c5fd;
+  --portal-grid-line: rgba(255, 255, 255, 0.038);
+  --portal-horizon-edge: rgba(59, 130, 246, 0.16);
+  --portal-horizon-core: rgba(96, 165, 250, 0.42);
+  --portal-ring-track: rgba(255, 255, 255, 0.1);
+  --portal-ring-node: #93c5fd;
+  --portal-ring-node-glow: rgba(59, 130, 246, 0.95);
+  --portal-badge-border: rgba(96, 165, 250, 0.38);
+  --portal-badge-bg: linear-gradient(155deg, rgba(37, 99, 235, 0.28), rgba(15, 23, 42, 0.94));
+  --portal-badge-fg: #eff6ff;
+  --portal-badge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 28px rgba(37, 99, 235, 0.38);
+  --portal-pill-border: rgba(59, 130, 246, 0.36);
+  --portal-pill-bg: rgba(37, 99, 235, 0.16);
+  --portal-pill-fg: #dbeafe;
+  --portal-dot-bg: #60a5fa;
+  --portal-dot-glow: rgba(96, 165, 250, 0.95);
+  --portal-subtitle-fg: #fafafa;
+  --portal-beam-track: rgba(255, 255, 255, 0.1);
+  --portal-beam-fill: linear-gradient(90deg, rgba(37, 99, 235, 0.25) 0%, #3b82f6 60%, #bfdbfe 100%);
+  --portal-beam-glow: rgba(59, 130, 246, 0.85);
+
   background-color: #09090b;
   background-image:
     radial-gradient(640px circle at var(--portal-x, 50%) var(--portal-y, 50%), rgba(37, 99, 235, 0.24), transparent 58%),
     radial-gradient(520px circle at 50% 42%, rgba(59, 130, 246, 0.14), transparent 64%);
   color: #fafafa;
-  user-select: none;
-  will-change: clip-path, opacity;
 }
 
 .portal-overlay.is-phase-expand {
@@ -99,8 +159,8 @@ const portalStyle = computed(() => ({
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.038) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.038) 1px, transparent 1px);
+    linear-gradient(to right, var(--portal-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--portal-grid-line) 1px, transparent 1px);
   background-size: 24px 24px;
   mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.92) 14%, transparent 72%);
 }
@@ -114,13 +174,13 @@ const portalStyle = computed(() => ({
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(59, 130, 246, 0.16) 24%,
-    rgba(96, 165, 250, 0.42) 50%,
-    rgba(59, 130, 246, 0.16) 76%,
+    var(--portal-horizon-edge) 24%,
+    var(--portal-horizon-core) 50%,
+    var(--portal-horizon-edge) 76%,
     transparent 100%
   );
   transform: translateY(-48px);
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 .portal-hud {
@@ -158,7 +218,7 @@ const portalStyle = computed(() => ({
 
 .portal-ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.1);
+  stroke: var(--portal-ring-track);
   stroke-width: 1.5;
 }
 
@@ -177,8 +237,8 @@ const portalStyle = computed(() => ({
 }
 
 .portal-ring-node {
-  fill: #93c5fd;
-  filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.95));
+  fill: var(--portal-ring-node);
+  filter: drop-shadow(0 0 6px var(--portal-ring-node-glow));
 }
 
 .portal-mark-badge {
@@ -186,13 +246,11 @@ const portalStyle = computed(() => ({
   place-items: center;
   inline-size: 48px;
   block-size: 48px;
-  border: 1px solid rgba(96, 165, 250, 0.38);
+  border: 1px solid var(--portal-badge-border);
   border-radius: 14px;
-  background: linear-gradient(155deg, rgba(37, 99, 235, 0.28), rgba(15, 23, 42, 0.94));
-  color: #eff6ff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 0 28px rgba(37, 99, 235, 0.38);
+  background: var(--portal-badge-bg);
+  color: var(--portal-badge-fg);
+  box-shadow: var(--portal-badge-shadow);
 }
 
 .portal-role-pill {
@@ -200,10 +258,10 @@ const portalStyle = computed(() => ({
   align-items: center;
   gap: 8px;
   padding: 5px 12px;
-  border: 1px solid rgba(59, 130, 246, 0.36);
+  border: 1px solid var(--portal-pill-border);
   border-radius: 999px;
-  background: rgba(37, 99, 235, 0.16);
-  color: #dbeafe;
+  background: var(--portal-pill-bg);
+  color: var(--portal-pill-fg);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -214,13 +272,13 @@ const portalStyle = computed(() => ({
   inline-size: 6px;
   block-size: 6px;
   border-radius: 999px;
-  background: #60a5fa;
-  box-shadow: 0 0 10px rgba(96, 165, 250, 0.95);
+  background: var(--portal-dot-bg);
+  box-shadow: 0 0 10px var(--portal-dot-glow);
 }
 
 .portal-subtitle {
   margin: 0;
-  color: #fafafa;
+  color: var(--portal-subtitle-fg);
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -232,7 +290,7 @@ const portalStyle = computed(() => ({
   block-size: 2px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--portal-beam-track);
 }
 
 .portal-beam-fill {
@@ -241,8 +299,8 @@ const portalStyle = computed(() => ({
   block-size: 100%;
   border-radius: 999px;
   transform-origin: left center;
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.25) 0%, #3b82f6 60%, #bfdbfe 100%);
-  box-shadow: 0 0 12px rgba(59, 130, 246, 0.85);
+  background: var(--portal-beam-fill);
+  box-shadow: 0 0 12px var(--portal-beam-glow);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }

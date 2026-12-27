@@ -354,7 +354,7 @@ function handlePanelStart(actualPayload = {}) {
     }
   })
 }
-defineExpose({ openPractice, closeExam })
+defineExpose({ openPractice, openLightingSimulator, closeExam })
 
 function handleDocumentKeydown(event) {
   if (!focusedExam.value || event.key !== 'Escape') return

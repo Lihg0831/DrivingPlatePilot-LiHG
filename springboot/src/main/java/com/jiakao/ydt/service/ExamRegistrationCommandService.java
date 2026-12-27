@@ -18,6 +18,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -27,6 +29,8 @@ import java.util.Set;
 public class ExamRegistrationCommandService {
 
     private static final Set<String> EXAM_STATUS_SET = Set.of("SUBMITTED", "APPROVED", "REJECTED", "PASSED", "FAILED");
+    private static final Set<String> OFFICIAL_BOOKING_STATUS_SET = Set.of("NOT_BOOKED", "BOOKED", "CONFIRMED", "CANCELLED");
+    private static final int MAX_RECEIPT_LENGTH = 64;
 
     private final BizExamRegistrationMapper registrationMapper;
     private final SysStudentMapper studentMapper;
@@ -129,6 +133,47 @@ public class ExamRegistrationCommandService {
                     r.getId(), r.getSchoolId(), r.getStudentId(),
                     r.getExamSubject(), targetStatus, r.getExamScore(), r.getExamDate()));
         }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public BizExamRegistration syncOfficialBooking(
+            SecurityUser u, Long id, String officialBookingStatus, String officialReceiptNo) {
+        SysStudent st = studentMapper.selectOne(
+                new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getUserId, u.getId()));
+        if (st == null) {
+            throw new BusinessException(403, "学员档案不存在");
+        }
+        BizExamRegistration r = registrationMapper.selectById(id);
+        if (r == null) {
+            throw new BusinessException(404, "报考记录不存在");
+        }
+        if (!st.getId().equals(r.getStudentId())) {
+            throw new BusinessException(403, "仅本人可登记交管 12123 约考回执");
+        }
+        if (!"APPROVED".equalsIgnoreCase(normalizeStatus(r.getStatus()))) {
+            throw new BusinessException(400, "仅校内审核通过的报考记录可登记交管 12123 约考进度");
+        }
+        String normalizedBooking = normalizeStatus(officialBookingStatus);
+        if (!OFFICIAL_BOOKING_STATUS_SET.contains(normalizedBooking)) {
+            throw new BusinessException(400, "非法的交管 12123 约考状态");
+        }
+        String cleanReceipt = sanitizeReceiptNo(officialReceiptNo);
+        if (cleanReceipt != null && cleanReceipt.length() > MAX_RECEIPT_LENGTH) {
+            throw new BusinessException(400, "交管 12123 受理编号长度不能超过 " + MAX_RECEIPT_LENGTH + " 个字符");
+        }
+        r.setOfficialBookingStatus(normalizedBooking);
+        r.setOfficialReceiptNo("NOT_BOOKED".equals(normalizedBooking) ? null : cleanReceipt);
+        r.setOfficialBookedAt("NOT_BOOKED".equals(normalizedBooking) ? null : LocalDateTime.now());
+        registrationMapper.updateById(r);
+        return r;
+    }
+
+    private static String sanitizeReceiptNo(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.replaceAll("[\\p{Cntrl}]", "").trim();
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     public static int passThresholdForSubject(String examSubject) {

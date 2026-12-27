@@ -142,13 +142,30 @@
           type="button"
           size="sm"
           data-testid="exam-reg-add-btn"
-          @click="openDlg"
+          @click="openDlg()"
         >
           <FilePlus2 class="size-3.5" aria-hidden="true" />
           <span>提交报考</span>
         </Button>
       </template>
     </WsPageHeader>
+
+    <ExamCollaborationWorkbench
+      v-if="store.isStudent"
+      :selected-subject="readinessSubject"
+      :readiness="readiness"
+      :readiness-loading="readinessLoading"
+      :readiness-error="readinessError"
+      :records="table.records"
+      :official-url="official.officialPageUrl"
+      :remote-reachable="official.remoteReachable"
+      @select-subject="selectReadinessSubject"
+      @retry-readiness="loadReadiness({ force: true })"
+      @start-submit="openDlg($event)"
+      @go-mock-exam="goMockExam"
+      @open-official-sync="openOfficialSyncDlg"
+      @open-official-portal="openOfficial"
+    />
 
     <WsFilterBar v-if="!store.isStudent">
       <div class="flex flex-wrap items-center gap-2">
@@ -252,6 +269,7 @@
           <TableHead class="w-28">考试日</TableHead>
           <TableHead class="w-28">报考状态</TableHead>
           <TableHead v-if="store.isCoach" class="w-36">更新时间与备注</TableHead>
+          <TableHead v-if="store.isStudent" class="w-32 text-right ws-sticky-action">12123 协同</TableHead>
           <TableHead v-if="store.isAdmin || store.isSchool" class="w-56 text-right ws-sticky-action">审核</TableHead>
         </TableRow>
       </template>
@@ -273,19 +291,37 @@
           {{ row.examDate || '—' }}
         </TableCell>
         <TableCell class="whitespace-nowrap">
-          <div class="inline-flex items-center gap-1.5">
-            <WsStatusBadge
-              :value="row.status"
-              :label="row.status === 'FAILED' ? '考试未通过' : ''"
-              kind="status"
-            />
-            <span
-              v-if="row.examScore !== null && row.examScore !== undefined"
-              data-testid="exam-reg-score"
-              class="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground tabular-nums"
+          <div class="flex flex-col items-start gap-1">
+            <div class="inline-flex items-center gap-1.5">
+              <WsStatusBadge
+                :value="row.status"
+                :label="row.status === 'FAILED' ? '考试未通过' : ''"
+                kind="status"
+              />
+              <span
+                v-if="row.examScore !== null && row.examScore !== undefined"
+                data-testid="exam-reg-score"
+                class="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground tabular-nums"
+              >
+                {{ row.examScore }} 分
+              </span>
+            </div>
+            <div
+              v-if="showOfficialSyncMeta(row)"
+              :data-testid="`exam-reg-official-sync-${row.id}`"
+              class="inline-flex flex-wrap items-center gap-1 text-[11px]"
             >
-              {{ row.examScore }} 分
-            </span>
+              <span :class="officialSyncPillClass(row.officialBookingStatus)">
+                {{ formatOfficialBookingStatus(row.officialBookingStatus) }}
+              </span>
+              <span
+                v-if="row.officialReceiptNo"
+                class="font-mono text-[10.5px] text-muted-foreground"
+                :title="`12123 受理号：${row.officialReceiptNo}`"
+              >
+                #{{ row.officialReceiptNo }}
+              </span>
+            </div>
           </div>
         </TableCell>
         <TableCell v-if="store.isCoach" class="text-xs text-muted-foreground">
@@ -293,6 +329,20 @@
           <div v-if="row.remark" class="mt-0.5 max-w-40 truncate text-[11px]" :title="row.remark">
             {{ row.remark }}
           </div>
+        </TableCell>
+        <TableCell v-if="store.isStudent" class="text-right ws-sticky-action whitespace-nowrap">
+          <Button
+            v-if="isApprovedStatus(row)"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            :data-testid="`open-official-sync-${row.id}`"
+            @click="openOfficialSyncDlg(row)"
+          >
+            {{ row.officialReceiptNo || row.officialBookingStatus === 'CONFIRMED' ? '更新回执' : '12123 指引' }}
+          </Button>
+          <span v-else class="text-xs text-muted-foreground">—</span>
         </TableCell>
         <TableCell v-if="store.isAdmin || store.isSchool" class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex flex-wrap items-center justify-end gap-1">
@@ -590,6 +640,14 @@
       :loading="Boolean(confirmDlg.row && statusUpdating[confirmDlg.row.id])"
       @confirm="confirmStatusChange"
     />
+
+    <ExamOfficialSyncDialog
+      v-model:open="officialSyncDlg.open"
+      :record="officialSyncDlg.row"
+      :official-url="official.officialPageUrl"
+      :saving="officialSyncDlg.saving"
+      @save="saveOfficialBooking"
+    />
   </div>
 </template>
 
@@ -619,7 +677,9 @@ import {
 import { ElMessage } from 'element-plus'
 import {
   examRegCreate,
+  examRegOfficialBooking,
   examRegPage,
+  examRegReadiness,
   examRegStatus,
   officialExamScheduleInfo,
   reportExportExamRegs,
@@ -627,6 +687,9 @@ import {
 } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import ExamCollaborationWorkbench from '@/components/exam/ExamCollaborationWorkbench.vue'
+import ExamOfficialSyncDialog from '@/components/exam/ExamOfficialSyncDialog.vue'
+import router from '@/router'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -734,6 +797,11 @@ const lastRefreshAt = ref(null)
 const coachFilter = reactive({ status: '', studentName: '', examSubject: '' })
 const form = reactive(createEmptyForm(store.user?.learningStage))
 const statusUpdating = reactive({})
+const readinessSubject = ref(resolveDefaultExamSubject(store.user?.learningStage))
+const readiness = ref(null)
+const readinessLoading = ref(false)
+const readinessError = ref('')
+const officialSyncDlg = reactive({ open: false, row: null, saving: false })
 const resultDlg = reactive({ open: false, row: null, status: 'PASSED', score: '' })
 const confirmDlg = reactive({
   open: false,
@@ -751,6 +819,7 @@ let disposed = false
 let hasLoadedOnce = false
 let latestLoadId = 0
 let officialRequestId = 0
+let readinessRequestId = 0
 let venuesRequestId = 0
 let registrationContextId = 0
 const statusRequestIds = {}
@@ -855,6 +924,99 @@ function isAuditClosed(row) {
 
 function isApprovedStatus(row) {
   return String(row?.status || '').toUpperCase() === 'APPROVED'
+}
+
+const OFFICIAL_BOOKING_LABELS = {
+  NOT_BOOKED: '待 12123 预约',
+  BOOKED: '12123 已提交',
+  CONFIRMED: '12123 已受理',
+  CANCELLED: '12123 已取消',
+}
+
+function showOfficialSyncMeta(row) {
+  if (!row) return false
+  return isApprovedStatus(row) || Boolean(row.officialBookingStatus && row.officialBookingStatus !== 'NOT_BOOKED')
+}
+
+function formatOfficialBookingStatus(status) {
+  const key = String(status || 'NOT_BOOKED').toUpperCase()
+  return OFFICIAL_BOOKING_LABELS[key] || OFFICIAL_BOOKING_LABELS.NOT_BOOKED
+}
+
+function officialSyncPillClass(status) {
+  const key = String(status || 'NOT_BOOKED').toUpperCase()
+  const base = 'inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium'
+  if (key === 'CONFIRMED') {
+    return `${base} bg-emerald-500/15 text-emerald-700 dark:text-emerald-300`
+  }
+  if (key === 'BOOKED') {
+    return `${base} bg-blue-500/15 text-blue-700 dark:text-blue-300`
+  }
+  if (key === 'CANCELLED') {
+    return `${base} bg-muted text-muted-foreground`
+  }
+  return `${base} bg-amber-500/15 text-amber-700 dark:text-amber-300`
+}
+
+async function loadReadiness({ subject = readinessSubject.value } = {}) {
+  if (!store.isStudent || disposed || typeof examRegReadiness !== 'function') return
+  const reqId = ++readinessRequestId
+  readinessLoading.value = true
+  readinessError.value = ''
+  try {
+    const data = await examRegReadiness(subject)
+    if (!disposed && reqId === readinessRequestId) {
+      readiness.value = data || null
+    }
+  } catch (e) {
+    if (!disposed && reqId === readinessRequestId) {
+      readinessError.value = e?.message || '考前资格自检加载失败'
+    }
+  } finally {
+    if (!disposed && reqId === readinessRequestId) {
+      readinessLoading.value = false
+    }
+  }
+}
+
+function selectReadinessSubject(subject) {
+  readinessSubject.value = subject
+  void loadReadiness({ subject })
+}
+
+function goMockExam(subjectNum) {
+  router?.push?.({ path: '/app/mock-exam', query: { subject: String(subjectNum === 4 ? 4 : 1) } })
+}
+
+function openOfficialSyncDlg(row) {
+  if (!row || !isApprovedStatus(row)) return
+  officialSyncDlg.row = row
+  officialSyncDlg.open = true
+}
+
+async function saveOfficialBooking(payload) {
+  if (!payload?.id || officialSyncDlg.saving || typeof examRegOfficialBooking !== 'function') return
+  officialSyncDlg.saving = true
+  try {
+    await examRegOfficialBooking(payload.id, {
+      officialBookingStatus: payload.officialBookingStatus,
+      officialReceiptNo: payload.officialReceiptNo || '',
+    })
+    if (disposed) return
+    ElMessage.success('已保存交管 12123 约考进度')
+    officialSyncDlg.open = false
+    officialSyncDlg.row = null
+    await load()
+    void loadReadiness()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '保存 12123 约考进度失败')
+    }
+  } finally {
+    if (!disposed) {
+      officialSyncDlg.saving = false
+    }
+  }
 }
 
 function canTransitionStatus(row, targetStatus) {
@@ -1020,11 +1182,16 @@ async function load({ background = false } = {}) {
   }
 }
 
-async function openDlg() {
+async function openDlg(preset) {
   registrationContextId += 1
   saveLoading.value = false
   venueKeyword.value = ''
-  Object.assign(form, createEmptyForm(store.user?.learningStage))
+  const base = createEmptyForm(store.user?.learningStage)
+  if (preset && typeof preset === 'object' && !('target' in preset)) {
+    if (preset.examSubject) base.examSubject = preset.examSubject
+    if (preset.suggestedDate) base.examDate = preset.suggestedDate
+  }
+  Object.assign(form, base)
   dlg.value = true
   if (!venuesLoaded.value) {
     await loadVenues()
@@ -1086,6 +1253,7 @@ async function save() {
     ElMessage.success('已提交')
     handleDlgOpenChange(false)
     void load()
+    void loadReadiness()
   } catch (e) {
     if (!disposed && contextId === registrationContextId && !isHandledApiError(e)) {
       ElMessage.error(e?.message || '提交失败')
@@ -1220,6 +1388,9 @@ onMounted(() => {
   }
   void loadOfficial()
   void load()
+  if (store.isStudent) {
+    void loadReadiness()
+  }
   startAutoRefresh()
 })
 
@@ -1237,12 +1408,16 @@ onDeactivated(() => {
   if (dlg.value) {
     handleDlgOpenChange(false)
   }
+  if (officialSyncDlg.open) {
+    officialSyncDlg.open = false
+  }
 })
 
 onUnmounted(() => {
   disposed = true
   latestLoadId += 1
   officialRequestId += 1
+  readinessRequestId += 1
   venuesRequestId += 1
   stopAutoRefresh()
 })

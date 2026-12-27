@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 vi.mock('./request', () => ({ default: mocks }))
 
 import {
+  examRegOfficialBooking,
+  examRegReadiness,
   mockCheck,
   mockExamChapters,
   mockProgress,
@@ -97,5 +99,22 @@ describe('review insight API wrappers', () => {
     refreshWorkspaceReviewInsight()
     expect(mocks.post).toHaveBeenCalledWith('/reviews/insights/workspace/refresh')
     mocks.post.mockClear()
+  })
+})
+
+describe('exam 12123 collaboration API wrappers', () => {
+  it('calls readiness and official booking sync endpoints', () => {
+    examRegReadiness('SUBJECT2')
+    expect(mocks.get).toHaveBeenCalledWith('/exam-registrations/readiness', {
+      params: { examSubject: 'SUBJECT2' },
+    })
+    mocks.get.mockClear()
+
+    examRegOfficialBooking(42, { officialBookingStatus: 'CONFIRMED', officialReceiptNo: 'R-001' })
+    expect(mocks.put).toHaveBeenCalledWith('/exam-registrations/42/official-booking', {
+      officialBookingStatus: 'CONFIRMED',
+      officialReceiptNo: 'R-001',
+    })
+    mocks.put.mockClear()
   })
 })
