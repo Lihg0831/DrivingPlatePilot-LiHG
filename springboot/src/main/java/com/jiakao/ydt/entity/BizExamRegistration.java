@@ -22,6 +22,9 @@ public class BizExamRegistration {
     private String status;
     private Integer examScore;
     private String remark;
+    private String officialBookingStatus;
+    private String officialReceiptNo;
+    private LocalDateTime officialBookedAt;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

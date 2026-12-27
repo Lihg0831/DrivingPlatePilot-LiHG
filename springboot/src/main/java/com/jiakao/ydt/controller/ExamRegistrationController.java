@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
+import com.jiakao.ydt.dto.ExamReadinessDto;
 import com.jiakao.ydt.entity.BizExamRegistration;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
@@ -12,12 +13,13 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.service.ExamReadinessService;
 import com.jiakao.ydt.service.ExamRegistrationCommandService;
 import com.jiakao.ydt.service.UserDisplayService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,7 +33,6 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/exam-registrations")
-@RequiredArgsConstructor
 public class ExamRegistrationController {
 
     private final BizExamRegistrationMapper registrationMapper;
@@ -39,6 +40,33 @@ public class ExamRegistrationController {
     private final SysCoachMapper coachMapper;
     private final UserDisplayService userDisplayService;
     private final ExamRegistrationCommandService examRegistrationCommandService;
+    private final ExamReadinessService examReadinessService;
+
+    @Autowired
+    public ExamRegistrationController(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            UserDisplayService userDisplayService,
+            ExamRegistrationCommandService examRegistrationCommandService,
+            ExamReadinessService examReadinessService) {
+        this.registrationMapper = registrationMapper;
+        this.studentMapper = studentMapper;
+        this.coachMapper = coachMapper;
+        this.userDisplayService = userDisplayService;
+        this.examRegistrationCommandService = examRegistrationCommandService;
+        this.examReadinessService = examReadinessService;
+    }
+
+    /** Backwards-compatible constructor for existing unit tests. */
+    public ExamRegistrationController(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            UserDisplayService userDisplayService,
+            ExamRegistrationCommandService examRegistrationCommandService) {
+        this(registrationMapper, studentMapper, coachMapper, userDisplayService, examRegistrationCommandService, null);
+    }
 
     public R<Page<BizExamRegistration>> page(long current, long size) {
         return page(current, size, null, null, null);
@@ -102,11 +130,26 @@ public class ExamRegistrationController {
         return R.ok(page);
     }
 
+    @GetMapping("/readiness")
+    @PreAuthorize("hasRole('STUDENT')")
+    public R<ExamReadinessDto> readiness(@RequestParam(defaultValue = "SUBJECT1") String examSubject) {
+        return R.ok(examReadinessService.evaluate(SecurityUtils.requireUser(), examSubject));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('STUDENT')")
     public R<Void> create(@Valid @RequestBody RegBody body) {
         examRegistrationCommandService.create(SecurityUtils.requireUser(), body);
         return R.ok();
+    }
+
+    @PutMapping("/{id}/official-booking")
+    @PreAuthorize("hasRole('STUDENT')")
+    public R<BizExamRegistration> syncOfficialBooking(
+            @PathVariable Long id,
+            @Valid @RequestBody OfficialBookingBody body) {
+        return R.ok(examRegistrationCommandService.syncOfficialBooking(
+                SecurityUtils.requireUser(), id, body.getOfficialBookingStatus(), body.getOfficialReceiptNo()));
     }
 
     public R<Void> status(Long id, String status) {
@@ -130,5 +173,11 @@ public class ExamRegistrationController {
         @NotBlank private String examSubject;
         private LocalDate examDate;
         private String remark;
+    }
+
+    @Data
+    public static class OfficialBookingBody {
+        @NotBlank private String officialBookingStatus;
+        private String officialReceiptNo;
     }
 }
