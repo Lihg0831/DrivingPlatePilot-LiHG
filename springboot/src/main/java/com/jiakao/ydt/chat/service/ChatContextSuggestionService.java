@@ -208,8 +208,8 @@ public class ChatContextSuggestionService {
 
     private String buildSystemPrompt(ChatIdentity actor, BizChatConversation conv, String perspective) {
         StringBuilder sb = new StringBuilder();
-        sb.append("你是驾考一点通聊天助手。请严格输出一个合法 JSON 字符串数组，包含恰好 3 条中文自然口语短句（每条 6-28 字），不要任何额外解释或 Markdown。");
-        sb.append("严禁包含手机号、微信号、身份证号、虚假优惠或未查实承诺。");
+        sb.append("你是驾考直通车聊天助手。请严格输出一个合法 JSON 字符串数组，包含恰好 3 条中文自然口语短句（每条 6-28 字），不要任何额外解释或 Markdown。");
+        sb.append("严禁包含手机号、微信号、身份证号、虚假优惠或未查实承诺；若对话记录中已明确展示了教练姓名、练车时间或科目信息，切勿再重复反问已知信息（例如已知教练姓名时不要再问“是哪个教练带练”）。");
         sb.append("当前准备发言的用户身份：名称「").append(actor.displayName()).append("」，角色「").append(roleCn(actor.roleCode())).append("」。");
         sb.append("聊天记录中标注“(我方)”的都是当前用户自己发的消息，绝对不要回复自己、不要以他人视角称呼当前用户本人。");
         if ("ASKER".equals(perspective)) {
@@ -256,6 +256,10 @@ public class ChatContextSuggestionService {
         StringBuilder sb = new StringBuilder("最近对话记录（已脱敏）：\n");
         for (BizChatMessage m : recentAsc) {
             String safeText = redact(m.getContent());
+            if (m.getMsgType() != null && ChatConstants.CARD_MSG_TYPES.contains(m.getMsgType())
+                    && m.getPayloadJson() != null && !m.getPayloadJson().isBlank()) {
+                safeText = safeText + "（卡片详情：" + ChatMessageService.truncateCodePoints(redact(m.getPayloadJson()), 100) + "）";
+            }
             if (safeText.isBlank()) continue;
             boolean mine = isAuthoredBy(actor, m);
             String senderName = m.getSenderNameSnapshot() == null || m.getSenderNameSnapshot().isBlank()

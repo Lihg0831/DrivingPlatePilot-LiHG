@@ -17,16 +17,28 @@
           </div>
           <div class="card-subtitle">{{ subtitle }}</div>
         </div>
-        <el-button
-          size="small"
-          text
-          type="primary"
-          class="history-trigger"
-          :data-testid="`history-btn-${scope}`"
-          @click="$emit('history')"
-        >
-          变更历史
-        </el-button>
+        <div class="card-head-actions">
+          <el-button
+            v-if="scope !== 'GLOBAL'"
+            size="small"
+            text
+            class="collapse-trigger"
+            :data-testid="`toggle-collapse-${scope}`"
+            @click="expanded = !expanded"
+          >
+            {{ expanded ? '收起表单' : '展开编辑' }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            type="primary"
+            class="history-trigger"
+            :data-testid="`history-btn-${scope}`"
+            @click="$emit('history')"
+          >
+            变更历史
+          </el-button>
+        </div>
       </div>
     </template>
 
@@ -51,7 +63,7 @@
       <span v-else class="override-note">全部继承上级配置</span>
     </div>
 
-    <el-form label-position="top" class="scope-form" @submit.prevent>
+    <el-form v-show="scope === 'GLOBAL' || expanded" label-position="top" class="scope-form" @submit.prevent>
       <el-form-item label="启用数据库配置">
         <div class="switch-row">
           <el-switch
@@ -176,7 +188,7 @@
       </el-form-item>
     </el-form>
 
-    <div class="card-footer">
+    <div v-show="scope === 'GLOBAL' || expanded" class="card-footer">
       <div class="audit-meta">
         <span v-if="scopeView?.updatedBy">最近修改：{{ scopeView.updatedBy }}</span>
         <span v-if="scopeView?.updatedAt"> · {{ formatTime(scopeView.updatedAt) }}</span>
@@ -205,7 +217,7 @@
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   KEY_ACTION_LABELS,
   PROVIDER_OPTIONS,
@@ -227,6 +239,12 @@ const props = defineProps({
 })
 
 defineEmits(['save', 'test', 'history'])
+
+const expanded = ref(
+  props.scope === 'GLOBAL'
+  || Boolean(props.scopeView?.useConfig)
+  || Boolean(props.scopeView?.overrides?.length),
+)
 
 const effectiveSource = computed(() => {
   if (props.scope === 'GLOBAL') {

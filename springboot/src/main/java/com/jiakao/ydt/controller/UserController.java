@@ -6,8 +6,12 @@ import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.UserListVO;
+import com.jiakao.ydt.entity.SysCoach;
+import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.SysCoachMapper;
+import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
@@ -17,12 +21,15 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -36,6 +43,10 @@ public class UserController {
     private final SysUserMapper userMapper;
     private final SysStudentMapper studentMapper;
     private final UserCommandService userCommandService;
+    @Autowired(required = false)
+    private SysSchoolMapper schoolMapper;
+    @Autowired(required = false)
+    private SysCoachMapper coachMapper;
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
@@ -70,11 +81,65 @@ public class UserController {
                 Map<Long, SysStudent> byUserId = students.stream()
                         .filter(st -> st.getUserId() != null)
                         .collect(Collectors.toMap(SysStudent::getUserId, st -> st, (a, b) -> a));
+                Set<Long> coachIds = students.stream()
+                        .map(SysStudent::getCoachId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+                Map<Long, String> coachNameById = new HashMap<>();
+                if (!coachIds.isEmpty() && coachMapper != null) {
+                    List<SysCoach> coaches = coachMapper.selectBatchIds(coachIds);
+                    if (coaches != null && !coaches.isEmpty()) {
+                        Set<Long> coachUserIds = coaches.stream()
+                                .map(SysCoach::getUserId)
+                                .filter(Objects::nonNull)
+                                .collect(Collectors.toSet());
+                        Map<Long, SysUser> coachUsers = new HashMap<>();
+                        if (!coachUserIds.isEmpty()) {
+                            List<SysUser> loadedCoachUsers = userMapper.selectBatchIds(coachUserIds);
+                            if (loadedCoachUsers != null) {
+                                for (SysUser cu : loadedCoachUsers) {
+                                    if (cu != null && cu.getId() != null) coachUsers.put(cu.getId(), cu);
+                                }
+                            }
+                        }
+                        for (SysCoach c : coaches) {
+                            if (c != null && c.getId() != null) {
+                                SysUser cu = coachUsers.get(c.getUserId());
+                                if (cu != null) {
+                                    String name = (cu.getNickname() != null && !cu.getNickname().isBlank())
+                                            ? cu.getNickname().trim() : cu.getUsername();
+                                    coachNameById.put(c.getId(), name);
+                                }
+                            }
+                        }
+                    }
+                }
                 for (UserListVO vo : records) {
                     SysStudent st = byUserId.get(vo.getId());
                     if (st != null) {
                         vo.setStudentRowId(st.getId());
                         vo.setLearningStage(st.getLearningStage());
+                        vo.setCoachId(st.getCoachId());
+                        if (st.getCoachId() != null) {
+                            vo.setCoachNickname(coachNameById.get(st.getCoachId()));
+                        }
+                    }
+                }
+            }
+        }
+        Set<Long> schoolIds = records.stream()
+                .map(UserListVO::getSchoolId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (!schoolIds.isEmpty() && schoolMapper != null) {
+            List<SysSchool> schools = schoolMapper.selectBatchIds(schoolIds);
+            if (schools != null && !schools.isEmpty()) {
+                Map<Long, String> schoolNameById = schools.stream()
+                        .filter(s -> s != null && s.getId() != null)
+                        .collect(Collectors.toMap(SysSchool::getId, s -> s.getName() != null ? s.getName() : "", (a, b) -> a));
+                for (UserListVO vo : records) {
+                    if (vo.getSchoolId() != null) {
+                        vo.setSchoolName(schoolNameById.get(vo.getSchoolId()));
                     }
                 }
             }

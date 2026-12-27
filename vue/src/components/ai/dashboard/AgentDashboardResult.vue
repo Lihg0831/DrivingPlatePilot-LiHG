@@ -79,9 +79,9 @@
       v-if="!streamingAdvice && quickActions.length"
       data-testid="dashboard-quick-actions"
       class="quick-actions-bar"
-      aria-label="快捷练习入口"
+      :aria-label="quickActionsAria"
     >
-      <span class="quick-actions-label">立即去练</span>
+      <span class="quick-actions-label">{{ quickActionsLabel }}</span>
       <div class="quick-actions-list">
         <button
           v-for="(action, index) in quickActions"
@@ -92,7 +92,7 @@
           :class="{ 'quick-action-btn--primary': index === 0 }"
           @click="navigateToRoute(action)"
         >
-          {{ action.label || '前往练习' }}
+          {{ action.label || quickActionFallback }}
         </button>
       </div>
     </section>
@@ -163,21 +163,33 @@ const ROLE_COPY = {
     highlightsTitle: '薄弱专项提醒',
     actionsTitle: '今天先练这 3 件事',
     deliveryTitle: '查看完整练习计划',
+    quickActionsAria: '快捷练习入口',
+    quickActionsLabel: '立即去练',
+    quickActionFallback: '前往练习',
   },
   COACH: {
     highlightsTitle: '重点关注学员',
     actionsTitle: '近期带教建议',
     deliveryTitle: '查看完整分析说明',
+    quickActionsAria: '带教快捷入口',
+    quickActionsLabel: '带教快捷入口',
+    quickActionFallback: '立即查看',
   },
   SCHOOL: {
     highlightsTitle: '重点异常预警',
     actionsTitle: '近期运营建议',
     deliveryTitle: '查看完整运营报告',
+    quickActionsAria: '运营快捷入口',
+    quickActionsLabel: '运营快捷入口',
+    quickActionFallback: '立即处理',
   },
   ADMIN: {
     highlightsTitle: '平台重点预警',
     actionsTitle: '治理优先事项',
     deliveryTitle: '查看完整分析说明',
+    quickActionsAria: '治理快捷入口',
+    quickActionsLabel: '治理快捷入口',
+    quickActionFallback: '立即查看',
   },
 }
 
@@ -312,6 +324,9 @@ const roleCopy = computed(() => ROLE_COPY[normalizedRole.value] || ROLE_COPY.COA
 const highlightsTitle = computed(() => roleCopy.value.highlightsTitle)
 const actionsTitle = computed(() => roleCopy.value.actionsTitle)
 const deliveryTitle = computed(() => roleCopy.value.deliveryTitle)
+const quickActionsAria = computed(() => roleCopy.value.quickActionsAria || '快捷操作入口')
+const quickActionsLabel = computed(() => roleCopy.value.quickActionsLabel || '快捷入口')
+const quickActionFallback = computed(() => roleCopy.value.quickActionFallback || '立即查看')
 
 const resolvedSubtitle = computed(() => {
   const custom = typeof props.subtitle === 'string' ? props.subtitle.trim() : ''

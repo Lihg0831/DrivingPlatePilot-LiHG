@@ -116,7 +116,10 @@ const enrollmentStatusLabel = computed(() => {
 
 const stageLabel = computed(() => {
   const stage = Number(props.persona?.learningStage || 1)
-  return ({ 1: '科目一阶段', 2: '科目二阶段', 3: '科目三阶段', 4: '科目四阶段', 5: '已结业（可评价）' })[stage] || '科目一阶段'
+  if (stage === 5) {
+    return props.persona?.reviewSubmitted ? '已结业（已评价）' : '已结业（可评价）'
+  }
+  return ({ 1: '科目一阶段', 2: '科目二阶段', 3: '科目三阶段', 4: '科目四阶段' })[stage] || '科目一阶段'
 })
 
 const workspaceActionLabel = computed(() => {

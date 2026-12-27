@@ -8,6 +8,7 @@ import lombok.Data;
 public class StudentEnrollRequest {
     @NotNull private Long schoolId;
     @NotNull private Long coachId;
+    private String applicantName;
     @NotBlank private String phone;
     @NotBlank private String email;
 }

@@ -90,13 +90,16 @@ public final class FactCatalogBuilders {
             if ("stale_threshold_days".equals(cat)) {
                 continue;
             }
-            String label = AdminGovernanceMonitorEngine.distinctTitle(cat, row);
+            boolean isRate = AggregateLabelCatalog.isRateValue(row.value());
+            String label = isRate
+                    ? AggregateLabelCatalog.displayCategory(cat)
+                    : AdminGovernanceMonitorEngine.distinctTitle(cat, row);
             if (!seenLabels.add(label)) {
                 continue;
             }
-            String metric = AggregateLabelCatalog.isRateValue(row.value())
+            String metric = isRate
                     ? row.value().trim()
-                    : row.count() + " 条";
+                    : row.count() + " " + AggregateLabelCatalog.unitForCategory(cat);
             String sev = AdminGovernanceMonitorEngine.classifySeverity(
                     cat, row.value() == null ? "" : row.value().trim().toUpperCase(Locale.ROOT), row.count());
             entries.add(new FactEntry("", AdminGovernanceMonitorEngine.domainOf(cat), null,

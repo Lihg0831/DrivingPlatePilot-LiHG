@@ -90,12 +90,25 @@
                   id="login-password"
                   v-model="form.password"
                   size="large"
-                  type="password"
-                  show-password
+                  :type="passwordVisible ? 'text' : 'password'"
                   placeholder="请输入密码"
                   autocomplete="current-password"
                   prefix-icon="Lock"
-                />
+                >
+                  <template #suffix>
+                    <button
+                      type="button"
+                      class="pwd-toggle-btn"
+                      data-testid="login-password-toggle"
+                      :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+                      :aria-pressed="passwordVisible"
+                      @click="passwordVisible = !passwordVisible"
+                    >
+                      <EyeOff v-if="passwordVisible" class="pwd-toggle-icon" />
+                      <Eye v-else class="pwd-toggle-icon" />
+                    </button>
+                  </template>
+                </el-input>
               </el-form-item>
             </div>
 
@@ -109,7 +122,7 @@
           <div class="auth-footer">
             <span class="footer-label">还没有账号？按身份快速加入</span>
             <nav class="links" aria-label="注册与返回入口">
-              <router-link to="/register">学员注册</router-link>
+              <router-link :to="studentRegisterLink" class="register-primary-link">学员注册</router-link>
               <span class="sep" aria-hidden="true">·</span>
               <router-link to="/register/coach">教练注册</router-link>
               <span class="sep" aria-hidden="true">·</span>
@@ -127,10 +140,10 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ClipboardCheck, Layers, MessageSquareText } from 'lucide-vue-next'
+import { ClipboardCheck, Eye, EyeOff, Layers, MessageSquareText } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import heroImage from '@/assets/imgs/home-hero.jpg'
 import { login } from '@/api/auth'
@@ -145,8 +158,20 @@ const route = useRoute()
 const store = useUserStore()
 const formRef = ref()
 const loading = ref(false)
+const passwordVisible = ref(false)
 const heroImageFailed = ref(false)
-const form = reactive({ username: '', password: '' })
+const form = reactive({
+  username: typeof route.query?.username === 'string' ? route.query.username : '',
+  password: '',
+})
+const studentRegisterLink = computed(() => {
+  const redirect = typeof route.query?.redirect === 'string' ? route.query.redirect : ''
+  const match = redirect.match(/[?&]enrollSchoolId=(\d+)/)
+  if (match?.[1]) {
+    return { path: '/register', query: { enrollSchoolId: match[1] } }
+  }
+  return '/register'
+})
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
@@ -605,8 +630,35 @@ h2 {
   outline-offset: 2px;
 }
 
-.links .home-link {
+.links .home-link,
+.links .register-primary-link {
   color: var(--lp-primary);
+}
+
+.pwd-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lp-ink-muted);
+  cursor: pointer;
+}
+
+.pwd-toggle-btn:hover {
+  color: var(--lp-primary);
+}
+
+.pwd-toggle-btn:focus-visible {
+  outline: 2px solid var(--lp-primary);
+  outline-offset: 2px;
+}
+
+.pwd-toggle-icon {
+  inline-size: 16px;
+  block-size: 16px;
 }
 
 .sep {

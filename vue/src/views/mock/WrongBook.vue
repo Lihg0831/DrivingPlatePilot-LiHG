@@ -119,7 +119,7 @@
     <WsDataTable
       data-testid="wrong-book-table"
       aria-label="个人错题本列表"
-      min-width="740px"
+      min-width="660px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && !error && table.records.length === 0"
       empty-title="错题本为空"
@@ -145,11 +145,11 @@
       <template #header>
         <TableRow>
           <TableHead class="w-10" aria-label="展开状态" />
-          <TableHead class="w-20">科目</TableHead>
-          <TableHead class="min-w-52">题干与章节</TableHead>
-          <TableHead class="w-20">错次</TableHead>
-          <TableHead class="w-36">最近错误</TableHead>
-          <TableHead class="w-56 text-right">操作</TableHead>
+          <TableHead class="w-16">科目</TableHead>
+          <TableHead class="min-w-44">题干与章节</TableHead>
+          <TableHead class="w-18">错次</TableHead>
+          <TableHead class="w-28">最近错误</TableHead>
+          <TableHead class="w-48 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -184,9 +184,9 @@
           <TableCell>
             <WsStatusBadge :value="row.question?.subject" kind="subject" />
           </TableCell>
-          <TableCell>
+          <TableCell class="max-w-xs">
             <div class="space-y-1">
-              <p class="font-medium text-foreground leading-snug">
+              <p class="font-medium text-foreground leading-snug line-clamp-2 break-words">
                 {{ row.question?.title || '题目信息缺失' }}
               </p>
               <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -209,7 +209,7 @@
           <TableCell class="text-xs text-muted-foreground tabular-nums">
             {{ row.wrong?.lastWrongAt || '—' }}
           </TableCell>
-          <TableCell class="text-right">
+          <TableCell class="text-right ws-sticky-action">
             <div class="flex flex-wrap items-center justify-end gap-1">
               <Button
                 type="button"
@@ -265,6 +265,15 @@
                   :alt="`${row.question?.title || '题目'}配图`"
                   class="max-h-44 rounded-lg border border-border bg-card object-contain p-1"
                 />
+              </div>
+              <div
+                v-else-if="needsMissingImageNotice(row.question)"
+                data-testid="wrong-book-image-missing-notice"
+                class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+                role="note"
+              >
+                <span class="rounded bg-amber-200/80 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950 dark:bg-amber-900/80 dark:text-amber-100">配图暂缺</span>
+                <span>本题原题配图暂未录入，请结合题干关键词与下方官方解析复习考点。</span>
               </div>
 
               <div v-if="questionOptions(row.question).length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -410,6 +419,13 @@ const SUBJECT_FILTERS = [
   { value: 1, label: '科目一', testId: 'wrong-book-subject-1' },
   { value: 4, label: '科目四', testId: 'wrong-book-subject-4' },
 ]
+
+const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线)|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警手势|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
+
+function needsMissingImageNotice(question) {
+  if (!question || question.imageUrl) return false
+  return IMAGE_DEPENDENT_STEM_RE.test(String(question.title || ''))
+}
 
 const route = useRoute()
 const router = useRouter()

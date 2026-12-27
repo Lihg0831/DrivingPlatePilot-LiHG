@@ -175,11 +175,14 @@ export function useMockExamSession(options = {}) {
     submitToken += 1
     abortActiveRequests()
     clearTimer()
+    const preserveWideResult = isSmartDrill && state.phase === 'RESULT'
     state.error = null
     state.errorHandled = false
-    state.result = null
+    state.result = preserveWideResult ? state.result : null
     state.drillPlan = null
-    state.phase = 'SETUP'
+    if (!preserveWideResult) {
+      state.phase = 'SETUP'
+    }
     state.sessionId = ''
     state.questions = []
     state.currentIndex = 0
@@ -227,6 +230,7 @@ export function useMockExamSession(options = {}) {
       state.questions = Array.isArray(response?.questions) ? response.questions : []
       state.drillPlan = state.mode === 'SMART_DRILL' ? (response?.drillPlan || null) : null
       if (!state.sessionId || !state.questions.length) throw new Error('未获取到可用考试题目')
+      state.result = null
       state.startedMode = state.mode
       state.currentIndex = 0
       state.answers = {}
@@ -235,6 +239,9 @@ export function useMockExamSession(options = {}) {
       state.remainingSec = state.startedMode === 'SIMULATION' ? SIMULATION_LIMIT_SEC : 0
       if (guest) syncGuestMaps()
       else actionMaps(response.actions || {})
+      if (isSmartDrill) {
+        state.markedByQuestion = {}
+      }
       captureConfirmedActionSnapshots()
       state.phase = 'ACTIVE'
       startedAt = Date.now()
@@ -277,7 +284,7 @@ export function useMockExamSession(options = {}) {
   }
 
   function normalizeAnswer(question, value) {
-    if (question?.qType === 3) {
+    if (Number(question?.qType ?? question?.qtype) === 3) {
       const values = Array.isArray(value) ? value : [value]
       return [...new Set(values
         .flatMap((item) => String(item ?? '').trim().toUpperCase().split(''))

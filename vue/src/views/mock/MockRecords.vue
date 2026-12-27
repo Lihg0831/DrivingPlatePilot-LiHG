@@ -115,7 +115,7 @@
     <WsDataTable
       data-testid="mock-records-table"
       aria-label="模拟考试记录表"
-      min-width="760px"
+      min-width="680px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && !error && table.records.length === 0"
       empty-title="暂无模拟考试记录"
@@ -149,37 +149,50 @@
           <TableHead class="w-24">正确数</TableHead>
           <TableHead class="w-24">总题数</TableHead>
           <TableHead class="w-28">用时</TableHead>
-          <TableHead class="w-44">考试时间</TableHead>
+          <TableHead class="w-40">考试时间</TableHead>
+          <TableHead class="w-24 text-right ws-sticky-action">复盘</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
-        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ (query.current - 1) * query.size + index + 1 }}
         </TableCell>
-        <TableCell v-if="store.isCoach" class="font-medium text-foreground">
+        <TableCell v-if="store.isCoach" class="font-medium text-foreground whitespace-nowrap">
           {{ row.studentNickname || '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.subject" kind="subject" />
         </TableCell>
-        <TableCell class="font-semibold text-foreground tabular-nums">
+        <TableCell class="font-semibold text-foreground tabular-nums whitespace-nowrap">
           {{ row.score ?? '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="isRecordPassed(row)" kind="pass" />
         </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
+        <TableCell class="text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.correctCount ?? '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
+        <TableCell class="text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.totalCount ?? '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
+        <TableCell class="text-muted-foreground tabular-nums whitespace-nowrap">
           {{ formatDuration(row.durationSec) }}
         </TableCell>
-        <TableCell class="text-xs text-muted-foreground tabular-nums">
+        <TableCell class="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.createTime || '—' }}
+        </TableCell>
+        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+            :data-testid="`mock-record-review-${row.id ?? index}`"
+            @click="openReviewDialog(row)"
+          >
+            查看复盘
+          </Button>
         </TableCell>
       </TableRow>
 
@@ -193,6 +206,92 @@
         />
       </template>
     </WsDataTable>
+
+    <Dialog :open="Boolean(reviewRow)" @update:open="(val) => { if (!val) reviewRow = null }">
+      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[85vh] flex flex-col overflow-hidden p-0 gap-0" data-testid="mock-record-review-dialog">
+        <DialogHeader class="shrink-0 px-6 pt-5 pb-3 border-b border-border">
+          <DialogTitle>模拟考试复盘详情</DialogTitle>
+          <DialogDescription>
+            {{ reviewRow ? `${Number(reviewRow.subject) === 4 ? '科目四' : '科目一'} · 得分 ${reviewRow.score ?? 0} 分 · ${reviewRow.correctCount ?? 0}/${reviewRow.totalCount ?? 0} 题 · 用时 ${formatDuration(reviewRow.durationSec)}` : '' }}
+          </DialogDescription>
+        </DialogHeader>
+        <div v-if="reviewRow" class="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                :variant="reviewOnlyWrong ? 'outline' : 'default'"
+                @click="reviewOnlyWrong = false"
+              >
+                全部（{{ parsedReviewDetails.length }}）
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="reviewOnlyWrong ? 'default' : 'outline'"
+                @click="reviewOnlyWrong = true"
+              >
+                仅看错题（{{ wrongReviewDetails.length }}）
+              </Button>
+            </div>
+            <div v-if="!store.isCoach" class="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                @click="goWrongBookForReview"
+              >
+                前往错题本
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                @click="goSmartDrillForReview"
+              >
+                AI 靶向巩固
+              </Button>
+            </div>
+          </div>
+
+          <div v-if="!displayedReviewDetails.length" class="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+            {{ parsedReviewDetails.length ? '太棒了，本场考试没有错题！' : '该历史记录未包含逐题明细快照。' }}
+          </div>
+
+          <article
+            v-for="(item, idx) in displayedReviewDetails"
+            :key="item.questionId ?? idx"
+            class="rounded-xl border p-3.5 text-xs space-y-1.5"
+            :class="item.correct === false
+              ? 'border-rose-200 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20'
+              : 'border-emerald-200 bg-emerald-50/35 dark:border-emerald-900/60 dark:bg-emerald-950/20'"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <p class="font-semibold text-sm text-foreground leading-snug">
+                {{ idx + 1 }}. {{ item.title || `题目 #${item.questionId || idx + 1}` }}
+              </p>
+              <span
+                class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                :class="item.correct === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'"
+              >
+                {{ item.correct === false ? '答错' : '答对' }}
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-3 text-muted-foreground">
+              <span>作答：<strong class="text-foreground">{{ item.userAnswer || '未作答' }}</strong></span>
+              <span>正确答案：<strong class="text-emerald-700 dark:text-emerald-300">{{ item.correctAnswer || '—' }}</strong></span>
+              <span v-if="item.chapter">章节：{{ item.chapter }}</span>
+            </div>
+            <p v-if="item.analysis" class="text-muted-foreground leading-relaxed">
+              解析：{{ item.analysis }}
+            </p>
+          </article>
+        </div>
+        <DialogFooter class="shrink-0 border-t border-border px-6 py-3">
+          <Button type="button" variant="outline" @click="reviewRow = null">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -202,6 +301,14 @@ import { useRouter } from 'vue-router'
 import { BarChart3, CheckCircle2, ClipboardCheck, GraduationCap, RefreshCw, Trophy } from 'lucide-vue-next'
 import { mockRecords } from '@/api/biz'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import {
   WsDataTable,
@@ -231,6 +338,39 @@ const refreshing = ref(false)
 const error = ref('')
 const query = reactive({ current: 1, size: 10, subject: undefined })
 const table = reactive({ records: [], total: 0 })
+const reviewRow = ref(null)
+const reviewOnlyWrong = ref(false)
+
+const parsedReviewDetails = computed(() => {
+  const raw = reviewRow.value?.detailJson
+  if (!raw) return []
+  if (Array.isArray(raw)) return raw
+  try {
+    const parsed = JSON.parse(String(raw))
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+})
+const wrongReviewDetails = computed(() => parsedReviewDetails.value.filter((item) => item?.correct === false))
+const displayedReviewDetails = computed(() => (reviewOnlyWrong.value ? wrongReviewDetails.value : parsedReviewDetails.value))
+
+function openReviewDialog(row) {
+  reviewRow.value = row
+  reviewOnlyWrong.value = wrongReviewDetails.value.length > 0
+}
+
+function goWrongBookForReview() {
+  const subject = Number(reviewRow.value?.subject) === 4 ? 4 : 1
+  reviewRow.value = null
+  router.push({ path: '/app/wrong-book', query: { subject: String(subject) } })
+}
+
+function goSmartDrillForReview() {
+  const subject = Number(reviewRow.value?.subject) === 4 ? 4 : 1
+  reviewRow.value = null
+  router.push({ path: '/app/mock-exam', query: { mode: 'smart-drill', subject: String(subject), count: '15' } })
+}
 
 let latestLoadId = 0
 let hasLoadedOnce = false

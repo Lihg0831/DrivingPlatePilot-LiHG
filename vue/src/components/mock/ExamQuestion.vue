@@ -34,12 +34,16 @@
     <div v-if="question?.imageUrl" class="question-image">
       <img :src="question.imageUrl" :alt="`${question.title || '题目'}配图`" />
     </div>
+    <div v-else-if="missingImageNotice" class="question-image-missing" role="note" data-testid="question-image-missing-notice">
+      <span class="missing-image-tag">配图暂缺</span>
+      <span>本题原题配图暂未录入，请结合题干关键词与官方解析理解考点。</span>
+    </div>
     <div class="question-options">
-      <el-checkbox-group v-if="question?.qType === 3" :model-value="multiValue" :disabled="optionsDisabled" @update:model-value="updateAnswer">
+      <el-checkbox-group v-if="resolvedQType === 3" :model-value="multiValue" :disabled="optionsDisabled" @update:model-value="updateAnswer">
         <el-checkbox v-for="option in options" :key="option.value" :value="option.value" :data-answer="option.value">{{ option.value }}. {{ option.label }}</el-checkbox>
       </el-checkbox-group>
       <el-radio-group v-else :model-value="singleValue" :disabled="optionsDisabled" @update:model-value="updateAnswer">
-        <el-radio v-for="option in booleanOptions" :key="option.value" :value="option.value" :data-answer="option.value">{{ option.label }}</el-radio>
+        <el-radio v-for="option in booleanOptions" :key="option.value" :value="option.value" :data-answer="option.value">{{ resolvedQType === 2 ? option.label : `${option.value}. ${option.label}` }}</el-radio>
       </el-radio-group>
     </div>
     <ExamFeedback
@@ -74,15 +78,21 @@ const props = defineProps({
   identityKey: { type: [String, Number], default: '' },
 })
 const emit = defineEmits(['update-answer', 'retry', 'toggle-favorite', 'toggle-marked'])
+const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线)|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警手势|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
 const questionTitleId = computed(() => `exam-question-${props.question?.id ?? 'current'}`)
+const resolvedQType = computed(() => Number(props.question?.qType ?? props.question?.qtype ?? 1))
+const missingImageNotice = computed(() => {
+  if (props.question?.imageUrl) return false
+  return IMAGE_DEPENDENT_STEM_RE.test(String(props.question?.title || ''))
+})
 const options = computed(() => ['A', 'B', 'C', 'D'].flatMap((value) => props.question?.[`option${value}`] ? [{ value, label: props.question[`option${value}`] }] : []))
-const booleanOptions = computed(() => props.question?.qType === 2 ? [{ value: 'A', label: '正确' }, { value: 'B', label: '错误' }] : options.value)
+const booleanOptions = computed(() => resolvedQType.value === 2 ? [{ value: 'A', label: '正确' }, { value: 'B', label: '错误' }] : options.value)
 const singleValue = computed(() => Array.isArray(props.answer) ? (props.answer[0] || '') : props.answer || '')
 const multiValue = computed(() => Array.isArray(props.answer) ? props.answer : String(props.answer || '').split('').filter(Boolean))
 const optionsDisabled = computed(() => Boolean(props.feedback || props.submitting))
 
 function updateAnswer(value) {
-  emit('update-answer', props.question?.qType === 3 ? value : (Array.isArray(value) ? value[0] : value))
+  emit('update-answer', resolvedQType.value === 3 ? value : (Array.isArray(value) ? value[0] : value))
 }
 </script>
 
@@ -119,12 +129,15 @@ function updateAnswer(value) {
 
 .question-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
 }
 
 h2 {
+  flex: 1 1 260px;
+  min-width: 0;
   margin: 0;
   color: var(--exam-ink, var(--hp-ink, #17231e));
   font-size: 17px;
@@ -197,6 +210,29 @@ h2 {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+.question-image-missing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 9px 12px;
+  border: 1px dashed var(--exam-warning-border, #fde68a);
+  border-radius: 9px;
+  background: var(--exam-warning-soft, #fffbeb);
+  color: var(--exam-warning, #b45309);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.missing-image-tag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.12);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .question-options {

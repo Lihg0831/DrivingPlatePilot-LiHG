@@ -47,7 +47,7 @@
         <p class="ai-note">AI 建议仅供参考，具体安排以驾校通知为准。</p>
       </aside>
 
-      <main class="ai-main">
+      <div class="ai-main">
         <div v-if="authenticated" class="ai-mobile-toolbar">
           <el-button :icon="Menu" @click="drawerVisible = true">对话记录</el-button>
           <el-button type="primary" :icon="Plus" @click="handleCreate">新建对话</el-button>
@@ -288,7 +288,7 @@
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </div>
 
     <el-drawer
@@ -835,17 +835,11 @@ function handleKeydown(event) {
 
 .ai-inline-prompts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   flex: 1;
   min-width: 0;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
-}
-
-.ai-inline-prompts::-webkit-scrollbar {
-  display: none;
 }
 
 .ai-inline-label {
@@ -857,8 +851,8 @@ function handleKeydown(event) {
 }
 
 .ai-inline-prompts button {
-  flex: 0 0 auto;
-  max-width: 240px;
+  flex: 0 1 auto;
+  max-width: 100%;
   padding: 5px 10px;
   border-radius: 999px;
   overflow: hidden;
@@ -1369,7 +1363,7 @@ function handleKeydown(event) {
 
 .ai-hero-followups {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   width: min(100%, 880px);
   margin-inline: auto;
@@ -1378,22 +1372,16 @@ function handleKeydown(event) {
 
 .ai-hero-followup-list {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
-}
-
-.ai-hero-followup-list::-webkit-scrollbar {
-  display: none;
 }
 
 .ai-followup-chip {
-  flex: 0 0 auto;
-  max-width: 280px;
+  flex: 0 1 auto;
+  max-width: 100%;
   padding: 5px 12px;
   border-radius: 999px;
   overflow: hidden;

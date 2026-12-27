@@ -97,6 +97,11 @@ public class StudentPortalService {
             throw new BusinessException("您已报名驾校，无需重复报名");
         }
 
+        String trimmedApplicantName = req.getApplicantName() != null ? req.getApplicantName().trim() : "";
+        if (!trimmedApplicantName.isEmpty()
+                && (u.getNickname() == null || u.getNickname().isBlank() || u.getNickname().equals(u.getUsername()))) {
+            u.setNickname(trimmedApplicantName);
+        }
         u.setPhone(req.getPhone());
         u.setEmail(req.getEmail());
         u.setSchoolId(req.getSchoolId());
@@ -110,9 +115,11 @@ public class StudentPortalService {
 
         BizEnrollment enrollment = new BizEnrollment();
         enrollment.setSchoolId(req.getSchoolId());
-        String applicantName = (u.getNickname() != null && !u.getNickname().isBlank())
-                ? u.getNickname().trim()
-                : u.getUsername();
+        String applicantName = !trimmedApplicantName.isEmpty()
+                ? trimmedApplicantName
+                : (u.getNickname() != null && !u.getNickname().isBlank()
+                        ? u.getNickname().trim()
+                        : u.getUsername());
         enrollment.setApplicantName(applicantName);
         enrollment.setPhone(req.getPhone());
         enrollment.setIdCard(st.getIdCardNo());

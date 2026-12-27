@@ -92,7 +92,7 @@
     <WsDataTable
       data-testid="appointment-table"
       aria-label="练车预约列表"
-      min-width="860px"
+      min-width="680px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无练车预约"
@@ -100,36 +100,39 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-14">#</TableHead>
-          <TableHead class="min-w-28">学员</TableHead>
-          <TableHead class="min-w-28">教练</TableHead>
-          <TableHead class="w-24">科目</TableHead>
-          <TableHead class="w-44">预约时间</TableHead>
-          <TableHead class="w-28">状态</TableHead>
-          <TableHead class="w-60 text-right">操作</TableHead>
+          <TableHead class="w-10">#</TableHead>
+          <TableHead class="min-w-24">学员</TableHead>
+          <TableHead class="min-w-24">教练</TableHead>
+          <TableHead class="w-20">科目</TableHead>
+          <TableHead class="min-w-36">预约时间与备注</TableHead>
+          <TableHead class="w-20">状态</TableHead>
+          <TableHead class="w-48 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
-        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ (query.current - 1) * query.size + index + 1 }}
         </TableCell>
-        <TableCell class="font-medium text-foreground">
+        <TableCell class="font-medium text-foreground whitespace-nowrap">
           {{ row.studentNickname || '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground">
+        <TableCell class="text-muted-foreground whitespace-nowrap">
           {{ row.coachNickname || '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.subjectType" kind="subject" />
         </TableCell>
         <TableCell class="text-xs text-muted-foreground tabular-nums">
-          {{ row.appointmentTime || '—' }}
+          <div class="font-medium text-foreground/90 whitespace-nowrap">{{ row.appointmentTime || '—' }}</div>
+          <div v-if="row.remark" class="mt-0.5 max-w-44 truncate text-[11px] text-muted-foreground" :title="row.remark">
+            备注：{{ row.remark }}
+          </div>
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="status" />
         </TableCell>
-        <TableCell class="text-right">
+        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
               v-if="canContactRow(row)"
@@ -144,6 +147,18 @@
               <MessageCircle class="size-3.5" aria-hidden="true" />
               <span>{{ store.isStudent ? '联系教练' : '联系学员' }}</span>
             </Button>
+            <Button
+              v-if="store.isStudent && String(row.status || '').toUpperCase() === 'BOOKED'"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              :data-testid="`student-cancel-appt-${row.id}`"
+              :disabled="isRowStatusUpdating(row.id)"
+              @click="requestStatusChange(row, 'CANCELLED')"
+            >
+              取消预约
+            </Button>
             <template v-if="!store.isStudent">
               <Button
                 type="button"
@@ -153,7 +168,7 @@
                 :data-testid="`status-${row.id}-CHECKED_IN`"
                 :data-loading="String(isStatusUpdating(row.id, 'CHECKED_IN'))"
                 :disabled="!canChangeStatus(row, 'CHECKED_IN') || isRowStatusUpdating(row.id)"
-                @click="chg(row, 'CHECKED_IN')"
+                @click="requestStatusChange(row, 'CHECKED_IN')"
               >
                 签到
               </Button>
@@ -165,7 +180,7 @@
                 :data-testid="`status-${row.id}-COMPLETED`"
                 :data-loading="String(isStatusUpdating(row.id, 'COMPLETED'))"
                 :disabled="!canChangeStatus(row, 'COMPLETED') || isRowStatusUpdating(row.id)"
-                @click="chg(row, 'COMPLETED')"
+                @click="requestStatusChange(row, 'COMPLETED')"
               >
                 完成
               </Button>
@@ -177,7 +192,7 @@
                 :data-testid="`status-${row.id}-CANCELLED`"
                 :data-loading="String(isStatusUpdating(row.id, 'CANCELLED'))"
                 :disabled="!canChangeStatus(row, 'CANCELLED') || isRowStatusUpdating(row.id)"
-                @click="chg(row, 'CANCELLED')"
+                @click="requestStatusChange(row, 'CANCELLED')"
               >
                 取消
               </Button>
@@ -336,6 +351,16 @@
         />
       </DialogContent>
     </Dialog>
+
+    <WsConfirmDialog
+      v-model:open="confirmDlg.open"
+      :title="confirmDlg.title"
+      :description="confirmDlg.description"
+      :confirm-text="confirmDlg.confirmText"
+      :variant="confirmDlg.variant"
+      :loading="Boolean(confirmDlg.row && isRowStatusUpdating(confirmDlg.row.id))"
+      @confirm="confirmStatusChange"
+    />
   </div>
 </template>
 
@@ -375,6 +400,7 @@ import {
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  WsConfirmDialog,
   WsDataTable,
   WsErrorBanner,
   WsFilterBar,
@@ -565,6 +591,58 @@ async function saveAppt() {
     }
   } finally {
     submitting.value = false
+  }
+}
+
+const confirmDlg = reactive({
+  open: false,
+  row: null,
+  status: '',
+  title: '',
+  description: '',
+  confirmText: '确认',
+  variant: 'default',
+})
+
+function requestStatusChange(row, status) {
+  if (!canChangeStatus(row, status) || isRowStatusUpdating(row.id)) return
+  const who = store.isStudent ? (row.coachNickname || '教练') : (row.studentNickname || '学员')
+  const subj = row.subjectType === 'SUBJECT3' ? '科目三' : '科目二'
+  const meta = {
+    CHECKED_IN: {
+      title: '确认学员已到场签到？',
+      description: `将「${who}」的 ${subj}（${row.appointmentTime || ''}）标记为已签到。`,
+      confirmText: '确认签到',
+      variant: 'default',
+    },
+    COMPLETED: {
+      title: '确认完成本次练车核销？',
+      description: `将「${who}」的 ${subj}（${row.appointmentTime || ''}）标记为已完成，系统将自动归档一条培训签到记录。`,
+      confirmText: '确认完成',
+      variant: 'default',
+    },
+    CANCELLED: {
+      title: '确认取消该练车预约？',
+      description: `取消「${who}」在 ${row.appointmentTime || ''} 的 ${subj} 练车预约后无法恢复。`,
+      confirmText: '确认取消',
+      variant: 'destructive',
+    },
+  }[status]
+  confirmDlg.row = row
+  confirmDlg.status = status
+  confirmDlg.title = meta?.title || '确认操作'
+  confirmDlg.description = meta?.description || '确定执行该状态变更吗？'
+  confirmDlg.confirmText = meta?.confirmText || '确认'
+  confirmDlg.variant = meta?.variant || 'default'
+  confirmDlg.open = true
+}
+
+async function confirmStatusChange() {
+  const targetRow = confirmDlg.row
+  const targetStatus = confirmDlg.status
+  confirmDlg.open = false
+  if (targetRow && targetStatus) {
+    await chg(targetRow, targetStatus)
   }
 }
 

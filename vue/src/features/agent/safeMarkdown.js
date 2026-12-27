@@ -99,7 +99,7 @@ const INDENTED_BLOCKQUOTE = /^(?:\t| {2,3})(\S.*)$/
 
 const THEMATIC_BREAK = /^ {0,3}(?:-(?:\s*-){2,}|\*(?:\s*\*){2,}|_(?:\s*_){2,})\s*$/
 const UNORDERED_ITEM = /^ {0,3}(?:[-*+•·▪▫▸▹◆◇♦●○■□➤]|🔹|🔸)\s+(.*)$/u
-const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)]\s+(.*)$/
+const ORDERED_ITEM = /^ {0,3}(\d{1,9})[.)]\s+(.*)$/
 const PARAGRAPH_LINE_START_EMOJI = /^(?:✅|❌|⏳|📊|📈|📉|📌|💡|⚠️?|🎯|📝|🔍|👉)/u
 
 /**
@@ -119,7 +119,7 @@ const TABLE_DELIMITER_CELL = /^:?-{2,}:?$/
  * 第一个分支必须排在前面，否则 `[![alt](图片)](链接)` 会被当成"标签为 `![alt` 的链接"，
  * 把图片地址升格成一个可点击的锚点。
  */
-const INLINE_TOKEN = /(\[!\[[^\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)\]\([^()]*(?:\([^()]*\)[^()]*)*\))|(!?\[[^\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\))|(`[^`]*`)|(\*\*[^*]+\*\*)/
+const INLINE_TOKEN = /(\[!\[[^\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)\]\([^()]*(?:\([^()]*\)[^()]*)*\))|(!?\[[^\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\))|(`[^`]*`)|(\*\*(?:[^*]|\*(?!\*))+\*\*)/
 const NESTED_IMAGE_LINK_TOKEN = /^\[!\[([^\]]*)\]\(([\s\S]*)\)\]\(([\s\S]*)\)$/
 const IMAGE_TOKEN = /^!\[([^\]]*)\]\(([\s\S]*)\)$/
 const LINK_TOKEN = /^\[([^\]]*)\]\(([\s\S]*)\)$/
@@ -389,14 +389,16 @@ function readTable(lines, start) {
 }
 
 function readList(lines, start) {
-  const ordered = ORDERED_ITEM.test(lines[start])
+  const firstOrdered = ORDERED_ITEM.exec(lines[start])
+  const ordered = Boolean(firstOrdered)
+  const startNum = firstOrdered ? Number.parseInt(firstOrdered[1], 10) : 1
   const items = []
   let index = start
   while (index < lines.length) {
     const line = lines[index]
     const item = (ordered ? ORDERED_ITEM : UNORDERED_ITEM).exec(line)
     if (item) {
-      items.push(item[1].trim())
+      items.push((ordered ? item[2] : item[1]).trim())
       index += 1
       continue
     }
@@ -409,8 +411,9 @@ function readList(lines, start) {
     }
     break
   }
-  const tag = ordered ? 'ol' : 'ul'
-  return [`<${tag}>${items.map((item) => `<li>${renderInline(item)}</li>`).join('')}</${tag}>`, index]
+  const openTag = ordered ? (startNum > 1 ? `<ol start="${startNum}">` : '<ol>') : '<ul>'
+  const closeTag = ordered ? '</ol>' : '</ul>'
+  return [`${openTag}${items.map((item) => `<li>${renderInline(item)}</li>`).join('')}${closeTag}`, index]
 }
 
 function readParagraph(lines, start) {
@@ -422,15 +425,17 @@ function readParagraph(lines, start) {
     segments.push({ text: rawLine.trim(), hardBreak })
     index += 1
   }
-  let innerHtml = ''
+  const BR_SENTINEL = '\u0000YDT_BR\u0000'
+  let combined = ''
   for (let i = 0; i < segments.length; i += 1) {
     if (i > 0) {
       const prev = segments[i - 1]
       const curr = segments[i]
-      innerHtml += (prev.hardBreak || PARAGRAPH_LINE_START_EMOJI.test(curr.text)) ? '<br>' : ' '
+      combined += (prev.hardBreak || PARAGRAPH_LINE_START_EMOJI.test(curr.text)) ? BR_SENTINEL : ' '
     }
-    innerHtml += renderInline(segments[i].text)
+    combined += segments[i].text
   }
+  const innerHtml = renderInline(combined).replaceAll(BR_SENTINEL, '<br>')
   return [`<p>${innerHtml}</p>`, index]
 }
 

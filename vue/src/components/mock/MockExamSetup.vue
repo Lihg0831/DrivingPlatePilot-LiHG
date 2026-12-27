@@ -77,6 +77,7 @@
       <el-form-item label="题量">
         <div class="question-count-row">
           <el-input-number
+            :key="localMode === 'SIMULATION' ? 'sim' : 'free'"
             v-model="displayedQuestionCount"
             :min="localWrongBook ? 1 : 5"
             :max="localMode === 'SMART_DRILL' ? 50 : 100"
@@ -106,7 +107,7 @@
         </div>
       </el-form-item>
       <el-alert v-if="error" class="field-wide" :title="error" type="error" show-icon role="alert" />
-      <el-button class="field-wide submit-button" native-type="submit" type="primary" :loading="loading" :disabled="loading">{{ actionLabel }}</el-button>
+      <el-button class="field-wide submit-button" native-type="submit" type="primary" :loading="loading" :disabled="loading">{{ resolvedActionLabel }}</el-button>
     </el-form>
   </section>
 </template>
@@ -149,6 +150,13 @@ let syncingFromProps = false
 
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
 const fixedSimulationCount = computed(() => (localSubject.value === 4 ? 50 : 100))
+const resolvedActionLabel = computed(() => {
+  if (props.actionLabel === '重新开始' || props.actionLabel === '开始考试') return props.actionLabel
+  if (localMode.value === 'SIMULATION') return '开始实战模拟'
+  if (localMode.value === 'SMART_DRILL') return '开始靶向特训'
+  if (localWrongBook.value) return '开始错题巩固'
+  return props.actionLabel === '开始实战模拟' || props.actionLabel === '开始靶向特训' ? '开始练习' : props.actionLabel
+})
 const chapterOptions = computed(() => {
   const list = Array.isArray(props.chapters)
     ? props.chapters.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
@@ -215,6 +223,8 @@ watch(
     if (syncingFromProps) return
     if (next === 'SMART_DRILL' && prev !== 'SMART_DRILL') {
       localQuestionCount.value = 15
+    } else if (prev === 'SIMULATION' && next !== 'SIMULATION' && localQuestionCount.value === fixedSimulationCount.value) {
+      localQuestionCount.value = 10
     }
   },
   { flush: 'sync' },
@@ -281,9 +291,14 @@ h2 {
   font-weight: 600;
 }
 
+[data-testid="setup-chapter-field"],
+[data-testid="setup-subject-field"] {
+  width: 100%;
+}
+
 .setup-form :deep(.el-select) {
   width: 100%;
-  max-width: 240px;
+  max-width: 360px;
 }
 
 .setup-form :deep(.el-input-number) {

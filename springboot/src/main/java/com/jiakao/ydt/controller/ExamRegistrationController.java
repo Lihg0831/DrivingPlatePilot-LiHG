@@ -41,7 +41,11 @@ public class ExamRegistrationController {
     private final ExamRegistrationCommandService examRegistrationCommandService;
 
     public R<Page<BizExamRegistration>> page(long current, long size) {
-        return page(current, size, null, null);
+        return page(current, size, null, null, null);
+    }
+
+    public R<Page<BizExamRegistration>> page(long current, long size, String status, String keyword) {
+        return page(current, size, status, keyword, null);
     }
 
     @GetMapping
@@ -50,7 +54,8 @@ public class ExamRegistrationController {
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "100") long size,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String examSubject) {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizExamRegistration> q = new LambdaQueryWrapper<>();
         List<Long> scopedStudentIds = null;
@@ -79,6 +84,9 @@ public class ExamRegistrationController {
         }
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status.trim())) {
             q.eq(BizExamRegistration::getStatus, status.trim().toUpperCase(Locale.ROOT));
+        }
+        if (examSubject != null && !examSubject.isBlank() && !"ALL".equalsIgnoreCase(examSubject.trim())) {
+            q.eq(BizExamRegistration::getExamSubject, examSubject.trim().toUpperCase(Locale.ROOT));
         }
         if (keyword != null && !keyword.isBlank() && !Roles.STUDENT.equals(u.getRoleCode())) {
             List<Long> matched = userDisplayService.findStudentIdsByKeyword(

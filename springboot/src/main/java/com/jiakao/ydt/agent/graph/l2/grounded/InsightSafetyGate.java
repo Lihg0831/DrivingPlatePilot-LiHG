@@ -40,6 +40,10 @@ public class InsightSafetyGate {
     private static final Pattern FENCED_JSON = Pattern.compile("(?s)^```(?:json)?\\s*(\\{.*\\})\\s*```$");
     private static final Pattern RAW_TABLE_NAME = Pattern.compile(
             "(?<![A-Za-z0-9_])(?:biz|sys)_[a-z0-9_]+(?![A-Za-z0-9_])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PAREN_FACT_ID_REF = Pattern.compile(
+            "[（(]\\s*(?:依据|详见|见|参考)?\\s*[:：]?\\s*F\\d+(?:\\s*[-–~—、,，/与和及]\\s*F?\\d+)*\\s*[）)]");
+    private static final Pattern BARE_FACT_ID_REF = Pattern.compile(
+            "(?<![A-Za-z0-9_])F\\d+(?:\\s*[-–~—、,，/]\\s*F\\d+)*(?![A-Za-z0-9_])");
     private static final Pattern STUDENT_QUESTION_ID = Pattern.compile(
             "(?:第\\s*\\d+\\s*题|题号\\s*[:：#]?\\s*\\d+|题目\\s*#?\\s*\\d+|(?<![\\p{IsHan}A-Za-z0-9])题\\s*\\d+)");
 
@@ -363,14 +367,29 @@ public class InsightSafetyGate {
         return child != null && child.isTextual() ? child.asText() : "";
     }
 
+    static String stripInternalFactIdRefs(String text) {
+        if (text == null || text.isBlank()) {
+            return text == null ? "" : text;
+        }
+        String cleaned = PAREN_FACT_ID_REF.matcher(text).replaceAll("");
+        cleaned = BARE_FACT_ID_REF.matcher(cleaned).replaceAll("");
+        cleaned = cleaned.replaceAll("[（(]\\s*[）)]", "");
+        cleaned = cleaned.replaceAll(" {2,}", " ");
+        return cleaned.trim();
+    }
+
     private static String normalizeInline(String value) {
-        return value == null ? "" : value.replaceAll("[\\r\\n\\t\\s]+", " ").trim();
+        if (value == null) {
+            return "";
+        }
+        return stripInternalFactIdRefs(value.replaceAll("[\\r\\n\\t\\s]+", " ").trim());
     }
 
     private static String normalizeBlock(String value) {
         if (value == null) {
             return "";
         }
-        return value.replace("\r\n", "\n").replace('\r', '\n').trim();
+        String normalized = value.replace("\r\n", "\n").replace('\r', '\n').trim();
+        return stripInternalFactIdRefs(normalized);
     }
 }

@@ -1,51 +1,77 @@
 <template>
-  <div class="page">
-    <el-card class="card">
-      <h2>学员注册</h2>
-      <p class="hint">注册后可在首页选择驾校与教练完成报名。</p>
-      <el-form :model="form" :rules="rules" ref="formRef" :label-position="labelPosition" label-width="90px" @submit.prevent="submit">
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="form.username" placeholder="请输入登录用户名" autocomplete="username" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="请设置登录密码" autocomplete="new-password" />
-        </el-form-item>
-        <el-form-item class="actions-item">
-          <div class="action-row">
-            <el-button type="primary" native-type="submit" :loading="loading">注册</el-button>
-            <el-button @click="goLogin">返回登录</el-button>
-            <el-button @click="$router.push('/')">返回首页</el-button>
-          </div>
-          <div class="switch-links">
-            <router-link to="/register/coach">教练注册</router-link>
-            <span class="sep">|</span>
-            <router-link to="/register/school">驾校入驻</router-link>
-          </div>
-        </el-form-item>
-      </el-form>
-    </el-card>
-  </div>
+  <AuthSplitLayout
+    title="学员注册"
+    subtitle="注册后自动登录，立即保存错题本、模拟成绩并完成在线选校报名"
+    heading-id="register-student-heading"
+    showcase-title="30 秒开启你的 AI 驾考伴学之旅"
+  >
+    <el-form :model="form" :rules="rules" ref="formRef" label-position="top" class="register-form" @submit.prevent="submit">
+      <el-form-item label="用户名" prop="username">
+        <el-input v-model="form.username" size="large" placeholder="请输入登录用户名" autocomplete="username" />
+      </el-form-item>
+      <el-form-item label="登录密码" prop="password">
+        <el-input
+          v-model="form.password"
+          size="large"
+          :type="passwordVisible ? 'text' : 'password'"
+          placeholder="请设置登录密码（至少 6 位）"
+          autocomplete="new-password"
+        >
+          <template #suffix>
+            <button
+              type="button"
+              class="pwd-toggle-btn"
+              :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
+              :aria-pressed="passwordVisible"
+              @click="passwordVisible = !passwordVisible"
+            >
+              <EyeOff v-if="passwordVisible" class="pwd-toggle-icon" />
+              <Eye v-else class="pwd-toggle-icon" />
+            </button>
+          </template>
+        </el-input>
+      </el-form-item>
+      <el-form-item class="submit-item">
+        <el-button type="primary" size="large" native-type="submit" class="submit-btn" :loading="loading">
+          立即注册并登录
+        </el-button>
+      </el-form-item>
+    </el-form>
+
+    <template #footer>
+      <span class="footer-label">已有账号或其他角色？</span>
+      <nav class="links" aria-label="登录与切换注册入口">
+        <button type="button" class="link-btn primary" @click="goLogin">返回登录</button>
+        <span class="sep" aria-hidden="true">·</span>
+        <router-link to="/register/coach">教练注册</router-link>
+        <span class="sep" aria-hidden="true">·</span>
+        <router-link to="/register/school">驾校入驻</router-link>
+        <span class="sep" aria-hidden="true">·</span>
+        <router-link to="/">返回首页</router-link>
+      </nav>
+    </template>
+  </AuthSplitLayout>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { registerStudent } from '@/api/auth'
+import { Eye, EyeOff } from 'lucide-vue-next'
+import AuthSplitLayout from '@/components/auth/AuthSplitLayout.vue'
+import { login, registerStudent } from '@/api/auth'
+import { chatClaimGuest } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
+import { clearGuestIdentity, loadGuestIdentity } from '@/features/chat/guestChatIdentity'
+import { useUserStore } from '@/stores/user'
+import { defaultWorkspacePath } from '@/router'
 
 const route = useRoute()
 const router = useRouter()
+const store = useUserStore()
 const formRef = ref()
 const loading = ref(false)
-const labelPosition = ref(typeof window !== 'undefined' && window.innerWidth < 480 ? 'top' : 'right')
-function syncLabelPosition() {
-  if (typeof window !== 'undefined') {
-    labelPosition.value = window.innerWidth < 480 ? 'top' : 'right'
-  }
-}
-onMounted(() => window.addEventListener('resize', syncLabelPosition, { passive: true }))
-onBeforeUnmount(() => window.removeEventListener('resize', syncLabelPosition))
+const passwordVisible = ref(false)
 
 const form = reactive({
   username: '',
@@ -56,19 +82,24 @@ const rules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
 }
 
-function buildLoginRoute() {
+function buildPostAuthTarget() {
   const enrollSchoolId = route?.query?.enrollSchoolId
   if (enrollSchoolId) {
-    return {
-      path: '/login',
-      query: { redirect: `/?scroll=enroll&enrollSchoolId=${encodeURIComponent(String(enrollSchoolId))}` },
-    }
+    return `/?scroll=enroll&enrollSchoolId=${encodeURIComponent(String(enrollSchoolId))}`
   }
-  return '/login'
+  return ''
+}
+
+function buildLoginRoute(withUsername = false) {
+  const query = {}
+  const target = buildPostAuthTarget()
+  if (target) query.redirect = target
+  if (withUsername && form.username.trim()) query.username = form.username.trim()
+  return Object.keys(query).length ? { path: '/login', query } : '/login'
 }
 
 function goLogin() {
-  router.push(buildLoginRoute())
+  router.push(buildLoginRoute(false))
 }
 
 async function submit() {
@@ -81,8 +112,29 @@ async function submit() {
   loading.value = true
   try {
     await registerStudent(form)
+    try {
+      const res = await login({ username: form.username, password: form.password })
+      if (res?.token && res?.user) {
+        store.setAuth(res.token, res.user)
+        const savedGuest = loadGuestIdentity()
+        if (savedGuest?.guestToken) {
+          clearGuestIdentity()
+          try {
+            await chatClaimGuest(savedGuest.guestToken)
+          } catch {
+            // ignore expired or already-claimed guest sessions silently
+          }
+        }
+        ElMessage.success('注册并登录成功')
+        const target = buildPostAuthTarget() || defaultWorkspacePath(res.user?.roleCode)
+        router.push(target)
+        return
+      }
+    } catch {
+      // fallback to login page with username prefilled
+    }
     ElMessage.success('注册成功，请登录')
-    router.push(buildLoginRoute())
+    router.push(buildLoginRoute(true))
   } catch (err) {
     if (!isHandledApiError(err)) {
       ElMessage.error(err?.message || '注册失败，请稍后重试')
@@ -94,39 +146,98 @@ async function submit() {
 </script>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  display: flex;
+.register-form :deep(.el-form-item__label) {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+
+.register-form :deep(.el-input__wrapper) {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px #cbd5e1 inset;
+}
+
+.register-form :deep(.el-input__wrapper.is-focus) {
+  box-shadow: 0 0 0 1.5px #2563eb inset;
+}
+
+.submit-item {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.submit-btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.pwd-toggle-btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-  background: #f6f4ee;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #526074;
+  cursor: pointer;
 }
-.card {
-  width: min(100%, 480px);
+
+.pwd-toggle-btn:hover {
+  color: #2563eb;
 }
-h2 {
-  text-align: center;
-  margin-bottom: 8px;
+
+.pwd-toggle-icon {
+  width: 16px;
+  height: 16px;
 }
-.hint {
-  text-align: center;
-  color: #62716a;
-  font-size: 13px;
-  margin-bottom: 20px;
+
+.footer-label {
+  display: block;
+  margin-bottom: 10px;
+  color: #526074;
+  font-size: 12px;
 }
-.action-row {
+
+.links {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.switch-links {
-  margin-top: 10px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 4px;
   font-size: 13px;
 }
+
+.links a,
+.link-btn {
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.links a:hover,
+.link-btn:hover {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.link-btn.primary {
+  color: #2563eb;
+}
+
 .sep {
-  margin: 0 8px;
-  color: #dcdfe6;
+  margin: 0 2px;
+  color: #cbd5e1;
 }
 </style>

@@ -720,7 +720,15 @@ onBeforeUnmount(() => {
 .tutor-markdown :deep(ul),
 .tutor-markdown :deep(ol) {
   margin: 0 0 8px;
-  padding-left: 18px;
+  padding-left: 20px;
+}
+
+.tutor-markdown :deep(ul) {
+  list-style: disc;
+}
+
+.tutor-markdown :deep(ol) {
+  list-style: decimal;
 }
 
 .tutor-markdown :deep(li) {

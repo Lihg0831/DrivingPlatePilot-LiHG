@@ -239,7 +239,7 @@
                       <button
                         type="button"
                         data-testid="breadcrumb-group-trigger"
-                        class="hidden sm:inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] transition-colors cursor-pointer max-w-[144px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                        class="hidden sm:inline-flex items-center gap-1 rounded-md border border-[var(--ws-border)]/70 bg-[var(--ws-surface-muted)]/60 px-2 py-0.5 text-[12.5px] text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] transition-colors cursor-pointer max-w-[144px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
                         :title="`切换 ${currentGroup} 或其他工作台页面`"
                       >
                         <span class="truncate">{{ currentGroup }}</span>
@@ -276,7 +276,7 @@
                 </template>
                 <ChevronRight
                   v-if="currentTitle"
-                  class="hidden sm:inline size-3.5 text-[var(--ws-ink-muted)] shrink-0"
+                  class="hidden sm:inline size-3.5 text-[var(--ws-ink-muted)] shrink-0 opacity-60"
                   aria-hidden="true"
                 />
                 <h1
@@ -289,6 +289,23 @@
             </div>
 
             <div class="header-right flex items-center gap-1.5 md:gap-2 shrink-0">
+              <Tooltip v-if="user?.roleCode && user.roleCode !== 'ADMIN'">
+                <TooltipTrigger as-child>
+                  <button
+                    type="button"
+                    data-testid="workspace-feedback-btn"
+                    class="inline-flex items-center justify-center size-8 rounded-lg border border-transparent text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)] hover:text-[var(--ws-ink)] hover:border-[var(--ws-border)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]"
+                    aria-label="意见反馈"
+                    @click="closeNav(); router.push({ path: '/app/messages', query: { tab: 'feedback' } })"
+                  >
+                    <LifeBuoy class="size-4" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  意见反馈与平台服务通知
+                </TooltipContent>
+              </Tooltip>
+
               <Tooltip>
                 <TooltipTrigger as-child>
                   <button
@@ -406,7 +423,7 @@
                 class="ws-session-boundary"
               >
                 <router-view v-slot="{ Component, route: viewRoute }">
-                  <Transition :name="routeTransitionName" mode="out-in">
+                  <Transition :name="routeTransitionName">
                     <KeepAlive :include="KEEP_ALIVE_VIEWS" :max="8">
                       <component
                         :is="Component"
@@ -473,6 +490,7 @@ import {
   History,
   Home,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   MapPinned,
   Menu,
@@ -641,7 +659,8 @@ const menuGroups = computed(() => {
   return groups
 })
 
-const active = computed(() => route.path)
+const pendingPath = ref('')
+const active = computed(() => pendingPath.value || route.path)
 const currentChildRoute = computed(() => {
   const normalized = normalizeChildPath(route.path)
   return appChildRoutes.find((item) => item.path === normalized) || null
@@ -702,9 +721,11 @@ function navigateTo(targetPath) {
   breadcrumbMenuOpen.value = false
   if (!targetPath) return
   if (route.path === targetPath) {
+    pendingPath.value = ''
     closeNav({ restoreFocus: false })
     return
   }
+  pendingPath.value = targetPath
   router.push(targetPath)
 }
 
@@ -770,11 +791,13 @@ onMounted(() => {
   }
   if (typeof router.afterEach === 'function') {
     removeAfterEach = router.afterEach(() => {
+      pendingPath.value = ''
       stopRouteProgress()
     })
   }
   if (typeof router.onError === 'function') {
     removeOnError = router.onError(() => {
+      pendingPath.value = ''
       stopRouteProgress()
     })
   }
@@ -798,6 +821,7 @@ onBeforeUnmount(() => {
 watch(
   () => route.path,
   (toPath, fromPath) => {
+    pendingPath.value = ''
     updateTransitionDirection(toPath, fromPath)
   },
   { flush: 'sync' },
@@ -823,9 +847,12 @@ watch(
 
 watch(
   () => userSessionKey.value,
-  () => {
+  (nextKey, prevKey) => {
+    if (nextKey === prevKey) return
     stopAlertConnection()
-    startAlertConnection()
+    if (store.token && store.user?.id) {
+      startAlertConnection()
+    }
     if (chatStore) {
       chatStore.resetAll()
       if (store.token && store.user?.id) {
@@ -1032,34 +1059,27 @@ function logout() {
   }
 }
 
-/* Directional GPU route transitions */
+/* Directional GPU route transitions (enter-only to avoid out-in blank flashes) */
 .ws-route-forward-enter-active,
-.ws-route-forward-leave-active,
-.ws-route-backward-enter-active,
-.ws-route-backward-leave-active {
-  transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1),
-              transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+.ws-route-backward-enter-active {
+  transition: opacity 110ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
+}
+
+.ws-route-forward-leave-active,
+.ws-route-backward-leave-active {
+  display: none;
 }
 
 .ws-route-forward-enter-from {
   opacity: 0;
-  transform: translateY(8px);
-}
-
-.ws-route-forward-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(5px);
 }
 
 .ws-route-backward-enter-from {
   opacity: 0;
-  transform: translateY(-8px);
-}
-
-.ws-route-backward-leave-to {
-  opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(-5px);
 }
 
 /* Staggered cockpit reveal after portal handoff */

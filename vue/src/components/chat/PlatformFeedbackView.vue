@@ -1,26 +1,26 @@
 <template>
-  <div class="flex-1 min-h-0 flex flex-col bg-[var(--ws-canvas,#f1f5f9)]/55 h-full">
+  <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--ws-canvas,#f1f5f9)]/55 h-full overflow-hidden">
     <!-- Top Header -->
-    <header class="px-5 py-3.5 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex items-center justify-between gap-3 shrink-0">
-      <div>
+    <header class="px-4 py-3 border-b border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div class="min-w-0 flex-1">
         <h2 class="text-sm font-bold text-[var(--ws-ink,#0f172a)]">
           {{ isAdmin ? '平台反馈收件箱' : '平台服务通知' }}
         </h2>
-        <p class="text-[11.5px] text-slate-500 mt-0.5">
+        <p class="text-[11.5px] text-slate-500 mt-0.5 line-clamp-1">
           {{ isAdmin ? '集中接收学员、教练、驾校发送的结构化个人反馈，回复后将实时推送至对方通知卡片' : '像微信服务通知一样向平台管理员提交个人化反馈，实时查收官方处理结果与回复' }}
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0">
         <button
           type="button"
-          class="px-2.5 py-1.5 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs font-medium hover:bg-slate-50 cursor-pointer"
+          class="px-2.5 py-1.5 rounded-lg border border-[var(--ws-border,#e2e8f0)] text-xs font-medium whitespace-nowrap hover:bg-slate-50 cursor-pointer"
           @click="loadList"
         >刷新</button>
         <button
           v-if="!isAdmin"
           type="button"
           data-testid="feedback-open-create-btn"
-          class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+          class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
           @click="openCreateDialog"
         >＋ 发起平台反馈</button>
       </div>
@@ -108,12 +108,12 @@
       </div>
     </div>
 
-    <!-- Split Content: Left Service Notification Card Stream / Right Detail Thread -->
-    <div class="flex-1 min-h-0 flex overflow-hidden">
+    <!-- Split Content: Single-pane List <-> Detail under 2xl (1280px friendly), Side-by-side on 2xl+ -->
+    <div class="flex-1 min-w-0 min-h-0 flex overflow-hidden">
       <!-- Card Stream -->
       <div
-        class="w-full md:w-[380px] shrink-0 overflow-y-auto p-4 space-y-3 border-r border-[var(--ws-border,#e2e8f0)] chat-scroller"
-        :class="detail ? 'hidden md:block' : 'block'"
+        class="w-full min-w-0 2xl:w-[320px] shrink-0 overflow-y-auto overflow-x-hidden p-4 space-y-3 2xl:border-r border-[var(--ws-border,#e2e8f0)] chat-scroller"
+        :class="detail ? 'hidden 2xl:block' : 'block'"
       >
         <div v-if="loading && !items.length" class="py-12 text-center text-xs text-slate-400">加载反馈通知中...</div>
         <div v-else-if="!items.length" class="py-12 text-center text-xs text-slate-400">
@@ -125,7 +125,7 @@
           :key="item.id"
           type="button"
           :data-testid="`feedback-card-${item.id}`"
-          class="w-full text-left rounded-2xl border bg-[var(--ws-surface,#ffffff)] p-3.5 shadow-xs transition-all cursor-pointer space-y-2"
+          class="w-full max-w-full overflow-hidden text-left rounded-2xl border bg-[var(--ws-surface,#ffffff)] p-3.5 shadow-xs transition-all cursor-pointer space-y-2"
           :class="selectedId === item.id
             ? 'border-blue-400 ring-2 ring-blue-100 dark:ring-blue-900/50'
             : 'border-[var(--ws-border,#e2e8f0)] hover:border-blue-300'"
@@ -205,36 +205,36 @@
       <!-- Detail & Reply Thread -->
       <div
         class="flex-1 min-w-0 flex-col bg-[var(--ws-surface,#ffffff)]"
-        :class="detail ? 'flex' : 'hidden md:flex'"
+        :class="detail ? 'flex' : 'hidden 2xl:flex'"
       >
         <div v-if="!detail" class="flex-1 grid place-items-center text-xs text-slate-400">
           请选择左侧一条平台反馈通知查看详情与处理记录
         </div>
 
         <template v-else>
-          <div class="p-5 border-b border-[var(--ws-border,#e2e8f0)] space-y-2.5 shrink-0">
+          <div class="p-4 border-b border-[var(--ws-border,#e2e8f0)] space-y-2 shrink-0">
             <button
               type="button"
               data-testid="feedback-mobile-back"
-              class="md:hidden inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline cursor-pointer mb-1"
+              class="2xl:hidden inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer mb-0.5"
               @click="closeDetailMobile"
             >
               ← 返回反馈列表
             </button>
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="rounded px-2 py-0.5 text-[11px] font-semibold bg-blue-50 text-blue-700">{{ detail.categoryLabel }}</span>
-                  <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" :class="statusClass(detail.status)">
+            <div class="flex flex-wrap items-start justify-between gap-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap bg-blue-50 text-blue-700">{{ detail.categoryLabel }}</span>
+                  <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap" :class="statusClass(detail.status)">
                     {{ statusLabel(detail.status) }}
                   </span>
                 </div>
-                <h3 class="text-base font-bold mt-2">{{ detail.title }}</h3>
+                <h3 class="text-base font-bold mt-2 break-words">{{ detail.title }}</h3>
               </div>
               <button
                 v-if="detail.status !== 'RESOLVED'"
                 type="button"
-                class="px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold cursor-pointer shrink-0"
+                class="px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
                 @click="handleResolve"
               >✓ 标记已解决</button>
             </div>
@@ -340,7 +340,7 @@
               data-testid="feedback-ai-reply-panel"
               role="region"
               aria-label="AI 官方回复草稿"
-              class="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/45 dark:bg-indigo-950/25 p-3 space-y-2 text-xs"
+              class="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/45 dark:bg-indigo-950/25 p-3 space-y-2 text-xs max-h-[210px] overflow-y-auto chat-scroller"
             >
               <div class="flex items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">

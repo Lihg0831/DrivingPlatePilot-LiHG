@@ -7,12 +7,20 @@ function defaultWorkspacePath(role) {
     ADMIN: '/app/dashboard',
     SCHOOL: '/app/dashboard',
     COACH: '/app/my-students',
-    STUDENT: '/app/appointments',
+    STUDENT: '/app/my-driving',
   }
-  return m[role] || '/app/appointments'
+  return m[role] || '/app/my-driving'
 }
 
-const router = createRouter({ history: createWebHistory(), routes })
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.path === from.path) return false
+    return { top: 0, left: 0 }
+  },
+})
 
 router.beforeEach(async (to, from, next) => {
   const store = useUserStore()

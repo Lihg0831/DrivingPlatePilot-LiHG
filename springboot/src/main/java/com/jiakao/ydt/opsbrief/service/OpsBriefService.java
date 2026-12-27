@@ -257,7 +257,7 @@ public class OpsBriefService {
             if (BriefFactItem.TREND_UP.equals(item.trend()) && !"F8".equals(sig.factId())) {
                 highlights.add(new BriefPointVO(
                         sig.label() + "环比增长",
-                        sig.label() + "本周期达 " + item.currentValue() + "（" + item.deltaText() + "），" + item.detail() + "。",
+                        sig.label() + "本周期达 " + item.currentValue() + "，环比 " + item.deltaText() + "，" + item.detail() + "。",
                         List.of(sig.factId())));
             }
             if (highlights.size() >= 3) break;
@@ -299,7 +299,8 @@ public class OpsBriefService {
             } else if (BriefFactItem.TREND_DOWN.equals(item.trend()) && !"F8".equals(sig.factId())) {
                 risks.add(new BriefPointVO(
                         sig.label() + "环比回落",
-                        sig.label() + "本周期为 " + item.currentValue() + "（" + item.deltaText() + "），需核查转化与排期环节。",
+                        sig.label() + "本周期为 " + item.currentValue() + "，环比 " + item.deltaText()
+                                + "，" + trendDownAdviceFor(sig.factId()),
                         List.of(sig.factId())));
             }
             if (risks.size() >= 3) break;
@@ -350,7 +351,7 @@ public class OpsBriefService {
 
     private List<Message> buildLlmMessages(CollectedLedger ledger, String safeFocus) {
         String systemPrompt = """
-                你是「驾考一点通」经营治理简报分析助手。请严格基于给定 Fact-ID 权威账本提炼经营亮点、风险预警与下周期行动建议。
+                你是「驾考直通车」经营治理简报分析助手。请严格基于给定 Fact-ID 权威账本提炼经营亮点、风险预警与下周期行动建议。
                 严格要求：
                 1. 仅输出单个 JSON 对象：
                    {
@@ -359,7 +360,7 @@ public class OpsBriefService {
                      "risks": [{"title":"<=24字","detail":"<=110字","factIds":["F6"]}],
                      "actions": [{"priority":"P0|P1|P2","action":"<=90字","ownerHint":"<=20字","factIds":["F1"]}]
                    }
-                2. highlights、risks、actions 各输出 2 到 3 条；每条必须至少引用 1 个给定账本中存在的 factIds。
+                2. highlights、risks、actions 各输出 2 到 3 条；每条必须至少引用 1 个给定账本中存在的 factIds，严禁在 headline/title/detail/action 正文中写出 F1、F2 等内部编号。
                 3. 严禁虚构账本中不存在的姓名、数字、驾校名或承诺“系统已自动执行/修改/下架”等写操作。
                 4. 严禁出现手机号、身份证号、邮箱、数据库表名或英文内部字段名。
                 5. 禁止输出 <think> 思考过程或 JSON 以外的任何文字。
@@ -610,12 +611,28 @@ public class OpsBriefService {
         return true;
     }
 
+    private static String trendDownAdviceFor(String factId) {
+        return switch (factId == null ? "" : factId) {
+            case "F1" -> "需核查招生渠道曝光与待审线索跟进转化。";
+            case "F2" -> "需核查可约时段供给与学员约车活跃度。";
+            case "F3" -> "需核查教练排班出勤与实操课时登记衔接。";
+            case "F4" -> "需核查学员考前模考达标进度与约考节奏。";
+            case "F5" -> "建议提醒在培学员保持规律刷题与全真模拟频次。";
+            case "F6" -> "建议在结业与练车节点主动引导学员提交真实评价。";
+            case "F7" -> "需持续关注平台新用户拉新渠道与活跃留存。";
+            default -> "建议结合明细核查周期波动原因并做好跟进。";
+        };
+    }
+
     private static String normalizeLlmRawText(@Nullable String raw, int maxCodePoints) {
         if (raw == null || raw.isBlank()) {
             return "";
         }
         String stripped = StreamingThinkTagFilter.stripAll(raw);
-        String compact = stripped.replaceAll("[\\r\\n\\t]+", " ").replaceAll(" {2,}", " ").trim();
+        String noFactRefs = stripped
+                .replaceAll("[（(]\\s*(?:依据|见|参考)?\\s*[:：]?\\s*F\\d+(?:\\s*[-–~、,，/与和及]\\s*F?\\d+)*\\s*[）)]", "")
+                .replaceAll("(?<![A-Za-z0-9_])F\\d+(?:\\s*[-–~、,，/]\\s*F\\d+)*(?![A-Za-z0-9_])", "");
+        String compact = noFactRefs.replaceAll("[\\r\\n\\t]+", " ").replaceAll(" {2,}", " ").trim();
         return ChatMessageService.truncateCodePoints(compact, maxCodePoints);
     }
 

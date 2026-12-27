@@ -809,7 +809,6 @@ button:focus-visible {
   border-radius: 20px;
   background: #ffffff;
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.2);
-  transition: inline-size 220ms var(--hp-ease, ease);
 }
 
 .focused-exam-panel--setup {

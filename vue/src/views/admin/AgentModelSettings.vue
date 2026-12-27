@@ -146,15 +146,15 @@
         data-testid="env-fallback-grid"
         class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
       >
-        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
+        <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-2.5 py-2.5 min-w-0">
           <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">协议</dt>
-          <dd class="mt-1 text-xs font-semibold text-[var(--ws-ink)] break-words">
+          <dd class="mt-1 text-[11px] font-semibold tracking-tight text-[var(--ws-ink)] whitespace-nowrap" :title="overview.environmentFallback?.provider || ''">
             {{ overview.environmentFallback?.provider || '—' }}
           </dd>
         </div>
         <div class="rounded-lg border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 px-3.5 py-2.5 min-w-0">
           <dt class="text-[11px] font-medium text-[var(--ws-ink-muted)]">Base URL</dt>
-          <dd class="mt-1 font-mono text-xs text-[var(--ws-ink)] break-all">
+          <dd class="mt-1 font-mono text-xs text-[var(--ws-ink)] truncate" :title="overview.environmentFallback?.baseUrl || ''">
             {{ overview.environmentFallback?.baseUrl || '—' }}
           </dd>
         </div>

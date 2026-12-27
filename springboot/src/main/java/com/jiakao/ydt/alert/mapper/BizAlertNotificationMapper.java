@@ -22,6 +22,14 @@ public interface BizAlertNotificationMapper extends BaseMapper<BizAlertNotificat
     @Select("""
             SELECT COUNT(*)
               FROM biz_alert_notification
+             WHERE dedup_key = #{dedupKey}
+               AND status = 'UNREAD'
+            """)
+    long countUnreadByDedupKey(@Param("dedupKey") String dedupKey);
+
+    @Select("""
+            SELECT COUNT(*)
+              FROM biz_alert_notification
              WHERE sender_user_id = #{senderUserId}
                AND recipient_user_id = #{recipientUserId}
                AND alert_type = 'ACTION_REMINDER'

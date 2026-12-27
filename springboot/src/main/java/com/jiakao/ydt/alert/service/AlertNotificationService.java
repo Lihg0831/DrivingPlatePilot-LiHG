@@ -210,7 +210,7 @@ public class AlertNotificationService {
             recipientUserId = targetCoach.getUserId();
             recipientRole = Roles.COACH;
             targetName = resolveDisplayName(targetCoach.getUserId(), "教练");
-            actionPath = "/app/role-agent";
+            actionPath = "/app/intelligent-assistant";
         } else if (Roles.COACH.equals(roleCode)) {
             if (!"STUDENT".equals(targetType)) {
                 throw new BusinessException(403, "教练端仅可向名下学员发送提醒");
@@ -305,7 +305,8 @@ public class AlertNotificationService {
         LocalDateTime now = LocalDateTime.now();
         String dedupKey = sanitize(cmd.dedupKey(), 128);
         if (!dedupKey.isEmpty()
-                && notificationMapper.countRecentByDedupKey(dedupKey, now.minusHours(cooldownHours)) > 0) {
+                && (notificationMapper.countUnreadByDedupKey(dedupKey) > 0
+                || notificationMapper.countRecentByDedupKey(dedupKey, now.minusHours(cooldownHours)) > 0)) {
             return false;
         }
 
@@ -337,7 +338,8 @@ public class AlertNotificationService {
                 && cmd.autoForwardContent() != null && !cmd.autoForwardContent().isBlank()) {
             String fwdDedup = sanitize("AUTO_FWD:" + dedupKey, 128);
             if (fwdDedup.isEmpty()
-                    || notificationMapper.countRecentByDedupKey(fwdDedup, now.minusHours(cooldownHours)) == 0) {
+                    || (notificationMapper.countUnreadByDedupKey(fwdDedup) == 0
+                    && notificationMapper.countRecentByDedupKey(fwdDedup, now.minusHours(cooldownHours)) == 0)) {
                 BizAlertNotification fwd = new BizAlertNotification();
                 fwd.setSchoolId(cmd.schoolId());
                 fwd.setRecipientUserId(cmd.autoForwardUserId());

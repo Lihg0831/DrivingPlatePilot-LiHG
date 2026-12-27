@@ -635,7 +635,7 @@ public class QuestionTutorService {
                 ? "**错因纠偏**"
                 : "**核心考点**";
 
-        String systemPrompt = "你是「驾考一点通」专属 AI 理论讲题老师。请用通俗、精准、直接的中文讲解这道驾考题，总字数严格控制在 500 字以内。\n"
+        String systemPrompt = "你是「驾考直通车」专属 AI 理论讲题老师。请用通俗、精准、直接的中文讲解这道驾考题，总字数严格控制在 500 字以内。\n"
                 + "必须严格按以下 3 节 Markdown 输出：\n"
                 + "1. " + firstHeading + "：直接对比正确答案与学员所选干扰项（若未作答或答对则直击核心交规依据）；\n"
                 + "2. **速记口诀**：给出一句不超过 36 字、朗朗上口的记忆口诀；\n"
@@ -661,8 +661,11 @@ public class QuestionTutorService {
         if (q.getAnalysis() != null && !q.getAnalysis().isBlank()) {
             userPrompt.append("题库原解析：").append(q.getAnalysis().trim()).append("\n");
         }
-        if (q.getImageUrl() != null && !q.getImageUrl().isBlank()) {
+        boolean hasImage = q.getImageUrl() != null && !q.getImageUrl().isBlank();
+        if (hasImage) {
             userPrompt.append("注意：本题附带图片，请仅围绕题干文字、选项与原解析讲解，切勿臆测图片中未给出的细节。\n");
+        } else if (isImageDependentStem(q.getTitle())) {
+            userPrompt.append("重要约束：本题属于看图/标志题，但当前题库配图暂缺！请先在开头温和说明「本题原配图暂缺」，然后仅依据题干文字、选项与原解析讲解核心交规考点，严禁臆测或虚构图片中的限速值、道路标线、标志颜色或车辆位置。\n");
         }
         if (ragEvidence != null && !ragEvidence.isEmpty()) {
             userPrompt.append("参考交规条文：\n");
@@ -675,7 +678,7 @@ public class QuestionTutorService {
 
     private List<Message> buildFollowUpMessages(PreparedTutorContext ctx, QuestionTutorRequest req) {
         BizQuestion q = ctx.question();
-        String systemPrompt = "你是「驾考一点通」AI 理论讲题老师。请严格围绕当前这道驾考题回答学员的追问，回答控制在 150 字以内，简明实用、不跑题。";
+        String systemPrompt = "你是「驾考直通车」AI 理论讲题老师。请严格围绕当前这道驾考题回答学员的追问，回答控制在 150 字以内，简明实用、不跑题。若题目配图暂缺，严禁臆测图片中的具体画面细节。";
 
         StringBuilder context = new StringBuilder();
         context.append("当前题目（").append(displayChapter(q.getChapter())).append("）：")
@@ -688,6 +691,9 @@ public class QuestionTutorService {
                 .append(optionTextSummary(q, ctx.normalizedCorrectAnswer())).append("\n");
         if (q.getAnalysis() != null && !q.getAnalysis().isBlank()) {
             context.append("原解析：").append(q.getAnalysis().trim()).append("\n");
+        }
+        if ((q.getImageUrl() == null || q.getImageUrl().isBlank()) && isImageDependentStem(q.getTitle())) {
+            context.append("注意：本题题库配图暂缺，请勿虚构图片内容，仅结合文字考点和原解析回答。\n");
         }
 
         List<Message> messages = new ArrayList<>();
@@ -862,6 +868,13 @@ public class QuestionTutorService {
         }
         String clean = raw.replaceAll("\\s+", " ").trim();
         return clean.length() <= maxChars ? clean : clean.substring(0, maxChars) + "…";
+    }
+
+    private static final java.util.regex.Pattern IMAGE_DEPENDENT_STEM_PATTERN =
+            java.util.regex.Pattern.compile("如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线)|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警手势|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)");
+
+    private static boolean isImageDependentStem(String title) {
+        return title != null && IMAGE_DEPENDENT_STEM_PATTERN.matcher(title).find();
     }
 
     private static String safeText(String raw) {

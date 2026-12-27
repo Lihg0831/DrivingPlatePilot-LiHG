@@ -19,12 +19,39 @@ export function useHomeMotion(rootRef, sectionIds = ['top', 'ai', 'flow', 'exam'
     return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   }
 
+  function computeActiveByViewport() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    if (Date.now() < lockSpyUntil) return
+    if (window.scrollY <= 24 && sectionIds.includes('top')) {
+      activeSection.value = 'top'
+      return
+    }
+    const anchorY = Math.min(180, Math.round((window.innerHeight || 800) * 0.24))
+    let bestId = ''
+    let bestTop = -Infinity
+    for (const id of sectionIds) {
+      const el = document.getElementById(id)
+      if (!el || typeof el.getBoundingClientRect !== 'function') continue
+      const rect = el.getBoundingClientRect()
+      if (rect.height <= 0 && rect.width <= 0) continue
+      if (rect.top <= anchorY && rect.top >= bestTop) {
+        bestTop = rect.top
+        bestId = id
+      }
+    }
+    if (bestId) {
+      activeSection.value = bestId
+    }
+  }
+
   function handleScroll() {
     if (typeof window === 'undefined') return
     scrolled.value = window.scrollY > 18
     if (window.scrollY <= 24 && Date.now() >= lockSpyUntil && sectionIds.includes('top')) {
       activeSection.value = 'top'
+      return
     }
+    computeActiveByViewport()
   }
 
   function setActiveSection(id, { lockMs = 0 } = {}) {

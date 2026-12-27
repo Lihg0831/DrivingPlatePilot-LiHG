@@ -221,6 +221,27 @@ public final class AggregateLabelCatalog {
     }
 
     /**
+     * 按聚合类别返回符合中文业务直觉的量词单位（如驾校用「家」、人用「人」、题用「题」、AI 调用用「次」）。
+     */
+    public static String unitForCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return "条";
+        }
+        String norm = category.trim().toLowerCase(Locale.ROOT);
+        return switch (norm) {
+            case "school_count", "school_onboarding" -> "家";
+            case "coach_count", "coach_onboarding", "coach_with_students", "coach_without_students",
+                    "student_onboarding", "student_enrollment", "student_without_school",
+                    "student_without_coach", "user_count" -> "人";
+            case "question_count" -> "题";
+            case "ai_request_status", "ai_degraded", "ai_request_total",
+                    "ai_failure_total", "ai_degraded_total" -> "次";
+            case "stale_threshold_days" -> "天";
+            default -> "条";
+        };
+    }
+
+    /**
      * 完整聚合对象名（用于 {@code RoleAgentResultAssembler} 优先项与门禁对齐：如「题目数量：全部」）。
      */
     public static String displayAggregateName(RoleAgentFactRows.AggregateRow row) {

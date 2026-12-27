@@ -2,9 +2,9 @@
   <Dialog :open="open" @update:open="handleOpenChange">
     <DialogContent
       data-testid="user-profile-dialog"
-      class="ws-profile-dialog max-w-[600px] max-h-[88vh] overflow-y-auto bg-[var(--ws-surface)] text-[var(--ws-ink)] border-[var(--ws-border)]"
+      class="ws-profile-dialog max-w-[600px] max-h-[86vh] flex flex-col overflow-hidden bg-[var(--ws-surface)] text-[var(--ws-ink)] border-[var(--ws-border)] p-0 gap-0"
     >
-      <DialogHeader>
+      <DialogHeader class="shrink-0 px-6 pt-6 pb-3">
         <DialogTitle class="text-[17px] font-semibold text-[var(--ws-ink)]">
           个人资料与账号设置
         </DialogTitle>
@@ -13,6 +13,7 @@
         </DialogDescription>
       </DialogHeader>
 
+      <div class="flex-1 min-h-0 overflow-y-auto px-6 pb-5 space-y-4">
       <div class="flex items-center gap-3 rounded-xl border border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/70 p-3">
         <Avatar class="size-11 shrink-0 border border-[var(--ws-border)] bg-[var(--ws-surface)]">
           <AvatarImage v-if="previewAvatar" :src="previewAvatar" :alt="displayName" />
@@ -236,7 +237,7 @@
               </div>
             </fieldset>
 
-            <DialogFooter class="gap-2 pt-1">
+            <DialogFooter class="sticky bottom-0 z-10 -mx-6 mt-2 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-6 py-3 gap-2">
               <Button type="button" variant="outline" @click="handleOpenChange(false)">取消</Button>
               <Button type="submit" data-testid="profile-save-btn" :disabled="savingProfile">
                 {{ savingProfile ? '保存中…' : '保存资料' }}
@@ -301,7 +302,7 @@
               </p>
             </div>
 
-            <DialogFooter class="gap-2 pt-1">
+            <DialogFooter class="sticky bottom-0 z-10 -mx-6 mt-2 border-t border-[var(--ws-border)] bg-[var(--ws-surface)] px-6 py-3 gap-2">
               <Button type="button" variant="outline" @click="handleOpenChange(false)">取消</Button>
               <Button type="submit" data-testid="password-save-btn" :disabled="savingPassword">
                 {{ savingPassword ? '修改中…' : '确认修改密码' }}
@@ -310,6 +311,7 @@
           </form>
         </TabsContent>
       </Tabs>
+      </div>
     </DialogContent>
   </Dialog>
 </template>

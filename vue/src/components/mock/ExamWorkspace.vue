@@ -2,7 +2,7 @@
   <section class="exam-workspace" aria-label="模拟考试答题区">
     <header class="workspace-header" :inert="submitConfirming || undefined">
       <div>
-        <strong>科目{{ state.subject }}</strong>
+        <strong>{{ Number(state.subject) === 4 ? '科目四' : '科目一' }}</strong>
         <span class="mode-label">{{ modeLabel }}</span>
       </div>
       <div class="workspace-meta">
@@ -21,7 +21,7 @@
       <span class="drill-plan-label">{{ state.drillPlan.strategyLabel || 'AI 靶向举一反三特训' }}</span>
       <span v-if="drillFocusText" class="drill-plan-focus">聚焦：{{ drillFocusText }}</span>
       <span class="drill-plan-engine">
-        {{ state.drillPlan.vectorEngineUsed ? '向量语义召回' : '章节词项匹配' }}
+        {{ state.drillPlan.vectorEngineUsed ? 'AI 语义召回' : '智能考点匹配' }}
       </span>
     </div>
     <el-progress :inert="submitConfirming || undefined" :percentage="progress" :stroke-width="12" :show-text="true" class="workspace-progress" />
@@ -46,7 +46,7 @@
       </div>
     </div>
     <div class="workspace-body" :inert="submitConfirming || undefined">
-      <main class="question-column">
+      <div class="question-column">
         <ExamQuestion
           :question="currentQuestion"
           :answer="currentAnswer"
@@ -70,7 +70,7 @@
           <el-button type="primary" :loading="state.submitting" :disabled="state.submitting || nextDisabled" @click="handleNextClick">{{ isLastQuestion ? '交卷' : '下一题' }}</el-button>
           <el-button class="mobile-sheet-button" :disabled="submitConfirming" @click="sheetOpen = true">打开答题卡</el-button>
         </footer>
-      </main>
+      </div>
       <div class="desktop-sheet">
         <ExamAnswerSheet v-bind="sheetProps" @jump="$emit('jump', $event)" />
       </div>

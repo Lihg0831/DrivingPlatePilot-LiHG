@@ -501,7 +501,7 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     expect(api.examRegPage).toHaveBeenCalledWith({ current: 1, size: 50 })
     expect(wrapper.find('.el-empty').exists()).toBe(false)
     expect(wrapper.findAll('[data-slot="ws-empty-state"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="coach-local-filter-label"]').text()).toContain('筛选（按学员/状态）')
+    expect(wrapper.get('[data-testid="coach-local-filter-label"]').text()).toContain('筛选（按学员/科目/状态）')
 
     await wrapper.get('[data-testid="coach-status-PASSED"]').trigger('click')
     await flushPromises()
@@ -553,6 +553,8 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     expect(api.examRegStatus).not.toHaveBeenCalled()
 
     await passBtn.trigger('click')
+    await nextTick()
+    await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
     expect(api.examRegStatus).toHaveBeenCalledWith(2, 'PASSED')
   })
@@ -681,6 +683,8 @@ describe('ExamRegistration Precision Zinc Studio workspace (WsExamRegistration)'
     const failBtn = wrapper.get('[data-testid="fail-exam-status-88"]')
     expect(failBtn.text()).toContain('未通过')
     await failBtn.trigger('click')
+    await nextTick()
+    await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
     expect(api.examRegStatus).toHaveBeenCalledWith(88, 'FAILED')
 

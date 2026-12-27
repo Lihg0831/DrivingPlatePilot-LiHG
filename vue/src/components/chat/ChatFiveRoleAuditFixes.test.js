@@ -200,13 +200,13 @@ describe('Five-Role IM Audit Fixes (P0 / P1 / P2)', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="composer-mention-popover"]').exists()).toBe(false)
 
-    // Open emoji picker -> outside pointerdown closes it
+    // Open emoji picker (teleported to body so overflow:hidden parents never clip it) -> outside pointerdown closes it
     await wrapper.get('[data-testid="composer-emoji-btn"]').trigger('click')
     await nextTick()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
     document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
     await nextTick()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('P1-9 & P2-10: ChatMessageStream offers hover ⋯ button, accurate Guest tooltip without 置顶, and one-click quote on CARD_WRONG_QUESTION', async () => {

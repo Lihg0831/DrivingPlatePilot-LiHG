@@ -407,7 +407,7 @@ public class HomeChatSuggestionService {
     }
 
     private String buildSuggestionSystemPrompt(AiRolePolicy.RoleProfile profile, String roleCode) {
-        return "你是「驾考一点通」首页智能助手的追问推荐生成器。\n"
+        return "你是「驾考直通车」首页智能助手的追问推荐生成器。\n"
                 + "当前用户身份：" + profile.displayName() + "（" + roleCode + "）。\n"
                 + "身份边界：" + profile.systemInstruction() + "\n"
                 + "请结合刚才的问答，生成 3 到 4 条用户最可能紧接着点击追问的简短中文问题。\n"

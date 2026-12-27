@@ -134,6 +134,14 @@
                 <span class="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground">
                   {{ selectedMode === 'EXAM_5' ? '全真盲测' : '12 题强化' }}
                 </span>
+                <button
+                  type="button"
+                  data-testid="lighting-sim-toggle-hints"
+                  class="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                  @click="showActionHints = !showActionHints"
+                >
+                  {{ showActionHints ? '隐藏操作提示（纯盲测）' : '显示操作提示' }}
+                </button>
               </div>
 
               <div class="flex items-center gap-3 tabular-nums">
@@ -152,7 +160,11 @@
                 >
                   <span
                     class="size-2 rounded-full"
-                    :class="phase === 'SPEAKING' ? 'bg-blue-500 lighting-sim-pulse' : phase === 'WAITING_ANSWER' ? 'bg-amber-500' : 'bg-emerald-500'"
+                    :class="phase === 'SPEAKING'
+                      ? 'bg-blue-500 lighting-sim-pulse'
+                      : phase === 'WAITING_ANSWER'
+                        ? 'bg-amber-500'
+                        : (currentResult && !currentResult.correct ? 'bg-rose-500' : 'bg-emerald-500')"
                   />
                   {{ phaseLabel }}
                 </span>
@@ -236,7 +248,7 @@
                     {{ action.hotkey }}
                   </kbd>
                 </div>
-                <span class="text-[11px] text-muted-foreground line-clamp-1">{{ action.hint }}</span>
+                <span v-if="showActionHints" class="text-[11px] text-muted-foreground leading-snug">{{ action.hint }}</span>
               </button>
             </div>
 
@@ -360,6 +372,7 @@ const overlayRef = ref(null)
 const panelRef = ref(null)
 const selectedMode = ref(props.defaultMode === 'DRILL_12' ? 'DRILL_12' : 'EXAM_5')
 const muted = ref(false)
+const showActionHints = ref(selectedMode.value === 'DRILL_12')
 const phase = ref('IDLE') // IDLE | SPEAKING | WAITING_ANSWER | FEEDBACK | SUMMARY
 const questions = ref([])
 const currentIndex = ref(0)
@@ -474,22 +487,40 @@ function unlockBodyScroll() {
 
 let docEscapeBound = false
 
-function handleDocumentEscape(event) {
-  if (!props.open || event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopPropagation()
-  requestClose()
+function handleDocumentKeydown(event) {
+  if (!props.open) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    requestClose()
+    return
+  }
+  const tag = String(event.target?.tagName || '').toUpperCase()
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  if (
+    (phase.value === 'SPEAKING' || phase.value === 'WAITING_ANSWER')
+    && !event.ctrlKey
+    && !event.metaKey
+    && !event.altKey
+  ) {
+    const matched = LIGHTING_ACTIONS.find((a) => a.hotkey === event.key)
+    if (matched) {
+      event.preventDefault()
+      event.stopPropagation()
+      submitAnswer(matched.code)
+    }
+  }
 }
 
 function bindDocumentEscape() {
   if (docEscapeBound || typeof document === 'undefined') return
-  document.addEventListener('keydown', handleDocumentEscape)
+  document.addEventListener('keydown', handleDocumentKeydown)
   docEscapeBound = true
 }
 
 function unbindDocumentEscape() {
   if (!docEscapeBound || typeof document === 'undefined') return
-  document.removeEventListener('keydown', handleDocumentEscape)
+  document.removeEventListener('keydown', handleDocumentKeydown)
   docEscapeBound = false
 }
 
@@ -539,6 +570,7 @@ function startSession(modeOverride) {
   if (modeOverride === 'EXAM_5' || modeOverride === 'DRILL_12') {
     selectedMode.value = modeOverride
   }
+  showActionHints.value = selectedMode.value === 'DRILL_12'
   clearTimers()
   cancelSpeech()
   questions.value = buildLightingSession(selectedMode.value)
@@ -546,6 +578,10 @@ function startSession(modeOverride) {
   results.value = []
   currentResult.value = null
   presentCurrentQuestion()
+  nextTick(() => {
+    if (!props.open) return
+    panelRef.value?.querySelector('[data-testid="lighting-action-LOW_BEAM"]')?.focus?.()
+  })
 }
 
 function switchModeAndRestart() {
@@ -666,6 +702,10 @@ function goNextQuestion() {
   }
   currentIndex.value += 1
   presentCurrentQuestion()
+  nextTick(() => {
+    if (!props.open) return
+    panelRef.value?.querySelector('[data-testid="lighting-action-LOW_BEAM"]')?.focus?.()
+  })
 }
 
 function isFocusable(element) {

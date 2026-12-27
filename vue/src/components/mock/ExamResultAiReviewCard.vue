@@ -136,6 +136,7 @@ const failed = ref(false)
 
 let activeController = null
 let fetchSeq = 0
+let lastRequestKey = ''
 
 const resolvedSubject = computed(() => {
   const raw = props.subject ?? props.result?.subject
@@ -256,7 +257,10 @@ const pacePillText = computed(() => {
   const s = activeSummary.value
   if (!s) return ''
   const parts = []
-  if (s.paceLabel) parts.push(`答题节奏：${s.paceLabel}`)
+  if (s.paceLabel) {
+    const label = String(s.paceLabel).trim()
+    parts.push(label.startsWith('答题节奏') ? label : `答题节奏：${label}`)
+  }
   if (s.avgSecondsPerQuestion != null && Number.isFinite(Number(s.avgSecondsPerQuestion))) {
     parts.push(`均耗 ${Number(s.avgSecondsPerQuestion).toFixed(1)} 秒/题`)
   }
@@ -327,11 +331,28 @@ function abortActive() {
   loading.value = false
 }
 
+function buildRequestKey() {
+  if (!canAttemptFetch.value) return ''
+  const target = props.guest ? `g:${props.sessionId}` : `u:${props.result?.id}`
+  return `${target}|${resolvedSubject.value ?? ''}|${props.identityKey ?? ''}`
+}
+
 async function loadReview() {
+  const requestKey = buildRequestKey()
+  if (!requestKey) {
+    lastRequestKey = ''
+    abortActive()
+    remoteSummary.value = null
+    failed.value = false
+    return
+  }
+  if (requestKey === lastRequestKey && (loading.value || remoteSummary.value || failed.value)) {
+    return
+  }
+  lastRequestKey = requestKey
   abortActive()
   remoteSummary.value = null
   failed.value = false
-  if (!canAttemptFetch.value) return
   if (!instance?.appContext?.config?.globalProperties?.$pinia) {
     await Promise.resolve()
   }
@@ -393,10 +414,12 @@ watch(
 )
 
 onDeactivated(() => {
+  lastRequestKey = ''
   abortActive()
 })
 
 onBeforeUnmount(() => {
+  lastRequestKey = ''
   abortActive()
 })
 </script>

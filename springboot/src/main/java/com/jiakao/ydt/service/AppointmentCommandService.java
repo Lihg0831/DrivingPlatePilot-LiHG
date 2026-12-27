@@ -106,6 +106,18 @@ public class AppointmentCommandService {
             throw new BusinessException("非法状态");
         }
         String currentStatus = normalizeStatus(a.getStatus());
+        if (Roles.STUDENT.equals(u.getRoleCode())) {
+            SysStudent st = studentMapper.selectOne(new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getUserId, u.getId()));
+            if (st == null || !st.getId().equals(a.getStudentId())) {
+                throw new BusinessException(403, "无权限操作他人预约");
+            }
+            if (!"CANCELLED".equals(targetStatus)) {
+                throw new BusinessException(403, "学员仅可取消自己的未开始预约");
+            }
+            if (!"BOOKED".equals(currentStatus)) {
+                throw new BusinessException("仅待练预约支持取消");
+            }
+        }
         if (currentStatus.equals(targetStatus)) {
             throw new BusinessException("状态已更新，无需重复操作");
         }

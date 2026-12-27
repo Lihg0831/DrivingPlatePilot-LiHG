@@ -49,7 +49,7 @@ describe('RoleAgentWorkspace route', () => {
   it('redirects students away from the workspace', async () => {
     await routeForRole('STUDENT')
 
-    expect(router.currentRoute.value.path).toBe('/app/appointments')
+    expect(router.currentRoute.value.path).toBe('/app/my-driving')
   })
 
   it('redirects unauthenticated access to login', async () => {

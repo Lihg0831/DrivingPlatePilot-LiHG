@@ -33,14 +33,14 @@
             <Button
               v-else-if="info.canSubmitReview || store.user?.canSubmitReview"
               type="button"
-              variant="ghost"
+              :variant="currentStage === 5 ? 'default' : 'ghost'"
               size="sm"
               data-testid="student-toggle-review"
               :aria-expanded="String(reviewOpen)"
               @click="reviewOpen = !reviewOpen"
             >
               <Star class="size-3.5" aria-hidden="true" />
-              <span>{{ reviewOpen ? '收起评价' : '评价驾校/教练' }}</span>
+              <span>{{ reviewOpen ? '收起评价' : (currentStage === 5 ? '立即评价驾校与教练' : '评价驾校/教练') }}</span>
             </Button>
             <Button
               type="button"
@@ -54,6 +54,7 @@
             </Button>
             <Button
               type="button"
+              :variant="currentStage === 5 && !info.reviewSubmitted && (info.canSubmitReview || store.user?.canSubmitReview) ? 'outline' : 'default'"
               size="sm"
               data-testid="student-go-mock-exam"
               @click="router.push('/app/mock-exam')"
@@ -105,7 +106,7 @@
                   class="relative z-10 flex size-7 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors"
                   :class="stepBadgeClass(step.stage)"
                 >
-                  <Check v-if="step.stage < currentStage" class="size-3.5" aria-hidden="true" />
+                  <Check v-if="step.stage < currentStage || (currentStage === 5 && step.stage === 5)" class="size-3.5" aria-hidden="true" />
                   <span v-else>{{ step.stage }}</span>
                 </span>
                 <span
@@ -117,6 +118,48 @@
               </li>
             </ol>
           </div>
+
+          <!-- Stage 5 graduation ceremony banner -->
+          <section
+            v-if="currentStage === 5"
+            data-testid="student-graduation-banner"
+            class="flex flex-col gap-3 rounded-xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 via-teal-50/70 to-sky-50/70 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/70 dark:from-emerald-950/35 dark:via-teal-950/25 dark:to-sky-950/25"
+          >
+            <div class="flex items-start gap-3 min-w-0">
+              <span class="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-xs">
+                <Award class="size-4.5" aria-hidden="true" />
+              </span>
+              <div class="space-y-0.5 min-w-0">
+                <h3 class="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                  {{ info.reviewSubmitted ? '恭喜顺利结业拿证！感谢您的真实口碑评价' : '恭喜您顺利完成全部驾考科目，正式结业！' }}
+                </h3>
+                <p class="text-xs leading-relaxed text-emerald-800/90 dark:text-emerald-300/90">
+                  {{ info.reviewSubmitted ? '祝您一路顺风、安全驾驶；如对平台服务有任何建议，欢迎随时反馈。' : '分享您对驾校与教练的真实学习体验，帮助更多学员透明选校选教练。' }}
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                v-if="!info.reviewSubmitted && (info.canSubmitReview || store.user?.canSubmitReview)"
+                type="button"
+                size="sm"
+                data-testid="student-graduation-review-cta"
+                @click="reviewOpen = true"
+              >
+                <Star class="size-3.5" aria-hidden="true" />
+                <span>立即评价驾校与教练</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="student-go-feedback"
+                @click="router.push({ path: '/app/messages', query: { tab: 'feedback' } })"
+              >
+                <span>意见反馈</span>
+              </Button>
+            </div>
+          </section>
 
           <!-- Optional collapsible review box (collapsed by default so Agent gets primary viewport) -->
           <section
@@ -204,7 +247,7 @@
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, Star } from 'lucide-vue-next'
+import { Award, CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, Star } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { studentEnrollment, studentReview } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
@@ -260,6 +303,9 @@ function stepState(stage) {
 }
 
 function stepBadgeClass(stage) {
+  if (currentStage.value === 5 && stage === 5) {
+    return 'border-emerald-500 bg-emerald-500 text-white ring-4 ring-emerald-500/15'
+  }
   const state = stepState(stage)
   if (state === 'completed') {
     return 'border-emerald-500 bg-emerald-500 text-white'

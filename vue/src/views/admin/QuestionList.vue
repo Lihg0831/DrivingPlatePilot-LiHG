@@ -191,7 +191,7 @@
     <WsDataTable
       data-testid="question-table"
       aria-label="题库列表"
-      min-width="820px"
+      min-width="700px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无题目数据"
@@ -199,40 +199,40 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-16">ID</TableHead>
-          <TableHead class="w-24">科目</TableHead>
-          <TableHead class="w-20">题型</TableHead>
-          <TableHead class="w-40">章节</TableHead>
-          <TableHead class="min-w-60">题干</TableHead>
-          <TableHead class="w-24">答案</TableHead>
-          <TableHead class="w-32 text-right">操作</TableHead>
+          <TableHead class="w-14">ID</TableHead>
+          <TableHead class="w-20">科目</TableHead>
+          <TableHead class="w-16">题型</TableHead>
+          <TableHead class="w-32">章节</TableHead>
+          <TableHead class="min-w-44">题干</TableHead>
+          <TableHead class="w-16">答案</TableHead>
+          <TableHead class="w-28 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="row in table.records" :key="row.id">
-        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.id ?? '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.subject" kind="subject" />
         </TableCell>
-        <TableCell class="text-xs text-muted-foreground">
+        <TableCell class="text-xs text-muted-foreground whitespace-nowrap">
           {{ formatQType(row.qType ?? row.qtype) }}
         </TableCell>
         <TableCell>
-          <Badge variant="outline" class="max-w-36 truncate font-normal">
+          <Badge variant="outline" class="max-w-32 truncate font-normal">
             {{ row.chapter || '未分章' }}
           </Badge>
         </TableCell>
-        <TableCell class="max-w-md truncate text-foreground" :title="row.title || ''">
-          {{ row.title || '—' }}
+        <TableCell class="max-w-sm text-foreground" :title="row.title || ''">
+          <div class="line-clamp-2 break-words text-xs sm:text-sm leading-snug">{{ row.title || '—' }}</div>
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <Badge variant="secondary" class="font-mono font-semibold">
             {{ row.answer || '—' }}
           </Badge>
         </TableCell>
-        <TableCell class="text-right">
+        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
               type="button"
@@ -269,15 +269,16 @@
     </WsDataTable>
 
     <Dialog v-model:open="dlg">
-      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[86vh] flex flex-col overflow-hidden p-0 gap-0">
+        <DialogHeader class="shrink-0 px-6 pt-5 pb-3 border-b border-border">
           <DialogTitle>{{ form.id ? '编辑题目' : '新增题目' }}</DialogTitle>
           <DialogDescription>
             选择所属科目、题型与章节，并完善题干、选项及标准答案。
           </DialogDescription>
         </DialogHeader>
 
-        <form class="space-y-4" @submit.prevent="save">
+        <form class="flex-1 min-h-0 flex flex-col overflow-hidden" @submit.prevent="save">
+          <div class="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label>所属科目 <span class="text-destructive">*</span></Label>
@@ -389,8 +390,9 @@
             @apply-analysis="(value) => (form.analysis = value)"
             @apply-answer="(value) => (form.answer = value)"
           />
+          </div>
 
-          <DialogFooter>
+          <DialogFooter class="shrink-0 border-t border-border bg-[var(--ws-surface,#ffffff)] px-6 py-3">
             <Button type="button" variant="outline" :disabled="submitting" @click="dlg = false">
               取消
             </Button>

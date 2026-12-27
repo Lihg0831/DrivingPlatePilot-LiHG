@@ -281,7 +281,7 @@ public class VenueRouteTipsService {
             VenueRouteTipsVO baseline,
             List<DocumentSnippet> snippets) {
         String systemPrompt = """
-                你是「驾考一点通」实操考场 AI 陪练教练，精通公安部 162 号令科目二/科目三考试扣分标准。
+                你是「驾考直通车」实操考场 AI 陪练教练，精通公安部 162 号令科目二/科目三考试扣分标准。
                 请结合给定的考场线路描述与知识库片段，为考生提炼一份 3 分钟考前避坑清单。
                 严格要求：
                 1. 仅输出单个 JSON 对象，格式如下：

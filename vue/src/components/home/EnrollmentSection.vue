@@ -115,10 +115,26 @@
         <div v-else-if="!enrollment.enrolled" class="enrollment-form">
           <h3>提交报名信息</h3>
           <div class="form-grid">
-            <label>选择驾校<el-select v-model="form.schoolId" placeholder="请选择" @change="handleSchoolChange"><el-option v-for="school in schoolItems" :key="school.id" :label="school.name" :value="school.id" /></el-select></label>
-            <label>选择教练<el-select v-model="form.coachId" placeholder="请先选择驾校" :disabled="!form.schoolId || coachLoading"><el-option v-for="coach in coaches" :key="coach.coachId || coach.id" :label="coach.coachName || coach.nickname || coach.name" :value="coach.coachId || coach.id" /></el-select></label>
+            <div class="form-field">
+              <span class="field-label">选择驾校</span>
+              <el-select v-model="form.schoolId" placeholder="请选择驾校" aria-label="选择驾校" @change="handleSchoolChange">
+                <el-option v-for="school in schoolItems" :key="school.id" :label="school.name" :value="school.id" />
+              </el-select>
+            </div>
+            <div class="form-field">
+              <span class="field-label">选择教练</span>
+              <el-select
+                v-model="form.coachId"
+                :placeholder="coachSelectPlaceholder"
+                aria-label="选择教练"
+                :disabled="!form.schoolId || coachLoading"
+              >
+                <el-option v-for="coach in coaches" :key="coach.coachId || coach.id" :label="coach.coachName || coach.nickname || coach.name" :value="coach.coachId || coach.id" />
+              </el-select>
+            </div>
             <label>手机号<el-input v-model="form.phone" placeholder="11 位手机号" autocomplete="tel" /></label>
             <label>邮箱<el-input v-model="form.email" placeholder="name@example.com" autocomplete="email" /></label>
+            <label class="form-field-wide">姓名（选填）<el-input v-model="form.applicantName" placeholder="填写真实姓名，便于驾校和教练称呼与建档" autocomplete="name" /></label>
           </div>
           <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
           <p v-if="coachError" class="form-error" role="alert">教练加载失败：{{ coachError }} <button type="button" class="text-button" @click="handleSchoolChange(form.schoolId)">重试</button></p>
@@ -126,8 +142,20 @@
         </div>
         <div v-else class="enrolled-state">
           <div class="enrollment-details">
-            <h3>{{ enrollment.schoolName || '已报名驾校' }}</h3>
-            <p>教练：{{ enrollment.coachName || '—' }}</p>
+            <div class="enrollment-details-head">
+              <div>
+                <h3>{{ enrollment.schoolName || '已报名驾校' }}</h3>
+                <p>教练：{{ enrollment.coachName || '—' }}</p>
+              </div>
+              <button
+                type="button"
+                class="primary-action"
+                data-testid="enrolled-open-workspace-btn"
+                @click="emit('open-workspace')"
+              >
+                进入学习工作台
+              </button>
+            </div>
             <p>报名时间：{{ enrollment.enrollTime || enrollment.enrollDate || enrollment.createTime || '—' }}</p>
             <p>手机：{{ enrollment.phone || '—' }} · 邮箱：{{ enrollment.email || '—' }}</p>
           </div>
@@ -145,7 +173,41 @@
         </div>
       </div>
 
-      <aside class="partner-wing" aria-label="驾校与教练合作入驻">
+      <aside v-if="kind === 'STUDENT' && enrollment?.enrolled" class="partner-wing" aria-label="学员专属服务引导">
+        <div class="partner-top">
+          <p class="partner-eyebrow">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 12h14m-6-6 6 6-6 6" />
+            </svg>
+            <span>已绑定驾校 · 专属学习中心</span>
+          </p>
+          <h3>预约练车、AI 备考与师生沟通，<br />一站直达工作台</h3>
+          <ul class="partner-benefits">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>查看科一至科四学习进度与 AI 个性化每日练习计划</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>在线预约教练练车、查收课堂 AI 评语与群精华通知</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+              <span>考场线路 AI 避坑清单与科三灯光盲测随时开练</span>
+            </li>
+          </ul>
+        </div>
+        <div class="partner-actions">
+          <button type="button" class="partner-cta-primary" @click="emit('open-workspace')">
+            <span>进入我的学车工作台</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+          </button>
+          <button type="button" class="partner-cta-link" @click="emit('open-ai')">
+            继续向 AI 学车助手提问 →
+          </button>
+        </div>
+      </aside>
+      <aside v-else class="partner-wing" aria-label="驾校与教练合作入驻">
         <div class="partner-top">
           <p class="partner-eyebrow">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -198,7 +260,7 @@ const props = defineProps({
   prefillSchoolName: { type: String, default: '' },
   submitEnrollment: { type: Function, default: null }, loadCoaches: { type: Function, default: null }, submitReview: { type: Function, default: null },
 })
-const emit = defineEmits(['login', 'register', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai'])
+const emit = defineEmits(['login', 'register', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai', 'open-workspace'])
 const kind = computed(() => props.persona?.kind || 'GUEST')
 const schoolItems = computed(() => Array.isArray(props.schools) ? props.schools : props.schools?.items || [])
 const guestPrefillLabel = computed(() => {
@@ -233,7 +295,12 @@ function paginationPages(total, current) {
   const start = Math.min(Math.max(1, current - 2), Math.max(1, total - count + 1))
   return Array.from({ length: count }, (_, index) => start + index)
 }
-const form = reactive({ schoolId: null, coachId: null, phone: '', email: '' })
+const form = reactive({ schoolId: null, coachId: null, phone: '', email: '', applicantName: '' })
+const coachSelectPlaceholder = computed(() => {
+  if (!form.schoolId) return '请先选择驾校'
+  if (props.coachLoading) return '正在加载教练...'
+  return props.coaches?.length ? '请选择教练' : '该驾校暂无可选教练'
+})
 const review = reactive({ schoolStars: 0, coachStars: 0, content: '' })
 const formError = ref(''); const reviewError = ref('')
 const enrollmentInFlight = ref(false)
@@ -304,7 +371,14 @@ async function handleSubmit() {
   if (enrollmentInFlight.value || props.submitting) return
   formError.value = ''
   if (!form.schoolId || !form.coachId || !validPhone(form.phone) || !validEmail(form.email)) { formError.value = '请完整填写报名信息，手机号或邮箱格式不正确'; return }
-  const payload = { schoolId: form.schoolId, coachId: form.coachId, phone: form.phone.trim(), email: form.email.trim() }
+  const trimmedName = form.applicantName.trim()
+  const payload = {
+    schoolId: form.schoolId,
+    coachId: form.coachId,
+    phone: form.phone.trim(),
+    email: form.email.trim(),
+    ...(trimmedName ? { applicantName: trimmedName } : {}),
+  }
   const resetKey = props.identityResetKey
   const requestId = ++enrollmentRequestId
   enrollmentInFlight.value = true
@@ -499,6 +573,7 @@ button:focus-visible {
 }
 
 .form-grid label,
+.form-grid .form-field,
 .rating-row label,
 .review-content-label {
   display: grid;
@@ -506,6 +581,18 @@ button:focus-visible {
   color: var(--hp-ink-secondary, #334155);
   font-size: 13px;
   font-weight: 600;
+}
+
+.form-field-wide {
+  grid-column: 1 / -1;
+}
+
+.enrollment-details-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .review-content-label {
@@ -642,6 +729,7 @@ button:focus-visible {
 .public-school-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
   margin: 14px 0 0;
   padding: 0;

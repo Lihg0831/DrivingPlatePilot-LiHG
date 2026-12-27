@@ -29,11 +29,11 @@
 
       <!-- Dual-Perspective Context Suggestions Strip -->
       <div
-        v-if="suggestions?.suggestions?.length"
+        v-if="suggestions?.suggestions?.length && !aiDraftOpen"
         data-testid="chat-suggestions-bar"
-        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-start justify-between gap-2"
+        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-center justify-between gap-2"
       >
-        <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+        <div class="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1 overflow-x-auto chat-scroller pb-0.5">
           <span class="shrink-0 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
             {{ suggestionPrefix }}
           </span>
@@ -42,7 +42,8 @@
             :key="`sug-${idx}`"
             type="button"
             :data-testid="`suggestion-pill-${idx}`"
-            class="max-w-full text-left rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2.5 py-0.5 text-[11.5px] leading-snug text-blue-800 dark:text-blue-200 transition-colors cursor-pointer"
+            class="shrink-0 max-w-[260px] truncate text-left rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2.5 py-0.5 text-[11.5px] leading-snug text-blue-800 dark:text-blue-200 transition-colors cursor-pointer"
+            :title="text"
             @click="applySuggestion(text)"
           >
             {{ text }}
@@ -51,7 +52,7 @@
         <button
           type="button"
           data-testid="suggestions-refresh-btn"
-          class="shrink-0 mt-0.5 text-[11px] text-slate-400 hover:text-blue-600 px-1.5 py-0.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          class="shrink-0 text-[11px] text-slate-400 hover:text-blue-600 px-1.5 py-0.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           :disabled="suggestionsLoading"
           title="换一批建议"
           aria-label="换一批建议"
@@ -59,8 +60,21 @@
         >↻</button>
       </div>
 
-      <!-- Popover: Emoji & Stickers -->
-      <div v-if="showEmojiPicker" ref="emojiPopoverRef" class="absolute bottom-full left-3 mb-2 z-30">
+      <!-- Popover: Emoji & Stickers (Teleported to escape overflow:hidden drawers) -->
+      <Teleport v-if="showEmojiPicker && canTeleport" to="body">
+        <div
+          ref="emojiPopoverRef"
+          data-ws-portal=""
+          class="fixed z-[2600]"
+          :style="emojiPopoverStyle"
+        >
+          <ChatEmojiStickerPopover
+            @select-emoji="insertEmoji"
+            @select-sticker="sendSticker"
+          />
+        </div>
+      </Teleport>
+      <div v-else-if="showEmojiPicker" ref="emojiPopoverRef" class="absolute bottom-full left-3 mb-2 z-30">
         <ChatEmojiStickerPopover
           @select-emoji="insertEmoji"
           @select-sticker="sendSticker"
@@ -101,7 +115,7 @@
         role="region"
         aria-label="AI 拟答复草稿"
         data-testid="composer-ai-draft-panel"
-        class="px-3.5 py-2.5 bg-indigo-50/75 dark:bg-indigo-950/35 border-b border-indigo-200/80 dark:border-indigo-900/60 space-y-2 text-xs"
+        class="px-3.5 py-2.5 bg-indigo-50/75 dark:bg-indigo-950/35 border-b border-indigo-200/80 dark:border-indigo-900/60 space-y-2 text-xs max-h-[175px] overflow-y-auto chat-scroller"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -206,11 +220,12 @@
       <div ref="toolbarRef" class="px-3 pt-2 flex items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
           <button
+            ref="emojiBtnRef"
             type="button"
             data-testid="composer-emoji-btn"
             class="min-w-7 min-h-7 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1 cursor-pointer"
             :aria-expanded="showEmojiPicker"
-            @click="showEmojiPicker = !showEmojiPicker; showMentionPicker = false"
+            @click="toggleEmojiPicker"
           >
             <span>😊</span>
             <span class="hidden sm:inline text-slate-600 dark:text-slate-300">表情/驾考包</span>
@@ -313,11 +328,41 @@ const emit = defineEmits([
 
 const draft = ref('')
 const textareaRef = ref(null)
+const emojiBtnRef = ref(null)
 const emojiPopoverRef = ref(null)
 const mentionPopoverRef = ref(null)
 const toolbarRef = ref(null)
 const showEmojiPicker = ref(false)
 const showMentionPicker = ref(false)
+const emojiPopoverStyle = ref({})
+const canTeleport = typeof document !== 'undefined' && !!document.body
+
+function updateEmojiPopoverPosition() {
+  if (typeof window === 'undefined' || !emojiBtnRef.value) return
+  const rect = emojiBtnRef.value.getBoundingClientRect()
+  const popoverW = 336
+  const popoverH = 300
+  const margin = 12
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const left = Math.max(margin, Math.min(rect.left, vw - popoverW - margin))
+  const spaceAbove = rect.top - margin
+  if (spaceAbove >= popoverH || spaceAbove >= vh - rect.bottom) {
+    const bottom = Math.max(margin, vh - rect.top + 8)
+    emojiPopoverStyle.value = { left: `${Math.round(left)}px`, bottom: `${Math.round(bottom)}px` }
+  } else {
+    const top = Math.min(vh - popoverH - margin, rect.bottom + 8)
+    emojiPopoverStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(Math.max(margin, top))}px` }
+  }
+}
+
+function toggleEmojiPicker() {
+  showMentionPicker.value = false
+  showEmojiPicker.value = !showEmojiPicker.value
+  if (showEmojiPicker.value) {
+    updateEmojiPopoverPosition()
+  }
+}
 const mentionAll = ref(false)
 const selectedMentionIds = ref([])
 const aiDraftOpen = ref(false)

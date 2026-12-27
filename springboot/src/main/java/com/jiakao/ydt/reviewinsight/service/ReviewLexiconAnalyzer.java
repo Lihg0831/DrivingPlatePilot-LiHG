@@ -65,7 +65,9 @@ public class ReviewLexiconAnalyzer {
                                     "约车方便|约车快|约车容易|好约车|响应快|排班合理|安排及时|随约随练|不用排队|不必排队|无需排队|不排队|时间灵活|练车时间足"))),
                     List.of(
                             new TagRule("约车排队久", Pattern.compile(
-                                    "约车难|不好约|难约|(?<!(?:不用|不必|无需|不))排队|等很久|排不上|排班紧|约不上|练车时间短|响应慢|回复慢")))),
+                                    "约车难|不好约|难约|(?<!(?:不用|不必|无需|不))排队|等很久|排不上|排班紧|约不上|练车时间短|响应慢|回复慢")),
+                            new TagRule("排期不够稳定", Pattern.compile(
+                                    "临时调整|临时改期|临时取消|频繁改期|改时间|爽约|排期不稳|排班乱|时间不固定|经常改期")))),
             new DimensionSpec(
                     DIM_FACILITY,
                     "场地车况",
@@ -92,7 +94,9 @@ public class ReviewLexiconAnalyzer {
                                     "一把过|一次过|一次通过|拿证快|出证快|通过率高|效率高|进度快|顺利拿证|满分过"))),
                     List.of(
                             new TagRule("拿证进度偏慢", Pattern.compile(
-                                    "拿证慢|拖延|进度慢|约考慢|挂科|没过|拖了很久|周期长|积压"))))
+                                    "拿证慢|拖延|进度慢|约考慢|挂科|没过|拖了很久|周期长|积压")),
+                            new TagRule("模拟练习偏少", Pattern.compile(
+                                    "模拟(?:练习)?(?:偏少|不足|不够|太少)|实操偏少|考前模拟少|练车(?:偏少|不够|太少)"))))
     );
 
     public AnalysisResult analyze(String targetType, Long targetId, List<BizReview> rawReviews) {

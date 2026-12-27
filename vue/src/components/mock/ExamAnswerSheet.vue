@@ -10,7 +10,15 @@
         :key="question?.id ?? index"
         type="button"
         class="question-number"
-        :class="{ current: index === currentIndex, answered: hasAnswer(question), confirmed: isConfirmed(question), feedback: hasFeedback(question), marked: isMarked(question) }"
+        :class="{
+          current: index === currentIndex,
+          answered: hasAnswer(question),
+          confirmed: isConfirmed(question),
+          feedback: hasFeedback(question),
+          'feedback-correct': isFeedbackCorrect(question),
+          'feedback-wrong': isFeedbackWrong(question),
+          marked: isMarked(question),
+        }"
         :data-question-index="index"
         :aria-label="questionLabel(index, question)"
         @click="$emit('jump', index)"
@@ -20,7 +28,11 @@
       <span v-if="!questions.length" class="empty-sheet">暂无题目</span>
     </div>
     <div class="sheet-legend" aria-label="答题卡状态说明">
-      <span>当前</span><span>已作答</span><span>已反馈</span><span>已标记</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--current" aria-hidden="true" />当前</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--answered" aria-hidden="true" />已作答</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--correct" aria-hidden="true" />答对</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--wrong" aria-hidden="true" />答错</span>
+      <span class="legend-item"><i class="legend-swatch legend-swatch--marked" aria-hidden="true" />已标记</span>
     </div>
   </aside>
 </template>
@@ -40,11 +52,23 @@ defineEmits(['jump', 'close'])
 const idOf = (question) => question?.id == null ? '' : String(question.id)
 const hasAnswer = (question) => Boolean(props.answers[idOf(question)] || props.answers[question?.id])
 const isConfirmed = (question) => Boolean(props.confirmed[idOf(question)] || props.confirmed[question?.id])
-const hasFeedback = (question) => Boolean(props.feedbackByQuestion[idOf(question)] || props.feedbackByQuestion[question?.id])
+const feedbackOf = (question) => props.feedbackByQuestion[idOf(question)] || props.feedbackByQuestion[question?.id] || null
+const hasFeedback = (question) => Boolean(feedbackOf(question))
+const isFeedbackCorrect = (question) => {
+  const fb = feedbackOf(question)
+  return Boolean(fb) && fb.correct !== false
+}
+const isFeedbackWrong = (question) => {
+  const fb = feedbackOf(question)
+  return Boolean(fb) && fb.correct === false
+}
 const isMarked = (question) => Boolean(props.markedByQuestion[idOf(question)] || props.markedByQuestion[question?.id])
 
 function questionLabel(index, question) {
-  const states = [index === props.currentIndex ? '当前' : '', hasAnswer(question) ? '已作答' : '未作答', hasFeedback(question) ? '已反馈' : '', isMarked(question) ? '已标记' : '']
+  const feedbackText = hasFeedback(question)
+    ? (isFeedbackWrong(question) ? '已反馈 答错' : '已反馈 答对')
+    : ''
+  const states = [index === props.currentIndex ? '当前' : '', hasAnswer(question) ? '已作答' : '未作答', feedbackText, isMarked(question) ? '已标记' : '']
   return `第${index + 1}题 ${states.filter(Boolean).join(' ')}`
 }
 </script>
@@ -130,8 +154,17 @@ h2 {
   color: var(--exam-primary, var(--hp-green, #0e6b4b));
 }
 
-.question-number.feedback {
-  color: var(--exam-success, var(--hp-green, #0e6b4b));
+.question-number.feedback,
+.question-number.feedback-correct {
+  border-color: var(--exam-success-border, #a7f3d0);
+  background: var(--exam-success-soft, #ecfdf5);
+  color: var(--exam-success, #059669);
+}
+
+.question-number.feedback-wrong {
+  border-color: var(--exam-danger-border, #fecaca);
+  background: var(--exam-danger-soft, #fef2f2);
+  color: var(--exam-danger, #dc2626);
 }
 
 .question-number.marked {
@@ -155,6 +188,46 @@ h2 {
   border-top: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
   color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
   font-size: 12px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--exam-border, #cbd5e1);
+}
+
+.legend-swatch--current {
+  border-color: var(--exam-primary, #2563eb);
+  box-shadow: inset 0 0 0 1px var(--exam-primary, #2563eb);
+  background: var(--exam-surface, #ffffff);
+}
+
+.legend-swatch--answered {
+  border-color: var(--exam-primary-border, #bfdbfe);
+  background: var(--exam-primary-soft, #eff6ff);
+}
+
+.legend-swatch--correct {
+  border-color: var(--exam-success-border, #a7f3d0);
+  background: var(--exam-success-soft, #ecfdf5);
+}
+
+.legend-swatch--wrong {
+  border-color: var(--exam-danger-border, #fecaca);
+  background: var(--exam-danger-soft, #fef2f2);
+}
+
+.legend-swatch--marked {
+  border-color: var(--exam-warning-border, #fde68a);
+  background: var(--exam-warning-soft, #fffbeb);
 }
 
 @media (max-width: 767px) {

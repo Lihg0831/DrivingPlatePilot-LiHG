@@ -114,7 +114,7 @@
           data-testid="alerts-empty-state"
           class="py-12 text-center text-[13px] text-[var(--ws-ink-muted)]"
         >
-          当前暂无符合条件的预警或提醒
+          {{ isStudentRole ? '当前暂无新提醒，教练通知与平台回复会第一时间送达这里' : '当前暂无符合条件的预警或提醒' }}
         </div>
 
         <article
@@ -213,6 +213,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import RemindDialog from '@/components/workspace/RemindDialog.vue'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
+import { useUserStore } from '@/stores/user'
 import { formatAlertType } from '@/utils/labelMaps'
 
 const TYPE_FILTERS = [
@@ -228,6 +229,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update:open'])
 const router = useRouter()
+const userStore = useUserStore()
+const isStudentRole = computed(() => String(userStore.user?.roleCode || '').toUpperCase() === 'STUDENT')
 
 const {
   unreadCount,
@@ -251,11 +254,16 @@ const remindOpen = ref(false)
 const activeRemindTarget = ref(null)
 const activeSourceAlertId = ref(null)
 
-const headerSubtitle = computed(() => (
-  connected.value
+const headerSubtitle = computed(() => {
+  if (isStudentRole.value) {
+    return connected.value
+      ? '实时推送已连接，教练提醒与平台官方回复将第一时间送达'
+      : '已开启自动定时刷新，随时掌握最新练车与平台通知'
+  }
+  return connected.value
     ? '实时推送已连接，高危学情与督促提醒将第一时间送达'
     : '已开启自动定时刷新，随时掌握最新学情预警与提醒'
-))
+})
 
 watch(
   () => props.open,
@@ -343,9 +351,12 @@ async function goToItem(item) {
   if (item.status === 'UNREAD') {
     void markRead(item.id)
   }
+  handleOpenChange(false)
   if (item.actionPath && router?.push) {
-    handleOpenChange(false)
-    await router.push(item.actionPath)
+    const targetPath = item.actionPath === '/app/role-agent'
+      ? '/app/intelligent-assistant'
+      : item.actionPath
+    await router.push(targetPath)
   }
 }
 

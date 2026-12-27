@@ -570,7 +570,7 @@ public class QuestionAiService {
             List<String> standardChapters,
             List<DocumentSnippet> ragSnippets) {
         String systemPrompt = """
-                你是「驾考一点通」题库教研质检专家，精通公安部 162 号令科目一/科目四交规考点。
+                你是「驾考直通车」题库教研质检专家，精通公安部 162 号令科目一/科目四交规考点。
                 请对管理员正在录入/编辑的考题进行标准章节归类、解析撰写与答案反向核验。
                 严格要求：
                 1. 仅输出单个 JSON 对象：
@@ -698,7 +698,7 @@ public class QuestionAiService {
             BizQuestion q,
             List<String> standardChapters) {
         String systemPrompt = """
-                你是「驾考一点通」题库教研助手。请为以下缺失解析的驾考题撰写规范简明的中文考点解析，并校验标准章节。
+                你是「驾考直通车」题库教研助手。请为以下缺失解析的驾考题撰写规范简明的中文考点解析，并校验标准章节。
                 仅输出单个 JSON 对象：
                 {"suggestedAnalysis":"60-220字清晰考点解析","suggestedChapter":"标准中文章节名（<=32字）"}
                 禁止输出 <think> 思考过程或 JSON 以外的任何文字，严禁包含敏感信息或内部字段名。
