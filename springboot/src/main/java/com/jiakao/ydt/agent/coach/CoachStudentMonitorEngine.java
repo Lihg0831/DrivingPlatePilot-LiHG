@@ -293,11 +293,23 @@ public class CoachStudentMonitorEngine {
                     "保持当前复习与实操节奏", "", "");
         }
         RuleHit primary = hits.get(0);
-        String combinedReason = hits.stream()
-                .limit(2)
-                .map(RuleHit::reason)
-                .reduce((a, b) -> a + "；" + b)
-                .orElse(primary.reason());
+        boolean hasPreExamMockDetail = hits.stream()
+                .anyMatch(h -> RULE_PRE_EXAM_RISK.equals(h.ruleCode()) && h.reason().contains("模拟均分"));
+        List<String> distinctReasons = new ArrayList<>();
+        for (RuleHit hit : hits) {
+            if (hasPreExamMockDetail && RULE_MOCK_LOW.equals(hit.ruleCode())) {
+                continue;
+            }
+            if (!distinctReasons.contains(hit.reason())) {
+                distinctReasons.add(hit.reason());
+            }
+            if (distinctReasons.size() >= 2) {
+                break;
+            }
+        }
+        String combinedReason = distinctReasons.isEmpty()
+                ? primary.reason()
+                : String.join("；", distinctReasons);
         return new StudentFinding(
                 student,
                 primary.severity(),

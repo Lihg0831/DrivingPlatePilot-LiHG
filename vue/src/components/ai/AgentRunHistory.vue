@@ -40,7 +40,7 @@
         >
           <span class="run-main">
             <span class="run-title" :title="run.title || 'Agent 任务'">{{ run.title || 'Agent 任务' }}</span>
-            <span class="run-summary">{{ run.summary || statusLabel(run.status) }}</span>
+            <span class="run-summary">{{ plainSummary(run.summary) || statusLabel(run.status) }}</span>
           </span>
           <span class="run-meta">
             <el-tag :type="statusType(run.status)" effect="light" size="small">
@@ -345,6 +345,17 @@ function changePageSize() {
   page.value = 1
   resetSelection()
   loadRuns()
+}
+
+function plainSummary(raw) {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/^\s*#{1,6}\s*/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function isAdminHistory() {

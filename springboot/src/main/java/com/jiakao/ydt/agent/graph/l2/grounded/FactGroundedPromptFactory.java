@@ -45,7 +45,8 @@ public class FactGroundedPromptFactory {
             1. insights 输出 2~4 条，每条优先标注 1~3 个来自事实清单的精确 factIds（如 ["F1", "F3"]），系统会自动将对应事实的精确数值作为权威依据附在报告中，你无需在正文中重复抄写大量数字；
             2. 严禁虚构事实清单之外的学员/教练姓名、严禁输出手机号/身份证/密钥/SQL/数据库表名（如 biz_*、sys_*）；
             3. 所有建议保持只读分析、教学指导或人工复核督导口吻，严禁声称系统已自动执行审批、删除、分配或修改数据库状态；
-            4. 全程使用自然、通俗、务实的中文表达，句子完整收尾。""";
+            4. 全程使用自然、通俗、务实的中文表达，句子完整收尾；
+            5. 严禁在 headline、focusAnswer、insights 的 title/analysis/action 或 plainActions 正文中出现内部编号（如 F1、F2、F4、F2-F5、F20 等），事实编号仅允许填写在 factIds 数组中。""";
 
     private static final String ADMIN_ROLE_PROMPT = """
             你是驾考服务平台的资深平台运营与数据治理顾问，面向平台管理员提供高度凝练、直击本质的治理洞察。

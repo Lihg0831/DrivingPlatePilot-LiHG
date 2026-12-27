@@ -61,7 +61,8 @@
             :title="maximized ? '还原窗口大小' : '最大化'"
             @click="toggleMaximize"
           >
-            {{ maximized ? '❐' : '⬜' }}
+            <Minimize2 v-if="maximized" class="guest-header-icon" aria-hidden="true" />
+            <Maximize2 v-else class="guest-header-icon" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -80,6 +81,8 @@
         <ChatWorkspace
           mode="GUEST"
           :auto-bootstrap="false"
+          :guest-schools="resolvedSchools"
+          @start-guest-inquiry="handleStartGuestInquiry"
         />
       </div>
 
@@ -109,10 +112,15 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getActivePinia } from 'pinia'
 import { ElMessage } from 'element-plus'
+import { Maximize2, Minimize2 } from 'lucide-vue-next'
 import ChatWorkspace from '@/components/chat/ChatWorkspace.vue'
 import { loadGuestIdentity } from '@/features/chat/guestChatIdentity'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
+
+const props = defineProps({
+  schools: { type: Array, default: () => [] },
+})
 
 const MIN_WIDTH = 460
 const MIN_HEIGHT = 400
@@ -131,6 +139,27 @@ const maximized = ref(false)
 const isDragging = ref(false)
 const isResizing = ref(false)
 const liveAnnouncement = ref('')
+const fetchedSchools = ref([])
+let schoolsLoaded = false
+
+const resolvedSchools = computed(() => (props.schools?.length ? props.schools : fetchedSchools.value))
+
+async function ensureGuestSchoolsLoaded() {
+  if (props.schools?.length || schoolsLoaded) return
+  schoolsLoaded = true
+  try {
+    const { schoolsPublic } = await import('@/api/biz')
+    const list = await schoolsPublic()
+    if (Array.isArray(list)) fetchedSchools.value = list
+  } catch {
+    schoolsLoaded = false
+  }
+}
+
+async function handleStartGuestInquiry(schoolId) {
+  if (!schoolId) return
+  await openSchoolInquiry({ schoolId })
+}
 
 const rect = reactive({
   left: 16,
@@ -431,6 +460,7 @@ async function toggleOpen() {
   open.value = !open.value
   if (open.value) {
     await ensureBootstrapped()
+    void ensureGuestSchoolsLoaded()
   }
 }
 
@@ -591,6 +621,11 @@ defineExpose({
 
 .guest-header-title {
   min-width: 0;
+}
+
+.guest-header-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .guest-drawer-header h3 {

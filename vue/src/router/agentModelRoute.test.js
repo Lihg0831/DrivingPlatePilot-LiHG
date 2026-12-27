@@ -51,7 +51,7 @@ describe('AgentModelSettings route', () => {
   it.each([
     ['SCHOOL', '/app/dashboard'],
     ['COACH', '/app/my-students'],
-    ['STUDENT', '/app/appointments'],
+    ['STUDENT', '/app/my-driving'],
   ])('redirects %s away from AgentModelSettings to %s', async (role, fallbackPath) => {
     await routeForRole(role)
 

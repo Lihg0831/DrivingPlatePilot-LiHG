@@ -147,8 +147,8 @@
                       <div class="review-top">
                         <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
                         <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
-                        <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
-                        <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                        <span>驾校评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                        <span>教练评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
                         <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
                       </div>
                       <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
@@ -169,8 +169,8 @@
                       <div class="review-top">
                         <strong>{{ reviewItem.review.reviewerLabel || '学员' }}</strong>
                         <span>{{ reviewItem.review.schoolName || '驾校' }} · {{ reviewItem.review.coachName || '教练' }}</span>
-                        <span>驾校评分：<span class="rating-stars" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
-                        <span>教练评分：<span class="rating-stars" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
+                        <span>驾校评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
+                        <span>教练评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
                         <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
                       </div>
                       <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
@@ -254,7 +254,7 @@
             <p>{{ schoolDetail.shortName || '驾校信息' }} · {{ schoolDetail.city || '城市待补充' }}</p>
           </div>
           <div class="detail-score">
-            <span class="rating-stars" :style="starStyle(schoolDetail.ratingAvg)">★★★★★</span>
+            <span class="rating-stars" aria-hidden="true" :style="starStyle(schoolDetail.ratingAvg)">★★★★★</span>
             <strong>{{ formatRating(schoolDetail.ratingAvg) }}</strong>
             <small>{{ schoolDetail.ratingCount ?? 0 }} 条评价</small>
             <button
@@ -298,7 +298,7 @@
             <div v-for="coach in schoolDetail.coaches" :key="coach.coachId || coach.id" class="coach-card">
               <strong>{{ coach.coachName || coach.nickname || coach.name || coach.username || '未命名教练' }}</strong>
               <span>{{ coach.specialty || '综合教学' }}</span>
-              <small><span class="rating-stars" :style="starStyle(coach.ratingAvg)">★★★★★</span> {{ formatRating(coach.ratingAvg) }} 分 · {{ coach.ratingCount ?? 0 }} 条评价</small>
+              <small><span class="rating-stars" aria-hidden="true" :style="starStyle(coach.ratingAvg)">★★★★★</span> {{ formatRating(coach.ratingAvg) }} 分 · {{ coach.ratingCount ?? 0 }} 条评价</small>
               <button
                 v-if="schoolDetail.id && (coach.coachId || coach.id)"
                 type="button"

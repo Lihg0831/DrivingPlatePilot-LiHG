@@ -324,6 +324,7 @@
 
   .ws-root {
     background-color: var(--ws-canvas);
+    overflow-x: clip;
   }
 
   .ws-root button,
@@ -369,6 +370,58 @@
   [data-ws-portal] canvas {
     vertical-align: middle;
   }
+}
+
+/* Solid opaque Element Plus poppers & topbar-safe toast offset */
+.el-popper.el-select__popper,
+.el-popper.el-picker__popper,
+.el-popper.el-dropdown__popper {
+  background: var(--ws-surface, #ffffff) !important;
+  opacity: 1 !important;
+  z-index: 2600 !important;
+}
+
+.el-popper.el-picker__popper.el-zoom-in-top-enter-active,
+.el-popper.el-picker__popper.el-zoom-in-top-leave-active {
+  transition-duration: 90ms !important;
+}
+
+.el-message {
+  margin-top: 52px;
+}
+
+.ws-sticky-action {
+  position: sticky;
+  right: 0;
+  z-index: 6;
+  background: var(--ws-surface, #ffffff);
+  box-shadow: -8px 0 12px -10px rgba(15, 23, 42, 0.22);
+}
+
+thead .ws-sticky-action {
+  z-index: 12;
+  background: var(--ws-surface-muted, #f4f4f5);
+}
+
+.school-detail-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 85dvh;
+  margin-top: 7dvh !important;
+  overflow: hidden;
+}
+
+.school-detail-dialog .el-dialog__header {
+  flex: 0 0 auto;
+  margin-right: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: #ffffff;
+}
+
+.school-detail-dialog .el-dialog__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 /* Operating Brief Print Sheet — hidden on screen; printed clean white-bg full-width only when body.ydt-printing-ops-brief is active */

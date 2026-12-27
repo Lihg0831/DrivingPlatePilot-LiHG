@@ -573,7 +573,7 @@ public class ChatAiCopilotService {
         };
 
         StringBuilder sys = new StringBuilder();
-        sys.append("你是「驾考一点通」IM 智能答复起草助手，正在协助用户「").append(cleanText(actor.displayName()))
+        sys.append("你是「驾考直通车」IM 智能答复起草助手，正在协助用户「").append(cleanText(actor.displayName()))
                 .append("」（角色：").append(roleCn(actor.roleCode())).append("）起草一条可直接发送的专业答复草稿。\n");
         sys.append("严格要求：\n");
         sys.append("1. 仅输出单个 JSON 对象：{\"draftText\":\"起草的中文答复正文（不超过360字）\"}\n");
@@ -967,7 +967,7 @@ public class ChatAiCopilotService {
                 ? "驾校-教练内部协同群"
                 : "教练-学员练车群";
         String systemPrompt = """
-                你是「驾考一点通」业务群聊纪要助手。请严格依据给定的脱敏群聊记录，提炼清晰、结构化的群重点摘要与适合置顶为群精华的正文草稿。
+                你是「驾考直通车」业务群聊纪要助手。请严格依据给定的脱敏群聊记录，提炼清晰、结构化的群重点摘要与适合置顶为群精华的正文草稿。
                 严格要求：
                 1. 仅输出单个 JSON 对象，格式如下：
                    {
@@ -977,7 +977,7 @@ public class ChatAiCopilotService {
                      "unresolvedQuestions": ["尚未闭环的疑问1"],
                      "essenceDraft": "排版清晰、可直接发群并置顶精华的群纪要（不超过650字）"
                    }
-                2. keyPoints 输出 2-5 条，actionItems 输出 0-4 条，unresolvedQuestions 输出 0-3 条（无则输出空数组 []，绝不编造）。
+                2. keyPoints 输出 2-5 条，actionItems 输出 0-4 条，unresolvedQuestions 输出 0-3 条（无则输出空数组 []，绝不编造）；请忽略表情包、纯卡片占位文本以及单纯的“收到/好的/明白/已核对”等礼貌确认，不要将纯回复寒暄列为待办或核心要点。
                 3. 严禁出现手机号、身份证号、邮箱、微信号、数据库表名或英文内部字段名；严禁凭空捏造群里未出现的时间或价格。
                 4. 禁止输出 <think> 思考过程或 JSON 以外的任何文字。
                 """;
@@ -1062,9 +1062,12 @@ public class ChatAiCopilotService {
 
         for (int i = visibleAsc.size() - 1; i >= 0; i--) {
             BizChatMessage m = visibleAsc.get(i);
+            if (isLowSignalGroupMessage(m)) {
+                continue;
+            }
             // 严禁读取 replySnapshotJson
             String content = cleanAndClamp(m.getContent(), 90);
-            if (content.isEmpty()) {
+            if (content.isEmpty() || isPureAcknowledgement(content)) {
                 continue;
             }
             String sender = cleanText(m.getSenderNameSnapshot());
@@ -1082,6 +1085,16 @@ public class ChatAiCopilotService {
             }
             if (keyPoints.size() >= 4 && actionItems.size() >= 3 && unresolved.size() >= 2) {
                 break;
+            }
+        }
+        if (keyPoints.isEmpty()) {
+            for (int i = Math.max(0, visibleAsc.size() - 3); i < visibleAsc.size(); i++) {
+                BizChatMessage m = visibleAsc.get(i);
+                if (isLowSignalGroupMessage(m)) continue;
+                String content = cleanAndClamp(m.getContent(), 90);
+                if (!content.isEmpty() && !isPureAcknowledgement(content)) {
+                    keyPoints.add(content);
+                }
             }
         }
         if (keyPoints.isEmpty()) {
@@ -1252,6 +1265,19 @@ public class ChatAiCopilotService {
             }
             throw ex;
         }
+    }
+
+    private static boolean isLowSignalGroupMessage(@Nullable BizChatMessage m) {
+        if (m == null) return true;
+        String type = m.getMsgType();
+        return ChatConstants.MSG_STICKER.equals(type)
+                || (type != null && ChatConstants.CARD_MSG_TYPES.contains(type));
+    }
+
+    private static boolean isPureAcknowledgement(String text) {
+        if (text == null || text.isBlank()) return true;
+        String trimmed = text.trim();
+        return trimmed.matches("^(?:收到|好的|好滴|明白|了解|辛苦了|谢谢|感谢|已核对|已收到|收到通知|ok|OK|好的呢)[!！。.,，~～\\s]*$");
     }
 
     private static boolean isValidVisibleContentMessage(

@@ -1012,7 +1012,17 @@ public class AgentGraphRunService {
     }
 
     private static String summarize(String text) {
-        String value = text == null ? "" : text.replaceAll("[\\r\\n\\t]+", " ").trim();
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String value = text
+                .replaceAll("(?m)^\\s*#{1,6}\\s*", "")
+                .replaceAll("\\*\\*([^*]+)\\*\\*", "$1")
+                .replaceAll("`([^`]+)`", "$1")
+                .replaceAll("(?m)^\\s*[-*•]\\s+", "")
+                .replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll(" {2,}", " ")
+                .trim();
         return AgentRunPreparationService.bound(value, MAX_ADVICE_PROJECTION_CODE_POINTS);
     }
 

@@ -588,7 +588,39 @@ watch(
   },
 )
 
+let scrollerResizeObserver = null
+let wasNearBottom = true
+
+function syncNearBottomState() {
+  const el = scrollerRef.value
+  if (!el) return
+  wasNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+}
+
+watch(
+  scrollerRef,
+  (el, prevEl) => {
+    prevEl?.removeEventListener?.('scroll', syncNearBottomState)
+    scrollerResizeObserver?.disconnect?.()
+    scrollerResizeObserver = null
+    if (!el) return
+    el.addEventListener('scroll', syncNearBottomState, { passive: true })
+    if (typeof ResizeObserver === 'function') {
+      scrollerResizeObserver = new ResizeObserver(() => {
+        if (wasNearBottom && !pendingHighlightMsgId.value && scrollerRef.value) {
+          scrollerRef.value.scrollTop = scrollerRef.value.scrollHeight
+        }
+      })
+      scrollerResizeObserver.observe(el)
+    }
+  },
+  { flush: 'post' },
+)
+
 onBeforeUnmount(() => {
+  scrollerRef.value?.removeEventListener?.('scroll', syncNearBottomState)
+  scrollerResizeObserver?.disconnect?.()
+  scrollerResizeObserver = null
   detachGlobalMenuListeners()
 })
 

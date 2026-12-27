@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 defineOptions({ inheritAttrs: false })
 
 const sheetVariants = cva(
-  'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-150 data-[state=open]:duration-200',
+  'bg-[var(--ws-surface,#ffffff)] text-foreground isolate max-w-[100vw] data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-[51] flex flex-col gap-4 shadow-xl transition ease-in-out data-[state=closed]:duration-150 data-[state=open]:duration-200',
   {
     variants: {
       side: {

@@ -201,8 +201,8 @@ public class BusinessDashboardAssembler {
                             subjectName + "模拟成绩稳定达标，保持常规复习节奏即可"));
         }
 
-        // 5. Plain actions (<= 3)
-        List<String> actions = resolvePlainActions(verifiedPlainActions,
+        // 5. Plain actions (<= 3, padded from deterministic fallback for student checklist consistency)
+        List<String> actions = resolveStudentPlainActions(verifiedPlainActions,
                 deterministicStudentActions(subjectName, noData, examStats, wrongBook, degraded));
 
         return new BusinessDashboardView(badge, cards, charts, highlights, actions);
@@ -331,8 +331,8 @@ public class BusinessDashboardAssembler {
                     "/app/exam-reg", Map.of(), "查看考场报考"));
         }
 
-        // 6. Plain actions (<= 3)
-        List<String> actions = resolvePlainActions(verifiedPlainActions,
+        // 6. Plain actions (<= 3, padded from deterministic fallback for student checklist consistency)
+        List<String> actions = resolveStudentPlainActions(verifiedPlainActions,
                 deterministicStudentV2Actions(subjectName, readiness, budget, wrongBook, overlapChapters, snapshot.degraded()));
 
         return new BusinessDashboardView(badge, cards, charts, highlights, actions, quickActions);
@@ -1560,11 +1560,12 @@ public class BusinessDashboardAssembler {
             }
             String level = classifyAggregateSeverity(row);
             String title = aggregateDisplayName(row);
+            String unit = AggregateLabelCatalog.unitForCategory(row.category());
             ranked.add(new RankedHighlight(seq++, level, new BusinessDashboardView.HighlightItem(
                     title,
                     level,
                     highlightLabel(level, "高风险", "需复核", "常规观察"),
-                    "当前统计数量 " + row.count() + " 条",
+                    "当前统计数量 " + row.count() + " " + unit,
                     BusinessDashboardView.HIGHLIGHT_LOW.equals(level)
                             ? "按常规周期复核「" + title + "」聚合指标"
                             : "人工复核「" + title + "」对应异常规模与处理进度")));
@@ -1729,7 +1730,7 @@ public class BusinessDashboardAssembler {
         String valLabel = valueLabel(row.category(), row.value());
         boolean isRate = isRateValue(row.value());
         String displayValue = isRate ? row.value().replace("%", "") : String.valueOf(row.count());
-        String unit = isRate ? "%" : "条";
+        String unit = isRate ? "%" : AggregateLabelCatalog.unitForCategory(row.category());
         String normCat = normalizeLower(row.category());
         boolean totalLike = normCat.endsWith("_total") || normCat.endsWith("_count");
         String label = isRate || AggregateLabelCatalog.isAllBucketValue(row.value())
@@ -1788,8 +1789,9 @@ public class BusinessDashboardAssembler {
                 case BusinessDashboardView.HIGHLIGHT_MEDIUM -> BusinessDashboardView.TONE_WARNING;
                 default -> isPositiveValue(row.value()) ? BusinessDashboardView.TONE_GOOD : BusinessDashboardView.TONE_INFO;
             };
+            String unit = AggregateLabelCatalog.unitForCategory(row.category());
             items.add(new BusinessDashboardView.ChartItem(
-                    label, row.count(), "条", ratio(row.count(), denom), tone));
+                    label, row.count(), unit, ratio(row.count(), denom), tone));
         }
         return new BusinessDashboardView.ChartSeries(BusinessDashboardView.CHART_HORIZONTAL_BAR, title, items);
     }
@@ -1908,7 +1910,8 @@ public class BusinessDashboardAssembler {
             return BusinessDashboardView.HIGHLIGHT_HIGH;
         }
         if ("PENDING".equals(val) || "DEGRADED".equals(val) || "REJECTED".equals(val)
-                || "ai_degraded".equals(cat) || "ai_degraded_total".equals(cat)) {
+                || ("ai_degraded".equals(cat) && !"NORMAL".equals(val) && !"0".equals(val) && !"NONE".equals(val))
+                || "ai_degraded_total".equals(cat)) {
             return BusinessDashboardView.HIGHLIGHT_MEDIUM;
         }
         return BusinessDashboardView.HIGHLIGHT_LOW;
@@ -1963,6 +1966,38 @@ public class BusinessDashboardAssembler {
             return RoleAgentSensitiveDataPolicy.redactModelText(verifiedHeadline).trim();
         }
         return RoleAgentSensitiveDataPolicy.redactModelText(deterministicFallback).trim();
+    }
+
+    private static List<String> resolveStudentPlainActions(List<String> verified, List<String> fallback) {
+        List<String> chosen = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (verified != null) {
+            for (String item : verified) {
+                if (item != null && !item.isBlank()) {
+                    String clean = RoleAgentSensitiveDataPolicy.redactModelText(item).trim();
+                    if (seen.add(clean)) {
+                        chosen.add(clean);
+                    }
+                    if (chosen.size() >= BusinessDashboardView.MAX_PLAIN_ACTIONS) {
+                        return List.copyOf(chosen);
+                    }
+                }
+            }
+        }
+        if (fallback != null) {
+            for (String item : fallback) {
+                if (chosen.size() >= BusinessDashboardView.MAX_PLAIN_ACTIONS) {
+                    break;
+                }
+                if (item != null && !item.isBlank()) {
+                    String clean = RoleAgentSensitiveDataPolicy.redactModelText(item).trim();
+                    if (seen.add(clean)) {
+                        chosen.add(clean);
+                    }
+                }
+            }
+        }
+        return List.copyOf(chosen);
     }
 
     private static List<String> resolvePlainActions(List<String> verified, List<String> fallback) {

@@ -109,7 +109,7 @@
     <WsDataTable
       data-testid="user-table"
       aria-label="账号列表"
-      min-width="760px"
+      min-width="680px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无匹配账号"
@@ -117,36 +117,45 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="min-w-32">昵称</TableHead>
-          <TableHead class="min-w-36">用户名</TableHead>
-          <TableHead class="w-28">角色</TableHead>
-          <TableHead class="w-36">手机号</TableHead>
-          <TableHead class="w-24">驾校 ID</TableHead>
-          <TableHead class="w-24">状态</TableHead>
-          <TableHead class="w-40 text-right">操作</TableHead>
+          <TableHead class="min-w-28">昵称与账号</TableHead>
+          <TableHead class="w-20">角色</TableHead>
+          <TableHead class="w-32">手机号</TableHead>
+          <TableHead v-if="store.isAdmin" class="min-w-28">所属驾校</TableHead>
+          <TableHead class="min-w-28">阶段 / 绑定教练</TableHead>
+          <TableHead class="w-20">状态</TableHead>
+          <TableHead class="w-32 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="row in table.records" :key="row.id">
-        <TableCell class="font-medium text-foreground">
-          {{ row.nickname || '—' }}
-        </TableCell>
-        <TableCell class="font-mono text-xs text-muted-foreground">
-          {{ row.username || '—' }}
-        </TableCell>
         <TableCell>
+          <div class="flex flex-col">
+            <span class="font-medium text-foreground">{{ row.nickname || '—' }}</span>
+            <span class="font-mono text-xs text-muted-foreground">{{ row.username || '—' }}</span>
+          </div>
+        </TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.roleCode" kind="role" />
         </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
+        <TableCell class="text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.phone || '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
-          {{ row.schoolId ?? '—' }}
+        <TableCell v-if="store.isAdmin" class="text-xs text-muted-foreground">
+          {{ row.schoolName || (row.schoolId ? `驾校 #${row.schoolId}` : '—') }}
         </TableCell>
         <TableCell>
+          <div v-if="row.roleCode === 'STUDENT'" class="flex flex-wrap items-center gap-1.5">
+            <WsStatusBadge :value="row.learningStage || 1" kind="stage" />
+            <span v-if="row.coachNickname" class="text-xs text-muted-foreground">
+              {{ row.coachNickname }}
+            </span>
+          </div>
+          <span v-else class="text-xs text-muted-foreground">—</span>
+        </TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="enabled" />
         </TableCell>
-        <TableCell class="text-right">
+        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
               v-if="row.roleCode === 'STUDENT' && row.studentRowId"

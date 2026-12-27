@@ -127,7 +127,7 @@ describe('OperatingBriefCard (#10B)', () => {
     )
     expect(wrapper.get('[data-testid="brief-headline"]').text()).toContain('环比提升 20%')
     expect(wrapper.get('[data-testid="brief-fact-F1"]').text()).toContain('18 人')
-    expect(wrapper.get('[data-testid="brief-highlights"]').text()).toContain('F1')
+    expect(wrapper.get('[data-testid="brief-highlights"]').text()).toContain('新增报名')
     expect(wrapper.get('[data-testid="brief-actions"]').text()).toContain('P0')
     expect(wrapper.get('[data-testid="brief-refresh-btn"]').attributes('disabled')).toBeDefined()
     expect(document.body.querySelector('[data-testid="ops-brief-print-sheet"]')).not.toBeNull()

@@ -84,7 +84,8 @@ public class AdminGovernanceMonitorEngine {
             String severity = classifySeverity(cat, valUpper, row.count());
             String domain = domainOf(cat);
             String title = distinctTitle(cat, row);
-            String metricText = row.count() + " 条";
+            String unit = AggregateLabelCatalog.unitForCategory(cat);
+            String metricText = row.count() + " " + unit;
             String dedupKey = cat + ":" + valUpper;
             if (!seenKeys.add(dedupKey)) {
                 continue;
@@ -287,7 +288,8 @@ public class AdminGovernanceMonitorEngine {
             return BusinessDashboardView.HIGHLIGHT_HIGH;
         }
         if ("PENDING".equals(valUpper) || "DEGRADED".equals(valUpper) || "REJECTED".equals(valUpper)
-                || "ai_degraded".equals(cat) || "ai_degraded_total".equals(cat)
+                || ("ai_degraded".equals(cat) && !"NORMAL".equals(valUpper) && !"0".equals(valUpper) && !"NONE".equals(valUpper))
+                || "ai_degraded_total".equals(cat)
                 || "enrollment_non_approved_total".equals(cat)) {
             return BusinessDashboardView.HIGHLIGHT_MEDIUM;
         }
@@ -296,23 +298,27 @@ public class AdminGovernanceMonitorEngine {
 
     private static String buildReason(
             String cat, String valUpper, String title, long count, Integer staleThreshold) {
+        String unit = AggregateLabelCatalog.unitForCategory(cat);
         if ("stale_enrollment".equals(cat) || "stale_enrollment_total".equals(cat)) {
             String days = staleThreshold != null ? staleThreshold + " 天" : "滞留阈值";
             return title + "共 " + count + " 条，已超过 " + days + " 未更新";
         }
         if ("student_without_school".equals(cat) || "student_without_coach".equals(cat)) {
-            return title + "共 " + count + " 条，存在组织或师徒归属缺失";
+            return title + "共 " + count + " " + unit + "，存在组织或师徒归属缺失";
         }
         if ("ai_failure_total".equals(cat) || ("ai_request_status".equals(cat) && "FAILED".equals(valUpper))) {
-            return "周期内 AI 失败调用 " + count + " 条，需核查模型连通性与异常日志";
+            return "周期内 AI 失败调用 " + count + " " + unit + "，需核查模型连通性与异常日志";
         }
         if ("ai_degraded_total".equals(cat) || ("ai_degraded".equals(cat) && "DEGRADED".equals(valUpper))) {
-            return "周期内 AI 降级运行 " + count + " 条，建议结合运行诊断排查原因";
+            return "周期内 AI 降级运行 " + count + " " + unit + "，建议结合运行诊断排查原因";
+        }
+        if ("ai_degraded".equals(cat) && "NORMAL".equals(valUpper)) {
+            return "周期内 AI 正常运行 " + count + " " + unit + "，未发生降级";
         }
         if ("enrollment_status".equals(cat) && "PENDING".equals(valUpper)) {
             return "当前待处理报名 " + count + " 条，建议跟进各驾校审批进度";
         }
-        return "当前统计数量 " + count + " 条";
+        return "当前统计数量 " + count + " " + unit;
     }
 
     private static String buildRecommendedAction(

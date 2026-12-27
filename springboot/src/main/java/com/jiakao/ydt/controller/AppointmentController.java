@@ -79,7 +79,7 @@ public class AppointmentController {
     }
 
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','SCHOOL','COACH')")
+    @PreAuthorize("hasAnyRole('ADMIN','SCHOOL','COACH','STUDENT')")
     public R<Void> status(@PathVariable Long id, @RequestParam String status) {
         appointmentCommandService.updateStatus(SecurityUtils.requireUser(), id, status);
         return R.ok();

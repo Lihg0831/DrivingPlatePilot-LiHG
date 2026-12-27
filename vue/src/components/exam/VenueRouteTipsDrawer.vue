@@ -1,8 +1,8 @@
 <template>
   <Sheet :open="open" @update:open="handleOpenChange">
-    <SheetContent side="right" class="w-full overflow-y-auto px-6 py-6 sm:max-w-xl" data-testid="venue-route-tips-drawer">
-      <SheetHeader class="px-0 pt-0">
-        <div class="flex flex-wrap items-center gap-2 pr-6">
+    <SheetContent side="right" class="w-full max-w-[100vw] flex flex-col overflow-hidden p-0 gap-0 sm:max-w-xl" data-testid="venue-route-tips-drawer">
+      <SheetHeader class="shrink-0 border-b border-border px-6 pt-5 pb-4">
+        <div class="flex flex-wrap items-center gap-2 pr-8">
           <SheetTitle class="flex items-center gap-1.5">
             <Sparkles class="size-4 text-primary" aria-hidden="true" />
             <span>考场线路 AI 3 分钟避坑清单</span>
@@ -19,7 +19,7 @@
         </SheetDescription>
       </SheetHeader>
 
-      <div class="space-y-4 pt-3">
+      <div class="flex-1 min-h-0 overflow-y-auto space-y-4 px-6 py-4">
         <!-- Toolbar: source info & refresh -->
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 px-3 py-2 text-xs">
           <div class="flex flex-wrap items-center gap-2 text-muted-foreground">

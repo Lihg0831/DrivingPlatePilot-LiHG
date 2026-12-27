@@ -93,7 +93,7 @@ public class FactGroundedReportComposer {
         sb.append("## 证据来源\n\n");
         if (catalog != null && !catalog.entries().isEmpty()) {
             for (FactEntry e : catalog.entries().stream().limit(14).toList()) {
-                sb.append("- [").append(e.factId()).append("] ").append(e.domain())
+                sb.append("- ").append(e.domain())
                         .append("：").append(e.citationText()).append("\n");
             }
         } else {

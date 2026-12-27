@@ -1,0 +1,471 @@
+<template>
+  <div class="auth-page">
+    <div class="auth-shell">
+      <section class="auth-showcase" aria-label="驾考直通车核心特色">
+        <img
+          v-if="!heroImageFailed"
+          class="showcase-bg-img"
+          :src="heroImage"
+          alt=""
+          aria-hidden="true"
+          @error="heroImageFailed = true"
+        />
+        <div class="showcase-veil" aria-hidden="true"></div>
+
+        <div class="showcase-content">
+          <div class="showcase-brand">
+            <span class="brand-badge" aria-hidden="true">
+              <BrandMark :size="22" variant="mono" />
+            </span>
+            <div class="brand-text">
+              <span class="brand-name">驾考直通车</span>
+              <span class="brand-tag">科一至科四 · 一站拿证</span>
+            </div>
+          </div>
+
+          <div class="showcase-copy">
+            <h1 class="showcase-title">{{ showcaseTitle }}</h1>
+            <ul class="showcase-points">
+              <li v-for="(point, index) in points" :key="index">
+                <span class="point-icon" aria-hidden="true">
+                  <component :is="pointIcons[index % pointIcons.length]" class="icon-svg" />
+                </span>
+                <span>{{ point }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="preview-card" aria-label="AI 伴学亮点">
+            <div class="preview-question">{{ previewQuestion }}</div>
+            <div class="preview-answer">
+              <span class="preview-ai-tag">AI</span>
+              <div class="preview-answer-body">
+                <p>{{ previewAnswer }}</p>
+                <span class="preview-source">{{ previewSource }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="auth-form-pane" :aria-labelledby="headingId">
+        <div class="auth-inner">
+          <div class="mobile-brand">
+            <span class="brand-badge brand-badge--sm" aria-hidden="true">
+              <BrandMark :size="18" variant="mono" />
+            </span>
+            <span>驾考直通车</span>
+          </div>
+
+          <div class="auth-header">
+            <h2 :id="headingId">{{ title }}</h2>
+            <p class="sub">{{ subtitle }}</p>
+          </div>
+
+          <slot />
+
+          <div v-if="$slots.footer" class="auth-footer">
+            <slot name="footer" />
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <p class="auth-page-foot">驾考直通车 · 科一至科四 AI 智能伴学与多端协同平台</p>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { ClipboardCheck, Layers, MessageSquareText } from 'lucide-vue-next'
+import BrandMark from '@/components/BrandMark.vue'
+import heroImage from '@/assets/imgs/home-hero.jpg'
+
+defineProps({
+  title: { type: String, required: true },
+  subtitle: { type: String, default: '' },
+  headingId: { type: String, default: 'auth-heading' },
+  showcaseTitle: { type: String, default: 'AI 伴学，让拿证每一步都有数' },
+  points: {
+    type: Array,
+    default: () => [
+      '公开驾校收费、评分口碑与交规难题实时问答',
+      '科一/科四模拟刷题、错题沉淀与薄弱章节复盘',
+      '学员、教练、驾校三端智能工作台无缝协同',
+    ],
+  },
+  previewQuestion: { type: String, default: '高速能见度低于 100 米，车速和车距怎么记？' },
+  previewAnswer: {
+    type: String,
+    default: '记住口诀「261、145、520」：能见度低于 100 米时，车速不超过 40 km/h、车距保持 50 米以上，并开启雾灯、近光灯、示廓灯、前后位灯及危险报警闪光灯。',
+  },
+  previewSource: { type: String, default: '能力示例：科一/科四交规解析' },
+})
+
+const heroImageFailed = ref(false)
+const pointIcons = [MessageSquareText, ClipboardCheck, Layers]
+</script>
+
+<style scoped>
+.auth-page {
+  --lp-canvas: #e8eff8;
+  --lp-surface: #ffffff;
+  --lp-surface-soft: #dce7f5;
+  --lp-border: #dce4ef;
+  --lp-border-strong: #cbd5e1;
+  --lp-ink: #0f172a;
+  --lp-ink-secondary: #334155;
+  --lp-ink-muted: #526074;
+  --lp-primary: #2563eb;
+  --lp-primary-hover: #1d4ed8;
+  --lp-primary-tint: #eff6ff;
+  --lp-primary-line: #bfdbfe;
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: #1d4ed8;
+
+  position: relative;
+  min-block-size: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: clamp(20px, 3vw, 36px) 24px;
+  box-sizing: border-box;
+  background-color: var(--lp-canvas);
+  background-image:
+    radial-gradient(62% 58% at 10% 10%, rgba(37, 99, 235, 0.16) 0%, rgba(37, 99, 235, 0) 68%),
+    radial-gradient(48% 50% at 88% 16%, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 64%),
+    radial-gradient(52% 48% at 86% 92%, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0) 66%),
+    linear-gradient(145deg, #eef4fc 0%, #e4ecf8 52%, #ecf2fa 100%);
+  color: var(--lp-ink);
+  overflow: clip;
+}
+
+.auth-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgba(30, 58, 138, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, #000 32%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, #000 32%, transparent 100%);
+  pointer-events: none;
+}
+
+.auth-shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  inline-size: min(1100px, 100%);
+  min-block-size: 620px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  border-radius: 24px;
+  background: var(--lp-surface);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 16px 36px rgba(15, 23, 42, 0.09),
+    0 36px 72px -18px rgba(30, 58, 138, 0.18);
+  overflow: clip;
+}
+
+.auth-page-foot {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--lp-ink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.auth-showcase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 36px 38px;
+  border-inline-end: 1px solid var(--lp-border);
+  background: var(--lp-surface-soft);
+  overflow: clip;
+}
+
+.showcase-bg-img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 64% center;
+  opacity: 0.48;
+  filter: saturate(0.94) contrast(1.18) brightness(0.97);
+  pointer-events: none;
+}
+
+.showcase-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      115deg,
+      rgba(248, 250, 252, 0.82) 0%,
+      rgba(241, 246, 255, 0.56) 48%,
+      rgba(239, 246, 255, 0.24) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(248, 250, 252, 0.32) 0%,
+      rgba(248, 250, 252, 0) 42%,
+      rgba(241, 245, 249, 0.48) 100%
+    );
+  pointer-events: none;
+}
+
+.showcase-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  flex: 1;
+}
+
+.showcase-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  inline-size: fit-content;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+.brand-badge {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 10px;
+  background: var(--lp-primary);
+  color: #ffffff;
+  flex: none;
+}
+
+.brand-badge--sm {
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 8px;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.brand-name {
+  color: var(--lp-ink);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.brand-tag {
+  color: var(--lp-ink-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.showcase-title {
+  margin: 0;
+  color: var(--lp-ink);
+  font-size: clamp(23px, 2.2vw, 30px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.82);
+}
+
+.showcase-points {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.showcase-points li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  color: var(--lp-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.48;
+}
+
+.point-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border: 1px solid var(--lp-primary-line);
+  border-radius: 8px;
+  background: var(--lp-primary-tint);
+  color: var(--lp-primary);
+  flex: none;
+}
+
+.icon-svg {
+  inline-size: 15px;
+  block-size: 15px;
+}
+
+.preview-card {
+  display: grid;
+  gap: 10px;
+  padding: 15px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+}
+
+.preview-question {
+  justify-self: end;
+  padding: 7px 12px;
+  border: 1px solid var(--lp-primary-line);
+  border-radius: 12px 12px 4px 12px;
+  background: var(--lp-primary-tint);
+  color: var(--lp-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.preview-answer {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.preview-ai-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--lp-primary-tint);
+  color: var(--lp-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.preview-answer-body {
+  display: grid;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.preview-answer-body p {
+  margin: 0;
+  color: var(--lp-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.preview-source {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 8px;
+  border: 1px solid #a7f3d0;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.auth-form-pane {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(28px, 4vw, 44px) clamp(24px, 4vw, 44px);
+  background: var(--lp-surface);
+}
+
+.auth-inner {
+  inline-size: min(100%, 380px);
+}
+
+.mobile-brand {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  margin-block-end: 20px;
+  color: var(--lp-ink);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.auth-header {
+  margin-block-end: 22px;
+}
+
+.auth-header h2 {
+  margin: 0;
+  color: var(--lp-ink);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.sub {
+  margin: 8px 0 0;
+  color: var(--lp-ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.auth-footer {
+  margin-block-start: 22px;
+  padding-block-start: 18px;
+  border-top: 1px solid var(--lp-border);
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .auth-page {
+    padding: 16px;
+  }
+
+  .auth-shell {
+    grid-template-columns: 1fr;
+    inline-size: min(460px, 100%);
+    min-block-size: auto;
+    border-radius: 18px;
+  }
+
+  .auth-showcase {
+    display: none;
+  }
+
+  .mobile-brand {
+    display: inline-flex;
+  }
+}
+</style>

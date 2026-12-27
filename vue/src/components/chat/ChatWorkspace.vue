@@ -90,15 +90,43 @@
         </div>
       </header>
 
-      <div v-if="!activeConv" class="flex-1 grid place-items-center text-center p-8 text-slate-400">
-        <div class="space-y-2 max-w-xs">
+      <div v-if="!activeConv" class="flex-1 grid place-items-center text-center p-6 overflow-y-auto text-slate-400">
+        <div class="space-y-3 w-full max-w-md">
           <div class="text-3xl">💬</div>
-          <div class="text-sm font-semibold text-slate-600 dark:text-slate-300">
-            {{ isGuestMode ? '请选择一家驾校发起在线咨询' : '选择一个会话开始实时沟通' }}
+          <div class="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            {{ isGuestMode ? '选择一家驾校，立即开启在线咨询' : '选择一个会话开始实时沟通' }}
           </div>
           <p class="text-xs leading-relaxed">
             {{ isGuestMode ? '支持实时咨询班型费用、约车时间，注册学员后自动保留历史咨询记录。' : '支持 1v1 教学沟通、固定业务群与群精华置顶、引用回复、驾考表情包及向管理员发送平台服务通知。' }}
           </p>
+          <div
+            v-if="isGuestMode && guestSchools.length"
+            data-testid="guest-quick-school-picker"
+            class="pt-1 text-left space-y-2"
+          >
+            <input
+              v-model="guestSchoolKeyword"
+              type="search"
+              placeholder="搜索驾校名称或区域..."
+              aria-label="搜索驾校发起咨询"
+              class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+            />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
+              <button
+                v-for="school in filteredGuestSchools"
+                :key="school.id"
+                type="button"
+                :data-testid="`guest-pick-school-${school.id}`"
+                class="flex flex-col items-start gap-0.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition-colors hover:border-blue-400 hover:bg-blue-50/50 cursor-pointer"
+                @click="emit('start-guest-inquiry', school.id)"
+              >
+                <span class="text-xs font-semibold text-slate-800 truncate w-full">{{ school.name }}</span>
+                <span class="text-[11px] text-slate-500 truncate w-full">
+                  {{ [school.city, school.priceC1 ? `C1 ¥${school.priceC1}` : ''].filter(Boolean).join(' · ') || '点击发起在线咨询' }}
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -152,7 +180,7 @@
 
           <div
             v-if="drawerOpen"
-            class="xl:hidden absolute inset-0 z-10 bg-slate-900/20"
+            class="2xl:hidden absolute inset-0 z-10 bg-slate-900/20"
             aria-hidden="true"
             @click="drawerOpen = false"
           />
@@ -214,6 +242,19 @@ const props = defineProps({
   initialConvId: { type: Number, default: null },
   initialFeedbackId: { type: Number, default: null },
   autoBootstrap: { type: Boolean, default: true },
+  guestSchools: { type: Array, default: () => [] },
+})
+
+const emit = defineEmits(['start-guest-inquiry'])
+const guestSchoolKeyword = ref('')
+const filteredGuestSchools = computed(() => {
+  const list = Array.isArray(props.guestSchools) ? props.guestSchools : []
+  const kw = guestSchoolKeyword.value.trim().toLowerCase()
+  if (!kw) return list.slice(0, 8)
+  return list.filter((s) => {
+    const hay = `${s?.name || ''} ${s?.shortName || ''} ${s?.city || ''} ${s?.address || ''}`.toLowerCase()
+    return hay.includes(kw)
+  }).slice(0, 8)
 })
 
 const router = useRouter()

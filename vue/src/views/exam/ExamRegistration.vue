@@ -150,13 +150,13 @@
       </template>
     </WsPageHeader>
 
-    <WsFilterBar v-if="store.isCoach">
+    <WsFilterBar v-if="!store.isStudent">
       <div class="flex flex-wrap items-center gap-2">
         <span
           data-testid="coach-local-filter-label"
           class="text-xs font-medium text-muted-foreground"
         >
-          筛选（按学员/状态）
+          筛选（按学员/科目/状态）
         </span>
 
         <div role="group" aria-label="按报考状态筛选" class="flex flex-wrap items-center gap-1.5">
@@ -173,6 +173,17 @@
             {{ item.label }}
           </Button>
         </div>
+
+        <select
+          v-model="coachFilter.examSubject"
+          data-testid="exam-reg-subject-filter"
+          aria-label="按科目筛选"
+          class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          @change="query.current = 1; load()"
+        >
+          <option value="">全部科目</option>
+          <option v-for="s in SUBJECT_OPTIONS" :key="s.value" :value="s.value">{{ s.label }}</option>
+        </select>
 
         <form class="flex items-center gap-1.5" @submit.prevent="submitCoachKeyword">
           <div class="relative w-44 sm:w-52">
@@ -226,7 +237,7 @@
     <WsDataTable
       data-testid="exam-reg-table"
       aria-label="考场报考列表"
-      min-width="840px"
+      min-width="680px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && displayRecords.length === 0"
       :empty-title="emptyStateCopy.title"
@@ -234,35 +245,34 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-14">#</TableHead>
-          <TableHead class="min-w-28">学员</TableHead>
-          <TableHead class="min-w-36">考场</TableHead>
-          <TableHead class="w-24">科目</TableHead>
-          <TableHead class="w-32">考试日</TableHead>
+          <TableHead class="w-10">#</TableHead>
+          <TableHead class="min-w-24">学员</TableHead>
+          <TableHead class="min-w-32">考场</TableHead>
+          <TableHead class="w-20">科目</TableHead>
+          <TableHead class="w-28">考试日</TableHead>
           <TableHead class="w-28">报考状态</TableHead>
-          <TableHead v-if="store.isCoach" class="w-44">状态更新时间</TableHead>
-          <TableHead v-if="store.isCoach" class="min-w-32">备注</TableHead>
-          <TableHead v-if="store.isAdmin || store.isSchool" class="w-48 text-right">审核</TableHead>
+          <TableHead v-if="store.isCoach" class="w-36">更新时间与备注</TableHead>
+          <TableHead v-if="store.isAdmin || store.isSchool" class="w-56 text-right ws-sticky-action">审核</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="(row, index) in displayRecords" :key="row.id ?? index">
-        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ (query.current - 1) * query.size + index + 1 }}
         </TableCell>
-        <TableCell class="font-medium text-foreground">
+        <TableCell class="font-medium text-foreground whitespace-nowrap">
           {{ row.studentNickname || '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground">
-          {{ row.venueName || '—' }}
+        <TableCell class="max-w-44 text-muted-foreground" :title="row.venueName || ''">
+          <div class="line-clamp-2 text-xs leading-snug">{{ row.venueName || '—' }}</div>
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.examSubject" kind="subject" />
         </TableCell>
-        <TableCell class="text-xs text-muted-foreground tabular-nums">
+        <TableCell class="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ row.examDate || '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <div class="inline-flex items-center gap-1.5">
             <WsStatusBadge
               :value="row.status"
@@ -278,18 +288,14 @@
             </span>
           </div>
         </TableCell>
-        <TableCell v-if="store.isCoach" class="text-xs text-muted-foreground tabular-nums">
-          {{ row.updateTime || '—' }}
+        <TableCell v-if="store.isCoach" class="text-xs text-muted-foreground">
+          <div class="tabular-nums whitespace-nowrap">{{ row.updateTime || '—' }}</div>
+          <div v-if="row.remark" class="mt-0.5 max-w-40 truncate text-[11px]" :title="row.remark">
+            {{ row.remark }}
+          </div>
         </TableCell>
-        <TableCell
-          v-if="store.isCoach"
-          class="max-w-48 truncate text-xs text-muted-foreground"
-          :title="row.remark || ''"
-        >
-          {{ row.remark || '—' }}
-        </TableCell>
-        <TableCell v-if="store.isAdmin || store.isSchool" class="text-right">
-          <div class="inline-flex items-center justify-end gap-1">
+        <TableCell v-if="store.isAdmin || store.isSchool" class="text-right ws-sticky-action whitespace-nowrap">
+          <div class="inline-flex flex-wrap items-center justify-end gap-1">
             <Button
               type="button"
               variant="ghost"
@@ -298,7 +304,7 @@
               :data-testid="`approve-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
               :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
-              @click="setS(row, 'APPROVED')"
+              @click="requestStatusChange(row, 'APPROVED')"
             >
               通过
             </Button>
@@ -310,7 +316,7 @@
               :data-testid="`reject-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
               :disabled="isAuditClosed(row) || Boolean(statusUpdating[row.id])"
-              @click="setS(row, 'REJECTED')"
+              @click="requestStatusChange(row, 'REJECTED')"
             >
               拒绝
             </Button>
@@ -323,7 +329,7 @@
               :data-testid="`pass-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
               :disabled="Boolean(statusUpdating[row.id])"
-              @click="setS(row, 'PASSED')"
+              @click="requestStatusChange(row, 'PASSED')"
             >
               考试通过
             </Button>
@@ -336,7 +342,7 @@
               :data-testid="`fail-exam-status-${row.id}`"
               :data-loading="String(Boolean(statusUpdating[row.id]))"
               :disabled="Boolean(statusUpdating[row.id])"
-              @click="setS(row, 'FAILED')"
+              @click="requestStatusChange(row, 'FAILED')"
             >
               考试未通过
             </Button>
@@ -574,6 +580,16 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <WsConfirmDialog
+      v-model:open="confirmDlg.open"
+      :title="confirmDlg.title"
+      :description="confirmDlg.description"
+      :confirm-text="confirmDlg.confirmText"
+      :variant="confirmDlg.variant"
+      :loading="Boolean(confirmDlg.row && statusUpdating[confirmDlg.row.id])"
+      @confirm="confirmStatusChange"
+    />
   </div>
 </template>
 
@@ -588,7 +604,7 @@ export { resetOfficialInfoCache }
 </script>
 
 <script setup>
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronUp,
@@ -632,6 +648,7 @@ import {
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  WsConfirmDialog,
   WsDataTable,
   WsErrorBanner,
   WsFilterBar,
@@ -663,10 +680,19 @@ const SUBJECT_OPTIONS = [
 const TERMINAL_STATUSES = new Set(['REJECTED', 'PASSED', 'FAILED'])
 const AUDIT_CLOSED_STATUSES = new Set(['APPROVED', 'REJECTED', 'PASSED', 'FAILED'])
 
-function createEmptyForm() {
+function resolveDefaultExamSubject(stage) {
+  const num = Number(stage)
+  if (num === 1) return 'SUBJECT1'
+  if (num === 2) return 'SUBJECT2'
+  if (num === 3) return 'SUBJECT3'
+  if (num === 4) return 'SUBJECT4'
+  return 'SUBJECT2'
+}
+
+function createEmptyForm(stage) {
   return {
     venueName: '',
-    examSubject: 'SUBJECT2',
+    examSubject: resolveDefaultExamSubject(stage),
     examDate: '',
     remark: '',
   }
@@ -705,10 +731,19 @@ const venuesLoading = ref(false)
 const venuesLoaded = ref(false)
 const saveLoading = ref(false)
 const lastRefreshAt = ref(null)
-const coachFilter = reactive({ status: '', studentName: '' })
-const form = reactive(createEmptyForm())
+const coachFilter = reactive({ status: '', studentName: '', examSubject: '' })
+const form = reactive(createEmptyForm(store.user?.learningStage))
 const statusUpdating = reactive({})
 const resultDlg = reactive({ open: false, row: null, status: 'PASSED', score: '' })
+const confirmDlg = reactive({
+  open: false,
+  row: null,
+  status: '',
+  title: '',
+  description: '',
+  confirmText: '确认',
+  variant: 'default',
+})
 
 let refreshTimer = null
 let coachKeywordTimer = null
@@ -729,13 +764,35 @@ const official = reactive({
 
 const displayRecords = computed(() => table.records)
 
-const hasActiveCoachFilter = computed(() => Boolean(coachFilter.status || coachFilter.studentName?.trim()))
+const hasActiveCoachFilter = computed(() => Boolean(coachFilter.status || coachFilter.studentName?.trim() || coachFilter.examSubject))
+
+function matchesVenueSubject(venue, subject) {
+  const name = String(venue?.name || '')
+  if (subject === 'SUBJECT2' && name.includes('科目三') && !name.includes('科目二')) {
+    return false
+  }
+  if (subject === 'SUBJECT3' && name.includes('科目二') && !name.includes('科目三')) {
+    return false
+  }
+  return true
+}
 
 const filteredVenues = computed(() => {
   const kw = venueKeyword.value.trim().toLowerCase()
-  if (!kw) return venueOpts.value
-  return venueOpts.value.filter((v) => String(v?.name || '').toLowerCase().includes(kw))
+  const bySubject = venueOpts.value.filter((v) => matchesVenueSubject(v, form.examSubject))
+  const pool = bySubject.length ? bySubject : venueOpts.value
+  if (!kw) return pool
+  return pool.filter((v) => String(v?.name || '').toLowerCase().includes(kw))
 })
+
+watch(
+  () => form.examSubject,
+  () => {
+    if (form.venueName && !filteredVenues.value.some((v) => v?.name === form.venueName)) {
+      form.venueName = ''
+    }
+  },
+)
 
 const roleScopeBadge = computed(() => {
   if (store.isStudent) return '我的报考'
@@ -877,6 +934,7 @@ function resetCoachFilter() {
   }
   coachFilter.status = ''
   coachFilter.studentName = ''
+  coachFilter.examSubject = ''
   query.current = 1
   void load()
 }
@@ -933,8 +991,9 @@ async function load({ background = false } = {}) {
   }
   try {
     const params = { current: query.current, size: query.size }
-    if (store.isCoach) {
+    if (!store.isStudent) {
       if (coachFilter.status) params.status = coachFilter.status
+      if (coachFilter.examSubject) params.examSubject = coachFilter.examSubject
       const kw = coachFilter.studentName?.trim()
       if (kw) params.keyword = kw
     }
@@ -965,7 +1024,7 @@ async function openDlg() {
   registrationContextId += 1
   saveLoading.value = false
   venueKeyword.value = ''
-  Object.assign(form, createEmptyForm())
+  Object.assign(form, createEmptyForm(store.user?.learningStage))
   dlg.value = true
   if (!venuesLoaded.value) {
     await loadVenues()
@@ -1035,6 +1094,55 @@ async function save() {
     if (!disposed && contextId === registrationContextId) {
       saveLoading.value = false
     }
+  }
+}
+
+function requestStatusChange(row, status) {
+  if (!row || row.id == null || !canTransitionStatus(row, status) || statusUpdating[row.id]) return
+  const who = row.studentNickname || '该学员'
+  const subjMap = { SUBJECT1: '科目一', SUBJECT2: '科目二', SUBJECT3: '科目三', SUBJECT4: '科目四' }
+  const subj = subjMap[row.examSubject] || row.examSubject || '考试'
+  const meta = {
+    APPROVED: {
+      title: '确认审核通过该报考申请？',
+      description: `同意「${who}」报考 ${subj}（${row.examDate || ''} · ${row.venueName || ''}）。`,
+      confirmText: '确认通过',
+      variant: 'default',
+    },
+    REJECTED: {
+      title: '确认拒绝该报考申请？',
+      description: `拒绝「${who}」的 ${subj} 报考申请后，学员需重新提交报考。`,
+      confirmText: '确认拒绝',
+      variant: 'destructive',
+    },
+    PASSED: {
+      title: '确认标记为「考试通过」？',
+      description: `将「${who}」的 ${subj} 标记为考试通过，系统会自动推进该学员的学习阶段（不可自动回退）。`,
+      confirmText: '确认考试通过',
+      variant: 'default',
+    },
+    FAILED: {
+      title: '确认标记为「考试未通过」？',
+      description: `将「${who}」的 ${subj} 标记为未通过，并同步纳入补考预警关注。`,
+      confirmText: '确认未通过',
+      variant: 'destructive',
+    },
+  }[status]
+  confirmDlg.row = row
+  confirmDlg.status = status
+  confirmDlg.title = meta?.title || '确认操作'
+  confirmDlg.description = meta?.description || '确定执行该状态变更吗？'
+  confirmDlg.confirmText = meta?.confirmText || '确认'
+  confirmDlg.variant = meta?.variant || 'default'
+  confirmDlg.open = true
+}
+
+async function confirmStatusChange() {
+  const targetRow = confirmDlg.row
+  const targetStatus = confirmDlg.status
+  confirmDlg.open = false
+  if (targetRow && targetStatus) {
+    await setS(targetRow, targetStatus)
   }
 }
 

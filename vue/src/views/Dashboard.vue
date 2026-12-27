@@ -335,9 +335,9 @@
                       {{ formatCoachStars(coach.avgStars) }}★ · {{ coach.reviewCount }} 条评价
                     </span>
                   </div>
-                  <div v-if="coach.topTags?.length" class="flex flex-wrap gap-1">
+                  <div class="flex flex-wrap gap-1">
                     <span
-                      v-for="tag in coach.topTags"
+                      v-for="tag in (coach.topTags?.length ? coach.topTags : ['评分偏低待关注'])"
                       :key="tag"
                       class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"
                     >{{ tag }}</span>
@@ -688,7 +688,7 @@ function buildChartOption(dark) {
       top: 44,
       left: 40,
       right: 20,
-      bottom: 28,
+      bottom: categories.length > 6 ? 44 : 28,
       containLabel: true,
     },
     xAxis: {
@@ -700,8 +700,10 @@ function buildChartOption(dark) {
       },
       axisLabel: {
         color: axisLabelColor,
-        fontSize: 12,
+        fontSize: categories.length > 6 ? 11.5 : 12,
         margin: 10,
+        interval: 0,
+        rotate: categories.length > 6 ? 24 : 0,
       },
     },
     yAxis: {

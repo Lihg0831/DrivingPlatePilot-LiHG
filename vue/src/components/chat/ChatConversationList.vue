@@ -1,7 +1,7 @@
 <template>
   <aside
     class="chat-sidebar flex flex-col shrink-0 border-r border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-sidebar,#f8fafc)] h-full min-h-0"
-    :class="compact ? 'w-[196px]' : 'w-[280px]'"
+    :class="compact ? 'w-[196px]' : 'w-[220px] xl:w-[236px] 2xl:w-[268px]'"
     aria-label="聊天会话列表"
   >
     <!-- Search & New Chat Header -->

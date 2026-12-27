@@ -111,7 +111,7 @@
             :role-code="roleCode"
             dashboard-test-id="role-agent-dashboard-preview"
             :streaming-advice="true"
-            :progress-label="loadingProgressLabel"
+            progress-label="核心数据已就绪，正在撰写针对性行动建议…"
           />
         </div>
 
@@ -689,10 +689,11 @@ function showHistoryFailure(detail) {
 }
 
 .focus-field :deep(.el-textarea__inner) {
-  min-height: 32px !important;
-  height: 32px;
-  padding: 5px 11px;
-  line-height: 1.4;
+  min-height: 34px !important;
+  height: auto;
+  padding: 6px 11px;
+  line-height: 1.5;
+  overflow: hidden;
 }
 
 .actions {

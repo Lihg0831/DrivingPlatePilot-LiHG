@@ -428,7 +428,7 @@ public class FeedbackAiTriageService {
         List<String> allowedClusters = FeedbackClusterCatalog.allowedKeysForCategory(fb.getCategory());
 
         String systemPrompt = """
-                你是「驾考一点通」平台客服工单分诊助手，服务于平台管理员。
+                你是「驾考直通车」平台客服工单分诊助手，服务于平台管理员。
                 请根据脱敏后的工单信息输出客观的情绪、真实紧急度、闭集聚类键与一句话核心诉求摘要。
                 严格要求：
                 1. 仅输出单个 JSON 对象：
@@ -511,7 +511,7 @@ public class FeedbackAiTriageService {
             default -> "官方规范型：客观专业、结构清晰，体现平台核查严谨度与明确响应时效。";
         };
         String systemPrompt = """
-                你是「驾考一点通」平台官方客服运营助手，正在为管理员起草一条平台反馈的回复草稿（管理员审核修改后才会发送）。
+                你是「驾考直通车」平台官方客服运营助手，正在为管理员起草一条平台反馈的回复草稿（管理员审核修改后才会发送）。
                 严格要求：
                 1. 仅输出单个 JSON 对象：
                    {
@@ -519,7 +519,7 @@ public class FeedbackAiTriageService {
                      "suggestedStatus": "IN_PROGRESS|REPLIED|RESOLVED",
                      "checkPoints": ["管理员发送前需人工核实的检查项1", "检查项2"]
                    }
-                2. 严禁编造具体退款金额、赔付承诺、已自动修复或未核实的处罚结果；涉及资金/账号/评价申诉必须明确说明需人工核实流程。
+                2. 严禁编造具体版本号（如 V2.4.1）、未经证实的固定发布/处理时限（如“7个工作日内上线”“下周二修复”）、不存在的菜单路径（如“我的—帮助与反馈”）、具体退款金额、赔付承诺或“已自动修复”等声明；如需引导用户跟进进度，请统一指明前往工作台「消息中心 → 平台服务通知」查看或回复本工单。
                 3. 严禁出现手机号、身份证号、邮箱、数据库表名或英文内部字段名。
                 4. checkPoints 提供 2 到 4 条简洁核查要点。
                 5. 禁止输出 <think> 思考过程或 JSON 以外的任何文字。
@@ -573,6 +573,7 @@ public class FeedbackAiTriageService {
                 return Optional.empty();
             }
             String draftText = sanitizeMultilineText(root.path("draftText").asText(""), MAX_DRAFT_CODE_POINTS);
+            draftText = sanitizeReplyHallucinations(draftText);
             if (draftText.length() < 12) {
                 return Optional.empty();
             }
@@ -630,7 +631,7 @@ public class FeedbackAiTriageService {
             case FeedbackReplyDraftRequest.TONE_CONCISE ->
                     "您好，您反馈的「" + safeTitle + "」（" + catLabel + "）平台已收到并登记核查。";
             default ->
-                    "您好，感谢您向「驾考一点通」提交关于「" + safeTitle + "」的反馈（分类：" + catLabel + "）。";
+                    "您好，感谢您向「驾考直通车」提交关于「" + safeTitle + "」的反馈（分类：" + catLabel + "）。";
         };
 
         String body;
@@ -1059,6 +1060,19 @@ public class FeedbackAiTriageService {
         if (!Roles.ADMIN.equals(user.getRoleCode())) {
             throw new BusinessException(403, "仅管理员可使用平台反馈 AI 分诊功能");
         }
+    }
+
+    private static String sanitizeReplyHallucinations(@Nullable String draftText) {
+        if (draftText == null || draftText.isBlank()) {
+            return "";
+        }
+        String cleaned = draftText
+                .replace("驾考一点通", "驾考直通车")
+                .replaceAll("【我的\\s*[—–\\->/]+\\s*帮助与反馈】", "工作台「消息中心 → 平台服务通知」")
+                .replaceAll("「我的\\s*[—–\\->/]+\\s*帮助与反馈」", "工作台「消息中心 → 平台服务通知」")
+                .replaceAll("(?i)(?:预计在|将在|拟于)?\\s*[vV]\\d+\\.\\d+(?:\\.\\d+)?\\s*版本(?:中|内)?", "后续版本迭代中")
+                .replaceAll("(?i)\\b[vV]\\d+\\.\\d+(?:\\.\\d+)?\\b", "后续版本");
+        return cleaned.trim();
     }
 
     private static String roleLabel(@Nullable String role) {

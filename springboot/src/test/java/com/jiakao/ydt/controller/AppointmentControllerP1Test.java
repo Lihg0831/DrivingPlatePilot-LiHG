@@ -115,6 +115,10 @@ class AppointmentControllerP1Test {
 
     @Test
     void doesNotSwallowAutomaticTrainingFailureWhenCompletingAnAppointment() {
+        SecurityUser schoolUser = new SecurityUser(401L, "school", "", "SCHOOL", 10L, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(schoolUser, null, schoolUser.getAuthorities()));
+
         BizAppointment appointment = new BizAppointment();
         appointment.setId(9L);
         appointment.setSchoolId(10L);
@@ -131,6 +135,26 @@ class AppointmentControllerP1Test {
         assertThatThrownBy(() -> controller.status(9L, "COMPLETED"))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("培训");
+    }
+
+    @Test
+    void studentCanCancelOwnBookedAppointmentButCannotCompleteIt() {
+        BizAppointment appointment = new BizAppointment();
+        appointment.setId(12L);
+        appointment.setSchoolId(10L);
+        appointment.setStudentId(1L);
+        appointment.setCoachId(20L);
+        appointment.setSubjectType("SUBJECT2");
+        appointment.setAppointmentTime(LocalDateTime.now().plusHours(3));
+        appointment.setStatus("BOOKED");
+        when(appointmentMapper.selectByIdForUpdate(12L)).thenReturn(appointment);
+        when(appointmentMapper.updateById(any())).thenReturn(1);
+
+        assertThatThrownBy(() -> controller.status(12L, "COMPLETED"))
+                .hasMessageContaining("学员仅可取消");
+
+        controller.status(12L, "CANCELLED");
+        assertThat(appointment.getStatus()).isEqualTo("CANCELLED");
     }
 
     private AppointmentController.ApptBody validBody() {

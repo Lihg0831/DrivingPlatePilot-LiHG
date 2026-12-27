@@ -19,9 +19,12 @@ public class UserListVO {
     private String avatar;
     private String roleCode;
     private Long schoolId;
+    private String schoolName;
     private Integer status;
     private Long studentRowId;
     private Integer learningStage;
+    private Long coachId;
+    private String coachNickname;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

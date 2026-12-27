@@ -28,7 +28,7 @@
         </button>
 
         <div v-if="activeStage === stage.id || (completedStage && stage.id === 4)" class="stage-meta-row">
-          <p v-if="activeStage === stage.id" class="stage-badge">{{ completedStage ? '已结业（可评价）' : isStudent ? '当前阶段' : '了解流程' }}</p>
+          <p v-if="activeStage === stage.id" class="stage-badge">{{ completedStage ? (persona?.reviewSubmitted ? '已结业（已评价）' : '已结业（可评价）') : isStudent ? '当前阶段' : '了解流程' }}</p>
           <p v-if="completedStage && stage.id === 4" class="stage-completion">已完成/结业</p>
         </div>
 

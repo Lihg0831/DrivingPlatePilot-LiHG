@@ -222,7 +222,7 @@ public class ReviewInsightLlmRefiner {
             ReviewLexiconAnalyzer.AnalysisResult baseline,
             List<String> snippets) {
         String systemPrompt = """
-                你是「驾考一点通」口碑语义提炼助手。请严格依据提供的脱敏学员评价样本，提炼客观、克制的一句话口碑总结与高频优缺点短标签。
+                你是「驾考直通车」口碑语义提炼助手。请严格依据提供的脱敏学员评价样本，提炼客观、克制的一句话口碑总结与高频优缺点短标签。
                 要求：
                 1. 严格输出单个 JSON 对象，格式为：
                    {"summaryText":"一句话客观总结（不超过120字）","pros":["正向短标签1","正向短标签2"],"cons":["待改善短标签1"]}

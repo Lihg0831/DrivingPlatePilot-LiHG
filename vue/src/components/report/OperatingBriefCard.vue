@@ -14,7 +14,7 @@
               {{ isAdmin ? 'AI 平台治理经营简报' : 'AI 本校经营简报' }}
             </CardTitle>
             <Badge variant="secondary" class="px-2 py-0 text-[11px]">
-              Fact-ID 确定性账本
+              实时数据核验
             </Badge>
             <Badge variant="outline" class="px-2 py-0 text-[11px] font-normal text-muted-foreground">
               {{ scopeLabel }}
@@ -23,8 +23,8 @@
           <CardDescription class="leading-relaxed">
             {{
               isAdmin
-                ? '基于全平台报名、练车、培训、考场、模考、口碑、活跃账号、反馈与题库 9 维自然日环比账本，按需一键生成经营简报并导出 Markdown / 打印 PDF。'
-                : '基于本校招生、练车、培训、考场、模考与学员口碑 6 维自然日环比账本，按需一键生成经营简报并导出 Markdown / 打印 PDF。'
+                ? '基于全平台报名、练车、培训、考场、模考、口碑、活跃账号、反馈与题库 9 维自然日环比数据，按需一键生成经营简报并导出 Markdown / 打印 PDF。'
+                : '基于本校招生、练车、培训、考场、模考与学员口碑 6 维自然日环比数据，按需一键生成经营简报并导出 Markdown / 打印 PDF。'
             }}
           </CardDescription>
         </div>
@@ -33,7 +33,7 @@
 
     <CardContent class="space-y-4 px-5 pt-0">
       <!-- Controls Bar -->
-      <div class="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/35 p-3 lg:flex-row lg:items-center lg:justify-between">
+      <div class="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/35 p-3 xl:flex-row xl:items-center xl:justify-between">
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center flex-1 min-w-0">
           <div role="group" aria-label="简报统计周期" class="inline-flex items-center gap-1.5 shrink-0">
             <Button
@@ -57,7 +57,7 @@
             aria-label="简报重点关注方向"
             maxlength="120"
             class="h-8 flex-1 min-w-[200px] text-xs"
-            placeholder="可选关注点（≤120字），如：通过率变化、低星评价、预约转化..."
+            placeholder="可选关注点（如：通过率变化、低星评价）"
             :disabled="loading"
             @keyup.enter="generate({ forceRefresh: false })"
           />
@@ -110,7 +110,7 @@
       >
         <div class="flex items-center gap-2 font-medium text-foreground">
           <Loader2 class="size-4 animate-spin text-primary" aria-hidden="true" />
-          <span>正在汇总自然日两周期环比数据并校验 Fact-ID 账本...</span>
+          <span>正在汇总两周期环比数据并核验核心经营指标...</span>
         </div>
         <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           <div v-for="n in 6" :key="n" class="h-16 animate-pulse rounded-lg bg-muted" />
@@ -129,7 +129,7 @@
               ({{ brief.startDate }} ~ {{ brief.endDate }})
             </span>
             <Badge variant="outline" class="text-[10.5px] font-normal" data-testid="brief-source-badge">
-              {{ brief.source === 'LLM' ? 'AI 洞察增强' : '确定性规则简报' }}
+              {{ brief.source === 'LLM' ? 'AI 洞察增强' : '实时汇总简报' }}
             </Badge>
             <Badge
               v-if="brief.cached"
@@ -208,7 +208,7 @@
           v-if="factsList.length"
           aria-label="核心经营指标环比"
           data-testid="brief-facts-grid"
-          class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4"
+          class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
         >
           <article
             v-for="fact in factsList"
@@ -218,9 +218,6 @@
           >
             <div class="flex items-center justify-between gap-1.5">
               <span class="text-xs font-medium text-muted-foreground truncate">{{ fact.label }}</span>
-              <span class="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary shrink-0">
-                {{ fact.factId }}
-              </span>
             </div>
             <div class="text-lg font-bold tracking-tight text-foreground tabular-nums">
               {{ fact.currentValue ?? '—' }}
@@ -292,9 +289,9 @@
                   <span
                     v-for="fid in item.factIds || []"
                     :key="fid"
-                    class="rounded bg-emerald-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                    class="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
                   >
-                    {{ fid }}
+                    {{ factLabelOf(fid) }}
                   </span>
                 </div>
                 <p v-if="item.detail" class="leading-relaxed text-muted-foreground">{{ item.detail }}</p>
@@ -316,9 +313,9 @@
                   <span
                     v-for="fid in item.factIds || []"
                     :key="fid"
-                    class="rounded bg-amber-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                    class="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
                   >
-                    {{ fid }}
+                    {{ factLabelOf(fid) }}
                   </span>
                 </div>
                 <p v-if="item.detail" class="leading-relaxed text-muted-foreground">{{ item.detail }}</p>
@@ -348,9 +345,9 @@
                   <span
                     v-for="fid in item.factIds || []"
                     :key="fid"
-                    class="rounded bg-blue-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300"
+                    class="rounded bg-blue-100 px-1.5 py-0.2 text-[10px] font-semibold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300"
                   >
-                    {{ fid }}
+                    {{ factLabelOf(fid) }}
                   </span>
                 </div>
                 <p class="leading-relaxed text-foreground">{{ item.action }}</p>
@@ -393,7 +390,7 @@
           {{ brief.scopeName || scopeLabel }} · {{ brief.periodLabel || '经营简报' }}
         </h1>
         <div style="font-size: 12px; color: #52525b;">
-          统计区间：{{ brief.startDate || '—' }} 至 {{ brief.endDate || '—' }} ｜ 生成时间：{{ brief.generatedAt || '—' }} ｜ 来源：{{ brief.source === 'LLM' ? 'AI 洞察增强' : '确定性规则简报' }}
+          统计区间：{{ brief.startDate || '—' }} 至 {{ brief.endDate || '—' }} ｜ 生成时间：{{ brief.generatedAt || '—' }} ｜ 来源：{{ brief.source === 'LLM' ? 'AI 洞察增强' : '实时汇总简报' }}
         </div>
         <p v-if="brief.headline" style="margin: 8px 0 0; font-size: 14px; font-weight: 600;">
           {{ brief.headline }}
@@ -401,11 +398,10 @@
       </div>
 
       <div v-if="factsList.length" class="ops-brief-print-section" style="margin-bottom: 16px;">
-        <h2 style="font-size: 14px; font-weight: 700; margin: 0 0 8px;">核心指标自然日环比账本</h2>
+        <h2 style="font-size: 14px; font-weight: 700; margin: 0 0 8px;">核心指标自然日环比一览</h2>
         <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
           <thead>
             <tr style="border-bottom: 1px solid #d4d4d8; text-align: left;">
-              <th style="padding: 6px;">Fact-ID</th>
               <th style="padding: 6px;">指标</th>
               <th style="padding: 6px;">本周期</th>
               <th style="padding: 6px;">上周期</th>
@@ -415,7 +411,6 @@
           </thead>
           <tbody>
             <tr v-for="fact in factsList" :key="fact.factId" style="border-bottom: 1px solid #e4e4e7;">
-              <td style="padding: 6px; font-family: monospace;">{{ fact.factId }}</td>
               <td style="padding: 6px;">{{ fact.label }}</td>
               <td style="padding: 6px; font-weight: 600;">{{ fact.currentValue }}</td>
               <td style="padding: 6px;">{{ fact.previousValue }}</td>
@@ -430,7 +425,7 @@
         <h2 style="font-size: 14px; font-weight: 700; margin: 0 0 6px;">核心亮点</h2>
         <ul style="margin: 0; padding-left: 18px; font-size: 12px;">
           <li v-for="(item, idx) in highlightsList" :key="idx" style="margin-bottom: 4px;">
-            <strong>{{ item.title }}</strong> [{{ (item.factIds || []).join(', ') }}]：{{ item.detail }}
+            <strong>{{ item.title }}</strong>（{{ formatFactLabels(item.factIds) }}）：{{ item.detail }}
           </li>
         </ul>
       </div>
@@ -439,7 +434,7 @@
         <h2 style="font-size: 14px; font-weight: 700; margin: 0 0 6px;">风险预警</h2>
         <ul style="margin: 0; padding-left: 18px; font-size: 12px;">
           <li v-for="(item, idx) in risksList" :key="idx" style="margin-bottom: 4px;">
-            <strong>{{ item.title }}</strong> [{{ (item.factIds || []).join(', ') }}]：{{ item.detail }}
+            <strong>{{ item.title }}</strong>（{{ formatFactLabels(item.factIds) }}）：{{ item.detail }}
           </li>
         </ul>
       </div>
@@ -448,7 +443,7 @@
         <h2 style="font-size: 14px; font-weight: 700; margin: 0 0 6px;">下期优先行动</h2>
         <ul style="margin: 0; padding-left: 18px; font-size: 12px;">
           <li v-for="(item, idx) in actionsList" :key="idx" style="margin-bottom: 4px;">
-            <strong>[{{ item.priority || 'P1' }}]</strong> {{ item.action }}（负责建议：{{ item.ownerHint || '运营团队' }}，依据：{{ (item.factIds || []).join(', ') }}）
+            <strong>[{{ item.priority || 'P1' }}]</strong> {{ item.action }}（负责建议：{{ item.ownerHint || '运营团队' }}，关联指标：{{ formatFactLabels(item.factIds) }}）
           </li>
         </ul>
       </div>
@@ -511,6 +506,23 @@ let disposed = false
 
 const scopeLabel = computed(() => (props.isAdmin ? '全平台范围' : props.isSchool ? '本校范围' : '经营范围'))
 const factsList = computed(() => (Array.isArray(brief.value?.facts) ? brief.value.facts : []))
+const factLabelMap = computed(() => {
+  const map = new Map()
+  for (const item of factsList.value) {
+    if (item?.factId && item?.label) {
+      map.set(item.factId, item.label)
+    }
+  }
+  return map
+})
+
+function factLabelOf(fid) {
+  return factLabelMap.value.get(fid) || fid
+}
+
+function formatFactLabels(factIds) {
+  return (Array.isArray(factIds) ? factIds : []).map((fid) => factLabelOf(fid)).join('、') || '综合指标'
+}
 const highlightsList = computed(() => (Array.isArray(brief.value?.highlights) ? brief.value.highlights : []))
 const risksList = computed(() => (Array.isArray(brief.value?.risks) ? brief.value.risks : []))
 const actionsList = computed(() => (Array.isArray(brief.value?.actions) ? brief.value.actions : []))

@@ -11,7 +11,7 @@
     <div v-if="flowNodes.length" class="flow-svg-scroll">
       <svg
         class="flow-svg"
-        :style="{ width: `${svgWidth}px`, minWidth: '100%' }"
+        :style="{ width: `${svgWidth}px`, height: `${svgHeight}px`, maxWidth: '100%' }"
         :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
         role="img"
         aria-label="Agent 运行节点流向图"
@@ -30,15 +30,14 @@
           </marker>
         </defs>
 
-        <line
+        <path
           v-for="edge in layoutEdges"
           :key="edge.id"
-          :x1="edge.x1"
-          :y1="edge.y1"
-          :x2="edge.x2"
-          :y2="edge.y2"
+          :d="edge.d"
+          fill="none"
           stroke="#94a3b8"
           stroke-width="1.6"
+          stroke-linejoin="round"
           marker-end="url(#ydt-flow-arrow)"
         />
 
@@ -132,8 +131,10 @@ import { normalizeSpans, redactDiagnosticText } from './diagnosticsUtils'
 const NODE_WIDTH = 148
 const NODE_HEIGHT = 56
 const GAP_X = 28
+const GAP_Y = 30
 const PAD_X = 14
 const PAD_Y = 14
+const MAX_COLS = 4
 
 const props = defineProps({
   spans: { type: Array, default: () => [] },
@@ -249,18 +250,28 @@ const flowNodes = computed(() => {
   return fallback
 })
 
-const svgWidth = computed(() => {
-  const count = Math.max(1, flowNodes.value.length)
-  return PAD_X * 2 + count * NODE_WIDTH + Math.max(0, count - 1) * GAP_X
-})
+const colsCount = computed(() => Math.max(1, Math.min(MAX_COLS, flowNodes.value.length)))
+const rowsCount = computed(() => Math.max(1, Math.ceil(flowNodes.value.length / MAX_COLS)))
 
-const svgHeight = NODE_HEIGHT + PAD_Y * 2
+const svgWidth = computed(() => (
+  PAD_X * 2 + colsCount.value * NODE_WIDTH + Math.max(0, colsCount.value - 1) * GAP_X
+))
 
-const layoutNodes = computed(() => flowNodes.value.map((node, index) => ({
-  ...node,
-  x: PAD_X + index * (NODE_WIDTH + GAP_X),
-  y: PAD_Y,
-})))
+const svgHeight = computed(() => (
+  PAD_Y * 2 + rowsCount.value * NODE_HEIGHT + Math.max(0, rowsCount.value - 1) * GAP_Y
+))
+
+const layoutNodes = computed(() => flowNodes.value.map((node, index) => {
+  const row = Math.floor(index / MAX_COLS)
+  const col = index % MAX_COLS
+  return {
+    ...node,
+    row,
+    col,
+    x: PAD_X + col * (NODE_WIDTH + GAP_X),
+    y: PAD_Y + row * (NODE_HEIGHT + GAP_Y),
+  }
+}))
 
 const layoutEdges = computed(() => {
   const nodes = layoutNodes.value
@@ -268,13 +279,23 @@ const layoutEdges = computed(() => {
   for (let i = 0; i < nodes.length - 1; i += 1) {
     const left = nodes[i]
     const right = nodes[i + 1]
-    edges.push({
-      id: `${left.id}->${right.id}`,
-      x1: left.x + NODE_WIDTH,
-      y1: left.y + NODE_HEIGHT / 2,
-      x2: right.x - 2,
-      y2: right.y + NODE_HEIGHT / 2,
-    })
+    if (left.row === right.row) {
+      const y = left.y + NODE_HEIGHT / 2
+      edges.push({
+        id: `${left.id}->${right.id}`,
+        d: `M ${left.x + NODE_WIDTH} ${y} L ${right.x - 2} ${y}`,
+      })
+    } else {
+      const startX = left.x + NODE_WIDTH / 2
+      const startY = left.y + NODE_HEIGHT
+      const midY = left.y + NODE_HEIGHT + GAP_Y / 2
+      const endX = right.x + NODE_WIDTH / 2
+      const endY = right.y - 2
+      edges.push({
+        id: `${left.id}->${right.id}`,
+        d: `M ${startX} ${startY} L ${startX} ${midY} L ${endX} ${midY} L ${endX} ${endY}`,
+      })
+    }
   }
   return edges
 })
@@ -336,7 +357,7 @@ function toggleNode(nodeId) {
 
 .flow-svg {
   display: block;
-  height: 86px;
+  height: auto;
 }
 
 .flow-node {

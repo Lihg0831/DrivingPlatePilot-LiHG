@@ -424,7 +424,7 @@ public class ExamResultReviewService {
             String paceLabel,
             List<ExamReviewSummaryVO.ChapterStat> chapterBreakdown,
             List<ExamReviewSummaryVO.QTypeStat> qTypeBreakdown) {
-        String systemPrompt = "你是「驾考一点通」AI 考后复盘教练。请用 2 到 3 句通俗、鼓励、直接可执行的中文大白话点评本次交卷失分原因，"
+        String systemPrompt = "你是「驾考直通车」AI 考后复盘教练。请用 2 到 3 句通俗、鼓励、直接可执行的中文大白话点评本次交卷失分原因，"
                 + "总字数不超过 140 字；禁止使用 Markdown 标题、禁止编造未给出的数字、禁止输出 <think> 思考内容。";
 
         StringBuilder user = new StringBuilder();

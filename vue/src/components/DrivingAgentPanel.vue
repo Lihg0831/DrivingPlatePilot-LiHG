@@ -313,7 +313,7 @@
             :subtitle="studentSubtitle"
             dashboard-test-id="driving-agent-dashboard-preview"
             :streaming-advice="true"
-            :progress-label="loadingProgressLabel"
+            progress-label="核心数据已就绪，正在结合你的目标生成练习建议…"
           />
         </div>
 

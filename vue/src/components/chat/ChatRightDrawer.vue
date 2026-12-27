@@ -2,7 +2,7 @@
   <aside
     v-if="open"
     data-testid="chat-right-drawer"
-    class="absolute inset-y-0 right-0 z-20 w-[320px] max-w-[88vw] shadow-xl xl:static xl:z-auto xl:w-[310px] xl:shadow-none shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] flex flex-col h-full min-h-0"
+    class="absolute inset-y-0 right-0 z-20 w-[320px] max-w-[88vw] shadow-xl 2xl:static 2xl:z-auto 2xl:w-[310px] 2xl:shadow-none shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] flex flex-col h-full min-h-0"
     aria-label="会话搜索与群信息"
   >
     <div class="px-3 py-2.5 border-b border-[var(--ws-border,#e2e8f0)] flex items-center justify-between gap-1.5 shrink-0">
@@ -138,7 +138,8 @@
     </div>
 
     <!-- Tab 3: Group AI Summary (#8B) -->
-    <div v-else-if="tab === 'summary' && isGroup" data-testid="group-summary-panel" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 chat-scroller text-xs">
+    <div v-else-if="tab === 'summary' && isGroup" data-testid="group-summary-panel" class="flex-1 min-h-0 flex flex-col text-xs">
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 chat-scroller">
       <!-- Scope & Action Header -->
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ws-border,#e2e8f0)] bg-slate-50/80 dark:bg-slate-900/60 p-2">
         <div class="flex items-center gap-1" role="group" aria-label="群总结消息范围">
@@ -260,75 +261,80 @@
         >
           您当前处于只读历史视角，仅可查阅退群前水位线内的群总结，不可发送或设为精华。
         </div>
-
-        <!-- Write actions (strictly hidden when readOnly) -->
-        <div v-else-if="summaryData.essenceDraft" data-testid="group-summary-write-actions" class="space-y-2 pt-1 border-t border-[var(--ws-border,#e2e8f0)]">
-          <!-- Step 2 partial-failure retry mode: NEVER resend group message -->
-          <div
-            v-if="summaryPinFailed && pendingRetryPinMsgId"
-            data-testid="group-summary-retry-pin-box"
-            class="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/35 p-2.5 space-y-2"
-          >
-            <p class="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-              群总结已发送到群聊，但设为群精华未成功：{{ summaryPublishError || '可能已达 5 条群精华上限' }}。点击下方按钮仅重试设为群精华，不会重复发消息。
-            </p>
-            <button
-              type="button"
-              data-testid="group-summary-retry-pin-btn"
-              :disabled="publishingSummary"
-              class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-              @click="$emit('retry-pin-summary')"
-            >
-              {{ publishingSummary ? '正在重试设为精华...' : '重试设为群精华' }}
-            </button>
-          </div>
-
-          <template v-else>
-            <!-- Real-time 5-essence cap reminder using live pinnedEssenceCount -->
-            <div
-              v-if="canPinSummaryAsEssence && isEssenceFull"
-              data-testid="group-summary-essence-full-tip"
-              class="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-2 text-[11px] text-amber-800 dark:text-amber-300"
-            >
-              当前群精华已满 {{ pinnedEssenceCount }}/{{ effectiveMaxPinned }} 条，请先取消 1 条旧精华再置顶，或先「仅发送到群」。
-            </div>
-
-            <button
-              v-if="canPinSummaryAsEssence && !isEssenceFull"
-              type="button"
-              data-testid="group-summary-publish-pin-btn"
-              :disabled="publishingSummary"
-              class="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-              @click="$emit('publish-summary', { content: summaryData.essenceDraft, pinAsEssence: true })"
-            >
-              {{ publishingSummary ? '发布中...' : '✨ 发送到群并设为群精华' }}
-            </button>
-
-            <div class="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                data-testid="group-summary-fill-btn"
-                :disabled="publishingSummary"
-                class="py-1.5 rounded-lg border border-[var(--ws-border,#e2e8f0)] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer disabled:opacity-50"
-                @click="$emit('fill-draft', summaryData.essenceDraft)"
-              >填入输入框</button>
-
-              <button
-                v-if="canPinSummaryAsEssence"
-                type="button"
-                data-testid="group-summary-send-only-btn"
-                :disabled="publishingSummary"
-                class="py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-medium cursor-pointer disabled:opacity-50"
-                @click="$emit('publish-summary', { content: summaryData.essenceDraft, pinAsEssence: false })"
-              >仅发送到群</button>
-            </div>
-          </template>
-        </div>
       </div>
 
       <!-- Idle prompt if somehow not auto-triggered -->
       <div v-else class="rounded-lg border border-dashed border-[var(--ws-border,#e2e8f0)] p-4 text-center text-slate-500 dark:text-slate-400">
         点击上方「提炼群重点」，快速汇总近 {{ summaryLimit }} 条群聊结论与待办。
+      </div>
+      </div>
+
+      <!-- Sticky bottom write actions (always visible without scrolling) -->
+      <div
+        v-if="!readOnly && summaryData && summaryData.status === 'READY' && summaryData.essenceDraft"
+        data-testid="group-summary-write-actions"
+        class="shrink-0 space-y-2 p-3 border-t border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)]"
+      >
+        <!-- Step 2 partial-failure retry mode: NEVER resend group message -->
+        <div
+          v-if="summaryPinFailed && pendingRetryPinMsgId"
+          data-testid="group-summary-retry-pin-box"
+          class="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/35 p-2.5 space-y-2"
+        >
+          <p class="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+            群总结已发送到群聊，但设为群精华未成功：{{ summaryPublishError || '可能已达 5 条群精华上限' }}。点击下方按钮仅重试设为群精华，不会重复发消息。
+          </p>
+          <button
+            type="button"
+            data-testid="group-summary-retry-pin-btn"
+            :disabled="publishingSummary"
+            class="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+            @click="$emit('retry-pin-summary')"
+          >
+            {{ publishingSummary ? '正在重试设为精华...' : '重试设为群精华' }}
+          </button>
+        </div>
+
+        <template v-else>
+          <!-- Real-time 5-essence cap reminder using live pinnedEssenceCount -->
+          <div
+            v-if="canPinSummaryAsEssence && isEssenceFull"
+            data-testid="group-summary-essence-full-tip"
+            class="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-2 text-[11px] text-amber-800 dark:text-amber-300"
+          >
+            当前群精华已满 {{ pinnedEssenceCount }}/{{ effectiveMaxPinned }} 条，请先取消 1 条旧精华再置顶，或先「仅发送到群」。
+          </div>
+
+          <button
+            v-if="canPinSummaryAsEssence && !isEssenceFull"
+            type="button"
+            data-testid="group-summary-publish-pin-btn"
+            :disabled="publishingSummary"
+            class="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+            @click="$emit('publish-summary', { content: summaryData.essenceDraft, pinAsEssence: true })"
+          >
+            {{ publishingSummary ? '发布中...' : '✨ 发送到群并设为群精华' }}
+          </button>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="group-summary-fill-btn"
+              :disabled="publishingSummary"
+              class="py-1.5 rounded-lg border border-[var(--ws-border,#e2e8f0)] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer disabled:opacity-50"
+              @click="$emit('fill-draft', summaryData.essenceDraft)"
+            >填入输入框</button>
+
+            <button
+              v-if="canPinSummaryAsEssence"
+              type="button"
+              data-testid="group-summary-send-only-btn"
+              :disabled="publishingSummary"
+              class="py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-medium cursor-pointer disabled:opacity-50"
+              @click="$emit('publish-summary', { content: summaryData.essenceDraft, pinAsEssence: false })"
+            >仅发送到群</button>
+          </div>
+        </template>
       </div>
     </div>
 

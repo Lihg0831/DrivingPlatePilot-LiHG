@@ -95,7 +95,7 @@
     <WsDataTable
       data-testid="venue-table"
       aria-label="考场与线路列表"
-      min-width="880px"
+      min-width="680px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无考场数据"
@@ -103,14 +103,13 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-24">线路</TableHead>
-          <TableHead class="w-16">ID</TableHead>
-          <TableHead class="min-w-36">考场名称</TableHead>
-          <TableHead class="min-w-48">地址</TableHead>
-          <TableHead class="w-32">电话</TableHead>
-          <TableHead class="w-24">区县</TableHead>
-          <TableHead class="w-36">坐标</TableHead>
-          <TableHead class="w-40 text-right">操作</TableHead>
+          <TableHead class="w-20">线路</TableHead>
+          <TableHead v-if="store.isAdmin" class="w-14">ID</TableHead>
+          <TableHead class="min-w-32">考场名称</TableHead>
+          <TableHead class="min-w-40">地址与区县</TableHead>
+          <TableHead class="w-28">电话</TableHead>
+          <TableHead v-if="store.isAdmin" class="w-32">坐标</TableHead>
+          <TableHead class="w-32 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -131,22 +130,20 @@
               <span>线路</span>
             </Button>
           </TableCell>
-          <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+          <TableCell v-if="store.isAdmin" class="font-mono text-xs text-muted-foreground tabular-nums">
             {{ row.id ?? '—' }}
           </TableCell>
           <TableCell class="font-medium text-foreground">
             {{ row.name || '—' }}
           </TableCell>
-          <TableCell class="max-w-64 truncate text-muted-foreground" :title="row.address || ''">
-            {{ row.address || '—' }}
+          <TableCell class="max-w-56 text-muted-foreground" :title="row.address || ''">
+            <div class="line-clamp-2 leading-snug">{{ row.address || '—' }}</div>
+            <div v-if="row.region" class="mt-0.5 text-[11px] text-muted-foreground/80">{{ row.region }}</div>
           </TableCell>
-          <TableCell class="text-xs text-muted-foreground tabular-nums">
+          <TableCell class="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
             {{ row.phone || '—' }}
           </TableCell>
-          <TableCell class="text-muted-foreground">
-            {{ row.region || '—' }}
-          </TableCell>
-          <TableCell>
+          <TableCell v-if="store.isAdmin">
             <span
               v-if="row.longitude != null && row.latitude != null"
               class="font-mono text-xs text-foreground tabular-nums"
@@ -155,7 +152,7 @@
             </span>
             <span v-else class="text-xs text-muted-foreground">未标注</span>
           </TableCell>
-          <TableCell class="text-right">
+          <TableCell class="text-right ws-sticky-action">
             <div class="inline-flex items-center justify-end gap-1">
               <Button
                 type="button"
@@ -188,8 +185,8 @@
           :data-testid="`venue-routes-panel-${row.id}`"
           class="bg-muted/25 hover:bg-muted/25"
         >
-          <TableCell colspan="8" class="p-4">
-            <div class="space-y-3">
+          <TableCell :colspan="store.isAdmin ? 7 : 5" class="p-0 whitespace-normal">
+            <div class="sticky left-0 w-[min(100%,100cqi)] p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <Route class="size-4 text-primary" aria-hidden="true" />
@@ -619,6 +616,28 @@
             ref="mapContainerRef"
             class="h-[360px] w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-[440px]"
           />
+
+          <div
+            v-if="mapTarget"
+            data-testid="venue-map-info-bar"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 px-3.5 py-2.5 text-xs"
+          >
+            <div class="min-w-0 space-y-0.5">
+              <p class="font-medium text-foreground">{{ mapTarget.address || mapTarget.name }}</p>
+              <p v-if="mapTarget.longitude != null && mapTarget.latitude != null" class="font-mono text-[11px] text-muted-foreground tabular-nums">
+                坐标：{{ fmtCoord(mapTarget.longitude) }}, {{ fmtCoord(mapTarget.latitude) }}
+              </p>
+            </div>
+            <a
+              v-if="mapTarget.longitude != null && mapTarget.latitude != null"
+              :href="`https://uri.amap.com/marker?position=${encodeURIComponent(`${mapTarget.longitude},${mapTarget.latitude}`)}&name=${encodeURIComponent(mapTarget.name || '考场')}`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15 shrink-0"
+            >
+              在高德地图中打开导航 ↗
+            </a>
+          </div>
 
           <WsErrorBanner
             v-if="mapError && mapHint"
@@ -1449,6 +1468,13 @@ async function openMap(row) {
     mapInstance = createdMap
     mapMarker = createdMarker
     mapHint.value = ''
+    if (typeof createdMap.resize === 'function') {
+      globalThis.setTimeout(() => {
+        if (isMapActive(flowId) && mapInstance === createdMap) {
+          createdMap.resize?.()
+        }
+      }, 220)
+    }
   } catch (error) {
     if (isMapActive(flowId)) {
       mapError.value = true

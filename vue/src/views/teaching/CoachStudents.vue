@@ -191,7 +191,7 @@
     <WsDataTable
       data-testid="coach-students-table"
       aria-label="我的学员列表"
-      min-width="860px"
+      min-width="720px"
       :loading="loading"
       :empty="!loading && filteredList.length === 0"
       :empty-title="hasActiveFilter && list.length > 0 ? '暂无匹配学员' : '暂无绑定学员'"
@@ -199,12 +199,12 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-14">#</TableHead>
-          <TableHead class="min-w-32">学员姓名</TableHead>
-          <TableHead class="min-w-44">联系方式</TableHead>
-          <TableHead class="w-28">学车阶段</TableHead>
-          <TableHead class="min-w-56">预约与培训次数</TableHead>
-          <TableHead class="w-24 text-right">操作</TableHead>
+          <TableHead class="w-10">#</TableHead>
+          <TableHead class="min-w-28">学员姓名</TableHead>
+          <TableHead class="min-w-36">联系方式</TableHead>
+          <TableHead class="w-24">学车阶段</TableHead>
+          <TableHead class="min-w-44">预约与培训次数</TableHead>
+          <TableHead class="w-20 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -247,7 +247,7 @@
             </Badge>
           </div>
         </TableCell>
-        <TableCell class="text-right">
+        <TableCell class="text-right ws-sticky-action">
           <Button
             type="button"
             variant="ghost"

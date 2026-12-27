@@ -141,7 +141,7 @@ public class SchoolAlertMonitorService implements SchoolAlertMonitorHook {
                         Roles.COACH,
                         hit.reminderTitle(),
                         hit.reminderContent(),
-                        "/app/role-agent"));
+                        "/app/intelligent-assistant"));
             }
         }
     }

@@ -202,8 +202,15 @@ public class SmartDrillAssembler {
         if (!backfillBucket.isEmpty()) {
             counts.put("chapterReinforce", backfillBucket.size());
         }
-        String label = "针对 " + validSeeds.size() + " 道重点题举一反三巩固（相似变体 "
-                + similarBucket.size() + " 题 · 原题复测 " + retryBucket.size() + " 题）";
+        StringBuilder labelBuilder = new StringBuilder();
+        labelBuilder.append("针对 ").append(validSeeds.size()).append(" 道重点题举一反三巩固（相似变体 ")
+                .append(similarBucket.size()).append(" 题 · 原题复测 ")
+                .append(retryBucket.size()).append(" 题");
+        if (!backfillBucket.isEmpty()) {
+            labelBuilder.append(" · 章节巩固 ").append(backfillBucket.size()).append(" 题");
+        }
+        labelBuilder.append("）");
+        String label = labelBuilder.toString();
 
         return new SmartDrillSelection(
                 interleaved,

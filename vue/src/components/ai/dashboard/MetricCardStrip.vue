@@ -138,15 +138,17 @@ const desktopColumns = computed(() => {
 
 .metric-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
 .metric-label {
   color: var(--ws-ink-secondary, #52525b);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.35;
 }
 
 .metric-tone-pill {
@@ -201,7 +203,7 @@ const desktopColumns = computed(() => {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 1079px) {
+@media (max-width: 1480px) {
   .metric-strip--five {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

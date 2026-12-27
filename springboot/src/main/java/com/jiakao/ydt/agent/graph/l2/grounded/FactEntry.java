@@ -46,10 +46,13 @@ public record FactEntry(
             sb.append(label);
         }
         if (!metricText.isBlank()) {
-            if (!sb.isEmpty()) {
-                sb.append(' ');
+            String prefix = sb.toString();
+            if (!prefix.endsWith(metricText)) {
+                if (!sb.isEmpty()) {
+                    sb.append(' ');
+                }
+                sb.append(metricText);
             }
-            sb.append(metricText);
         }
         return sb.toString().trim();
     }

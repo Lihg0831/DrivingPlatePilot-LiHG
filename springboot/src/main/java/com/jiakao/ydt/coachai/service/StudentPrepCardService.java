@@ -353,7 +353,11 @@ public class StudentPrepCardService {
             drillSequence.add("15分钟：核对正式考场与准考准备事项");
         }
 
-        if (metrics.daysSinceLastActivity() != null && metrics.daysSinceLastActivity() >= 10) {
+        boolean isFirstPracticalSession = isFirstPracticalSession(portrait, metrics, recentTrainings);
+        if (isFirstPracticalSession) {
+            cautionPoints.add("该学员刚进入" + CoachStudentDetailFacts.subjectChineseLabel(recSubject)
+                    + "首次实操阶段，开场先讲解座椅/后视镜调姿与基础车感建立，循序渐进");
+        } else if (metrics.daysSinceLastActivity() != null && metrics.daysSinceLastActivity() >= 10) {
             cautionPoints.add("已 " + metrics.daysSinceLastActivity() + " 天未活跃练车，先安排 10 分钟基础脚感热身再进入高压项目");
         }
         if (metrics.latestTrainingScore() != null && metrics.latestTrainingScore() < 80) {
@@ -373,8 +377,8 @@ public class StudentPrepCardService {
             cautionPoints.add("训练前 5 分钟先确认学员精神状态与座椅/后视镜调姿习惯，保持稳定节奏");
         }
 
-        String headline = buildDeterministicHeadline(portrait, metrics, readiness, recSubject);
-        String coachScript = buildDeterministicCoachScript(portrait, metrics, recSubject, upcomingAppointments);
+        String headline = buildDeterministicHeadline(portrait, metrics, readiness, recSubject, isFirstPracticalSession);
+        String coachScript = buildDeterministicCoachScript(portrait, metrics, recSubject, upcomingAppointments, isFirstPracticalSession);
 
         return new StudentPrepCardVO(
                 portrait.studentId(),
@@ -478,7 +482,7 @@ public class StudentPrepCardService {
             List<BizAppointment> upcomingAppointments,
             StudentPrepCardVO baseline) {
         String systemPrompt = """
-                你是「驾考一点通」教练带教备课助手。请严格依据给定的脱敏学员学情事实，为教练生成开课前 30 秒速览备课卡。
+                你是「驾考直通车」教练带教备课助手。请严格依据给定的脱敏学员学情事实，为教练生成开课前 30 秒速览备课卡。
                 严格要求：
                 1. 仅输出单个 JSON 对象，格式如下：
                    {
@@ -489,7 +493,7 @@ public class StudentPrepCardService {
                      "coachScript": "教练开场与学员沟通的自然暖场话术（40-120字）"
                    }
                 2. todayFocus 输出 2-3 条，cautionPoints 输出 1-3 条，drillSequence 输出 3-4 条。
-                3. 所有数字与状态必须严格忠实于给定事实，绝不编造分数或记录；严禁出现手机号、身份证号、邮箱、数据库表名或英文内部字段名。
+                3. 所有数字与状态必须严格忠实于给定事实，绝不编造分数或记录；若学员历史实操培训为 0 次，须按「首次上车/初学入门」暖场，切勿称其「久未摸车」或「恢复训练」；严禁出现手机号、身份证号、邮箱、数据库表名或英文内部字段名。
                 4. 禁止输出 <think> 思考过程或 JSON 以外的任何文字。
                 """;
         StringBuilder user = new StringBuilder();
@@ -502,10 +506,12 @@ public class StudentPrepCardService {
                 .append("（错题 ").append(metrics.subject1WrongCount()).append(" 道），科四均分=")
                 .append(metrics.subject4AvgScore() == null ? "暂无" : metrics.subject4AvgScore())
                 .append("（错题 ").append(metrics.subject4WrongCount()).append(" 道）\n");
+        boolean firstPractical = isFirstPracticalSession(portrait, metrics, recentTrainings);
         user.append("近期训练：近14天 ").append(metrics.recent14dTrainingCount()).append(" 次共 ")
                 .append(metrics.recent14dTrainingHours()).append(" 小时；最近一次评分=")
                 .append(metrics.latestTrainingScore() == null ? "暂无" : metrics.latestTrainingScore())
-                .append("（日期=").append(metrics.latestTrainingDate() == null ? "暂无" : metrics.latestTrainingDate()).append("）\n");
+                .append("（日期=").append(metrics.latestTrainingDate() == null ? "暂无" : metrics.latestTrainingDate()).append("）")
+                .append(firstPractical ? "；状态说明=历史实操培训 0 次，本次为首次实操上车入门" : "").append('\n');
         user.append("活跃情况：距上次活跃 ").append(metrics.daysSinceLastActivity() == null ? "未知" : metrics.daysSinceLastActivity() + " 天")
                 .append("，待练预约 ").append(metrics.upcomingAppointmentCount()).append(" 次");
         if (metrics.worstRepeatFails() > 0) {
@@ -651,12 +657,25 @@ public class StudentPrepCardService {
         return 90;
     }
 
+    private static boolean isFirstPracticalSession(
+            StudentPortrait portrait,
+            PrepMetrics metrics,
+            List<BizTraining> recentTrainings) {
+        return (recentTrainings == null || recentTrainings.isEmpty())
+                && metrics.latestTrainingDate() == null
+                && (portrait.learningStage() == 2 || portrait.learningStage() == 3);
+    }
+
     private static String buildDeterministicHeadline(
             StudentPortrait portrait,
             PrepMetrics metrics,
             ReadinessAssessment readiness,
-            String recSubject) {
+            String recSubject,
+            boolean isFirstPracticalSession) {
         String subjCn = CoachStudentDetailFacts.subjectChineseLabel(recSubject);
+        if (isFirstPracticalSession) {
+            return safeDisplayName(portrait.displayName()) + "刚进入" + subjCn + "首次实操阶段，本节重点建立离合车感与基础点位规范。";
+        }
         if (metrics.daysSinceLastActivity() != null && metrics.daysSinceLastActivity() >= 14) {
             return "已 " + metrics.daysSinceLastActivity() + " 天未活跃训练，本节优先用热身找回手感并聚焦" + subjCn + "核心扣分项。";
         }
@@ -676,9 +695,13 @@ public class StudentPrepCardService {
             StudentPortrait portrait,
             PrepMetrics metrics,
             String recSubject,
-            List<BizAppointment> upcomingAppointments) {
+            List<BizAppointment> upcomingAppointments,
+            boolean isFirstPracticalSession) {
         String subjCn = CoachStudentDetailFacts.subjectChineseLabel(recSubject);
         String name = safeDisplayName(portrait.displayName());
+        if (isFirstPracticalSession) {
+            return name + "欢迎正式进入" + subjCn + "实操训练！第一次上车别紧张，咱们先从调座椅后视镜和找离合半联动开始，一步步打牢基础。";
+        }
         if (metrics.daysSinceLastActivity() != null && metrics.daysSinceLastActivity() >= 14) {
             return name + "好久没摸车了，今天别紧张，咱们先花 10 分钟找回脚感，再稳稳把" + subjCn + "重点项目拿下来。";
         }

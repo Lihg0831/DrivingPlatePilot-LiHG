@@ -24,7 +24,9 @@ import com.jiakao.ydt.chat.model.ParticipantType;
 import com.jiakao.ydt.chat.ws.ChatReadMarker;
 import com.jiakao.ydt.chat.ws.ChatRealtimeBroadcaster;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.entity.BizAppointment;
 import com.jiakao.ydt.entity.SysUser;
+import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -71,6 +73,7 @@ public class ChatMessageService implements ChatReadMarker {
     private final ChatRealtimeBroadcaster broadcaster;
     private final ObjectMapper objectMapper;
     private final ChatBusinessCardBuilder businessCardBuilder;
+    private final BizAppointmentMapper appointmentMapper;
 
     @Autowired
     public ChatMessageService(
@@ -85,11 +88,13 @@ public class ChatMessageService implements ChatReadMarker {
             ChatForwardPolicy forwardPolicy,
             ChatRealtimeBroadcaster broadcaster,
             ObjectMapper objectMapper,
-            ObjectProvider<ChatBusinessCardBuilder> businessCardBuilderProvider) {
+            ObjectProvider<ChatBusinessCardBuilder> businessCardBuilderProvider,
+            ObjectProvider<BizAppointmentMapper> appointmentMapperProvider) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
                 broadcaster, objectMapper,
-                businessCardBuilderProvider == null ? null : businessCardBuilderProvider.getIfAvailable());
+                businessCardBuilderProvider == null ? null : businessCardBuilderProvider.getIfAvailable(),
+                appointmentMapperProvider == null ? null : appointmentMapperProvider.getIfAvailable());
     }
 
     public ChatMessageService(
@@ -105,6 +110,25 @@ public class ChatMessageService implements ChatReadMarker {
             ChatRealtimeBroadcaster broadcaster,
             ObjectMapper objectMapper,
             ChatBusinessCardBuilder businessCardBuilder) {
+        this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
+                conversationService, permissionService, guestSessionService, forwardPolicy,
+                broadcaster, objectMapper, businessCardBuilder, null);
+    }
+
+    public ChatMessageService(
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            BizChatMessageReactionMapper reactionMapper,
+            SysUserMapper userMapper,
+            ChatConversationService conversationService,
+            ChatPermissionService permissionService,
+            ChatGuestSessionService guestSessionService,
+            ChatForwardPolicy forwardPolicy,
+            ChatRealtimeBroadcaster broadcaster,
+            ObjectMapper objectMapper,
+            ChatBusinessCardBuilder businessCardBuilder,
+            BizAppointmentMapper appointmentMapper) {
         this.conversationMapper = conversationMapper;
         this.participantMapper = participantMapper;
         this.messageMapper = messageMapper;
@@ -117,6 +141,7 @@ public class ChatMessageService implements ChatReadMarker {
         this.broadcaster = broadcaster;
         this.objectMapper = objectMapper;
         this.businessCardBuilder = businessCardBuilder;
+        this.appointmentMapper = appointmentMapper;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -776,6 +801,56 @@ public class ChatMessageService implements ChatReadMarker {
                 ? guestSessionService.findClaimedUserIds(guestSenderIds)
                 : Map.of();
 
+        // Batch-refresh live appointment statuses for CARD_APPOINTMENT messages (zero N+1)
+        Map<Long, Map<String, Object>> parsedPayloads = new HashMap<>();
+        Set<Long> apptIds = new HashSet<>();
+        for (BizChatMessage m : rows) {
+            if (m.getId() != null && (m.getRecalled() == null || m.getRecalled() == 0)) {
+                Map<String, Object> payload = parseJsonMap(m.getPayloadJson());
+                if (payload != null) {
+                    parsedPayloads.put(m.getId(), payload);
+                    if (ChatConstants.MSG_CARD_APPOINTMENT.equals(m.getMsgType())) {
+                        Object rawApptId = payload.get("appointmentId");
+                        if (rawApptId instanceof Number n && n.longValue() > 0) {
+                            apptIds.add(n.longValue());
+                        } else if (rawApptId != null) {
+                            try {
+                                long parsedId = Long.parseLong(String.valueOf(rawApptId).trim());
+                                if (parsedId > 0) apptIds.add(parsedId);
+                            } catch (NumberFormatException ignored) {
+                                // ignore malformed id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Map<Long, BizAppointment> liveAppointments = new HashMap<>();
+        if (!apptIds.isEmpty() && appointmentMapper != null) {
+            List<BizAppointment> appts = appointmentMapper.selectBatchIds(apptIds);
+            if (appts != null) {
+                for (BizAppointment appt : appts) {
+                    if (appt != null && appt.getId() != null) {
+                        liveAppointments.put(appt.getId(), appt);
+                    }
+                }
+            }
+        }
+
+        // Batch-resolve claimed student nicknames so claimed guest history shows real name
+        Map<Long, SysUser> claimedUsers = new HashMap<>();
+        if (!claimedGuestUserMap.isEmpty() && userMapper != null) {
+            Set<Long> uids = new HashSet<>(claimedGuestUserMap.values());
+            List<SysUser> users = userMapper.selectBatchIds(uids);
+            if (users != null) {
+                for (SysUser u : users) {
+                    if (u != null && u.getId() != null) {
+                        claimedUsers.put(u.getId(), u);
+                    }
+                }
+            }
+        }
+
         boolean isGroup = ChatConstants.isGroupType(conv.getConvType());
         String actorKey = actor.identityKey();
         List<ChatMessageVO> result = new ArrayList<>(rows.size());
@@ -800,9 +875,44 @@ public class ChatMessageService implements ChatReadMarker {
                     ? actor.roleCode()
                     : m.getSenderRole();
             String effectiveSenderName = m.getSenderNameSnapshot();
-            if (claimedUid != null && mine && actor.isUser()
-                    && (effectiveSenderName == null || effectiveSenderName.startsWith("访客#"))) {
-                effectiveSenderName = actor.displayName() + "（访客阶段）";
+            if (claimedUid != null && (effectiveSenderName == null || effectiveSenderName.startsWith("访客#"))) {
+                if (mine && actor.isUser()) {
+                    effectiveSenderName = actor.displayName() + "（访客阶段）";
+                } else {
+                    SysUser claimedUser = claimedUsers.get(claimedUid);
+                    if (claimedUser != null) {
+                        effectiveSenderName = ChatPermissionService.resolveDisplayName(claimedUser) + "（访客阶段）";
+                    }
+                }
+            }
+
+            Map<String, Object> effectivePayload = recalled ? null : parsedPayloads.get(m.getId());
+            if (!recalled && effectivePayload != null && ChatConstants.MSG_CARD_APPOINTMENT.equals(m.getMsgType()) && appointmentMapper != null) {
+                Object rawApptId = effectivePayload.get("appointmentId");
+                Long apptId = null;
+                if (rawApptId instanceof Number n) apptId = n.longValue();
+                else if (rawApptId != null) {
+                    try { apptId = Long.parseLong(String.valueOf(rawApptId).trim()); } catch (NumberFormatException ignored) {}
+                }
+                if (apptId != null && apptId > 0) {
+                    Map<String, Object> enriched = new LinkedHashMap<>(effectivePayload);
+                    BizAppointment live = liveAppointments.get(apptId);
+                    if (live != null) {
+                        String liveStatus = live.getStatus() == null ? "" : live.getStatus().toUpperCase();
+                        enriched.put("status", live.getStatus());
+                        enriched.put("statusLabel", switch (liveStatus) {
+                            case "BOOKED" -> "已预约";
+                            case "CHECKED_IN" -> "已签到";
+                            case "COMPLETED" -> "已完成";
+                            case "CANCELLED" -> "已取消";
+                            default -> "未知状态";
+                        });
+                    } else {
+                        enriched.put("status", "CANCELLED");
+                        enriched.put("statusLabel", "记录已失效");
+                    }
+                    effectivePayload = enriched;
+                }
             }
 
             int readCount = 0;
@@ -839,7 +949,7 @@ public class ChatMessageService implements ChatReadMarker {
                     mine,
                     m.getMsgType(),
                     recalled ? "" : m.getContent(),
-                    recalled ? null : parseJsonMap(m.getPayloadJson()),
+                    effectivePayload,
                     m.getReplyToMsgId(),
                     parseJsonMap(m.getReplySnapshotJson()),
                     m.getReplyToMsgId() != null && recalledQuotedIds.contains(m.getReplyToMsgId()),

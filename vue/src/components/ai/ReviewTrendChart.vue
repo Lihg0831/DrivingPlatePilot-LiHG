@@ -87,7 +87,7 @@
             <text
               v-if="bucket.reviewCount > 0"
               :x="bucket.x"
-              :y="Math.max(PAD_T + 10, bucket.barY - 4)"
+              :y="bucket.countLabelY"
               text-anchor="middle"
               class="rt-bar-count"
             >
@@ -266,7 +266,7 @@ const plottedBuckets = computed(() => {
   const maxCount = Math.max(1, ...list.map((item) => Math.max(0, toFiniteNumber(item.reviewCount, 0))))
   const step = plotW.value / list.length
   const barWidth = round1(Math.max(14, Math.min(34, step * 0.44)))
-  const maxBarHeight = PLOT_H * 0.62
+  const maxBarHeight = PLOT_H * 0.46
 
   return list.map((item, idx) => {
     const count = Math.max(0, Math.trunc(toFiniteNumber(item.reviewCount, 0)))
@@ -275,6 +275,13 @@ const plottedBuckets = computed(() => {
     const barY = round1(PLOT_BOTTOM - barHeight)
     const avgSchool = toFiniteNumber(item.avgSchoolStars, 0)
     const avgCoach = toFiniteNumber(item.avgCoachStars, 0)
+    const schoolY = mapStarY(avgSchool > 0 ? avgSchool : avgCoach)
+    const coachY = mapStarY(avgCoach > 0 ? avgCoach : avgSchool)
+    const candidateTopY = Math.max(PAD_T + 10, barY - 4)
+    const nearLine = count > 0
+      && (avgSchool > 0 || avgCoach > 0)
+      && (Math.abs(candidateTopY - schoolY) < 13 || Math.abs(candidateTopY - coachY) < 13)
+    const countLabelY = nearLine ? round1(PLOT_BOTTOM - 3) : candidateTopY
     const fullLabel = typeof item.label === 'string' && item.label.trim() ? item.label.trim() : `#${idx + 1}`
     return {
       key: `${fullLabel}-${idx}`,
@@ -286,9 +293,10 @@ const plottedBuckets = computed(() => {
       barY,
       barWidth,
       barHeight,
+      countLabelY,
       hasRating: count > 0 && (avgSchool > 0 || avgCoach > 0),
-      schoolY: mapStarY(avgSchool > 0 ? avgSchool : avgCoach),
-      coachY: mapStarY(avgCoach > 0 ? avgCoach : avgSchool),
+      schoolY,
+      coachY,
     }
   })
 })
@@ -461,7 +469,17 @@ const ariaSummary = computed(() => {
   display: block;
   width: 100%;
   height: auto;
+  max-height: 190px;
   min-width: 300px;
+}
+
+.review-trend-card.is-embedded {
+  gap: 8px;
+  padding: 11px 13px;
+}
+
+.review-trend-card.is-embedded .rt-svg {
+  max-height: 162px;
 }
 
 .rt-grid-line {

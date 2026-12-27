@@ -75,7 +75,7 @@
     <WsDataTable
       data-testid="school-table"
       aria-label="驾校列表"
-      min-width="880px"
+      min-width="700px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无驾校数据"
@@ -83,15 +83,12 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-16">ID</TableHead>
-          <TableHead class="min-w-44">驾校名称</TableHead>
-          <TableHead class="w-24">城市</TableHead>
-          <TableHead class="w-36">许可证号</TableHead>
-          <TableHead class="min-w-44">地址</TableHead>
-          <TableHead class="w-36">联系电话</TableHead>
-          <TableHead class="w-32">C1 / C2 收费</TableHead>
-          <TableHead class="w-24">状态</TableHead>
-          <TableHead class="w-36 text-right">操作</TableHead>
+          <TableHead class="w-12">ID</TableHead>
+          <TableHead class="min-w-40">驾校名称</TableHead>
+          <TableHead class="min-w-40">地址与电话</TableHead>
+          <TableHead class="w-28">C1 / C2 收费</TableHead>
+          <TableHead class="w-20">状态</TableHead>
+          <TableHead class="w-28 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -102,33 +99,28 @@
         <TableCell>
           <div class="flex flex-col">
             <span class="font-medium text-foreground">{{ row.name || '—' }}</span>
-            <span v-if="row.shortName || row.contactName" class="text-xs text-muted-foreground">
-              {{ [row.shortName, row.contactName].filter(Boolean).join(' · ') }}
+            <span v-if="row.shortName || row.city || row.contactName" class="text-xs text-muted-foreground">
+              {{ [row.shortName, row.city, row.contactName].filter(Boolean).join(' · ') }}
+            </span>
+            <span v-if="row.licenseNo" class="font-mono text-[11px] text-muted-foreground/80">
+              证号 {{ row.licenseNo }}
             </span>
           </div>
         </TableCell>
-        <TableCell class="text-muted-foreground">
-          {{ row.city || '—' }}
+        <TableCell class="max-w-52 text-muted-foreground" :title="row.address || ''">
+          <div class="line-clamp-2 text-xs leading-snug">{{ row.address || '—' }}</div>
+          <div class="mt-0.5 text-xs tabular-nums text-foreground/80">{{ row.contactPhone || '—' }}</div>
         </TableCell>
-        <TableCell class="font-mono text-xs text-muted-foreground">
-          {{ row.licenseNo || '—' }}
-        </TableCell>
-        <TableCell class="max-w-56 truncate text-muted-foreground" :title="row.address || ''">
-          {{ row.address || '—' }}
-        </TableCell>
-        <TableCell class="text-muted-foreground tabular-nums">
-          {{ row.contactPhone || '—' }}
-        </TableCell>
-        <TableCell class="tabular-nums">
+        <TableCell class="tabular-nums whitespace-nowrap">
           <div class="flex flex-col text-xs leading-5">
             <span>C1 {{ formatPrice(row.priceC1) }}</span>
             <span class="text-muted-foreground">C2 {{ formatPrice(row.priceC2) }}</span>
           </div>
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="enabled" />
         </TableCell>
-        <TableCell class="text-right">
+        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
               type="button"
@@ -177,7 +169,7 @@
         </DialogHeader>
 
         <form class="space-y-4" @submit.prevent="save">
-          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+          <section class="space-y-3 rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-4">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">基本信息</h3>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
@@ -219,7 +211,7 @@
             </div>
           </section>
 
-          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+          <section class="space-y-3 rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-4">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">联系与营业</h3>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
@@ -271,7 +263,7 @@
             </div>
           </section>
 
-          <section class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+          <section class="space-y-3 rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-4">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">收费标准</h3>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">
@@ -305,7 +297,7 @@
             </div>
           </section>
 
-          <section v-if="!isEditing" class="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
+          <section v-if="!isEditing" class="space-y-3 rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-4">
             <h3 class="text-xs font-semibold tracking-wide text-muted-foreground">初始驾校管理员账号</h3>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="space-y-1.5">

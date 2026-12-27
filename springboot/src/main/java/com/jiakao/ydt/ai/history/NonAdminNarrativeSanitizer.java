@@ -27,6 +27,10 @@ final class NonAdminNarrativeSanitizer {
     private static final Pattern DEGRADE_PREFIX_LINE = Pattern.compile(
             "(?m)^[ \\t]*\\[降级\\][^\\r\\n]*(?:\\r?\\n)*");
     private static final Pattern INLINE_DEGRADE_TAG = Pattern.compile("\\[降级\\]\\s*");
+    private static final Pattern PAREN_FACT_ID_REF = Pattern.compile(
+            "[（(]\\s*(?:依据|详见|见|参考)?\\s*[:：]?\\s*F\\d+(?:\\s*[-–~—、,，/与和及]\\s*F?\\d+)*\\s*[）)]");
+    private static final Pattern BARE_FACT_ID_REF = Pattern.compile(
+            "(?<![A-Za-z0-9_])F\\d+(?:\\s*[-–~—、,，/]\\s*F\\d+)*(?![A-Za-z0-9_])");
 
     private static final Map<Pattern, String> IDENTIFIER_REPLACEMENTS = buildIdentifierReplacements();
 
@@ -51,6 +55,9 @@ final class NonAdminNarrativeSanitizer {
         for (Map.Entry<Pattern, String> entry : IDENTIFIER_REPLACEMENTS.entrySet()) {
             text = entry.getKey().matcher(text).replaceAll(entry.getValue());
         }
+        text = PAREN_FACT_ID_REF.matcher(text).replaceAll("");
+        text = BARE_FACT_ID_REF.matcher(text).replaceAll("");
+        text = text.replaceAll("[（(]\\s*[）)]", "");
         return text;
     }
 

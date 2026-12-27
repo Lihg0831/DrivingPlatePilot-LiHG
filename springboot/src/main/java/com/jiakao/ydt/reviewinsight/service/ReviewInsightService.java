@@ -494,7 +494,7 @@ public class ReviewInsightService {
                 List<String> tags = new ArrayList<>();
                 vo.cons().stream().map(InsightTagVO::label).limit(3).forEach(tags::add);
                 if (tags.isEmpty()) {
-                    vo.pros().stream().map(InsightTagVO::label).limit(2).forEach(tags::add);
+                    tags.add(vo.avgStars() < 3.5 ? "低星差评待回访" : "评分偏低待关注");
                 }
                 attentions.add(new CoachInsightBriefVO(coachId, coachName, vo.reviewCount(), vo.avgStars(), tags));
             }

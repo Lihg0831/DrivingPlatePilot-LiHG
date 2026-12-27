@@ -83,7 +83,7 @@
     <WsDataTable
       data-testid="training-table"
       aria-label="培训签到记录列表"
-      min-width="920px"
+      min-width="720px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无培训签到记录"
@@ -91,51 +91,62 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-14">#</TableHead>
-          <TableHead class="w-28">学员</TableHead>
-          <TableHead class="w-28">教练</TableHead>
-          <TableHead class="w-24">科目</TableHead>
-          <TableHead class="w-28">培训日期</TableHead>
-          <TableHead class="w-44">签到时间</TableHead>
-          <TableHead class="w-28">培训时长</TableHead>
-          <TableHead class="w-20">评分</TableHead>
-          <TableHead class="min-w-44">内容</TableHead>
+          <TableHead class="w-10">#</TableHead>
+          <TableHead class="w-24">学员</TableHead>
+          <TableHead class="w-24">教练</TableHead>
+          <TableHead class="w-20">科目</TableHead>
+          <TableHead class="w-36">培训与签到时间</TableHead>
+          <TableHead class="w-24">时长 / 评分</TableHead>
+          <TableHead class="min-w-44">课堂内容与评语</TableHead>
         </TableRow>
       </template>
 
       <TableRow v-for="(row, index) in table.records" :key="row.id ?? index">
-        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums">
+        <TableCell class="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
           {{ (query.current - 1) * query.size + index + 1 }}
         </TableCell>
-        <TableCell class="font-medium text-foreground">
+        <TableCell class="font-medium text-foreground whitespace-nowrap">
           {{ row.studentNickname || '—' }}
         </TableCell>
-        <TableCell class="text-muted-foreground">
+        <TableCell class="text-muted-foreground whitespace-nowrap">
           {{ row.coachNickname || '—' }}
         </TableCell>
-        <TableCell>
+        <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.subjectType" kind="subject" />
         </TableCell>
         <TableCell class="text-xs text-muted-foreground tabular-nums">
-          {{ row.trainingDate || '—' }}
+          <div class="font-medium text-foreground/85">{{ row.trainingDate || '—' }}</div>
+          <div v-if="row.checkInTime" class="text-[11px] text-muted-foreground">{{ row.checkInTime }}</div>
         </TableCell>
-        <TableCell class="text-xs text-muted-foreground tabular-nums">
-          {{ row.checkInTime || '—' }}
+        <TableCell class="whitespace-nowrap">
+          <div class="flex flex-col items-start gap-1">
+            <Badge
+              variant="secondary"
+              class="font-mono text-xs font-medium tabular-nums"
+              :title="formatHoursHint(row.durationHours)"
+            >
+              {{ formatDurationPill(row.durationHours) }}
+            </Badge>
+            <span class="text-xs font-medium tabular-nums text-muted-foreground">
+              评分：{{ row.score ?? '—' }}
+            </span>
+          </div>
         </TableCell>
-        <TableCell>
-          <Badge
-            variant="secondary"
-            class="font-mono text-xs font-medium tabular-nums"
-            :title="formatHoursHint(row.durationHours)"
-          >
-            {{ formatDurationPill(row.durationHours) }}
-          </Badge>
-        </TableCell>
-        <TableCell class="font-medium tabular-nums">
-          {{ row.score ?? '—' }}
-        </TableCell>
-        <TableCell class="max-w-64 truncate text-muted-foreground" :title="row.content || ''">
-          {{ row.content || '—' }}
+        <TableCell class="max-w-xs text-muted-foreground">
+          <div class="space-y-1">
+            <p class="line-clamp-2 break-words text-xs leading-relaxed text-foreground/90" :title="row.content || ''">
+              {{ row.content || '—' }}
+            </p>
+            <button
+              v-if="row.content && String(row.content).length > 24"
+              type="button"
+              :data-testid="`training-content-detail-${row.id ?? index}`"
+              class="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+              @click="openDetailRow(row)"
+            >
+              查看完整评语
+            </button>
+          </div>
         </TableCell>
       </TableRow>
 
@@ -409,6 +420,31 @@
         />
       </DialogContent>
     </Dialog>
+
+    <Dialog :open="Boolean(detailRow)" @update:open="(val) => { if (!val) detailRow = null }">
+      <DialogContent class="max-w-[92vw] sm:max-w-lg" data-testid="training-detail-dialog">
+        <DialogHeader>
+          <DialogTitle>培训课堂评语详情</DialogTitle>
+          <DialogDescription>
+            {{ detailRow ? `${detailRow.studentNickname || '学员'} · ${detailRow.coachNickname || '教练'} · ${detailRow.trainingDate || ''}` : '' }}
+          </DialogDescription>
+        </DialogHeader>
+        <div v-if="detailRow" class="space-y-3 text-sm">
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <WsStatusBadge :value="detailRow.subjectType" kind="subject" />
+            <Badge variant="secondary" class="font-mono">{{ formatDurationPill(detailRow.durationHours) }}</Badge>
+            <span>评分：<strong class="text-foreground">{{ detailRow.score ?? '—' }}</strong></span>
+            <span v-if="detailRow.checkInTime">签到：{{ detailRow.checkInTime }}</span>
+          </div>
+          <div class="rounded-lg border border-border bg-[var(--ws-surface-muted,#f8fafc)] p-3.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
+            {{ detailRow.content || '暂无评语' }}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="detailRow = null">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -529,6 +565,11 @@ const exporting = ref(false)
 const query = reactive({ current: 1, size: 10 })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
+const detailRow = ref(null)
+
+function openDetailRow(row) {
+  detailRow.value = row || null
+}
 const datePopperHostRef = ref(null)
 const studentOpts = ref([])
 const coachOpts = ref([])

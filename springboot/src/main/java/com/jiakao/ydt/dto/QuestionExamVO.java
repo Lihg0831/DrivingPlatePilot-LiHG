@@ -1,6 +1,8 @@
 package com.jiakao.ydt.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 /**
@@ -10,7 +12,11 @@ import lombok.Data;
 public class QuestionExamVO {
     private Long id;
     private Integer subject;
+
+    @JsonProperty("qType")
+    @JsonAlias("qtype")
     private Integer qType;
+
     private String title;
     private String optionA;
     private String optionB;
@@ -24,4 +30,15 @@ public class QuestionExamVO {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String drillReason;
+
+    @JsonProperty("qType")
+    public Integer getQType() {
+        return qType;
+    }
+
+    @JsonProperty("qType")
+    @JsonAlias("qtype")
+    public void setQType(Integer qType) {
+        this.qType = qType;
+    }
 }

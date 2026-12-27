@@ -66,8 +66,8 @@
       </div>
     </header>
 
-    <main id="top" class="page-content" tabindex="-1">
-      <div class="hero-band">
+    <main class="page-content" tabindex="-1">
+      <div id="top" class="hero-band">
         <HomeHero
           :persona="persona"
           :stats="stats"
@@ -182,6 +182,7 @@
           @register-school="goSchoolRegister"
           @register-coach="goCoachRegister"
           @open-ai="openAi"
+          @open-workspace="openWorkspace"
         />
       </div>
     </main>
@@ -200,7 +201,11 @@
       <span class="footer-note">公开信息仅供选择参考，具体培训安排以驾校通知为准。</span>
     </footer>
 
-    <GuestInquiryWidget v-if="!store.token" ref="guestInquiryWidgetRef" />
+    <GuestInquiryWidget
+      v-if="!store.token"
+      ref="guestInquiryWidgetRef"
+      :schools="publicState.schools.items"
+    />
   </div>
 </template>
 
@@ -1104,7 +1109,7 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   gap: 16px 24px;
   inline-size: min(1440px, calc(100% - 48px));
   margin-inline: auto;
-  padding-block: 28px 72px;
+  padding-block: 28px 96px;
   border-top: 1px solid var(--hp-border);
   color: var(--hp-ink-muted);
   font-size: 12px;

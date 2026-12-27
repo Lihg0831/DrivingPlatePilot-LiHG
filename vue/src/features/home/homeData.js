@@ -59,6 +59,9 @@ export function buildHomePersona(input = {}) {
         : '尚未报名驾校'
       : null,
     enrolled,
+    reviewSubmitted: isStudent
+      ? Boolean(enrollment?.reviewSubmitted || enrollment?.reviewed || user?.reviewSubmitted)
+      : false,
   }
 }
 
