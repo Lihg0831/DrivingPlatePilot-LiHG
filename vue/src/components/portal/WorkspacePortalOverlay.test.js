@@ -4,14 +4,17 @@ import BrandMark from '@/components/BrandMark.vue'
 import WorkspacePortalOverlay from './WorkspacePortalOverlay.vue'
 import portalOverlaySource from './WorkspacePortalOverlay.vue?raw'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
+import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 
 describe('WorkspacePortalOverlay', () => {
   beforeEach(() => {
     useWorkspacePortal().resetPortal()
+    useWorkspaceTheme().setTheme('light')
   })
 
   afterEach(() => {
     useWorkspacePortal().resetPortal()
+    useWorkspaceTheme().setTheme('light')
   })
 
   it('renders nothing when state.active === false', () => {
@@ -77,5 +80,35 @@ describe('WorkspacePortalOverlay', () => {
     expect(reducedBlockMatch).not.toBeNull()
     const reducedBlock = reducedBlockMatch[1]
     expect(reducedBlock).toMatch(/\.is-phase-reveal\s+\.portal-hud\s*\{[^}]*transition:\s*none;[^}]*transform:\s*none;[^}]*opacity:\s*1;[^}]*\}/)
+  })
+
+  it('defaults to light portal theme matching page canvas and switches to dark only when workspace dark mode is enabled', async () => {
+    const { state } = useWorkspacePortal()
+    const { setTheme } = useWorkspaceTheme()
+    Object.assign(state, {
+      active: true,
+      phase: 'expand',
+      originX: 200,
+      originY: 80,
+      roleCode: 'STUDENT',
+      roleLabel: '学员工作台',
+      targetTitle: '我的学车',
+    })
+
+    const wrapper = mount(WorkspacePortalOverlay)
+    const overlay = wrapper.get('[role="status"]')
+
+    expect(overlay.attributes('data-portal-theme')).toBe('light')
+
+    setTheme('dark')
+    await wrapper.vm.$nextTick()
+    expect(overlay.attributes('data-portal-theme')).toBe('dark')
+
+    setTheme('light')
+    await wrapper.vm.$nextTick()
+    expect(overlay.attributes('data-portal-theme')).toBe('light')
+
+    expect(portalOverlaySource).toMatch(/\.portal-overlay\s*\{[\s\S]*?color-scheme:\s*light;[\s\S]*?background-color:\s*#f7f8fa;/)
+    expect(portalOverlaySource).toMatch(/\.portal-overlay\[data-portal-theme="dark"\]\s*\{[\s\S]*?color-scheme:\s*dark;[\s\S]*?background-color:\s*#09090b;/)
   })
 })

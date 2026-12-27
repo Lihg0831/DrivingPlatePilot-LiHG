@@ -507,7 +507,15 @@ function focusInput(options) {
   inputRef.value?.focus?.()
 }
 
-defineExpose({ focusInput })
+function prefillPrompt(text, options = { preventScroll: true }) {
+  const next = String(text || '').trim()
+  if (next) {
+    input.value = next
+  }
+  focusInput(options)
+}
+
+defineExpose({ focusInput, prefillPrompt })
 
 async function handleCreate() {
   try {

@@ -123,7 +123,15 @@ function focusInput(options) {
   chatPanelRef.value?.focusInput?.(options)
 }
 
-defineExpose({ focusInput })
+function prefillPrompt(text, options) {
+  if (typeof chatPanelRef.value?.prefillPrompt === 'function') {
+    chatPanelRef.value.prefillPrompt(text, options)
+    return
+  }
+  focusInput(options)
+}
+
+defineExpose({ focusInput, prefillPrompt })
 </script>
 
 <style scoped>

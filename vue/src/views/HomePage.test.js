@@ -1083,4 +1083,31 @@ describe('HomePage orchestration', () => {
     await flushPromises()
     expect(api.coachesPublicBySchool).toHaveBeenCalledWith(2)
   })
+
+  it('stacks roadmap and exam hub as full-width bands and wires roadmap AI prompt action', async () => {
+    const homeSource = readFileSync('src/views/HomePage.vue', 'utf8')
+    expect(homeSource).toMatch(/\.flow-exam-band\s*\{[^}]*grid-template-columns:\s*1fr;/)
+
+    const prefillSpy = vi.fn()
+    const wrapper = mount(HomePage, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          AiChatPanel: {
+            template: '<div data-testid="ai-panel-stub"><textarea /></div>',
+            methods: {
+              focusInput: vi.fn(),
+              prefillPrompt(text, opts) { prefillSpy(text, opts) },
+            },
+          },
+          MockExamPanel: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="stage-1-ai-action"]').trigger('click')
+    expect(prefillSpy).toHaveBeenCalledTimes(1)
+    expect(prefillSpy.mock.calls[0][0]).toContain('科目一')
+  })
 })
