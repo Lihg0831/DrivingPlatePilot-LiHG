@@ -37,6 +37,22 @@ spring:
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
+  mail:
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    test-connection: false
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:true}
+          ssl:
+            enable: ${MAIL_SSL_ENABLED:true}
+          connectiontimeout: ${MAIL_CONNECT_TIMEOUT_MS:5000}
+          timeout: ${MAIL_READ_TIMEOUT_MS:10000}
+          writetimeout: ${MAIL_WRITE_TIMEOUT_MS:10000}
   ai:
     # SpringAiRetryProperties 前缀为 spring.ai.retry（SPEC-05 M4 核实：旧 spring.retry.* 未绑定，
     # 会静默回落到 Spring AI 默认 10 次重试；且 Backoff.multiplier 为 int，需使用整数 2）。
@@ -65,6 +81,7 @@ mybatis-plus:
 jwt:
   secret: ${JWT_SECRET:}
   expire-minutes: ${JWT_EXPIRE_MINUTES:120}
+  refresh-expire-days: ${JWT_REFRESH_EXPIRE_DAYS:7}
 
 app:
   cors:
@@ -72,8 +89,39 @@ app:
   alerts:
     enabled: ${APP_ALERTS_ENABLED:true}
     scheduled-scan-enabled: ${APP_ALERTS_SCHEDULED_SCAN_ENABLED:true}
+  security:
+    onboarding-audit-enabled: ${APP_SECURITY_ONBOARDING_AUDIT_ENABLED:true}
+    login-protection-enabled: ${APP_SECURITY_LOGIN_PROTECTION_ENABLED:true}
+    captcha-fail-threshold: ${APP_SECURITY_CAPTCHA_FAIL_THRESHOLD:3}
+    lock-fail-threshold: ${APP_SECURITY_LOCK_FAIL_THRESHOLD:5}
+    lock-duration-minutes: ${APP_SECURITY_LOCK_DURATION_MINUTES:15}
+    captcha-ttl-seconds: ${APP_SECURITY_CAPTCHA_TTL_SECONDS:180}
+    reset-code-ttl-seconds: ${APP_SECURITY_RESET_CODE_TTL_SECONDS:300}
+    reset-code-max-attempts: ${APP_SECURITY_RESET_CODE_MAX_ATTEMPTS:5}
+    pii-master-key: ${APP_PII_MASTER_KEY:}
+    pii-require-master-key: ${APP_SECURITY_PII_REQUIRE_MASTER_KEY:false}
+    rate-limit:
+      enabled: ${APP_SECURITY_RATE_LIMIT_ENABLED:true}
+      login-per-minute: ${APP_RATE_LIMIT_LOGIN_PER_MINUTE:30}
+      register-per-ten-minutes: ${APP_RATE_LIMIT_REGISTER_PER_TEN_MINUTES:10}
+      captcha-per-minute: ${APP_RATE_LIMIT_CAPTCHA_PER_MINUTE:30}
+      reset-code-per-hour: ${APP_RATE_LIMIT_RESET_CODE_PER_HOUR:10}
+      reset-code-email-cooldown-seconds: ${APP_RATE_LIMIT_RESET_CODE_EMAIL_COOLDOWN_SECONDS:60}
+      password-reset-per-minute: ${APP_RATE_LIMIT_PASSWORD_RESET_PER_MINUTE:10}
+      refresh-per-minute: ${APP_RATE_LIMIT_REFRESH_PER_MINUTE:30}
+      guest-chat-per-minute: ${APP_RATE_LIMIT_GUEST_CHAT_PER_MINUTE:20}
+      feedback-per-ten-minutes: ${APP_RATE_LIMIT_FEEDBACK_PER_TEN_MINUTES:10}
+  mail:
+    from: ${MAIL_FROM:${MAIL_USERNAME:}}
+    allow-dev-fallback: ${APP_MAIL_ALLOW_DEV_FALLBACK:true}
+  moderation:
+    enabled: ${APP_MODERATION_ENABLED:true}
+    extra-blocked-words: ${APP_MODERATION_EXTRA_BLOCKED_WORDS:}
 
 management:
+  health:
+    mail:
+      enabled: ${MANAGEMENT_HEALTH_MAIL_ENABLED:false}
   endpoints:
     web:
       exposure:

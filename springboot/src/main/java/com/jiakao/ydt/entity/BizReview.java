@@ -18,6 +18,8 @@ public class BizReview {
     private Integer schoolStars;
     private Integer coachStars;
     private String content;
+    /** 0正常 1因违规被管理员屏蔽 */
+    private Integer hidden;
     private LocalDateTime createTime;
 }
 

@@ -26,6 +26,10 @@ public class SysSchool {
     private BigDecimal priceC2;
     private Long userId;
     private Integer status;
+    private String auditStatus;
+    private String auditRemark;
+    private Long auditedBy;
+    private LocalDateTime auditedAt;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

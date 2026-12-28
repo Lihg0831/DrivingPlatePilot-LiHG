@@ -1,0 +1,25 @@
+package com.jiakao.ydt.security.ratelimit;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * 非 AI 公共与写路径接口限流配置（§4.4）。
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "app.security.rate-limit")
+public class PublicRateLimitProperties {
+
+    private boolean enabled = true;
+    private int loginPerMinute = 30;
+    private int registerPerTenMinutes = 10;
+    private int captchaPerMinute = 30;
+    private int resetCodePerHour = 10;
+    private int resetCodeEmailCooldownSeconds = 60;
+    private int passwordResetPerMinute = 10;
+    private int refreshPerMinute = 30;
+    private int guestChatPerMinute = 20;
+    private int feedbackPerTenMinutes = 10;
+}
