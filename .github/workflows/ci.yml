@@ -1,0 +1,243 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'fix/**'
+      - 'refactor/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Backend Test & Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: springboot/pom.xml
+
+      - name: Run Maven tests
+        working-directory: springboot
+        run: mvn -B test
+
+      - name: Package executable JAR
+        working-directory: springboot
+        run: mvn -B package -DskipTests
+
+      - name: Verify Flyway SQL migrations bundled in JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar_file=$(find springboot/target -maxdepth 1 -type f -name '*.jar' ! -name '*.jar.original' | head -n 1)
+          if [ -z "${jar_file}" ]; then
+            echo "ERROR: Packaged JAR not found in springboot/target" >&2
+            exit 1
+          fi
+          echo "Inspecting packaged JAR: ${jar_file}"
+
+          jar_entries=$(jar tf "${jar_file}")
+
+          r_entries=$(printf '%s\n' "${jar_entries}" | grep -E '(^|/)R[^/]*\.sql$' || true)
+          if [ -n "${r_entries}" ]; then
+            echo "ERROR: Rollback scripts (R*.sql) must not be bundled into JAR:" >&2
+            printf '%s\n' "${r_entries}" >&2
+            exit 1
+          fi
+
+          expected_v=$(find database/migrations -maxdepth 1 -type f -name 'V*.sql' -printf '%f\n' | LC_ALL=C sort)
+          bundled_v=$(printf '%s\n' "${jar_entries}" | grep -E '^BOOT-INF/classes/db/migration/V[^/]*\.sql$' | sed 's#^BOOT-INF/classes/db/migration/##' | LC_ALL=C sort || true)
+
+          if [ -z "${expected_v}" ]; then
+            echo "ERROR: No V*.sql migration files found in database/migrations" >&2
+            exit 1
+          fi
+
+          if [ "${expected_v}" != "${bundled_v}" ]; then
+            echo "ERROR: Bundled V*.sql scripts in JAR do not match database/migrations/" >&2
+            diff -u <(printf '%s\n' "${expected_v}") <(printf '%s\n' "${bundled_v}") || true
+            exit 1
+          fi
+
+          v_count=$(printf '%s\n' "${bundled_v}" | wc -l | tr -d ' ')
+          echo "OK: Verified ${v_count} V*.sql migrations and 0 R*.sql files in ${jar_file}."
+
+  frontend-test-build:
+    name: Frontend Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: vue/package-lock.json
+
+      - name: Install dependencies
+        working-directory: vue
+        run: npm ci
+
+      - name: Run frontend tests
+        working-directory: vue
+        run: npm test
+
+      - name: Build production bundle
+        working-directory: vue
+        run: npm run build
+
+  migration-hygiene:
+    name: Migration & Gateway Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify paired rollback scripts for V202612*.sql
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          v_files=(database/migrations/V202612*.sql)
+          if [ "${#v_files[@]}" -eq 0 ]; then
+            echo "ERROR: No V202612*.sql files found in database/migrations/" >&2
+            exit 1
+          fi
+
+          missing=0
+          for v_path in "${v_files[@]}"; do
+            v_name=$(basename "${v_path}")
+            r_name="R${v_name#V}"
+            r_path="database/migrations/${r_name}"
+            if [ ! -f "${r_path}" ]; then
+              echo "ERROR: Missing rollback script ${r_path} for ${v_path}" >&2
+              missing=1
+            fi
+          done
+
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+          echo "OK: All ${#v_files[@]} V202612*.sql migrations have paired R*.sql rollback scripts."
+
+      - name: Validate Nginx gateway WS, SSE, caching, and security header rules
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          REQUIRED_SSE_PATHS = [
+              "/api/ai/chat/stream",
+              "/api/ai/agent-runs/12345/events",
+              "/api/alerts/stream",
+              "/api/ai/exam-tutor/stream",
+              "/api/ai/exam-tutor/public/stream",
+          ]
+
+          REQUIRED_SECURITY_HEADERS = [
+              'add_header X-Content-Type-Options "nosniff" always;',
+              'add_header X-Frame-Options "SAMEORIGIN" always;',
+              'add_header Referrer-Policy "strict-origin-when-cross-origin" always;',
+              'add_header Permissions-Policy "camera=(), geolocation=()" always;',
+          ]
+
+          def check_balanced_braces(text: str, filename: str) -> None:
+              depth = 0
+              for ch in text:
+                  if ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth < 0:
+                          raise AssertionError(f"{filename}: unexpected closing brace")
+              if depth != 0:
+                  raise AssertionError(f"{filename}: unbalanced braces (depth={depth})")
+
+          def extract_block(text: str, marker: str, filename: str) -> str:
+              idx = text.find(marker)
+              if idx < 0:
+                  raise AssertionError(f"{filename}: missing block {marker}")
+              open_idx = text.find("{", idx)
+              if open_idx < 0:
+                  raise AssertionError(f"{filename}: malformed block {marker}")
+              depth = 0
+              for i in range(open_idx, len(text)):
+                  if text[i] == "{":
+                      depth += 1
+                  elif text[i] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return text[open_idx : i + 1]
+              raise AssertionError(f"{filename}: unclosed block {marker}")
+
+          def verify_gateway(filename: str, check_static_and_headers: bool) -> None:
+              text = pathlib.Path(filename).read_text(encoding="utf-8")
+              check_balanced_braces(text, filename)
+
+              ws_block = extract_block(text, "location = /api/ws/chat", filename)
+              for directive in (
+                  "proxy_http_version 1.1;",
+                  "proxy_set_header Upgrade $http_upgrade;",
+                  'proxy_set_header Connection "upgrade";',
+                  "proxy_read_timeout 3600s;",
+              ):
+                  assert directive in ws_block, f"{filename}: WS block missing {directive}"
+
+              m = re.search(r"location\s+~\s+(\S+)\s*\{", text)
+              assert m, f"{filename}: missing regex SSE location block"
+              sse_regex = m.group(1)
+              pattern = re.compile(sse_regex)
+              for path in REQUIRED_SSE_PATHS:
+                  assert pattern.search(path), f"{filename}: SSE regex {sse_regex!r} does not match {path}"
+
+              sse_block = extract_block(text, m.group(0)[:-1].strip(), filename)
+              for directive in (
+                  "proxy_http_version 1.1;",
+                  'proxy_set_header Connection "";',
+                  "proxy_buffering off;",
+                  "proxy_cache off;",
+                  "gzip off;",
+                  "chunked_transfer_encoding on;",
+                  "add_header X-Accel-Buffering no always;",
+                  "proxy_read_timeout 300s;",
+              ):
+                  assert directive in sse_block, f"{filename}: SSE block missing {directive}"
+
+              if check_static_and_headers:
+                  for directive in ("gzip on;", "gzip_min_length 1024;", "gzip_types"):
+                      assert directive in text, f"{filename}: missing {directive}"
+                  assets_block = extract_block(text, "location /assets/", filename)
+                  assert 'Cache-Control "public, immutable"' in assets_block, f"{filename}: /assets/ missing immutable cache"
+                  index_block = extract_block(text, "location = /index.html", filename)
+                  assert 'Cache-Control "no-cache"' in index_block, f"{filename}: /index.html missing no-cache"
+                  for header in REQUIRED_SECURITY_HEADERS:
+                      assert header in text, f"{filename}: missing security header {header}"
+                      assert header in sse_block, f"{filename}: SSE block missing security header {header}"
+                      assert header in assets_block, f"{filename}: /assets/ block missing security header {header}"
+                      assert header in index_block, f"{filename}: /index.html block missing security header {header}"
+
+          verify_gateway("deploy/nginx.conf", check_static_and_headers=True)
+          verify_gateway("deploy/host-nginx.conf", check_static_and_headers=False)
+          print("OK: deploy/nginx.conf and deploy/host-nginx.conf passed gateway contract checks.")
+          PY
