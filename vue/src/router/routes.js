@@ -46,6 +46,7 @@ export const routes = [
     redirect: '/app/dashboard',
     children: appChildRoutes,
   },
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
 ]
 
 export default routes
