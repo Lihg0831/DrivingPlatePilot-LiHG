@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.dto.OnboardingAuditRequest;
 import com.jiakao.ydt.dto.UserListVO;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
@@ -16,6 +17,7 @@ import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.service.OnboardingAuditService;
 import com.jiakao.ydt.service.UserCommandService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -27,13 +29,14 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 用户管理（管理员创建教练/学员账号）
+ * 用户管理（管理员/驾校管理教练与学员账号及教练入驻审核）
  */
 @RestController
 @RequestMapping("/users")
@@ -47,6 +50,13 @@ public class UserController {
     private SysSchoolMapper schoolMapper;
     @Autowired(required = false)
     private SysCoachMapper coachMapper;
+    @Autowired(required = false)
+    private OnboardingAuditService onboardingAuditService;
+
+    /** Backwards-compatible 4-arg overload for direct controller unit tests. */
+    public R<Page<UserListVO>> page(long current, long size, String roleCode, String username) {
+        return page(current, size, roleCode, username, null);
+    }
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
@@ -54,7 +64,8 @@ public class UserController {
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) String roleCode,
-            @RequestParam(required = false) String username) {
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String auditStatus) {
         SecurityUser su = SecurityUtils.requireUser();
         LambdaQueryWrapper<SysUser> q = new LambdaQueryWrapper<>();
         if (username != null && !username.isBlank()) {
@@ -65,6 +76,32 @@ public class UserController {
         }
         if (Roles.SCHOOL.equals(su.getRoleCode()) && su.getSchoolId() != null) {
             q.eq(SysUser::getSchoolId, su.getSchoolId());
+        }
+        if (auditStatus != null && !auditStatus.isBlank() && coachMapper != null) {
+            String normalizedAudit = auditStatus.trim().toUpperCase(Locale.ROOT);
+            LambdaQueryWrapper<SysCoach> coachFilter = new LambdaQueryWrapper<>();
+            if (Roles.SCHOOL.equals(su.getRoleCode()) && su.getSchoolId() != null) {
+                coachFilter.eq(SysCoach::getSchoolId, su.getSchoolId());
+            }
+            if (OnboardingAuditService.STATUS_APPROVED.equals(normalizedAudit)) {
+                coachFilter.and(w -> w.eq(SysCoach::getAuditStatus, OnboardingAuditService.STATUS_APPROVED)
+                        .or()
+                        .isNull(SysCoach::getAuditStatus));
+            } else {
+                coachFilter.eq(SysCoach::getAuditStatus, normalizedAudit);
+            }
+            List<SysCoach> matchedCoaches = coachMapper.selectList(coachFilter);
+            List<Long> matchedUserIds = matchedCoaches == null ? List.of() : matchedCoaches.stream()
+                    .map(SysCoach::getUserId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (matchedUserIds.isEmpty()) {
+                Page<UserListVO> empty = new Page<>(current, size, 0);
+                empty.setRecords(List.of());
+                return R.ok(empty);
+            }
+            q.eq(SysUser::getRoleCode, Roles.COACH).in(SysUser::getId, matchedUserIds);
         }
         q.orderByDesc(SysUser::getId);
         Page<SysUser> source = userMapper.selectPage(new Page<>(current, size), q);
@@ -127,6 +164,28 @@ public class UserController {
                 }
             }
         }
+        List<Long> coachRoleUserIds = records.stream()
+                .filter(item -> Roles.COACH.equals(item.getRoleCode()) && item.getId() != null)
+                .map(UserListVO::getId)
+                .toList();
+        if (!coachRoleUserIds.isEmpty() && coachMapper != null) {
+            List<SysCoach> coachRows = coachMapper.selectList(new LambdaQueryWrapper<SysCoach>()
+                    .in(SysCoach::getUserId, coachRoleUserIds));
+            if (coachRows != null && !coachRows.isEmpty()) {
+                Map<Long, SysCoach> coachByUserId = coachRows.stream()
+                        .filter(c -> c != null && c.getUserId() != null)
+                        .collect(Collectors.toMap(SysCoach::getUserId, c -> c, (a, b) -> a));
+                for (UserListVO vo : records) {
+                    SysCoach c = coachByUserId.get(vo.getId());
+                    if (c != null) {
+                        vo.setCoachId(c.getId());
+                        vo.setAuditStatus(OnboardingAuditService.normalizeAuditStatus(c.getAuditStatus()));
+                        vo.setAuditRemark(c.getAuditRemark());
+                        vo.setInvitedByCode(c.getInvitedByCode());
+                    }
+                }
+            }
+        }
         Set<Long> schoolIds = records.stream()
                 .map(UserListVO::getSchoolId)
                 .filter(Objects::nonNull)
@@ -146,6 +205,12 @@ public class UserController {
         }
         result.setRecords(records);
         return R.ok(result);
+    }
+
+    @PutMapping("/coaches/{coachId}/audit")
+    @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    public R<SysCoach> auditCoach(@PathVariable Long coachId, @Valid @RequestBody OnboardingAuditRequest req) {
+        return R.ok(onboardingAuditService.auditCoach(SecurityUtils.requireUser(), coachId, req));
     }
 
     @PostMapping("/coach")

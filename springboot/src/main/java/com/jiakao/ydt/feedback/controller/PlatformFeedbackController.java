@@ -10,7 +10,9 @@ import com.jiakao.ydt.feedback.dto.FeedbackSummaryVO;
 import com.jiakao.ydt.feedback.service.PlatformFeedbackService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -30,6 +32,8 @@ import java.util.Map;
 public class PlatformFeedbackController {
 
     private final PlatformFeedbackService feedbackService;
+    @Autowired(required = false)
+    private PublicRateLimitGuard publicRateLimitGuard;
 
     @GetMapping("/categories")
     @PreAuthorize("isAuthenticated()")
@@ -47,7 +51,11 @@ public class PlatformFeedbackController {
     @PostMapping
     @PreAuthorize("hasAnyRole('STUDENT','COACH','SCHOOL')")
     public R<FeedbackDetailVO> submit(@RequestBody FeedbackCreateRequest req) {
-        return R.ok(feedbackService.submit(SecurityUtils.requireUser(), req));
+        SecurityUser actor = SecurityUtils.requireUser();
+        if (publicRateLimitGuard != null) {
+            publicRateLimitGuard.checkFeedbackSubmit(actor.getId());
+        }
+        return R.ok(feedbackService.submit(actor, req));
     }
 
     @GetMapping("/my")

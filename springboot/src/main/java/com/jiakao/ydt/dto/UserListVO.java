@@ -25,6 +25,9 @@ public class UserListVO {
     private Integer learningStage;
     private Long coachId;
     private String coachNickname;
+    private String auditStatus;
+    private String auditRemark;
+    private String invitedByCode;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

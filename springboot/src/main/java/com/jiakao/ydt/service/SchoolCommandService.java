@@ -66,6 +66,7 @@ public class SchoolCommandService {
         s.setPriceC2(body.getPriceC2());
         s.setUserId(u.getId());
         s.setStatus(1);
+        s.setAuditStatus(OnboardingAuditService.STATUS_APPROVED);
         schoolMapper.insert(s);
         u.setSchoolId(s.getId());
         userMapper.updateById(u);
