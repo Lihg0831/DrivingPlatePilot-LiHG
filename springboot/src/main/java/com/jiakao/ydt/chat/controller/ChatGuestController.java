@@ -10,8 +10,10 @@ import com.jiakao.ydt.chat.service.ChatIdentityResolver;
 import com.jiakao.ydt.chat.ws.ChatWsTicketService;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,9 +30,14 @@ public class ChatGuestController {
     private final ChatGuestSessionService guestSessionService;
     private final ChatIdentityResolver identityResolver;
     private final ChatWsTicketService wsTicketService;
+    @Autowired(required = false)
+    private PublicRateLimitGuard publicRateLimitGuard;
 
     @PostMapping("/guest/session")
     public R<GuestSessionVO> createOrRenewGuestSession(HttpServletRequest request) {
+        if (publicRateLimitGuard != null) {
+            publicRateLimitGuard.checkGuestChat(request);
+        }
         String existing = request.getHeader(ChatConstants.GUEST_TOKEN_HEADER);
         String ip = ChatIdentityResolver.extractClientIp(request);
         return R.ok(guestSessionService.createOrRenew(existing, ip));
