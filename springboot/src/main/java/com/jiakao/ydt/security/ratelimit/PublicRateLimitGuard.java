@@ -148,6 +148,37 @@ public class PublicRateLimitGuard {
                 "反馈提交过于频繁，请稍后再试");
     }
 
+    public void checkFileUpload(String subjectKey, boolean isGuest) {
+        if (isGuest) {
+            checkCustom(
+                    "file-upload-guest",
+                    normalizeKey(subjectKey),
+                    properties.getGuestFileUploadPerTenMinutes(),
+                    TEN_MINUTES,
+                    "文件上传过于频繁，请稍后再试");
+        } else {
+            checkCustom(
+                    "file-upload-user",
+                    normalizeKey(subjectKey),
+                    properties.getFileUploadPerMinute(),
+                    ONE_MINUTE,
+                    "文件上传过于频繁，请稍后再试");
+        }
+    }
+
+    public void checkOnboardingUpload(HttpServletRequest request) {
+        checkOnboardingUploadByIp(resolveClientIp(request));
+    }
+
+    public void checkOnboardingUploadByIp(String clientIp) {
+        checkCustom(
+                "file-upload-onboarding",
+                "ip:" + normalizeKey(clientIp),
+                properties.getOnboardingUploadPerTenMinutes(),
+                TEN_MINUTES,
+                "资质附件上传过于频繁，请稍后再试");
+    }
+
     public void checkCustom(
             String scope,
             String subjectKey,

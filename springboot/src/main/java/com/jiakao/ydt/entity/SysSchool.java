@@ -1,8 +1,10 @@
 package com.jiakao.ydt.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -30,6 +32,14 @@ public class SysSchool {
     private String auditRemark;
     private Long auditedBy;
     private LocalDateTime auditedAt;
+    @JsonIgnore
+    private Long licenseAttachmentFileId;
+    @TableField(exist = false)
+    private String licenseAttachmentUrl;
+    private BigDecimal minHoursSubject2;
+    private BigDecimal minHoursSubject3;
+    /** 0提示WARN 1硬阻断BLOCK */
+    private Integer strictHoursEnforcement;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }
