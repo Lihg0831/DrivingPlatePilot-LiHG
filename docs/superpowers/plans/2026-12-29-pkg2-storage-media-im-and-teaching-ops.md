@@ -18,7 +18,7 @@
 - **零成本启动与离线单测**：`app.storage.provider` 默认 `local`（目录 `./data/uploads`），本地无 MinIO、无 Redis、无外网均可一键启动并跑通全部单测；`AlertProperties.scheduledScanEnabled` Java POJO 默认维持 `false` 保护单测纯净。
 - **数据库迁移严格 Additive-Only**：仅追加 `V20261231__saas_pkg2_storage_media_im_and_teaching_ops.sql` 与配对回滚 `R20261231__saas_pkg2_storage_media_im_and_teaching_ops.sql`；所有 7 张新表统一 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`；**严禁 `DROP INDEX biz_review.uk_student_user`**，严禁修改历史迁移与 `database/jiakao_yidiantong.sql`；生产 Java 代码严禁出现 `"ALTER TABLE"` 字面量（`FlywayBaselineSchemaContractTest` 强检）。
 - **安全与 ADR-0002 红线**：严禁 JWT 进入 URL，私密媒体一律采用 15 分钟 HMAC-SHA256 签名 URL 代理并支持 `<audio>` `Range` 请求；除二进制文件流、SSE、Actuator 外统一 HTTP 200 + `R<T>`（`GlobalExceptionHandler` 捕获 `MaxUploadSizeExceededException` 返回 `R.fail(400, ...)`）；文件删除、请假审批、车辆增删改/状态变更、学时政策更新、换教练/退学审批、驾校回复评价、评价申诉与裁决全部标注 `@AuditLog`；分阶段评价与驾校回复强制经过 `ContentModerationService`；上传接口全部经 `PublicRateLimitGuard` 限流。
-- **既有契约与构造器向后兼容**：所有扩展依赖的既有 Service（`AppointmentCommandService` 5 参、`ExamReadinessService` 4/5 参、`ExamRegistrationCommandService` 3 参、`HomeChatActionCardDeriver` 8 参、`ChatMessageService` 12/13/14 参、`StudentPortalService` 7 参、`SecurityConfig` 2 参）均通过 `ObjectProvider` 注入新依赖并保留原构造器重载；`RedisCacheBehaviorTest` 反射校验的 `AuthService.registerSchool` 与 `StudentPortalService.submitReview` 签名及 `@Caching` 零破坏。
+- **既有契约与构造器向后兼容**：所有扩展依赖的既有 Service 与 Controller（`AppointmentCommandService` 5 参、`ExamReadinessService` 4/5 参、`ExamRegistrationCommandService` 3 参、`HomeChatActionCardDeriver` 8 参、`ChatMessageService` 12/13/14 参、`StudentPortalService` 7 参、`AuthService` 7/13 参、`SchoolController` 3 参、`UserController` 3 参、`AppointmentController` 5 参、`ExamRegistrationController` 5/6 参、`UserDisplayService` 4 参、`SecurityConfig` 2 参）均通过 `ObjectProvider` / `@Autowired(required = false)` 注入新依赖并保留原构造器重载；`SysSchool.licenseAttachmentFileId` 与 `SysCoach.licenseAttachmentFileId` 标注 `@JsonIgnore` 防止 `GET /schools/public/list` 泄露内部文件 ID；`RedisCacheBehaviorTest` 反射校验的 `AuthService.registerSchool` 与 `StudentPortalService.submitReview` 签名及 `@Caching` 零破坏。
 - **前端菜单与静态 Mock 隔离红线**：`routes.js` 保持 4 组连续顺序 `['概览与智能', '教学与招生', '考试与题库', '平台与治理']`（`/app/teaching-ops` 只能置于 `trainings` 后、`venues` 前）；包 2 新增前端接口独立放在 `vue/src/api/storage.js`、`vue/src/api/teachingOps.js`、`vue/src/api/reviewOps.js`，严禁向既有 `@/api/biz` / `@/api/chat` / `@/api/auth` 追加被旧页面引入的新命名导出以免破坏 6 份存量静态 `vi.mock` 测试。
 - **本机命令约定**：后端 Maven 在 `springboot/` 下使用 `mvn -s ../.tools/maven-settings.xml ...`（勿写入脚本/CI）；前端测试与构建在 `vue/` 下使用 `npx.cmd vitest run ...` 与 `npm.cmd run build`；所有 Git 提交使用中文。
 
@@ -26,12 +26,12 @@
 
 ## Review Focus
 
-1. **对象存储路径穿越、SVG/伪造后缀 XSS 与 IM 私密媒体撤回后越权残留**：客户端可能提交含 `../` 的 `objectKey`、把 SVG/HTML 脚本改名为 `.png` 上传、在 IM 消息体塞入任意外链或他人 `fileId`，或在消息撤回/管理员风控屏蔽后继续用旧签名 URL 下载图片/语音。**期望**：`LocalDiskObjectStorageService` 双重白名单正则 + `normalize().startsWith(root)` 防穿越；`MediaFileValidator` 严格凭 Magic Byte 判型拒收 SVG/脚本；`ChatMessageService` 严禁接受外链 URL，强验 `fileId` 属于当前发送者且 `biz_scope == CHAT_MEDIA`；`GET /api/files/private/{fileId}` 恒定时间验签 + 实时核查 `deleted == 0` 且关联聊天消息 `recalled == 0`（撤回/屏蔽即刻返 404）。*（落点：Task 2、Task 3）*
+1. **对象存储路径穿越、匿名入驻 `fileId` 劫持、SVG 伪造 XSS 与 IM 私密媒体撤回/删文件绕过**：客户端可能提交含 `../` 的 `objectKey`、枚举匿名上传返回的自增 `fileId` 劫持他人营业执照、把 SVG/HTML 改名为 `.png` 上传、在 IM 塞入外链或他人 `fileId`，或在撤回后重放旧签名 URL / 调 `DELETE /files/{id}` 绕过 10 分钟撤回窗口。**期望**：`LocalDiskObjectStorageService` 双重白名单正则 + `normalize().startsWith(root)` 防穿越；`MediaFileValidator` 凭 Magic Byte 判型拒收 SVG/脚本；`/upload/onboarding` 签发一次性 HMAC `bindToken` 且注册绑定原子 CAS `PENDING_BIND -> BOUND`；`ChatMessageService` 严禁外链、先只读校验并兼容 `clientMsgId` 幂等重试、写库成功后再原子绑定；`GET /api/files/private/{fileId}` 恒定时间验签 + 绑定 `msgId` 核查 `deleted == 0 && recalled == 0`；非管理员调 `DELETE /files/{id}` 仅允许删 `PENDING_BIND` 或 `AVATAR` 文件。*（落点：Task 2、Task 3）*
 2. **预约半开区间边界、历史 `NULL` 结束时间、并发幻读双约与存量 Mockito 兼容**：同教练 10:00–12:00 与 11:00–13:00 部分重叠须拒绝、12:00–14:00 紧邻不冲突须放行；历史预约 `appointment_end_time IS NULL` 若漏折算会放行冲突；无存量行时双请求并发预约同教练会触发幻读双约；且 `AppointmentCommandServiceTest:89` stub `appointmentMapper.selectList(any())` 返回仅设 `id=88L`（`appointmentTime=null`）的对象。**期望**：先以 `sysCoachMapper.selectByIdForUpdate(coachId)` 加教练行锁，再在 `appointmentMapper.selectList(...)` 上用 SQL 条件 `appointment_time < endTime AND COALESCE(appointment_end_time, DATE_ADD(appointment_time, INTERVAL COALESCE(duration_minutes, 120) MINUTE)) > startTime` + `FOR UPDATE` 同时覆盖教练/学员/车辆三维度，既精准堵死并发与历史空值又 100% 兼容存量 mock。*（落点：Task 6）*
 3. **公安部 162 号令单调守卫与历史存量数据不误杀**：`ExamRegistrationCommandServiceTest:153-168` 强制断言「阶段 4 学员通过科目一时不调用 `studentMapper.updateById`」；历史已升阶段学员 `learning_permit_expire_date` 为 `NULL`；`ExamReadinessAndOfficialBookingTest:176` 断言科目三 0 学时默认返回 `ADVISORY`（`readyToSubmit=true`）。**期望**：科目一通过自动签发 3 年学习驾驶证明仅在 `currentStage < targetStage && learningPermitIssueDate == null` 分支执行；历史 `NULL` 证明在 `PERMIT_VALIDITY` 中返回 `PASS` 提示以 12123 为准；学时门槛默认 `strict_hours_enforcement = 0`（未达标仅 `WARN`），开启 `1` 后才返回 `BLOCK` 并阻断提交。*（落点：Task 5）*
-4. **退学显式置空外键与 IM `REQUIRES_NEW` 群同步隔离**：MyBatis-Plus `updateById` 默认跳过 `null` 字段，若直接 `st.setSchoolId(null); studentMapper.updateById(st)` 会静默保留旧归属，导致已退学学员继续约车报考或留在原教练群；`ChatCodeReviewRegressionTest` 强检 `ChatGroupSyncService` 所有事件同步方法标注 `@Transactional(propagation = Propagation.REQUIRES_NEW)`。**期望**：退学审批通过必须使用 `LambdaUpdateWrapper` 显式置 `sys_student.school_id = null, coach_id = null, withdraw_status = 'WITHDRAWN'` 与 `sys_user.school_id = null`，并自动取消全部 `BOOKED`/`CHECKED_IN` 预约与关闭 `SUBMITTED` 报考；`onStudentCoachChanged` 与 `onStudentWithdrawn` 均标注 `Propagation.REQUIRES_NEW`，完整写入 `READ_ONLY_LEFT`/`leftAtMsgId` 与冻结原私聊。*（落点：Task 8）*
+4. **退学与重报名显式置空字段及 IM `REQUIRES_NEW` 群同步隔离**：MyBatis-Plus `updateById` 默认跳过 `null` 字段，无论是退学清空 `school_id`/`coach_id` 还是退学学员重新报名时清空 `withdraw_status`/`withdrawn_at`，若仅调用 `updateById` 均会静默不生效导致越权或永久拦截；`ChatCodeReviewRegressionTest` 强检 `ChatGroupSyncService` 所有事件同步方法标注 `@Transactional(propagation = Propagation.REQUIRES_NEW)`。**期望**：退学审批通过必须使用 `LambdaUpdateWrapper` 显式置 `sys_student.school_id = null, coach_id = null, withdraw_status = 'WITHDRAWN'` 与 `sys_user.school_id = null`，取消活跃预约并关闭待审报考；`StudentPortalService.enroll` 在保留原有 `studentMapper.updateById(st)` 的基础上，当原 `withdrawStatus != null` 时追加 `LambdaUpdateWrapper` 显式置 `withdraw_status = null, withdrawn_at = null`；`onStudentCoachChanged` 与 `onStudentWithdrawn` 均标注 `Propagation.REQUIRES_NEW`。*（落点：Task 8）*
 5. **`biz_review.uk_student_user` 零改动、驾校严禁自删差评与申诉裁决全口径同步**：删除 `uk_student_user` 会破坏历史唯一约束与 `R20261231` 回滚安全；驾校若可私删差评或回复绕过内容风控将破坏平台公信力；管理员裁决申诉成立若漏清公开缓存或漏刷口碑洞察会导致首页榜单残留已屏蔽评价。**期望**：分阶段评价独立建表 `biz_stage_review`，`biz_review` 仅加性追加回复 3 列；驾校仅可对本校未屏蔽评价回复 1 次且经 `ContentModerationService` 校验；仅 `ADMIN` 可裁决 `UPHELD_HIDDEN`，成立后置 `hidden = 1`、清 4 个公开缓存并 `afterCommit` 调用 `reviewInsightService.refreshAfterModeration`。*（落点：Task 9）*
-6. **存量前端测试静态 Mock 与精确 DOM/选择器保护**：6 份存量 Vitest 对 `@/api/biz` / `@/api/chat` / `@/api/auth` 做静态全量 `vi.mock`；`RegisterOnboarding.test.js` 按 `inputs[0..7]` 顺序定位表单项；`AppointmentList.test.js` 强断言 4 字段 `form` 与 `[data-slot="ws-status-badge"]` 文本数组；`SchoolDiscoverySection.test.js` 校验纯展示零 API 导入与走马灯 CSS 选择器；`MainLayout.test.js` 锁定 4 组连续顺序。**期望**：新 API 全部走独立模块；入驻证件上传置于密码输入框之后且未上传不入 payload；预约时长与车辆用独立 ref 且表格不用 `WsStatusBadge`；`SchoolDiscoverySection` 仅纯展示 `review.schoolReply`；`/app/teaching-ops` 置于 `trainings` 后、`venues` 前。*（落点：Task 4、Task 7、Task 10）*
+6. **存量前端测试静态 Mock、懒加载 Tab 与精确 DOM/选择器保护**：6 份存量 Vitest 对 `@/api/biz` / `@/api/chat` / `@/api/auth` 做静态全量 `vi.mock`；`RegisterOnboarding.test.js` 按 `inputs[0..7]` 顺序定位表单项；`AppointmentList.test.js` 强断言 4 字段 `form` 与 `[data-slot="ws-status-badge"]` 文本数组；`SchoolDiscoverySection.test.js` 校验纯展示零 API 导入与走马灯 CSS 选择器；`EnrollmentList.test.js` 与 `AuditAndModeration.test.js` 校验 `onMounted` 调用集；`MainLayout.test.js` 锁定 4 组连续顺序。**期望**：新 API 全部走独立模块；入驻证件上传置于密码输入框之后且未上传不入 payload；预约时长与车辆用独立 ref 且表格不用 `WsStatusBadge`；`SchoolDiscoverySection` 仅纯展示 `review.schoolReply`；`EnrollmentList.vue` 与 `AuditAndModeration.vue` 新增 Tab 严格在切换 Tab 时懒加载 `@/api/reviewOps.js`（且 `SCHOOL` 角色不渲染申诉裁决按钮）；`/app/teaching-ops` 置于 `trainings` 后、`venues` 前。*（落点：Task 4、Task 7、Task 10）*
 
 ---
 
@@ -132,7 +132,8 @@
 - Consumes: 既有 `SecurityConfig`, `GlobalExceptionHandler`, `PublicRateLimitGuard`, `YdtApplication` `@MapperScan("com.jiakao.ydt.mapper")`
 - Produces (供 Wave 2 全部作者直接复用):
   - 全部 7 张新表实体与 Mapper（含 `SysCoachMapper.selectByIdForUpdate(Long id)`、`BizStudentTransferRequestMapper.selectByIdForUpdate(Long id)`、`BizReviewAppealMapper.selectByIdForUpdate(Long id)`）
-  - 既有实体加性字段：`SysSchool`（`licenseAttachmentFileId`, `@TableField(exist=false) licenseAttachmentUrl`, `minHoursSubject2`, `minHoursSubject3`, `strictHoursEnforcement`）、`SysCoach`（`licenseAttachmentFileId`, `@TableField(exist=false) licenseAttachmentUrl`）、`SysStudent`（`learningPermitIssueDate`, `learningPermitExpireDate`, `withdrawStatus`, `withdrawnAt`）、`BizAppointment`（`durationMinutes`, `appointmentEndTime`, `vehicleId`, `@TableField(exist=false) vehiclePlateNo`）、`BizReview`（`schoolReply`, `schoolReplyBy`, `schoolReplyAt`）
+  - 既有实体加性字段：`SysSchool`（`@JsonIgnore licenseAttachmentFileId`, `@TableField(exist=false) licenseAttachmentUrl`, `minHoursSubject2`, `minHoursSubject3`, `strictHoursEnforcement`）、`SysCoach`（`@JsonIgnore licenseAttachmentFileId`, `@TableField(exist=false) licenseAttachmentUrl`）、`SysStudent`（`learningPermitIssueDate`, `learningPermitExpireDate`, `withdrawStatus`, `withdrawnAt`）、`BizAppointment`（`durationMinutes`, `appointmentEndTime`, `vehicleId`, `@TableField(exist=false) vehiclePlateNo`）、`BizReview`（`schoolReply`, `schoolReplyBy`, `schoolReplyAt`）
+  - `SysMediaFileMapper`: 含原子 CAS 方法 `bindPendingFile(Long id, String expectedScope, String ownerRefType, Long ownerRefId, LocalDateTime now)`（条件 `WHERE id=#{id} AND biz_scope=#{expectedScope} AND bind_status='PENDING_BIND' AND deleted=0 AND (expires_at IS NULL OR expires_at > #{now})`）
   - `PublicRateLimitGuard`: `checkFileUpload(String subjectKey, boolean isGuest)`、`checkOnboardingUpload(HttpServletRequest request)`
   - `SecurityConfig`: 放行 `GET /files/public/**`、`GET /files/private/**`、`POST /files/upload`、`POST /files/upload/onboarding`、`GET /reviews/public/stages`（保留 2 参构造器）
   - `GlobalExceptionHandler`: 捕获 `MaxUploadSizeExceededException` 与 `MultipartException` 返回 HTTP 200 + `R.fail(400, ...)`
@@ -147,7 +148,7 @@
   - Expected: FAIL (`V20261231` / `/api/files/` / `minio` profile missing).
 
 - [ ] **Step 3: Author `V20261231`/`R20261231`, configs, infra, entities/mappers, `GlobalExceptionHandler`, `SecurityConfig`, and rate limiters**
-  - Author `V20261231` & `R20261231` per spec §2（7 张 `utf8mb4_unicode_ci` 新表 + 5 表加性列/索引，绝不触碰 `biz_review.uk_student_user`）。
+  - Author `V20261231` & `R20261231` per spec §2（7 张 `utf8mb4_unicode_ci` 新表含 6 类 `biz_scope` + 5 表加性列/索引，绝不触碰 `biz_review.uk_student_user`；`R20261231` 在同表上严格先 `DROP INDEX` 再 `DROP COLUMN`）。
   - Update `application.yml`（`spring.servlet.multipart.max-file-size: 12MB`、`max-request-size: 15MB`、`app.storage.*`、`app.exam.*`、`app.security.rate-limit.file-upload-*`）、`.env.example`、`deploy/docker-compose.yml`、`deploy/nginx.conf`、`deploy/host-nginx.conf`.
   - Add 7 new entities & 7 new Mappers in `com.jiakao.ydt.entity` / `com.jiakao.ydt.mapper`, add additive fields to 5 existing entities, add `selectByIdForUpdate` to `SysCoachMapper`.
   - Update `GlobalExceptionHandler` (`MaxUploadSizeExceededException`/`MultipartException` → `R.fail(400, ...)`), `SecurityConfig`, `PublicRateLimitProperties`, and `PublicRateLimitGuard`.
@@ -177,22 +178,24 @@
 - Produces (供 Wave 2A/2C 直接复用):
   - `ObjectStorageService`: `providerName()`, `putObject(String, byte[], String)`, `getObject(String)`, `deleteObject(String)`, `exists(String)`
   - `MediaStorageService`:
-    - `MediaUploadVO uploadForActor(ChatIdentity actor, MultipartFile file, String scope, Integer durationSec, HttpServletRequest request)`
-    - `MediaUploadVO uploadForOnboarding(MultipartFile file, HttpServletRequest request)`
-    - `SysMediaFile bindPendingQualification(Long fileId, String ownerRefType, Long ownerRefId)`
-    - `SysMediaFile verifyAndBindChatMedia(ChatIdentity actor, Long fileId, String expectedCategory, Long messageId)`
+    - `MediaUploadVO uploadForActor(ChatIdentity actor, MultipartFile file, String scope, Integer durationSec, HttpServletRequest request)`（支持 `AVATAR`/`QUALIFICATION_DOC`/`APPEAL_EVIDENCE`/`QUESTION_IMAGE`/`VENUE_MAP`/`CHAT_MEDIA` 6 大作用域；`APPEAL_EVIDENCE` 仅 `SCHOOL`/`ADMIN` 上传图片 ≤5MB 并写入 `school_id` 与 `PENDING_BIND`）
+    - `MediaUploadVO uploadForOnboarding(MultipartFile file, HttpServletRequest request)`（返回 `fileId`, `previewUrl`, 一次性 HMAC `bindToken`）
+    - `SysMediaFile bindPendingQualification(Long fileId, String bindToken, String ownerRefType, Long ownerRefId)`（恒定时间验签 `bindToken` + 原子 CAS `PENDING_BIND -> BOUND`）
+    - `SysMediaFile bindAppealEvidence(Long fileId, Long schoolId, Long appealId)`（校验 `biz_scope=APPEAL_EVIDENCE` + `schoolId` 归属防跨校 IDOR + 原子 CAS `PENDING_BIND -> BOUND`）
+    - `SysMediaFile verifyChatMediaBeforeSend(ChatIdentity actor, Long fileId, String expectedCategory)`（只读校验，兼容 `clientMsgId` 幂等重试）
+    - `void bindChatMediaToMessage(Long fileId, Long messageId)`（`messageMapper.insert` 成功后原子 CAS `PENDING_BIND -> BOUND`）
     - `String buildAccessUrl(SysMediaFile file)` / `String buildSignedPrivateUrl(Long fileId)` / `String buildSignedChatMediaUrl(Long fileId, Long msgId)` / `String buildPublicUrl(Long fileId)`
     - `String refreshSignedUrl(SecurityUser actor, Long fileId)`
     - `StoredObjectData loadPublicContent(Long fileId)`
     - `StoredObjectData loadPrivateContent(Long fileId, Long msgId, long exp, String sig)`（强制核查签名、`msgId` 绑定、有效期、`deleted==0` 与对应聊天消息 `recalled==0`）
-    - `void deleteFile(SecurityUser actor, Long fileId)`（`@AuditLog(module="STORAGE", action="FILE_DELETE")`）
+    - `void deleteFile(SecurityUser actor, Long fileId)`（`@AuditLog(module="STORAGE", action="FILE_DELETE")`；非管理员仅允许删本人 `PENDING_BIND` 或 `AVATAR`，禁止删已 `BOUND` 的 `CHAT_MEDIA`/`QUALIFICATION_DOC`/`APPEAL_EVIDENCE`）
   - REST: `POST /api/files/upload`, `POST /api/files/upload/onboarding`, `GET /api/files/public/{fileId}`, `GET /api/files/private/{fileId}`（含 HTTP `Range` 206 支持）, `GET /api/files/{fileId}/signed-url`, `DELETE /api/files/{fileId}`
 
 - [ ] **Step 1: Write failing unit tests for storage SPI, SigV4 S3, Magic Byte validator, HMAC signer, and controller**
   - `LocalDiskObjectStorageTest`: tests atomic `put`/`get`/`exists`/`delete` in `@TempDir`, rejects `../etc/passwd`, `/abs/path`, `a\b.png`, and oversized keys (Review Focus #1).
   - `AwsSigV4AndS3StorageTest`: verifies `AwsSigV4Signer` canonical request & `AWS4-HMAC-SHA256` signature determinism + real JDK `com.sun.net.httpserver.HttpServer` stub round-trip (`PUT`/`GET`/`HEAD`/`DELETE`) verifying `Authorization`, `x-amz-date`, `x-amz-content-sha256` headers with zero third-party SDKs.
   - `MediaFileValidatorAndSignerTest`: verifies Magic Byte detection for JPEG/PNG/WEBP/GIF and WebM/OGG/MP4/MP3/WAV; rejects SVG (`<svg`) disguised as `.png` and HTML/ZIP payloads (Review Focus #1); verifies HMAC signed URL valid pass, tampered sig reject, expired `exp` reject.
-  - `FileStorageControllerTest`: verifies role-scope RBAC (`STUDENT` rejected on `QUESTION_IMAGE`, `GUEST` rejected on `AUDIO` and allowed on `IMAGE` <= 3MB), onboarding upload `PENDING_BIND` + rate limit, recalled chat message makes `GET /files/private/{fileId}` immediately return 404 (Review Focus #1), HTTP `Range: bytes=0-9` returns `206 Partial Content`, and `MaxUploadSizeExceededException` returns HTTP 200 + `R.fail(400)`.
+  - `FileStorageControllerTest`: verifies role-scope RBAC (`STUDENT` rejected on `QUESTION_IMAGE` & `APPEAL_EVIDENCE`, `SCHOOL` allowed on `APPEAL_EVIDENCE`, `GUEST` rejected on `AUDIO` and allowed on `IMAGE` <= 3MB), onboarding upload returns `bindToken` and `bindPendingQualification` rejects missing/tampered/replayed `bindToken` (Review Focus #1), non-ADMIN `DELETE /files/{id}` rejects already-`BOUND` `CHAT_MEDIA`/`QUALIFICATION_DOC`/`APPEAL_EVIDENCE` with 403 while allowing `PENDING_BIND`/`AVATAR` and `ADMIN` deletion, recalled chat message makes `GET /files/private/{fileId}` immediately return 404 (Review Focus #1), HTTP `Range: bytes=0-9` returns `206 Partial Content`, and `MaxUploadSizeExceededException` returns HTTP 200 + `R.fail(400)`.
 
 - [ ] **Step 2: Run tests to verify RED**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=LocalDiskObjectStorageTest,AwsSigV4AndS3StorageTest,MediaFileValidatorAndSignerTest,FileStorageControllerTest`
@@ -227,21 +230,21 @@
   - `springboot/src/test/java/com/jiakao/ydt/service/OnboardingQualificationUploadTest.java`
 
 **Interfaces:**
-- Consumes: `MediaStorageService`（Wave 1B：`bindPendingQualification`, `verifyAndBindChatMedia`, `buildSignedPrivateUrl`, `buildSignedChatMediaUrl`）
+- Consumes: `MediaStorageService`（Wave 1B：`bindPendingQualification`, `verifyChatMediaBeforeSend`, `bindChatMediaToMessage`, `buildSignedPrivateUrl`, `buildSignedChatMediaUrl`）
 - Produces:
   - `ChatConstants.MSG_IMAGE = "IMAGE"`, `ChatConstants.MSG_AUDIO = "AUDIO"`
-  - `ChatMessageService` 保留既有 12/13/14 参构造器，`@Autowired` 通过 `ObjectProvider<MediaStorageService>` 注入；发送 `IMAGE`/`AUDIO` 强制以服务端 `fileId` 校验、落不可变元数据并在 `toMessageVOs` 动态注入新鲜签名 `url`
-  - `RegisterSchoolRequest.licenseAttachmentFileId`、`RegisterCoachRequest.licenseAttachmentFileId`、`UserListVO.licenseAttachmentUrl`
+  - `ChatMessageService` 保留既有 12/13/14 参构造器，`@Autowired` 通过 `ObjectProvider<MediaStorageService>` 注入；发送 `IMAGE`/`AUDIO` 先只读校验 `fileId` 并支持 `clientMsgId` 幂等重试、写库成功后再原子绑定，并在 `toMessageVOs` 动态注入绑定 `msgId` 的新鲜签名 `url`
+  - `RegisterSchoolRequest` / `RegisterCoachRequest` 加性追加 `licenseAttachmentFileId` + `licenseAttachmentBindToken`；`AuthService` 保留 7/13 参构造器、`SchoolController` 保留 3 参构造器、`UserController` 保留 3 参构造器（`@Autowired(required = false)` 注入 `MediaStorageService`）；`UserListVO.licenseAttachmentUrl`
 
 - [ ] **Step 1: Write failing tests in `ChatRichMediaMessageTest` and `OnboardingQualificationUploadTest`**
   - `ChatRichMediaMessageTest`:
     - Sending `IMAGE` with client-supplied arbitrary `url` and missing/foreign `fileId` is rejected with 400/403 (Review Focus #1).
-    - Valid `IMAGE` binds `sys_media_file`, stores `[图片]` in `content` and `{fileId, mimeType, sizeBytes}` in `payloadJson`, and `toMessageVOs` hydrates fresh signed `url`.
+    - Valid `IMAGE` validates before insert, binds `sys_media_file` only after insert, stores `[图片]` in `content` and `{fileId, mimeType, sizeBytes}` in `payloadJson`, and `toMessageVOs` hydrates fresh `msgId`-bound signed `url`; duplicate retry with same `clientMsgId` returns existing message idempotently while reusing a `BOUND` `fileId` under a different `clientMsgId` is rejected 400.
     - Valid `AUDIO` (`durationSec=15`) succeeds for logged-in `STUDENT`/`COACH`, stores `[语音 15"]`; rejects `GUEST` with 403 and rejects `durationSec > 60` with 400.
     - Forwarding `IMAGE` succeeds via verified payload snapshot without uploader mismatch; forwarding `AUDIO` throws `403: "语音消息暂不支持转发"`.
     - Existing 12-arg `ChatMessageService` tests remain 100% compatible.
   - `OnboardingQualificationUploadTest`:
-    - `registerSchool` / `registerCoach` with valid `licenseAttachmentFileId` calls `bindPendingQualification`, persists `licenseAttachmentFileId`, and `SchoolController.page` / `UserController.page` hydrate signed `licenseAttachmentUrl`; omitting `licenseAttachmentFileId` stays backward compatible.
+    - `registerSchool` / `registerCoach` with valid `licenseAttachmentFileId + licenseAttachmentBindToken` calls `bindPendingQualification`, persists `licenseAttachmentFileId`, and `SchoolController.page` / `UserController.page` hydrate signed `licenseAttachmentUrl`; missing/wrong `bindToken` rejects 400/403; omitting both stays backward compatible; `SysSchool` JSON serialization omits `licenseAttachmentFileId` (`@JsonIgnore`).
 
 - [ ] **Step 2: Run tests to verify RED**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=ChatRichMediaMessageTest,OnboardingQualificationUploadTest`
@@ -251,7 +254,7 @@
   - Add `MSG_IMAGE` and `MSG_AUDIO` to `ChatConstants`.
   - Update `ChatForwardPolicy` to allow `MSG_IMAGE` and explicitly reject `MSG_AUDIO`.
   - Update `ChatMessageService` (`sendMessage`, `forwardMessage`, `toMessageVOs`) preserving all legacy constructors.
-  - Wire optional `licenseAttachmentFileId` in `RegisterSchoolRequest`, `RegisterCoachRequest`, `AuthService` (keep `registerSchool` signature & `@Caching`), and hydrate `licenseAttachmentUrl` in `SchoolController` & `UserController`.
+  - Wire optional `licenseAttachmentFileId + licenseAttachmentBindToken` in `RegisterSchoolRequest`, `RegisterCoachRequest`, `AuthService` (keep 7/13-arg constructors, `registerSchool` signature & `@Caching`), and hydrate `licenseAttachmentUrl` in `SchoolController` & `UserController` (keep 3-arg constructors via `@Autowired(required = false)`).
 
 - [ ] **Step 4: Run tests to verify GREEN**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=ChatRichMediaMessageTest,OnboardingQualificationUploadTest,ChatMessageRichFeaturesTest,ChatCodeReviewRegressionTest,RedisCacheBehaviorTest,AuthRegisterSecurityTest`
@@ -293,7 +296,7 @@
 
 - [ ] **Step 3: Implement `storage.js`, `MediaUploadField.vue`, site-wide upload touchpoints, and IM image/audio UI**
   - Create `vue/src/api/storage.js` and `MediaUploadField.vue`.
-  - Wire avatar upload into `UserProfileDialog.vue` (keep URL input), question image upload into `QuestionList.vue`, route map image upload into `VenueList.vue`, qualification attachment upload into `RegisterSchool.vue` / `RegisterCoach.vue` **strictly after password inputs** and only include `licenseAttachmentFileId` in payload when present (Review Focus #6!), and clickable signed preview thumbnails into `SchoolList.vue` & `UserList.vue`.
+  - Wire avatar upload into `UserProfileDialog.vue` (keep URL input), question image upload into `QuestionList.vue`, route map image upload into `VenueList.vue`, qualification attachment upload into `RegisterSchool.vue` / `RegisterCoach.vue` **strictly after password inputs** and only include `licenseAttachmentFileId` + `licenseAttachmentBindToken` in payload when uploaded (Review Focus #6!), and clickable signed preview thumbnails into `SchoolList.vue` & `UserList.vue`.
   - Add image upload + native `MediaRecorder` (60s cap, MIME negotiation, file fallback) into `ChatComposer.vue`, `IMAGE` lightbox + `AUDIO` `<audio controls>` + update `canForwardMsg` to allow `'IMAGE'` and reject `'AUDIO'` in `ChatMessageStream.vue`, and wire `send-image`/`send-audio` in `ChatWorkspace.vue`.
 
 - [ ] **Step 4: Run new & existing regression tests to verify GREEN**
@@ -343,7 +346,7 @@
 
 - [ ] **Step 3: Implement 162 Decree engine, policy controller, and scheduled expiry monitors**
   - Implement `ExamPolicyProperties`, `SchoolExamPolicyRequest`/`VO`, `SchoolExamPolicyController` (`@AuditLog`).
-  - Extend `ExamReadinessDto` (keeping 12-arg constructor), `ExamReadinessService` (keeping 4/5-arg constructors), `ExamRegistrationCommandService` (keeping 3-arg constructor, adding 162 enforcement + permit auto-issuance + manual permit update), and `AlertScheduledMonitor` (`scanLearningPermitExpirations` + `scanVehicleExpirations`).
+  - Extend `ExamReadinessDto` (keeping 12-arg constructor), `ExamReadinessService` (keeping 4/5-arg constructors), `ExamRegistrationCommandService` (keeping 3-arg constructor, adding 162 enforcement + permit auto-issuance + manual permit update), `ExamRegistrationController` (keeping 5/6-arg constructors), and `AlertScheduledMonitor` (`scanLearningPermitExpirations` + `scanVehicleExpirations`).
 
 - [ ] **Step 4: Run tests to verify GREEN**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=Decree162ComplianceAndAlertTest,ExamReadinessAndOfficialBookingTest,ExamRegistrationCommandServiceTest`
@@ -387,7 +390,7 @@
   - Expected: FAIL.
 
 - [ ] **Step 3: Implement `CoachScheduleService`, `VehicleService`, `TeachingOpsController`, and upgrade `AppointmentCommandService` / `HomeChatActionCardDeriver`**
-  - Keep `AppointmentCommandService` 5-arg constructor and `HomeChatActionCardDeriver` 8-arg constructor intact; inject new services via `ObjectProvider`.
+  - Keep `AppointmentCommandService` 5-arg constructor, `AppointmentController` 5-arg constructor, `UserDisplayService` 4-arg constructor, and `HomeChatActionCardDeriver` 8-arg constructor intact; inject new services/mappers via `ObjectProvider` or `@Autowired(required = false)`.
   - Use `sysCoachMapper.selectByIdForUpdate(coachId)` + SQL `COALESCE(appointment_end_time, DATE_ADD(...)) > startTime AND appointment_time < endTime` `FOR UPDATE` on `appointmentMapper.selectList(...)` (Review Focus #2).
   - Enrich `BizAppointment.vehiclePlateNo` in `UserDisplayService.fillAppointmentParties` (nullable `vehicleMapper`).
 
@@ -465,7 +468,7 @@
 - [ ] **Step 1: Write failing tests in `StudentTransferAndImSyncTest.java`**
   - Student submits `CHANGE_COACH` (rejects cross-school/same coach/duplicate PENDING) and `WITHDRAW` (rejects graduated stage 5).
   - School approves `CHANGE_COACH`: updates `sys_student.coach_id = toCoachId`, publishes `STUDENT_COACH_CHANGED`; `ChatGroupSyncService.onStudentCoachChanged` sets old coach group to `READ_ONLY_LEFT` + `leftAtMsgId`, freezes old coach direct chat when no active appointment exists, and joins new coach group.
-  - School approves `WITHDRAW`: cancels active `BOOKED`/`CHECKED_IN` appointments, closes `SUBMITTED` exam registrations, uses `LambdaUpdateWrapper` to explicitly set `sys_student.school_id = null, coach_id = null, withdraw_status = 'WITHDRAWN'` and `sys_user.school_id = null` (Review Focus #4!), publishes `STUDENT_WITHDRAWN`; `ChatGroupSyncService.onStudentWithdrawn` exits old coach group (`READ_ONLY_LEFT`) and freezes old school/coach `DIRECT` chats.
+  - School approves `WITHDRAW`: cancels active `BOOKED`/`CHECKED_IN` appointments, closes `SUBMITTED` exam registrations, uses `LambdaUpdateWrapper` to explicitly set `sys_student.school_id = null, coach_id = null, withdraw_status = 'WITHDRAWN'` and `sys_user.school_id = null` (Review Focus #4!), publishes `STUDENT_WITHDRAWN`; `ChatGroupSyncService.onStudentWithdrawn` exits old coach group (`READ_ONLY_LEFT`) and freezes old school/coach `DIRECT` chats; subsequently calling `StudentPortalService.enroll` on the withdrawn student preserves `studentMapper.updateById(st)` AND executes `LambdaUpdateWrapper` clearing `withdraw_status = null, withdrawn_at = null` (Review Focus #4!).
   - Cross-school `SCHOOL` handling throws 403; `onStudentCoachChanged`/`onStudentWithdrawn` both declare `@Transactional(propagation = Propagation.REQUIRES_NEW)`.
 
 - [ ] **Step 2: Run test to verify RED**
@@ -475,7 +478,7 @@
 - [ ] **Step 3: Implement transfer workflow, IM sync events/handlers, and re-enroll cleanup**
   - Implement `StudentTransferService` (`@AuditLog` on `handleRequest`, `selectByIdForUpdate` lock, `LambdaUpdateWrapper` explicit null clear on withdrawal) and `StudentTransferController`.
   - Add `STUDENT_COACH_CHANGED` / `STUDENT_WITHDRAWN` to `ChatRelationshipEvent`, wire listener in `ChatRelationshipEventListener`, and implement `REQUIRES_NEW` handlers in `ChatGroupSyncService`.
-  - Clear `withdrawStatus`/`withdrawnAt` inside `StudentPortalService.enroll` without altering 7-arg constructor or `@Caching`.
+  - In `StudentPortalService.enroll`, keep existing `studentMapper.updateById(st)` (preserving `StudentPortalServiceTest:117` & 7-arg constructor / `@Caching`), and when original `withdrawStatus != null || withdrawnAt != null`, execute an explicit `LambdaUpdateWrapper` setting `withdrawStatus = null, withdrawnAt = null`.
 
 - [ ] **Step 4: Run new & existing tests to verify GREEN**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=StudentTransferAndImSyncTest,ChatGroupSyncAndLifecycleTest,ChatCodeReviewRegressionTest,StudentPortalServiceTest`
@@ -500,7 +503,7 @@
   - `springboot/src/test/java/com/jiakao/ydt/service/StageReviewReplyAndAppealTest.java`
 
 **Interfaces:**
-- Consumes: `BizStageReviewMapper`, `BizReviewMapper`, `BizReviewAppealMapper`, `ContentModerationService`, `ReviewInsightService.refreshAfterModeration`, `MediaStorageService`（可选签名佐证图）, `CacheManager`, `AlertNotificationService`, `@AuditLog`
+- Consumes: `BizStageReviewMapper`, `BizReviewMapper`, `BizReviewAppealMapper`, `ContentModerationService`, `ReviewInsightService.refreshAfterModeration`, `MediaStorageService`（`bindAppealEvidence`, `buildSignedPrivateUrl`）, `CacheManager`, `AlertNotificationService`, `@AuditLog`
 - Produces:
   - REST:
     - `POST /api/reviews/stage`, `GET /api/reviews/stage/mine`, `GET /api/reviews/public/stages`
@@ -510,7 +513,7 @@
 - [ ] **Step 1: Write failing tests in `StageReviewReplyAndAppealTest.java`**
   - Stage review: student at stage 2 can submit `SUBJECT2` review but is rejected on `SUBJECT3`/`GRADUATION`; duplicate `(student, stageCode)` rejected; fraud/exposed-phone content blocked by `ContentModerationService`; `biz_review.uk_student_user` untouched.
   - School reply: `SCHOOL` can reply once to own-school non-hidden `FINAL_REVIEW` or `STAGE_REVIEW`; second reply rejected (400); cross-school rejected (403); violating reply text blocked by `ContentModerationService`; evicts `REVIEWS_PUBLIC_RECENT`; `ReviewQueryService.recentPublic` exposes `schoolReply` & `schoolReplyAt`.
-  - Review appeal: `SCHOOL` files appeal (cannot hide directly, duplicate `PENDING` rejected); `ADMIN` handles `UPHELD_HIDDEN` -> sets `hidden = 1`, evicts 4 public caches, triggers `reviewInsightService.refreshAfterModeration`, notifies school; `REJECTED` leaves `hidden = 0`; non-`ADMIN` calling `/handle` gets 403 (Review Focus #5).
+  - Review appeal: `SCHOOL` files appeal (cannot hide directly, duplicate `PENDING` rejected; optional `evidenceFileId` validated via `bindAppealEvidence` asserting `APPEAL_EVIDENCE` scope & same-school ownership to block cross-school IDOR); `ADMIN` handles `UPHELD_HIDDEN` -> sets `hidden = 1`, evicts 4 public caches, triggers `reviewInsightService.refreshAfterModeration`, notifies school; `REJECTED` leaves `hidden = 0`; non-`ADMIN` calling `/handle` gets 403 (Review Focus #5).
 
 - [ ] **Step 2: Run test to verify RED**
   - Run: `cd springboot; mvn -s ../.tools/maven-settings.xml test -Dtest=StageReviewReplyAndAppealTest`
@@ -537,10 +540,10 @@
   - `vue/src/views/admin/ReviewAppealGovernance.test.js`
 - Modify:
   - `vue/src/views/student/StudentDriving.vue`（增加「阶段评价」与「换教练/退学申请」按需弹窗按钮，不触碰 `@/api/biz` 导入且不引入 12 个 `FORBIDDEN_STUDENT_TERMS` 禁词）
-  - `vue/src/views/enrollment/EnrollmentList.vue`（顶部增加「招生线索 / 学籍异动审批」Tab，供 `SCHOOL`/`ADMIN` 审批换教练与退学）
+  - `vue/src/views/enrollment/EnrollmentList.vue`（顶部增加「招生线索 / 学籍异动审批」Tab，切 Tab 懒加载 `@/api/reviewOps.js` 不影响 `onMounted` 存量单测，供 `SCHOOL`/`ADMIN` 审批换教练与退学）
   - `vue/src/components/home/SchoolDiscoverySection.vue`（纯展示追加驾校官方回复块，零 API 导入，不破坏走马灯 CSS 选择器）
   - `vue/src/views/Dashboard.vue`（`SCHOOL` 增加「学员评价回复与申诉」管理面板）
-  - `vue/src/views/admin/AuditAndModeration.vue`（增加第 3 Tab「评价申诉复核」，`ADMIN` 裁决，`SCHOOL` 只读查看进度）
+  - `vue/src/views/admin/AuditAndModeration.vue`（增加第 3 Tab「评价申诉复核」，切 Tab 懒加载 `@/api/reviewOps.js`，`ADMIN` 裁决，`SCHOOL` 只读查看进度且不渲染裁决按钮）
 
 **Interfaces:**
 - Consumes: `/student-transfers*`, `/reviews/stage*`, `/reviews/*/reply`, `/reviews/school/manage`, `/reviews/appeals*`
@@ -548,7 +551,7 @@
 
 - [ ] **Step 1: Write failing Vitest tests in `StudentTransferAndStageReview.test.js` and `ReviewAppealGovernance.test.js`**
   - `StudentTransferAndStageReview.test.js`: verifies `StudentDriving.vue` opens stage review dialog & submits `SUBJECT2` review via `reviewOps.js`, opens transfer/withdraw dialog & submits `CHANGE_COACH` / `WITHDRAW`, and still passes all `FORBIDDEN_STUDENT_TERMS` checks; verifies `SchoolDiscoverySection.vue` renders `schoolReply` block when present without breaking carousel selectors.
-  - `ReviewAppealGovernance.test.js`: verifies `EnrollmentList.vue` switches to transfer approval tab and approves/rejects requests; verifies `AuditAndModeration.vue` renders 3rd tab「评价申诉复核」allowing `ADMIN` to adjudicate `UPHELD_HIDDEN`/`REJECTED` while `SCHOOL` is read-only.
+  - `ReviewAppealGovernance.test.js`: verifies `EnrollmentList.vue` does NOT call transfer API on mount and lazy-loads on switching to transfer approval tab to approve/reject requests; verifies `AuditAndModeration.vue` does NOT call appeal API on mount and lazy-loads 3rd tab「评价申诉复核」allowing `ADMIN` to adjudicate `UPHELD_HIDDEN`/`REJECTED` while `SCHOOL` renders read-only with zero adjudicate buttons (Review Focus #6).
 
 - [ ] **Step 2: Run tests to verify RED**
   - Run: `cd vue; npx.cmd vitest run src/views/student/StudentTransferAndStageReview.test.js src/views/admin/ReviewAppealGovernance.test.js`

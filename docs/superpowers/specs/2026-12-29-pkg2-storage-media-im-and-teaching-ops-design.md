@@ -25,7 +25,7 @@
   1. **严禁 `DROP INDEX biz_review.uk_student_user`** 或修改任何历史迁移文件；
   2. **侧边栏严守 4 组连续顺序** `['概览与智能', '教学与招生', '考试与题库', '平台与治理']`（新增 `/app/teaching-ops`「排班与车队」挂入 `教学与招生` 末尾、`/app/trainings` 之后、`/app/venues` 之前）；
   3. **严禁 JWT 进 URL**：私密图片/语音/证件通过 15 分钟短时 HMAC-SHA256 签名 URL 代理访问，且在消息撤回或内容屏蔽后即时失效；
-  4. **零破坏既有构造器与单测**：所有修改的既有后端 Service 保留原有构造器重载（新依赖走 `ObjectProvider`）；前端新增 API 独立沉淀至 `@/api/storage.js`、`@/api/teachingOps.js`、`@/api/reviewOps.js`，绝不向已被 6 份存量 Vitest 测试静态 `vi.mock` 锁死的 `@/api/biz` / `@/api/chat` / `@/api/auth` 追加新导出；
+  4. **零破坏既有构造器与单测**：所有修改的既有后端 Service 与 Controller（`AppointmentCommandService` 5 参、`ExamReadinessService` 4/5 参、`ExamRegistrationCommandService` 3 参、`HomeChatActionCardDeriver` 8 参、`ChatMessageService` 12/13/14 参、`StudentPortalService` 7 参、`AuthService` 7/13 参、`SchoolController` 3 参、`UserController` 3 参、`AppointmentController` 5 参、`ExamRegistrationController` 5/6 参、`UserDisplayService` 4 参、`SecurityConfig` 2 参）均保留原构造器重载或采用 `@Autowired(required = false)` / `ObjectProvider` 注入新依赖；前端新增 API 独立沉淀至 `@/api/storage.js`、`@/api/teachingOps.js`、`@/api/reviewOps.js`，绝不向已被 6 份存量 Vitest 测试静态 `vi.mock` 锁死的 `@/api/biz` / `@/api/chat` / `@/api/auth` 追加新导出；
   5. **复用包 1 安全体系**：文件删除、审核/审批流转、车辆启停删除、驾校回复评价、评价申诉与裁决全部标注 `@AuditLog`；分阶段评价与驾校回复强制经过 `ContentModerationService`；上传接口接入 `PublicRateLimitGuard` 限流。
 
 ---
@@ -37,7 +37,7 @@
 ### 2.1 新建 7 张业务表
 | 表名 | 用途 | 核心字段与索引 |
 | --- | --- | --- |
-| `sys_media_file` | 统一对象存储元数据与权限绑定表 | `id`, `object_key(varchar 255, UK)`, `storage_provider(LOCAL/S3)`, `bucket`, `biz_scope(AVATAR/QUALIFICATION_DOC/QUESTION_IMAGE/VENUE_MAP/CHAT_MEDIA)`, `visibility(PUBLIC/PRIVATE)`, `original_filename`, `mime_type`, `size_bytes`, `sha256(char 64)`, `duration_sec`, `width`, `height`, `uploader_user_id`, `uploader_guest_session_id`, `school_id`, `owner_ref_type`, `owner_ref_id`, `bind_status(PENDING_BIND/BOUND/DELETED)`, `expires_at`, `deleted(tinyint default 0)`, `deleted_at`, `deleted_by`, `create_time`；索引 `uk_media_object_key`, `idx_media_scope_ref`, `idx_media_uploader`, `idx_media_bind_expire` |
+| `sys_media_file` | 统一对象存储元数据与权限绑定表 | `id`, `object_key(varchar 255, UK)`, `storage_provider(LOCAL/S3)`, `bucket`, `biz_scope(AVATAR/QUALIFICATION_DOC/APPEAL_EVIDENCE/QUESTION_IMAGE/VENUE_MAP/CHAT_MEDIA)`, `visibility(PUBLIC/PRIVATE)`, `original_filename`, `mime_type`, `size_bytes`, `sha256(char 64)`, `duration_sec`, `width`, `height`, `uploader_user_id`, `uploader_guest_session_id`, `school_id`, `owner_ref_type`, `owner_ref_id`, `bind_status(PENDING_BIND/BOUND/DELETED)`, `expires_at`, `deleted(tinyint default 0)`, `deleted_at`, `deleted_by`, `create_time`；索引 `uk_media_object_key`, `idx_media_scope_ref`, `idx_media_uploader`, `idx_media_bind_expire` |
 | `biz_coach_schedule` | 教练周排班模板 | `id`, `school_id`, `coach_id`, `day_of_week(tinyint 1..7)`, `start_time(time)`, `end_time(time)`, `slot_minutes(int default 120)`, `enabled(tinyint default 1)`, `create_time`, `update_time`；索引 `uk_coach_dow_start(coach_id, day_of_week, start_time)`, `idx_schedule_school_coach` |
 | `biz_coach_leave` | 教练请假与调休屏蔽 | `id`, `school_id`, `coach_id`, `leave_start(datetime)`, `leave_end(datetime)`, `reason(varchar 255)`, `status(PENDING/APPROVED/REJECTED/CANCELLED)`, `reviewer_user_id`, `review_remark`, `reviewed_at`, `create_time`, `update_time`；索引 `idx_leave_coach_range`, `idx_leave_school_status` |
 | `biz_vehicle` | 教练车资产台账 | `id`, `school_id`, `plate_no(varchar 24)`, `model_name(varchar 64)`, `transmission_type(C1/C2)`, `coach_id(默认绑定教练)`, `status(AVAILABLE/MAINTENANCE/RETIRED)`, `inspection_expire_date(date)`, `insurance_expire_date(date)`, `remark`, `create_time`, `update_time`；索引 `uk_school_plate(school_id, plate_no)`, `idx_vehicle_school_status`, `idx_vehicle_coach`, `idx_vehicle_expire` |
@@ -47,12 +47,12 @@
 
 ### 2.2 既有 5 张表加性追加列与索引
 1. **`sys_school`**：
-   - `license_attachment_file_id bigint NULL DEFAULT NULL COMMENT '营业执照/办学许可证附件ID'`
+   - `license_attachment_file_id bigint NULL DEFAULT NULL COMMENT '营业执照/办学许可证附件ID'`（实体字段标注 `@JsonIgnore`，防止 `GET /schools/public/list` 序列化泄露内部文件 ID；仅在管理员审核分页接口动态水合短时签名 `licenseAttachmentUrl`）
    - `min_hours_subject2 decimal(4,1) NULL DEFAULT NULL COMMENT '科目二最低实操学时门槛（NULL沿用平台默认）'`
    - `min_hours_subject3 decimal(4,1) NULL DEFAULT NULL COMMENT '科目三最低实操学时门槛（NULL沿用平台默认）'`
    - `strict_hours_enforcement tinyint NOT NULL DEFAULT 0 COMMENT '162号令学时未达标策略：0提示WARN 1硬阻断BLOCK'`
 2. **`sys_coach`**：
-   - `license_attachment_file_id bigint NULL DEFAULT NULL COMMENT '教练证附件ID'`
+   - `license_attachment_file_id bigint NULL DEFAULT NULL COMMENT '教练证附件ID'`（实体字段标注 `@JsonIgnore`）
 3. **`sys_student`**：
    - `learning_permit_issue_date date NULL DEFAULT NULL COMMENT '162号令学习驾驶证明签发日（科目一通过日）'`
    - `learning_permit_expire_date date NULL DEFAULT NULL COMMENT '162号令学习驾驶证明3年有效期截止日'`
@@ -70,7 +70,7 @@
    - `school_reply_at datetime NULL DEFAULT NULL COMMENT '驾校回复时间'`
 
 ### 2.3 回滚脚本 `R20261231`
-严格按逆序执行 7 条 `DROP TABLE IF EXISTS` 及 5 张表的 `DROP INDEX` / `DROP COLUMN`，在隔离 MySQL 8 库验证回滚至 `V20261230` 与重放 `V20261231` 均零模式漂移。
+严格按逆序执行 7 条 `DROP TABLE IF EXISTS` 及 5 张表的加性回滚（同一张表上严格先 `DROP INDEX` 再 `DROP COLUMN`），在隔离 MySQL 8 库验证回滚至 `V20261230` 与重放 `V20261231` 均零模式漂移。
 
 ---
 
@@ -99,7 +99,8 @@
 | `bizScope` | 默认可见性 | 允许角色 | 允许媒体类 | 单文件上限 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | `AVATAR` | `PUBLIC` | 任意已登录用户 | 图片（JPG/PNG/WEBP） | 2 MB | 写入 `sys_user.avatar` |
-| `QUALIFICATION_DOC` | `PRIVATE` | `SCHOOL`/`COACH`/`ADMIN`（入驻前走专用 `/upload/onboarding`） | 图片（JPG/PNG/WEBP） | 5 MB | 营业执照/教练证，仅本人/所属驾校/管理员可凭签名 URL 预览 |
+| `QUALIFICATION_DOC` | `PRIVATE` | `SCHOOL`/`COACH`/`ADMIN`（入驻前走专用 `/upload/onboarding` 并返回一次性 HMAC `bindToken`） | 图片（JPG/PNG/WEBP） | 5 MB | 营业执照/教练证，凭 `fileId + bindToken` 原子绑定，仅本人/所属驾校/管理员可刷签名 URL 预览 |
+| `APPEAL_EVIDENCE` | `PRIVATE` | `SCHOOL`/`ADMIN` | 图片（JPG/PNG/WEBP） | 5 MB | 评价申诉佐证图（落 `school_id`、`PENDING_BIND`，提交申诉时强校 `school_id` 归属并原子绑定 `REVIEW_APPEAL`） |
 | `QUESTION_IMAGE` | `PUBLIC` | `ADMIN` | 图片（JPG/PNG/WEBP/GIF） | 5 MB | 写入 `biz_question.image_url` |
 | `VENUE_MAP` | `PUBLIC` | `ADMIN` | 图片（JPG/PNG/WEBP） | 5 MB | 写入 `biz_exam_route.map_image_url` |
 | `CHAT_MEDIA` | `PRIVATE` | 登录用户（图+音）/ 游客（仅图） | 图片 ≤ 5 MB（游客 ≤ 3 MB）；语音 ≤ 3 MB 且 `durationSec ∈ [1, 60]` | 5 MB / 3 MB | 严禁游客发语音；撤回或风控屏蔽后即时失效 |
@@ -111,21 +112,21 @@
 
 3. **统一上传与文件管理接口（`FileStorageController` `/files`）**：
    - `POST /api/files/upload`（`multipart/form-data`，字段 `file`、`scope`、可选 `durationSec`；SecurityConfig 放行以便支持 `X-Guest-Token`，控制器内由 `ChatIdentityResolver` 强校验 JWT 或有效游客会话，拒绝匿名无令牌请求；接入 `PublicRateLimitGuard.checkFileUpload` 默认每分钟 20 次 / 游客每 10 分钟 5 次）。
-   - `POST /api/files/upload/onboarding`（`permitAll`，仅允许 `QUALIFICATION_DOC` 图片 ≤ 5 MB，`PublicRateLimitGuard.checkOnboardingUpload` 限流同 IP 每 10 分钟 10 次；落库 `bind_status = PENDING_BIND`、`expires_at = now + 2h`，注册提交时绑定 `owner_ref_id` 转为 `BOUND`）。
+   - `POST /api/files/upload/onboarding`（`permitAll`，仅允许 `QUALIFICATION_DOC` 图片 ≤ 5 MB，`PublicRateLimitGuard.checkOnboardingUpload` 限流同 IP 每 10 分钟 10 次；落库 `bind_status = PENDING_BIND`、`expires_at = now + 2h`，同步返回一次性 HMAC 签发的 `bindToken`（绑定 `fileId + objectKey + "QUALIFICATION_DOC" + expiresAt`），杜绝恶意注册者枚举自增 `fileId` 劫持他人证件；注册提交时必须成对校验 `licenseAttachmentFileId + licenseAttachmentBindToken` 并原子 CAS 更新 `PENDING_BIND -> BOUND`）。
    - `GET /api/files/public/{fileId}`、`GET /api/files/private/{fileId}`：流式输出字节（支持 `Range`）。
-   - `GET /api/files/{fileId}/signed-url`（`@PreAuthorize("isAuthenticated()")`）：刷新单条私密文件签名 URL（强检归属/管理员/同校/会话成员权限）。
-   - `DELETE /api/files/{fileId}`（`@PreAuthorize("isAuthenticated()")`，`@AuditLog(module="STORAGE", action="FILE_DELETE")`）：仅上传者本人或 `ADMIN` 可删，逻辑标记 `deleted = 1` 并物理删除对象。
+   - `GET /api/files/{fileId}/signed-url`（`@PreAuthorize("isAuthenticated()")`）：刷新单条私密文件签名 URL（强检归属/管理员/同校/会话成员权限；`APPEAL_EVIDENCE` 仅允许 `ADMIN` 或同校 `SCHOOL` 刷新）。
+   - `DELETE /api/files/{fileId}`（`@PreAuthorize("isAuthenticated()")`，`@AuditLog(module="STORAGE", action="FILE_DELETE")`）：`ADMIN` 可删除违规文件；非管理员**仅允许删除本人上传的 `PENDING_BIND` 临时文件或 `AVATAR` 头像**，明确禁止删除已 `BOUND` 的 `CHAT_MEDIA` / `QUALIFICATION_DOC` / `APPEAL_EVIDENCE`（返回 `403: "已关联业务记录的附件不支持直接删除"`，防绕过 IM 10 分钟撤回窗口及销毁审计/申诉证据）。
    - **Multipart 限额与 ADR-0002 兜底**：`application.yml` 显式配置 `spring.servlet.multipart.max-file-size: 12MB`、`max-request-size: 15MB`；`GlobalExceptionHandler` 新增 `@ExceptionHandler({MaxUploadSizeExceededException.class, MultipartException.class})` 返回 HTTP 200 + `R.fail(400, "上传文件大小超出限制或格式错误")`。
 
 ### 3.3 全站媒体入口与 IM `IMAGE` / `AUDIO` 闭环
 1. **入驻证件 / 头像 / 题库图 / 考场线路图**：
-   - `RegisterSchoolRequest` / `RegisterCoachRequest` 加性增加可选 `licenseAttachmentFileId`（`Long`）；`AuthService` 注册时校验并绑定 `PENDING_BIND` 资质文件到 `sys_school.license_attachment_file_id` / `sys_coach.license_attachment_file_id`；`SchoolController.page` 与 `UserController.page` 为有权审核方（`ADMIN` / 同校 `SCHOOL`）动态水合 15 分钟签名 `licenseAttachmentUrl`。
-   - `UserProfileDialog.vue` 头像栏增加上传按钮（调用 `@/api/storage.js`，保留原 URL 输入框）；`QuestionList.vue` 增删改弹窗增加题目配图上传与预览；`RegisterSchool.vue` / `RegisterCoach.vue` 在密码输入框**之后**增加可选资质照片上传组件（保持既有测试 `inputs[0..7]` 索引完全不变，且未上传时请求体不带该字段）。
+   - `RegisterSchoolRequest` / `RegisterCoachRequest` 加性增加可选 `licenseAttachmentFileId`（`Long`）与 `licenseAttachmentBindToken`（`String`）；`AuthService` 注册时经 `bindPendingQualification(fileId, bindToken, ...)` 恒定时间验签并原子 CAS 绑定到 `sys_school.license_attachment_file_id` / `sys_coach.license_attachment_file_id`；`SchoolController.page` 与 `UserController.page` 为有权审核方（`ADMIN` / 同校 `SCHOOL`）动态水合 15 分钟签名 `licenseAttachmentUrl`。
+   - `UserProfileDialog.vue` 头像栏增加上传按钮（调用 `@/api/storage.js`，保留原 URL 输入框）；`QuestionList.vue` 增删改弹窗增加题目配图上传与预览；`RegisterSchool.vue` / `RegisterCoach.vue` 在密码输入框**之后**增加可选资质照片上传组件（保持既有测试 `inputs[0..7]` 索引完全不变，且未上传时请求体不带 `licenseAttachmentFileId`/`licenseAttachmentBindToken`）。
 2. **IM 图片与语音消息**：
    - `ChatConstants` 新增 `MSG_IMAGE = "IMAGE"`、`MSG_AUDIO = "AUDIO"`（`biz_chat_message.msg_type` 已是 `varchar(32)`，无需扩列）。
    - `ChatMessageService.sendMessage`：
-     - **严禁信任客户端传入的外链 URL**：只接受 `payload.fileId`，服务端查询 `sys_media_file` 强校验未删除、`biz_scope == CHAT_MEDIA`、上传者与当前 `ChatIdentity` 一致（防越权盗用他人 `fileId`）及 MIME 匹配（`IMAGE` 需 `image/*`、`AUDIO` 需 `audio/*` 且禁止游客）；
-     - 落库 `payload_json` 仅存不可变元数据（`{ fileId, mimeType, sizeBytes, durationSec }`），不将短时签名写死在 DB；`content` 存 `"[图片]"` 或 `"[语音 " + durationSec + "\"]"`，天然兼容引用快照、搜索与 `ChatAiCopilotService`；写入后将 `sys_media_file` 绑定 `owner_ref_type = "CHAT_MESSAGE"`、`owner_ref_id = entity.getId()`；
+     - **严禁信任客户端传入的外链 URL，且严格保障 `clientMsgId` 幂等重试安全**：只接受 `payload.fileId`，在 `messageMapper.insert(entity)` **之前**执行只读前置校验（强验未删除、`biz_scope == CHAT_MEDIA`、上传者与当前 `ChatIdentity` 一致、MIME 与消息类型匹配且游客禁发 `AUDIO`；若文件已 `BOUND`，先按 `(convId, clientMsgId)` 查既有消息，存在则幂等直返，不存在则拒绝跨消息复用 `fileId`）；
+     - 落库 `payload_json` 仅存不可变元数据（`{ fileId, mimeType, sizeBytes, durationSec }`），不将短时签名写死在 DB；`content` 存 `"[图片]"` 或 `"[语音 " + durationSec + "\"]"`，天然兼容引用快照、搜索与 `ChatAiCopilotService`；**仅在 `messageMapper.insert(entity)` 成功后**再以原子 CAS 将 `sys_media_file` 由 `PENDING_BIND -> BOUND` 并写入 `owner_ref_type = "CHAT_MESSAGE"`、`owner_ref_id = entity.getId()`；
      - `toMessageVOs` 读取非撤回 `IMAGE`/`AUDIO` 时实时注入新鲜 15 分钟签名 `url`；撤回后 `payload` 已置空且代理端点即时拒访。
    - **转发策略（`ChatForwardPolicy`）**：允许登录用户转发 `IMAGE`（经 `insertForwardedCard` 复用已校验 `fileId` 元数据，不被上传者归属校验误杀），**显式禁止转发 `AUDIO`**（返回 `403: "语音消息暂不支持转发"`）。
    - **前端零依赖交互**：`ChatComposer.vue` 新增图片上传与原生 `MediaRecorder` 语音录制（最长 60 秒、实时计时、自动优先 `audio/webm;codecs=opus` → `audio/ogg` → `audio/mp4`，不支持或无麦克风权限时优雅降级为选择本地音频文件上传）；`ChatMessageStream.vue` 渲染图片缩略图 + `<Teleport to="body">` 灯箱大图预览，以及语音气泡 + 原生 `<audio controls preload="none">` 播放条。
@@ -227,9 +228,9 @@
   - **换教练通过**：更新 `sys_student.coach_id = toCoachId` → 触发 `onStudentCoachChanged`：旧教练练车群置 `READ_ONLY_LEFT` 并记录 `leftAtMsgId` 写系统提示；若与旧教练无进行中预约则冻结旧 1v1 私聊为 `READ_ONLY`；加入新教练练车群并刷新 `joinedAtMsgId` 水位线；向学员与新旧教练发站内通知。
   - **退学通过**：
     1. 自动取消该学员所有 `BOOKED`/`CHECKED_IN` 练车预约并关闭所有 `SUBMITTED` 考场报考；
-    2. 通过 `LambdaUpdateWrapper` 显式将 `sys_student.school_id = NULL`、`coach_id = NULL`、`withdraw_status = 'WITHDRAWN'`、`withdrawn_at = now` 及 `sys_user.school_id = NULL`（解决 MyBatis-Plus `updateById` 默认忽略 `null` 的经典坑！）；若该学员日后重新报名，则 `StudentPortalService.enroll` 自动清除 `withdraw_status` / `withdrawn_at`；
+    2. 通过 `LambdaUpdateWrapper` 显式将 `sys_student.school_id = NULL`、`coach_id = NULL`、`withdraw_status = 'WITHDRAWN'`、`withdrawn_at = now` 及 `sys_user.school_id = NULL`（解决 MyBatis-Plus `updateById` 默认忽略 `null` 的经典坑！）；若该学员日后重新报名，`StudentPortalService.enroll` 在保留原有 `studentMapper.updateById(st)` 的同时，当原 `withdrawStatus != null` 时追加 `LambdaUpdateWrapper` 显式置 `withdraw_status = NULL, withdrawn_at = NULL`；
     3. 触发 `onStudentWithdrawn`：退出原教练练车群（`READ_ONLY_LEFT` + `leftAtMsgId`）并冻结该学员与原驾校/原教练的所有活跃 `DIRECT` 会话为 `READ_ONLY` + 系统提示；向学员与原教练发站内通知。
-- **前端入口**：学员端在 `StudentDriving.vue` 新增「换教练 / 退学申请」弹窗与记录查看；驾校/管理员端在 `EnrollmentList.vue`（`教学与招生` 组）新增顶部双 Tab（「招生线索」/「换教练与退学审批」），免增多余侧栏项。
+- **前端入口**：学员端在 `StudentDriving.vue` 新增「换教练 / 退学申请」弹窗与记录查看；驾校/管理员端在 `EnrollmentList.vue`（`教学与招生` 组）新增顶部双 Tab（「招生线索」/「换教练与退学审批」，切 Tab 时懒加载 `@/api/reviewOps.js`，勿在 `onMounted` 发起额外请求以保护 `EnrollmentList.test.js`），免增多余侧栏项。
 
 ### 6.2 分阶段评价、驾校回复与申诉治理（`ReviewOpsService` & `ReviewOpsController`）
 1. **分阶段评价（`biz_stage_review`，零改动 `biz_review.uk_student_user`）**：
@@ -243,10 +244,10 @@
    - `GET /api/reviews/school/manage?reviewType=FINAL_REVIEW|STAGE_REVIEW&current=1&size=10`（`SCHOOL` 本校 / `ADMIN` 全平台）：供驾校在 `Dashboard.vue` 管理回复与申诉。
 3. **评价申诉与管理员裁决（`biz_review_appeal`）**：
    - **治理铁律**：严禁驾校端自行隐藏评价，只能提交申诉由平台 `ADMIN` 裁决！
-   - `POST /api/reviews/appeals`（`SCHOOL` 本校，`@AuditLog(module="REVIEW", action="REVIEW_APPEAL_CREATE")`）：入参 `{ reviewType, reviewId, reason(10..512), evidenceFileId(可选) }`，防重复 `PENDING` 申诉；
+   - `POST /api/reviews/appeals`（`SCHOOL` 本校，`@AuditLog(module="REVIEW", action="REVIEW_APPEAL_CREATE")`）：入参 `{ reviewType, reviewId, reason(10..512), evidenceFileId(可选) }`，防重复 `PENDING` 申诉；若传 `evidenceFileId`，强校 `sys_media_file.biz_scope == "APPEAL_EVIDENCE"` 且 `school_id == operator.schoolId`（防跨校 IDOR）并原子 CAS 绑定 `REVIEW_APPEAL`；
    - `GET /api/reviews/appeals?status=&current=1&size=10`（`ADMIN` 全量，`SCHOOL` 仅本校）；
    - `PUT /api/reviews/appeals/{id}/handle`（`ADMIN`，`@AuditLog(module="MODERATION", action="REVIEW_APPEAL_HANDLE")`）：裁决 `UPHELD_HIDDEN`（成立并屏蔽目标评价，同步驱逐公开榜单/详情/评价缓存并在事务提交后异步调用 `reviewInsightService.refreshAfterModeration`）或 `REJECTED`（驳回维持展示），通知申诉驾校；
-   - `AuditAndModeration.vue`（`/app/audit-logs`，已在 `平台与治理` 组）新增第 3 Tab「评价申诉复核」（`ADMIN` 可裁决并预览签名佐证图，`SCHOOL` 只读追踪进度）。
+   - `AuditAndModeration.vue`（`/app/audit-logs`，已在 `平台与治理` 组）新增第 3 Tab「评价申诉复核」（切 Tab 懒加载 `@/api/reviewOps.js`，不破坏 `AuditAndModeration.test.js`；`ADMIN` 可裁决并预览签名佐证图，`SCHOOL` 仅只读追踪进度、不渲染任何裁决按钮）。
 
 ---
 
