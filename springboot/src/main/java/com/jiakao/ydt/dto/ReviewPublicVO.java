@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 
 @Data
 public class ReviewPublicVO {
+    private Long id;
     private String schoolName;
     private String coachName;
     private Integer schoolStars;

@@ -11,9 +11,13 @@ import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysCoachMapper;
+import com.jiakao.ydt.mapper.SysRefreshTokenMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.audit.AuditLog;
+import com.jiakao.ydt.security.crypto.PiiCryptoService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,6 +38,8 @@ public class UserCommandService {
     private final SysStudentMapper studentMapper;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
+    private final PiiCryptoService piiCryptoService;
+    private final SysRefreshTokenMapper refreshTokenMapper;
 
     @Autowired
     public UserCommandService(
@@ -41,12 +47,39 @@ public class UserCommandService {
             SysCoachMapper coachMapper,
             SysStudentMapper studentMapper,
             PasswordEncoder passwordEncoder,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
+            ObjectProvider<SysRefreshTokenMapper> refreshTokenMapperProvider) {
+        this(userMapper, coachMapper, studentMapper, passwordEncoder, eventPublisher,
+                piiCryptoServiceProvider != null ? piiCryptoServiceProvider.getIfAvailable() : null,
+                refreshTokenMapperProvider != null ? refreshTokenMapperProvider.getIfAvailable() : null);
+    }
+
+    public UserCommandService(
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            PasswordEncoder passwordEncoder,
+            ApplicationEventPublisher eventPublisher,
+            PiiCryptoService piiCryptoService,
+            SysRefreshTokenMapper refreshTokenMapper) {
         this.userMapper = userMapper;
         this.coachMapper = coachMapper;
         this.studentMapper = studentMapper;
         this.passwordEncoder = passwordEncoder;
         this.eventPublisher = eventPublisher;
+        this.piiCryptoService = piiCryptoService;
+        this.refreshTokenMapper = refreshTokenMapper;
+    }
+
+    public UserCommandService(
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            PasswordEncoder passwordEncoder,
+            ApplicationEventPublisher eventPublisher) {
+        this(userMapper, coachMapper, studentMapper, passwordEncoder, eventPublisher,
+                (PiiCryptoService) null, (SysRefreshTokenMapper) null);
     }
 
     public UserCommandService(
@@ -54,7 +87,8 @@ public class UserCommandService {
             SysCoachMapper coachMapper,
             SysStudentMapper studentMapper,
             PasswordEncoder passwordEncoder) {
-        this(userMapper, coachMapper, studentMapper, passwordEncoder, null);
+        this(userMapper, coachMapper, studentMapper, passwordEncoder, null,
+                (PiiCryptoService) null, (SysRefreshTokenMapper) null);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -116,7 +150,15 @@ public class UserCommandService {
         st.setUserId(u.getId());
         st.setSchoolId(schoolId);
         st.setCoachId(body.getCoachId());
-        st.setIdCardNo(body.getIdCardNo());
+        if (body.getIdCardNo() != null && !body.getIdCardNo().isBlank()) {
+            PiiCryptoService crypto = piiCryptoService != null ? piiCryptoService : PiiCryptoService.noKeyFallback();
+            PiiCryptoService.ProtectedIdCard protectedId =
+                    crypto.protectIdCard(body.getIdCardNo(), PiiCryptoService.AAD_STUDENT);
+            st.setIdCardNo(protectedId.masked());
+            st.setIdCardMasked(protectedId.masked());
+            st.setIdCardCipher(protectedId.cipher());
+            st.setIdCardHash(protectedId.hash());
+        }
         studentMapper.insert(st);
         if (eventPublisher != null && body.getCoachId() != null) {
             eventPublisher.publishEvent(new StudentCoachAssignedEvent(
@@ -124,6 +166,12 @@ public class UserCommandService {
         }
     }
 
+    @AuditLog(
+            module = "USER",
+            action = "USER_STATUS_CHANGE",
+            resourceType = "USER",
+            resourceIdSpel = "#id",
+            summarySpel = "'变更用户状态 status=' + #status")
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, int status) {
         if (status != 0 && status != 1) {
@@ -136,6 +184,9 @@ public class UserCommandService {
         u.setStatus(status);
         u.setTokenVersion(nextVersion);
         userMapper.updateById(u);
+        if (status == 0 && refreshTokenMapper != null) {
+            refreshTokenMapper.revokeAllByUserId(id);
+        }
         if (eventPublisher != null) {
             eventPublisher.publishEvent(ChatRelationshipEvent.userStatusChanged(id, status));
         }

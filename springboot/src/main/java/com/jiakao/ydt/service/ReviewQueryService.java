@@ -37,8 +37,11 @@ public class ReviewQueryService {
     public List<ReviewPublicVO> recentPublic(int limit) {
         int n = Math.min(Math.max(limit, 1), 50);
         List<BizReview> rows = reviewMapper.selectList(new LambdaQueryWrapper<BizReview>()
+                .eq(BizReview::getHidden, 0)
                 .orderByDesc(BizReview::getCreateTime)
                 .last("LIMIT " + n));
+        rows = rows == null ? List.of()
+                : rows.stream().filter(r -> r != null && !Integer.valueOf(1).equals(r.getHidden())).toList();
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -67,6 +70,7 @@ public class ReviewQueryService {
         List<ReviewPublicVO> out = new ArrayList<>();
         for (BizReview r : rows) {
             ReviewPublicVO vo = new ReviewPublicVO();
+            vo.setId(r.getId());
             vo.setSchoolName(schoolNames.getOrDefault(r.getSchoolId(), "驾校"));
             vo.setCoachName(coachIdToName.getOrDefault(r.getCoachId(), "教练"));
             vo.setSchoolStars(r.getSchoolStars());

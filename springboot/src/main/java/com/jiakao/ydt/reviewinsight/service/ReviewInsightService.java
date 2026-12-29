@@ -295,6 +295,22 @@ public class ReviewInsightService {
         refreshTargetQuietly("PLATFORM", 0L);
     }
 
+    /**
+     * 管理员审核屏蔽违规评价后刷新对应驾校、教练与全平台口碑洞察（§5.3 / AC-S1-10）。
+     */
+    public void refreshAfterModeration(Long schoolId, Long coachId) {
+        if (!properties.isEnabled()) {
+            return;
+        }
+        if (schoolId != null && schoolId > 0) {
+            refreshTargetQuietly("SCHOOL", schoolId);
+        }
+        if (coachId != null && coachId > 0) {
+            refreshTargetQuietly("COACH", coachId);
+        }
+        refreshTargetQuietly("PLATFORM", 0L);
+    }
+
     private void refreshTargetQuietly(String targetType, Long targetId) {
         try {
             List<BizReview> reviews = loadReviews(targetType, targetId);
@@ -609,6 +625,7 @@ public class ReviewInsightService {
 
     private List<BizReview> loadReviews(String targetType, Long targetId) {
         LambdaQueryWrapper<BizReview> q = new LambdaQueryWrapper<>();
+        q.eq(BizReview::getHidden, 0);
         if ("SCHOOL".equals(targetType)) {
             q.eq(BizReview::getSchoolId, targetId);
         } else if ("COACH".equals(targetType)) {
@@ -617,16 +634,23 @@ public class ReviewInsightService {
         q.orderByAsc(BizReview::getId);
         List<BizReview> rows = safeList(reviewMapper.selectList(q));
         if ("SCHOOL".equals(targetType)) {
-            return rows.stream().filter(r -> r != null && Objects.equals(targetId, r.getSchoolId())).toList();
+            return rows.stream()
+                    .filter(r -> r != null && !Integer.valueOf(1).equals(r.getHidden())
+                            && Objects.equals(targetId, r.getSchoolId()))
+                    .toList();
         }
         if ("COACH".equals(targetType)) {
-            return rows.stream().filter(r -> r != null && Objects.equals(targetId, r.getCoachId())).toList();
+            return rows.stream()
+                    .filter(r -> r != null && !Integer.valueOf(1).equals(r.getHidden())
+                            && Objects.equals(targetId, r.getCoachId()))
+                    .toList();
         }
-        return rows.stream().filter(Objects::nonNull).toList();
+        return rows.stream().filter(r -> r != null && !Integer.valueOf(1).equals(r.getHidden())).toList();
     }
 
     private Map<Long, List<BizReview>> loadReviewsBatch(String targetType, List<Long> activeIds) {
         LambdaQueryWrapper<BizReview> q = new LambdaQueryWrapper<>();
+        q.eq(BizReview::getHidden, 0);
         if ("SCHOOL".equals(targetType)) {
             q.in(BizReview::getSchoolId, activeIds);
         } else {
@@ -636,7 +660,7 @@ public class ReviewInsightService {
         Set<Long> idSet = new LinkedHashSet<>(activeIds);
         Map<Long, List<BizReview>> grouped = new LinkedHashMap<>();
         for (BizReview r : safeList(reviewMapper.selectList(q))) {
-            if (r == null) {
+            if (r == null || Integer.valueOf(1).equals(r.getHidden())) {
                 continue;
             }
             Long key = "SCHOOL".equals(targetType) ? r.getSchoolId() : r.getCoachId();

@@ -22,6 +22,9 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.security.crypto.PiiCryptoService;
+import com.jiakao.ydt.security.moderation.ContentModerationService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
@@ -42,6 +45,8 @@ public class StudentPortalService {
     private final BizEnrollmentMapper enrollmentMapper;
     private final AuthService authService;
     private final ApplicationEventPublisher eventPublisher;
+    private final PiiCryptoService piiCryptoService;
+    private final ContentModerationService contentModerationService;
 
     @Autowired
     public StudentPortalService(
@@ -52,7 +57,26 @@ public class StudentPortalService {
             BizReviewMapper bizReviewMapper,
             BizEnrollmentMapper enrollmentMapper,
             AuthService authService,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
+            ObjectProvider<ContentModerationService> contentModerationServiceProvider) {
+        this(userMapper, schoolMapper, coachMapper, studentMapper, bizReviewMapper, enrollmentMapper,
+                authService, eventPublisher,
+                piiCryptoServiceProvider != null ? piiCryptoServiceProvider.getIfAvailable() : null,
+                contentModerationServiceProvider != null ? contentModerationServiceProvider.getIfAvailable() : null);
+    }
+
+    public StudentPortalService(
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            BizReviewMapper bizReviewMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            AuthService authService,
+            ApplicationEventPublisher eventPublisher,
+            PiiCryptoService piiCryptoService,
+            ContentModerationService contentModerationService) {
         this.userMapper = userMapper;
         this.schoolMapper = schoolMapper;
         this.coachMapper = coachMapper;
@@ -61,6 +85,21 @@ public class StudentPortalService {
         this.enrollmentMapper = enrollmentMapper;
         this.authService = authService;
         this.eventPublisher = eventPublisher;
+        this.piiCryptoService = piiCryptoService;
+        this.contentModerationService = contentModerationService;
+    }
+
+    public StudentPortalService(
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            BizReviewMapper bizReviewMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            AuthService authService,
+            ApplicationEventPublisher eventPublisher) {
+        this(userMapper, schoolMapper, coachMapper, studentMapper, bizReviewMapper, enrollmentMapper,
+                authService, eventPublisher, (PiiCryptoService) null, (ContentModerationService) null);
     }
 
     public StudentPortalService(
@@ -71,7 +110,8 @@ public class StudentPortalService {
             BizReviewMapper bizReviewMapper,
             BizEnrollmentMapper enrollmentMapper,
             AuthService authService) {
-        this(userMapper, schoolMapper, coachMapper, studentMapper, bizReviewMapper, enrollmentMapper, authService, null);
+        this(userMapper, schoolMapper, coachMapper, studentMapper, bizReviewMapper, enrollmentMapper,
+                authService, null, (PiiCryptoService) null, (ContentModerationService) null);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -107,6 +147,19 @@ public class StudentPortalService {
         u.setSchoolId(req.getSchoolId());
         userMapper.updateById(u);
 
+        String plainIdCard = resolveStudentPlainIdCard(st);
+        PiiCryptoService crypto = effectivePiiCrypto();
+        if (plainIdCard != null) {
+            PiiCryptoService.ProtectedIdCard studentProtected =
+                    crypto.protectIdCard(plainIdCard, PiiCryptoService.AAD_STUDENT);
+            st.setIdCardNo(studentProtected.masked());
+            st.setIdCardMasked(studentProtected.masked());
+            if (studentProtected.cipher() != null) {
+                st.setIdCardCipher(studentProtected.cipher());
+                st.setIdCardHash(studentProtected.hash());
+            }
+        }
+
         st.setSchoolId(req.getSchoolId());
         st.setCoachId(req.getCoachId());
         st.setEnrollDate(LocalDate.now());
@@ -122,7 +175,19 @@ public class StudentPortalService {
                         : u.getUsername());
         enrollment.setApplicantName(applicantName);
         enrollment.setPhone(req.getPhone());
-        enrollment.setIdCard(st.getIdCardNo());
+        if (plainIdCard != null) {
+            PiiCryptoService.ProtectedIdCard enrollProtected =
+                    crypto.protectIdCard(plainIdCard, PiiCryptoService.AAD_ENROLLMENT);
+            enrollment.setIdCard(enrollProtected.masked());
+            enrollment.setIdCardMasked(enrollProtected.masked());
+            enrollment.setIdCardCipher(enrollProtected.cipher());
+            enrollment.setIdCardHash(enrollProtected.hash());
+        } else {
+            String masked = crypto.resolveMasked(st.getIdCardMasked(), st.getIdCardNo());
+            enrollment.setIdCard(masked);
+            enrollment.setIdCardMasked(masked);
+            enrollment.setIdCardHash(st.getIdCardHash());
+        }
         enrollment.setSource("门户在线报名");
         enrollment.setStatus("APPROVED");
         enrollment.setRemark("门户在线报名自动同步（账号：" + u.getUsername() + "）");
@@ -193,6 +258,9 @@ public class StudentPortalService {
         if (bizReviewMapper.countByStudentUserId(userId) > 0) {
             throw new BusinessException("您已提交过评价");
         }
+        if (contentModerationService != null) {
+            contentModerationService.assertAllowed(ContentModerationService.ModerationScene.REVIEW, req.getContent());
+        }
         BizReview r = new BizReview();
         r.setStudentUserId(userId);
         r.setSchoolId(st.getSchoolId());
@@ -200,12 +268,36 @@ public class StudentPortalService {
         r.setSchoolStars(req.getSchoolStars());
         r.setCoachStars(req.getCoachStars());
         r.setContent(req.getContent());
+        r.setHidden(0);
         bizReviewMapper.insert(r);
         if (eventPublisher != null) {
             eventPublisher.publishEvent(new CoachReviewSubmittedEvent(
                     r.getId(), st.getSchoolId(), st.getCoachId(),
                     req.getCoachStars(), req.getSchoolStars(), req.getContent()));
         }
+    }
+
+    private PiiCryptoService effectivePiiCrypto() {
+        return piiCryptoService != null ? piiCryptoService : PiiCryptoService.noKeyFallback();
+    }
+
+    private String resolveStudentPlainIdCard(SysStudent st) {
+        if (st == null) {
+            return null;
+        }
+        if (st.getIdCardCipher() != null && !st.getIdCardCipher().isBlank()
+                && effectivePiiCrypto().isMasterKeyConfigured()) {
+            try {
+                return effectivePiiCrypto().decryptIdCard(st.getIdCardCipher(), PiiCryptoService.AAD_STUDENT);
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        String raw = st.getIdCardNo();
+        if (raw != null && !raw.isBlank() && !PiiCryptoService.looksLikeMasked(raw)) {
+            return raw.trim();
+        }
+        return null;
     }
 }
 

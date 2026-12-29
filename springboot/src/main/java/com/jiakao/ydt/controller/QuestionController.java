@@ -11,6 +11,7 @@ import cn.hutool.poi.excel.ExcelReader;
 import cn.hutool.poi.excel.ExcelUtil;
 import com.jiakao.ydt.examai.service.QuestionTutorCache;
 import com.jiakao.ydt.rag.service.QuestionIndexMapStore;
+import com.jiakao.ydt.security.audit.AuditLog;
 import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -110,6 +111,11 @@ public class QuestionController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_CREATE",
+            resourceType = "QUESTION",
+            summarySpel = "'新增题目 subject=' + (#question != null ? #question.subject : '')")
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_BY_IDS, allEntries = true),
@@ -126,6 +132,12 @@ public class QuestionController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_UPDATE",
+            resourceType = "QUESTION",
+            resourceIdSpel = "#id",
+            summarySpel = "'更新题目 #' + #id")
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_BY_IDS, allEntries = true),
@@ -151,6 +163,12 @@ public class QuestionController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_DELETE",
+            resourceType = "QUESTION",
+            resourceIdSpel = "#id",
+            summarySpel = "'删除题目 #' + #id")
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_BY_IDS, allEntries = true),
@@ -175,6 +193,11 @@ public class QuestionController {
      */
     @PostMapping("/import")
     @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_IMPORT",
+            resourceType = "QUESTION",
+            summary = "批量导入题库 Excel")
     @Transactional(rollbackFor = Exception.class)
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
