@@ -166,6 +166,15 @@ public class ExamRegistrationController {
         return R.ok();
     }
 
+    @PutMapping("/students/{studentId}/learning-permit")
+    @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    public R<SysStudent> updateLearningPermit(
+            @PathVariable Long studentId,
+            @Valid @RequestBody LearningPermitBody body) {
+        return R.ok(examRegistrationCommandService.updateLearningPermit(
+                SecurityUtils.requireUser(), studentId, body.getIssueDate(), body.getExpireDate()));
+    }
+
     @Data
     public static class RegBody {
         private Long venueId;
@@ -179,5 +188,11 @@ public class ExamRegistrationController {
     public static class OfficialBookingBody {
         @NotBlank private String officialBookingStatus;
         private String officialReceiptNo;
+    }
+
+    @Data
+    public static class LearningPermitBody {
+        private LocalDate issueDate;
+        private LocalDate expireDate;
     }
 }
