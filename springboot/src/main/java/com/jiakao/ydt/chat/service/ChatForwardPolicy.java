@@ -21,8 +21,8 @@ import java.util.Objects;
 
 /**
  * 消息转发白名单策略（工程裁决）：
- * 允许 TEXT、STICKER、CARD_WRONG_QUESTION 及仅 SCHOOL 转发至本校教练/本校教练群的 CARD_SCHOOL_INQUIRY；
- * 严禁转发 CARD_APPOINTMENT、CARD_ENROLL_INVITE、SYSTEM_TIP 与已撤回消息。
+ * 允许 TEXT、STICKER、IMAGE、CARD_WRONG_QUESTION 及仅 SCHOOL 转发至本校教练/本校教练群的 CARD_SCHOOL_INQUIRY；
+ * 严禁转发 AUDIO、CARD_APPOINTMENT、CARD_ENROLL_INVITE、SYSTEM_TIP 与已撤回消息。
  */
 @Service
 public class ChatForwardPolicy {
@@ -63,8 +63,12 @@ public class ChatForwardPolicy {
         }
 
         String type = source.getMsgType();
+        if (ChatConstants.MSG_AUDIO.equals(type)) {
+            throw new BusinessException(403, "语音消息暂不支持转发");
+        }
         if (ChatConstants.MSG_TEXT.equals(type)
                 || ChatConstants.MSG_STICKER.equals(type)
+                || ChatConstants.MSG_IMAGE.equals(type)
                 || ChatConstants.MSG_CARD_WRONG_QUESTION.equals(type)) {
             return;
         }

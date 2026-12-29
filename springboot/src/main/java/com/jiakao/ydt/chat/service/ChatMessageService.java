@@ -25,10 +25,13 @@ import com.jiakao.ydt.chat.ws.ChatReadMarker;
 import com.jiakao.ydt.chat.ws.ChatRealtimeBroadcaster;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.BizAppointment;
+import com.jiakao.ydt.entity.SysMediaFile;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.moderation.ContentModerationService;
+import com.jiakao.ydt.storage.MediaFileValidator;
+import com.jiakao.ydt.storage.MediaStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,6 +79,7 @@ public class ChatMessageService implements ChatReadMarker {
     private final ChatBusinessCardBuilder businessCardBuilder;
     private final BizAppointmentMapper appointmentMapper;
     private final ContentModerationService contentModerationService;
+    private final MediaStorageService mediaStorageService;
 
     @Autowired
     public ChatMessageService(
@@ -92,13 +96,15 @@ public class ChatMessageService implements ChatReadMarker {
             ObjectMapper objectMapper,
             ObjectProvider<ChatBusinessCardBuilder> businessCardBuilderProvider,
             ObjectProvider<BizAppointmentMapper> appointmentMapperProvider,
-            ObjectProvider<ContentModerationService> contentModerationServiceProvider) {
+            ObjectProvider<ContentModerationService> contentModerationServiceProvider,
+            ObjectProvider<MediaStorageService> mediaStorageServiceProvider) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
                 broadcaster, objectMapper,
                 businessCardBuilderProvider == null ? null : businessCardBuilderProvider.getIfAvailable(),
                 appointmentMapperProvider == null ? null : appointmentMapperProvider.getIfAvailable(),
-                contentModerationServiceProvider == null ? null : contentModerationServiceProvider.getIfAvailable());
+                contentModerationServiceProvider == null ? null : contentModerationServiceProvider.getIfAvailable(),
+                mediaStorageServiceProvider == null ? null : mediaStorageServiceProvider.getIfAvailable());
     }
 
     public ChatMessageService(
@@ -116,7 +122,7 @@ public class ChatMessageService implements ChatReadMarker {
             ChatBusinessCardBuilder businessCardBuilder) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
-                broadcaster, objectMapper, businessCardBuilder, null, null);
+                broadcaster, objectMapper, businessCardBuilder, null, null, null);
     }
 
     public ChatMessageService(
@@ -135,7 +141,7 @@ public class ChatMessageService implements ChatReadMarker {
             BizAppointmentMapper appointmentMapper) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
-                broadcaster, objectMapper, businessCardBuilder, appointmentMapper, null);
+                broadcaster, objectMapper, businessCardBuilder, appointmentMapper, null, null);
     }
 
     public ChatMessageService(
@@ -153,6 +159,27 @@ public class ChatMessageService implements ChatReadMarker {
             ChatBusinessCardBuilder businessCardBuilder,
             BizAppointmentMapper appointmentMapper,
             ContentModerationService contentModerationService) {
+        this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
+                conversationService, permissionService, guestSessionService, forwardPolicy,
+                broadcaster, objectMapper, businessCardBuilder, appointmentMapper, contentModerationService, null);
+    }
+
+    public ChatMessageService(
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            BizChatMessageReactionMapper reactionMapper,
+            SysUserMapper userMapper,
+            ChatConversationService conversationService,
+            ChatPermissionService permissionService,
+            ChatGuestSessionService guestSessionService,
+            ChatForwardPolicy forwardPolicy,
+            ChatRealtimeBroadcaster broadcaster,
+            ObjectMapper objectMapper,
+            ChatBusinessCardBuilder businessCardBuilder,
+            BizAppointmentMapper appointmentMapper,
+            ContentModerationService contentModerationService,
+            MediaStorageService mediaStorageService) {
         this.conversationMapper = conversationMapper;
         this.participantMapper = participantMapper;
         this.messageMapper = messageMapper;
@@ -167,6 +194,7 @@ public class ChatMessageService implements ChatReadMarker {
         this.businessCardBuilder = businessCardBuilder;
         this.appointmentMapper = appointmentMapper;
         this.contentModerationService = contentModerationService;
+        this.mediaStorageService = mediaStorageService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -199,6 +227,7 @@ public class ChatMessageService implements ChatReadMarker {
         String content = null;
         String payloadJson = null;
         String previewText;
+        Long boundMediaFileId = null;
 
         if (ChatConstants.MSG_TEXT.equals(msgType)) {
             if (req.content() == null || req.content().trim().isEmpty()) {
@@ -228,6 +257,58 @@ public class ChatMessageService implements ChatReadMarker {
             ));
             content = "[" + def.label() + "]";
             previewText = "[表情包] " + def.label();
+        } else if (ChatConstants.MSG_IMAGE.equals(msgType) || ChatConstants.MSG_AUDIO.equals(msgType)) {
+            if (mediaStorageService == null) {
+                throw new BusinessException(503, "媒体存储服务暂不可用");
+            }
+            Map<String, Object> p = req.payload() == null ? Map.of() : req.payload();
+            Long fileId = parsePositiveLong(p.get("fileId"));
+            if (fileId == null) {
+                throw new BusinessException(400, "媒体消息缺少有效 fileId");
+            }
+            if (ChatConstants.MSG_AUDIO.equals(msgType) && p.containsKey("durationSec") && p.get("durationSec") != null) {
+                Long reqDuration = parsePositiveLong(p.get("durationSec"));
+                if (reqDuration == null || reqDuration < 1 || reqDuration > 60) {
+                    throw new BusinessException(400, "语音时长须在 1 至 60 秒之间");
+                }
+            }
+            String expectedCategory = ChatConstants.MSG_IMAGE.equals(msgType)
+                    ? MediaFileValidator.CATEGORY_IMAGE
+                    : MediaFileValidator.CATEGORY_AUDIO;
+            SysMediaFile mediaFile = mediaStorageService.verifyChatMediaBeforeSend(actor, fileId, expectedCategory);
+            if (MediaStorageService.BIND_BOUND.equals(mediaFile.getBindStatus())) {
+                BizChatMessage existing = messageMapper.selectOne(new LambdaQueryWrapper<BizChatMessage>()
+                        .eq(BizChatMessage::getConversationId, convId)
+                        .eq(BizChatMessage::getClientMsgId, clientMsgId));
+                if (existing != null) {
+                    return toMessageVOs(conv, self, actor, List.of(existing)).get(0);
+                }
+                throw new BusinessException(400, "媒体文件已被其他消息使用，请重新上传");
+            }
+            Map<String, Object> mediaPayload = new LinkedHashMap<>();
+            mediaPayload.put("fileId", mediaFile.getId());
+            mediaPayload.put("mimeType", mediaFile.getMimeType());
+            mediaPayload.put("sizeBytes", mediaFile.getSizeBytes());
+            if (ChatConstants.MSG_IMAGE.equals(msgType)) {
+                if (mediaFile.getWidth() != null) {
+                    mediaPayload.put("width", mediaFile.getWidth());
+                }
+                if (mediaFile.getHeight() != null) {
+                    mediaPayload.put("height", mediaFile.getHeight());
+                }
+                content = "[图片]";
+                previewText = "[图片]";
+            } else {
+                Integer dur = mediaFile.getDurationSec();
+                if (dur == null || dur < 1 || dur > 60) {
+                    throw new BusinessException(400, "语音时长须在 1 至 60 秒之间");
+                }
+                mediaPayload.put("durationSec", dur);
+                content = "[语音 " + dur + "\"]";
+                previewText = content;
+            }
+            payloadJson = toJson(mediaPayload);
+            boundMediaFileId = mediaFile.getId();
         } else if (ChatConstants.CARD_MSG_TYPES.contains(msgType)) {
             if (businessCardBuilder == null) {
                 throw new BusinessException(503, "业务卡片服务暂不可用");
@@ -309,6 +390,10 @@ public class ChatMessageService implements ChatReadMarker {
                 return toMessageVOs(conv, self, actor, List.of(existing)).get(0);
             }
             throw ex;
+        }
+
+        if (boundMediaFileId != null) {
+            mediaStorageService.bindChatMediaToMessage(boundMediaFileId, entity.getId());
         }
 
         // Update conversation summary
@@ -719,6 +804,32 @@ public class ChatMessageService implements ChatReadMarker {
 
     private ChatMessageVO insertForwardedCard(
             ChatIdentity actor, BizChatConversation targetConv, BizChatParticipant targetSelf, BizChatMessage source) {
+        String forwardedContent = source.getContent();
+        String forwardedPayloadJson = source.getPayloadJson();
+        if (ChatConstants.MSG_IMAGE.equals(source.getMsgType())) {
+            Map<String, Object> srcMap = parseJsonMap(source.getPayloadJson());
+            Long srcFileId = srcMap == null ? null : parsePositiveLong(srcMap.get("fileId"));
+            if (srcFileId == null) {
+                throw new BusinessException(400, "原图片消息缺少有效媒体元数据，无法转发");
+            }
+            Map<String, Object> cleanPayload = new LinkedHashMap<>();
+            cleanPayload.put("fileId", srcFileId);
+            if (srcMap.get("mimeType") != null) {
+                cleanPayload.put("mimeType", srcMap.get("mimeType"));
+            }
+            if (srcMap.get("sizeBytes") != null) {
+                cleanPayload.put("sizeBytes", srcMap.get("sizeBytes"));
+            }
+            if (srcMap.get("width") != null) {
+                cleanPayload.put("width", srcMap.get("width"));
+            }
+            if (srcMap.get("height") != null) {
+                cleanPayload.put("height", srcMap.get("height"));
+            }
+            forwardedPayloadJson = toJson(cleanPayload);
+            forwardedContent = "[图片]";
+        }
+
         LocalDateTime now = LocalDateTime.now();
         BizChatMessage entity = new BizChatMessage();
         entity.setConversationId(targetConv.getId());
@@ -728,15 +839,15 @@ public class ChatMessageService implements ChatReadMarker {
         entity.setSenderRole(actor.roleCode());
         entity.setSenderNameSnapshot(actor.displayName());
         entity.setMsgType(source.getMsgType());
-        entity.setContent(source.getContent());
-        entity.setPayloadJson(source.getPayloadJson());
+        entity.setContent(forwardedContent);
+        entity.setPayloadJson(forwardedPayloadJson);
         entity.setMentionAll(0);
         entity.setIsPinnedEssence(0);
         entity.setRecalled(0);
         entity.setCreateTime(now);
         messageMapper.insert(entity);
 
-        String preview = truncateCodePoints(source.getContent() == null ? "[转发卡片]" : source.getContent(), CONV_PREVIEW_CODE_POINTS);
+        String preview = truncateCodePoints(forwardedContent == null ? "[转发卡片]" : forwardedContent, CONV_PREVIEW_CODE_POINTS);
         targetConv.setLastMsgId(entity.getId());
         targetConv.setLastMsgPreview(preview);
         targetConv.setLastMsgTime(now);
@@ -941,6 +1052,15 @@ public class ChatMessageService implements ChatReadMarker {
                     }
                     effectivePayload = enriched;
                 }
+            } else if (!recalled && effectivePayload != null
+                    && (ChatConstants.MSG_IMAGE.equals(m.getMsgType()) || ChatConstants.MSG_AUDIO.equals(m.getMsgType()))
+                    && mediaStorageService != null && m.getId() != null) {
+                Long mediaFileId = parsePositiveLong(effectivePayload.get("fileId"));
+                if (mediaFileId != null) {
+                    Map<String, Object> enriched = new LinkedHashMap<>(effectivePayload);
+                    enriched.put("url", mediaStorageService.buildSignedChatMediaUrl(mediaFileId, m.getId()));
+                    effectivePayload = enriched;
+                }
             }
 
             int readCount = 0;
@@ -1079,6 +1199,22 @@ public class ChatMessageService implements ChatReadMarker {
         try {
             return objectMapper.readValue(json, new TypeReference<>() {});
         } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Long parsePositiveLong(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number n) {
+            long val = n.longValue();
+            return val > 0 ? val : null;
+        }
+        try {
+            long val = Long.parseLong(String.valueOf(raw).trim());
+            return val > 0 ? val : null;
+        } catch (NumberFormatException ex) {
             return null;
         }
     }

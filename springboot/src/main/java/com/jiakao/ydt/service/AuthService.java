@@ -27,6 +27,7 @@ import com.jiakao.ydt.security.JwtUtils;
 import com.jiakao.ydt.security.audit.AuditLogService;
 import com.jiakao.ydt.security.auth.LoginProtectionService;
 import com.jiakao.ydt.security.auth.RefreshTokenService;
+import com.jiakao.ydt.storage.MediaStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,8 @@ public class AuthService {
     private final boolean onboardingAuditEnabled;
     @Autowired(required = false)
     private CacheManager cacheManager;
+    @Autowired(required = false)
+    private MediaStorageService mediaStorageService;
 
     @Autowired
     public AuthService(
@@ -339,7 +342,12 @@ public class AuthService {
                 ? OnboardingAuditService.STATUS_APPROVED
                 : OnboardingAuditService.STATUS_PENDING_REVIEW);
         c.setInvitedByCode(consumedCode);
+        if (req.getLicenseAttachmentFileId() != null) {
+            c.setLicenseAttachmentFileId(req.getLicenseAttachmentFileId());
+        }
         coachMapper.insert(c);
+        bindQualificationAttachmentIfPresent(
+                req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken(), "COACH", c.getId());
 
         // Review Focus #2: 仅免审/有效邀请码激活时发布 coachCreated 并驱逐驾校详情缓存，待审教练严禁进教练群
         if (approvedImmediately) {
@@ -408,7 +416,12 @@ public class AuthService {
         s.setAuditStatus(approvedImmediately
                 ? OnboardingAuditService.STATUS_APPROVED
                 : OnboardingAuditService.STATUS_PENDING_REVIEW);
+        if (req.getLicenseAttachmentFileId() != null) {
+            s.setLicenseAttachmentFileId(req.getLicenseAttachmentFileId());
+        }
         schoolMapper.insert(s);
+        bindQualificationAttachmentIfPresent(
+                req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken(), "SCHOOL", s.getId());
 
         u.setSchoolId(s.getId());
         userMapper.updateById(u);
@@ -420,6 +433,18 @@ public class AuthService {
             return new RegisterResultVO(false, "驾校注册成功");
         }
         return new RegisterResultVO(true, "驾校入驻申请已提交，请等待平台管理员审核通过后登录");
+    }
+
+    private void bindQualificationAttachmentIfPresent(
+            Long fileId, String bindToken, String ownerRefType, Long ownerRefId) {
+        String normalizedToken = trimToNull(bindToken);
+        if (fileId == null && normalizedToken == null) {
+            return;
+        }
+        if (mediaStorageService == null) {
+            throw new BusinessException(503, "媒体存储服务暂不可用");
+        }
+        mediaStorageService.bindPendingQualification(fileId, normalizedToken, ownerRefType, ownerRefId);
     }
 
     private void assertUsernameAvailable(String username) {
