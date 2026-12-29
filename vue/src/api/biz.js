@@ -48,11 +48,16 @@ export const rosterLearningStage = (studentRowId, stage) =>
 export const schoolsPage = (params) => request.get('/schools', { params })
 export const schoolCreate = (data) => request.post('/schools', data)
 export const schoolUpdate = (id, data) => request.put(`/schools/${id}`, data)
+export const schoolAudit = (id, data) => request.put(`/schools/${id}/audit`, data)
+export const schoolInviteCodes = (params) => request.get('/schools/invite-codes', { params })
+export const schoolInviteCodeCreate = (data) => request.post('/schools/invite-codes', data)
+export const schoolInviteCodeRevoke = (id) => request.put(`/schools/invite-codes/${id}/revoke`)
 
 export const usersPage = (params) => request.get('/users', { params })
 export const userCreateCoach = (data) => request.post('/users/coach', data)
 export const userCreateStudent = (data) => request.post('/users/student', data)
 export const userStatus = (id, status) => request.put(`/users/${id}/status`, null, { params: { status } })
+export const coachAudit = (coachId, data) => request.put(`/users/coaches/${coachId}/audit`, data)
 
 export const enrollmentsPage = (params) => request.get('/enrollments', { params })
 export const enrollmentCreate = (data) => request.post('/enrollments', data)

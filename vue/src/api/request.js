@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import router from '@/router'
 import { isJwtExpired } from '@/utils/jwt'
+import { ensureFreshAccessToken } from '@/api/authSession'
 
 const UNAUTHORIZED_TOAST_COOLDOWN_MS = 3000
 
@@ -12,8 +13,17 @@ const STRICTLY_PUBLIC_PREFIXES = [
   '/reviews/public/',
   '/auth/login',
   '/auth/register',
+  '/auth/captcha',
+  '/auth/refresh',
+  '/auth/password/',
   '/ai/exam-tutor/public/',
   '/ai/exam-review/public',
+]
+
+const REFRESH_EXCLUDED_PREFIXES = [
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/logout',
 ]
 
 let lastUnauthorizedToastAt = 0
@@ -28,12 +38,64 @@ function isHandledApiError(error) {
   return Boolean(error && error.__handledByInterceptor === true)
 }
 
-function isStrictlyPublicUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false
+function normalizeApiPath(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return ''
   const stripped = rawUrl.trim().split(/[?#]/)[0]
   const normalized = stripped.startsWith('/api/') ? stripped.slice(4) : stripped
-  const withSlash = normalized.startsWith('/') ? normalized : `/${normalized}`
+  return normalized.startsWith('/') ? normalized : `/${normalized}`
+}
+
+function isStrictlyPublicUrl(rawUrl) {
+  const withSlash = normalizeApiPath(rawUrl)
+  if (!withSlash) return false
   return STRICTLY_PUBLIC_PREFIXES.some((prefix) => withSlash === prefix || withSlash.startsWith(prefix))
+}
+
+function isRefreshExcludedUrl(rawUrl) {
+  const withSlash = normalizeApiPath(rawUrl)
+  if (!withSlash) return false
+  return REFRESH_EXCLUDED_PREFIXES.some((prefix) => withSlash === prefix || withSlash.startsWith(prefix))
+}
+
+function canAttemptRefreshReplay(config) {
+  if (!config || config._retriedAfterRefresh || config.skipAuth) return false
+  if (isRefreshExcludedUrl(config.url) || isStrictlyPublicUrl(config.url)) return false
+  const store = useUserStore()
+  return Boolean(store?.refreshToken)
+}
+
+async function replayWithRefreshedToken(originalConfig) {
+  const store = useUserStore()
+  const sentAuth = originalConfig?.headers?.Authorization || ''
+  let freshToken = ''
+  if (
+    store?.token
+    && !isJwtExpired(store.token)
+    && sentAuth
+    && sentAuth !== `Bearer ${store.token}`
+  ) {
+    freshToken = store.token
+  } else {
+    freshToken = await ensureFreshAccessToken({ forceRefresh: true })
+  }
+  if (!freshToken) {
+    return { replayed: false, value: null }
+  }
+  const nextConfig = {
+    ...originalConfig,
+    _retriedAfterRefresh: true,
+    headers: {
+      ...(originalConfig.headers || {}),
+      Authorization: `Bearer ${freshToken}`,
+    },
+  }
+  if (typeof request === 'function') {
+    return { replayed: true, value: await request(nextConfig) }
+  }
+  if (typeof request.request === 'function') {
+    return { replayed: true, value: await request.request(nextConfig) }
+  }
+  return { replayed: false, value: null }
 }
 
 function showUnauthorizedToastOnce(message) {
@@ -94,6 +156,12 @@ function mapTransportErrorMessage(err, status) {
   if (status === 404) {
     return hasChineseText(serverMessage) ? serverMessage : '请求的资源不存在'
   }
+  if (status === 423) {
+    return hasChineseText(serverMessage) ? serverMessage : '登录失败次数过多，请稍后再试'
+  }
+  if (status === 429) {
+    return hasChineseText(serverMessage) ? serverMessage : '请求过于频繁，请稍后再试'
+  }
   if (status >= 500) {
     return '服务暂时不可用，请稍后重试'
   }
@@ -109,40 +177,69 @@ function mapTransportErrorMessage(err, status) {
   return hasChineseText(err?.message) ? err.message : '请求失败，请稍后重试'
 }
 
+// 严格保留同步契约：有效 token 或无 refreshToken 时同步返回 config；
+// 仅当存在 refreshToken 且 JWT 已过期/缺失时返回 Promise 走单飞刷新。
 request.interceptors.request.use((config) => {
   const store = useUserStore()
-  if (!config?.skipAuth && !isStrictlyPublicUrl(config?.url) && store.token) {
-    if (isJwtExpired(store.token)) {
-      if (typeof store.clearAuth === 'function') {
-        store.clearAuth()
+  if (!config?.skipAuth && !isStrictlyPublicUrl(config?.url)) {
+    if (store.token) {
+      if (isJwtExpired(store.token)) {
+        if (store.refreshToken) {
+          return ensureFreshAccessToken().then((freshToken) => {
+            if (freshToken) {
+              config.headers = config.headers || {}
+              config.headers.Authorization = `Bearer ${freshToken}`
+            }
+            return config
+          })
+        }
+        if (typeof store.clearAuth === 'function') {
+          store.clearAuth()
+        }
+      } else {
+        config.headers = config.headers || {}
+        config.headers.Authorization = `Bearer ${store.token}`
       }
-    } else {
-      config.headers = config.headers || {}
-      config.headers.Authorization = `Bearer ${store.token}`
+    } else if (store.refreshToken && !config?._retriedAfterRefresh) {
+      return ensureFreshAccessToken().then((freshToken) => {
+        if (freshToken) {
+          config.headers = config.headers || {}
+          config.headers.Authorization = `Bearer ${freshToken}`
+        }
+        return config
+      })
     }
   }
   return config
 })
 
 request.interceptors.response.use(
-  (res) => {
+  async (res) => {
     if (res.config?.responseType === 'blob') {
       return res.data
     }
     const body = res.data
     if (body.code !== 0) {
+      if (body.code === 401 && canAttemptRefreshReplay(res.config)) {
+        const outcome = await replayWithRefreshedToken(res.config)
+        if (outcome.replayed) {
+          return outcome.value
+        }
+      }
       const silent = Boolean(res.config?.silentError)
       const message = body.message || '请求失败'
       const error = envelopeError(body.code, message, res.status)
+      // 4011（需图形验证码）与 423（临时锁定）按普通业务错透传，绝不触发 401 登出跳转
+      const isUnauthorized = body.code === 401
       if (!silent) {
-        if (body.code === 401) {
+        if (isUnauthorized) {
           showUnauthorizedToastOnce(message)
         } else {
           ElMessage.error(message)
         }
         error.__handledByInterceptor = true
       }
-      if (body.code === 401) {
+      if (isUnauthorized) {
         handleUnauthorized(res.config)
       }
       // 边界错误契约：被拒绝的 Error 带上信封 code 与服务端状态码，调用方（例如
@@ -152,12 +249,19 @@ request.interceptors.response.use(
     }
     return body.data
   },
-  (err) => {
+  async (err) => {
     if (isCanceledError(err)) {
       return Promise.reject(err)
     }
 
     const status = err?.response?.status
+    if (status === 401 && canAttemptRefreshReplay(err?.config)) {
+      const outcome = await replayWithRefreshedToken(err.config)
+      if (outcome.replayed) {
+        return outcome.value
+      }
+    }
+
     // 传输层失败保留原始 axios 错误（其 code 是 'ERR_NETWORK' 一类的字符串），只附加 HTTP
     // 状态用于诊断；没有数字信封 code 的失败才算"瞬时错误"。
     if (err && status !== undefined && err.httpStatus === undefined) {

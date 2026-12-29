@@ -1,5 +1,7 @@
 import request from '@/api/request'
+import { ensureFreshAccessToken } from '@/api/authSession'
 import { useUserStore } from '@/stores/user'
+import { isJwtExpired } from '@/utils/jwt'
 
 export function alertsPage(params = {}) {
   return request.get('/alerts', { params })
@@ -58,8 +60,19 @@ function parseSseFrame(frame) {
 export async function streamAlerts({ onEvent, signal } = {}) {
   const store = useUserStore()
   const headers = { Accept: 'text/event-stream' }
-  if (store?.token) {
-    headers.Authorization = `Bearer ${store.token}`
+  let token = store?.token || ''
+  if (token && isJwtExpired(token)) {
+    if (store?.refreshToken) {
+      token = await ensureFreshAccessToken()
+    } else {
+      store?.clearAuth?.()
+      token = ''
+    }
+  } else if (!token && store?.refreshToken) {
+    token = await ensureFreshAccessToken()
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
 
   const response = await fetch('/api/alerts/stream', {

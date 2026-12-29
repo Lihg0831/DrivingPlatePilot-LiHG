@@ -465,6 +465,7 @@ export const KEEP_ALIVE_VIEWS = [
   'WsMessages',
   'WsAgentModelSettings',
   'WsKnowledgeBase',
+  'WsAuditAndModeration',
 ]
 </script>
 
@@ -499,6 +500,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -555,6 +557,7 @@ const ICON_COMPONENTS = {
   BookOpenCheck,
   SlidersHorizontal,
   FileSpreadsheet,
+  ShieldCheck,
 }
 
 function readCollapsedPreference() {
@@ -878,11 +881,15 @@ function openProfileDialog() {
   profileDialogOpen.value = true
 }
 
-function logout() {
+async function logout() {
   stopAlertConnection()
   chatStore?.resetAll()
   ElMessage.closeAll?.()
-  store.clearAuth()
+  if (typeof store.logout === 'function') {
+    await store.logout()
+  } else {
+    store.clearAuth()
+  }
   router.push({ name: 'Home' })
 }
 </script>

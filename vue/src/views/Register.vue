@@ -14,7 +14,7 @@
           v-model="form.password"
           size="large"
           :type="passwordVisible ? 'text' : 'password'"
-          placeholder="请设置登录密码（至少 6 位）"
+          placeholder="请设置登录密码（至少 6 位，建议 8 位含字母数字）"
           autocomplete="new-password"
         >
           <template #suffix>
@@ -30,6 +30,16 @@
             </button>
           </template>
         </el-input>
+      </el-form-item>
+      <el-form-item label="绑定邮箱（可选，用于找回密码）" prop="email">
+        <el-input
+          v-model="form.email"
+          data-testid="student-register-email"
+          size="large"
+          type="email"
+          placeholder="例如：123456@qq.com（选填）"
+          autocomplete="email"
+        />
       </el-form-item>
       <el-form-item class="submit-item">
         <el-button type="primary" size="large" native-type="submit" class="submit-btn" :loading="loading">
@@ -76,10 +86,24 @@ const passwordVisible = ref(false)
 const form = reactive({
   username: '',
   password: '',
+  email: '',
 })
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+  email: [
+    {
+      validator: (_rule, value, callback) => {
+        const trimmed = String(value || '').trim()
+        if (!trimmed || /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(trimmed)) {
+          callback()
+          return
+        }
+        callback(new Error('请输入正确的邮箱格式'))
+      },
+      trigger: 'blur',
+    },
+  ],
 }
 
 function buildPostAuthTarget() {
@@ -104,18 +128,29 @@ function goLogin() {
 
 async function submit() {
   if (loading.value) return
-  try {
-    await formRef.value?.validate()
-  } catch {
-    return
-  }
   loading.value = true
   try {
-    await registerStudent(form)
+    try {
+      await formRef.value?.validate()
+    } catch {
+      return
+    }
+    const payload = {
+      username: form.username,
+      password: form.password,
+    }
+    if (form.email.trim()) {
+      payload.email = form.email.trim()
+    }
+    await registerStudent(payload)
     try {
       const res = await login({ username: form.username, password: form.password })
       if (res?.token && res?.user) {
-        store.setAuth(res.token, res.user)
+        if (res.refreshToken !== undefined) {
+          store.setAuth(res.token, res.user, res.refreshToken)
+        } else {
+          store.setAuth(res.token, res.user)
+        }
         const savedGuest = loadGuestIdentity()
         if (savedGuest?.guestToken) {
           clearGuestIdentity()

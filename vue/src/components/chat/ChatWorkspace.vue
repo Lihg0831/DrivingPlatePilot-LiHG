@@ -152,6 +152,7 @@
               @edit-announcement="openDrawer('group')"
               @open-appointment="() => router.push('/app/appointments')"
               @accept-enroll-invite="handleAcceptEnrollInvite"
+              @report="openMessageReport"
             />
 
             <ChatComposer
@@ -219,6 +220,13 @@
       @close="forwardDialogOpen = false"
       @confirm="handleConfirmForward"
     />
+
+    <ContentReportDialog
+      v-model:open="reportDialogOpen"
+      target-type="CHAT_MESSAGE"
+      :target-id="reportingMsg?.id || null"
+      :preview-text="reportingMsg?.content || ''"
+    />
   </div>
 </template>
 
@@ -235,6 +243,7 @@ import ChatComposer from './ChatComposer.vue'
 import ChatRightDrawer from './ChatRightDrawer.vue'
 import ChatForwardDialog from './ChatForwardDialog.vue'
 import PlatformFeedbackView from './PlatformFeedbackView.vue'
+import ContentReportDialog from '@/components/moderation/ContentReportDialog.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'WORKSPACE' }, // WORKSPACE | GUEST
@@ -275,6 +284,8 @@ const readDetail = ref(null)
 const forwardDialogOpen = ref(false)
 const forwardingMsg = ref(null)
 const forwarding = ref(false)
+const reportDialogOpen = ref(false)
+const reportingMsg = ref(null)
 const publishingSummary = ref(false)
 const lastPublishedMsgId = ref(null)
 const lastPublishedConvId = ref(null)
@@ -485,6 +496,12 @@ async function handleToggleEssence(msgId) {
 function openForwardDialog(msg) {
   forwardingMsg.value = msg
   forwardDialogOpen.value = true
+}
+
+function openMessageReport(msg) {
+  if (isGuestMode.value || !msg?.id) return
+  reportingMsg.value = msg
+  reportDialogOpen.value = true
 }
 
 async function handleConfirmForward(targetIds) {

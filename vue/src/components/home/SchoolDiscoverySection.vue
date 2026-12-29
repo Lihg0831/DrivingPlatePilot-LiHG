@@ -150,6 +150,15 @@
                         <span>驾校评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.schoolStars)">★★★★★</span> {{ formatRating(reviewItem.review.schoolStars) }} 分</span>
                         <span>教练评分：<span class="rating-stars" aria-hidden="true" :style="starStyle(reviewItem.review.coachStars)">★★★★★</span> {{ formatRating(reviewItem.review.coachStars) }} 分</span>
                         <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
+                        <button
+                          v-if="canReport && reviewItem.review.id"
+                          type="button"
+                          class="review-report-btn"
+                          :data-testid="`review-report-${reviewItem.review.id}`"
+                          @click.stop="emit('report-review', reviewItem.review)"
+                        >
+                          举报
+                        </button>
                       </div>
                       <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
                     </article>
@@ -339,9 +348,10 @@ const props = defineProps({
   schoolInsights: { type: Object, default: () => ({}) },
   detailInsight: { type: Object, default: null },
   detailInsightLoading: Boolean,
+  canReport: { type: Boolean, default: false },
   reviewScrollSpeedPxPerSec: { type: Number, default: DEFAULT_REVIEW_SCROLL_SPEED_PX_PER_SEC },
 })
-const emit = defineEmits(['close-detail', 'open-school', 'inquire-school'])
+const emit = defineEmits(['close-detail', 'open-school', 'inquire-school', 'report-review'])
 const schoolExpanded = ref(false); const coachExpanded = ref(false)
 const schoolPage = ref(1); const coachPage = ref(1)
 const pageSize = computed(() => 3)
@@ -1655,6 +1665,25 @@ h2 {
 
 .detail-insight-section {
   margin-block-start: 16px;
+}
+
+.review-report-btn {
+  margin-inline-start: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.review-report-btn:hover {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 @media (prefers-reduced-motion: reduce) {

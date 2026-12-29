@@ -1,7 +1,25 @@
 import request from '@/api/request'
+import { ensureFreshAccessToken } from '@/api/authSession'
 import { useUserStore } from '@/stores/user'
 import { consumeSse } from '@/features/ai/sseClient'
 import { isJwtExpired } from '@/utils/jwt'
+
+async function resolveSseBearerToken(store) {
+  if (store?.token) {
+    if (isJwtExpired(store.token)) {
+      if (store.refreshToken) {
+        return await ensureFreshAccessToken()
+      }
+      store.clearAuth?.()
+      return ''
+    }
+    return store.token
+  }
+  if (store?.refreshToken) {
+    return await ensureFreshAccessToken()
+  }
+  return ''
+}
 
 export const DRIVING_AGENT_TIMEOUT_MS = 45_000
 
@@ -16,18 +34,15 @@ export function aiInitialSuggestions() {
   })
 }
 
-export function aiChatStream(payload, { onEvent, signal } = {}) {
+export async function aiChatStream(payload, { onEvent, signal } = {}) {
   const store = useUserStore()
   const headers = {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
   }
-  if (store.token) {
-    if (isJwtExpired(store.token)) {
-      store.clearAuth?.()
-    } else {
-      headers.Authorization = `Bearer ${store.token}`
-    }
+  const token = await resolveSseBearerToken(store)
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
 
   const handleEvent = (event) => {
@@ -41,38 +56,37 @@ export function aiChatStream(payload, { onEvent, signal } = {}) {
     onEvent?.(event)
   }
 
-  return fetch('/api/ai/chat/stream', {
+  const response = await fetch('/api/ai/chat/stream', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
     signal,
-  }).then((response) => consumeSse(response, handleEvent))
+  })
+  return consumeSse(response, handleEvent)
 }
 
 export const EXAM_TUTOR_TERMINAL_EVENTS = Object.freeze(['done'])
 
-export function streamExamQuestionTutor(payload, { guest = false, onEvent, signal } = {}) {
+export async function streamExamQuestionTutor(payload, { guest = false, onEvent, signal } = {}) {
   const headers = {
     Accept: 'text/event-stream',
     'Content-Type': 'application/json',
   }
   if (!guest) {
     const store = useUserStore()
-    if (store?.token) {
-      if (isJwtExpired(store.token)) {
-        store.clearAuth?.()
-      } else {
-        headers.Authorization = `Bearer ${store.token}`
-      }
+    const token = await resolveSseBearerToken(store)
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
     }
   }
   const url = guest ? '/api/ai/exam-tutor/public/stream' : '/api/ai/exam-tutor/stream'
-  return fetch(url, {
+  const response = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
     signal,
-  }).then((response) => consumeSse(response, onEvent, { terminalEvents: EXAM_TUTOR_TERMINAL_EVENTS }))
+  })
+  return consumeSse(response, onEvent, { terminalEvents: EXAM_TUTOR_TERMINAL_EVENTS })
 }
 
 export function fetchExamResultReview(payload, { guest = false, signal } = {}) {
@@ -191,12 +205,9 @@ export async function streamAgentRunEvents(runId, { onEvent, signal } = {}) {
   const headers = {
     Accept: 'text/event-stream',
   }
-  if (store?.token) {
-    if (isJwtExpired(store.token)) {
-      store.clearAuth?.()
-    } else {
-      headers.Authorization = `Bearer ${store.token}`
-    }
+  const token = await resolveSseBearerToken(store)
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
 
   const response = await fetch(`/api/ai/agent-runs/${runId}/events`, {

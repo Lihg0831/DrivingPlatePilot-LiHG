@@ -9,10 +9,15 @@ const mocks = vi.hoisted(() => ({
 
 const userStoreMock = vi.hoisted(() => ({
   token: 'jwt-abc-123',
+  refreshToken: '',
+  clearAuth: vi.fn(),
 }))
+
+const ensureFreshAccessTokenMock = vi.hoisted(() => vi.fn())
 
 vi.mock('./request', () => ({ default: mocks }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => userStoreMock }))
+vi.mock('@/api/authSession', () => ({ ensureFreshAccessToken: ensureFreshAccessTokenMock }))
 
 import {
   deleteAgentRun,
@@ -53,6 +58,8 @@ describe('streamAgentRunEvents', () => {
 
   beforeEach(() => {
     userStoreMock.token = 'jwt-abc-123'
+    userStoreMock.refreshToken = ''
+    ensureFreshAccessTokenMock.mockReset()
   })
 
   afterEach(() => {
@@ -133,6 +140,29 @@ describe('streamAgentRunEvents', () => {
     await expect(streamAgentRunEvents(44)).rejects.toMatchObject({
       httpStatus: 403,
     })
+  })
+
+  it('refreshes expired JWT via ensureFreshAccessToken before opening SSE connection when refreshToken exists', async () => {
+    const encode = (obj) => Buffer.from(JSON.stringify(obj), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+    userStoreMock.token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '1', exp: 1 })}.sig`
+    userStoreMock.refreshToken = 'rt-sse-1'
+    ensureFreshAccessTokenMock.mockResolvedValueOnce('jwt-refreshed-sse')
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      sseResponse(['event: run.completed\ndata: {"runId":55,"status":"SUCCEEDED","seq":1}\n\n']),
+    )
+    globalThis.fetch = fetchMock
+
+    await streamAgentRunEvents(55, { onEvent: vi.fn() })
+
+    expect(ensureFreshAccessTokenMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/api/ai/agent-runs/55/events', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer jwt-refreshed-sse' }),
+    }))
   })
 })
 

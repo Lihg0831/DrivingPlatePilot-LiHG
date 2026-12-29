@@ -10,6 +10,17 @@
           type="button"
           variant="outline"
           size="sm"
+          data-testid="user-invite-codes-btn"
+          @click="openInviteDrawer"
+        >
+          <KeyRound class="size-3.5" aria-hidden="true" />
+          <span>教练邀请码</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           data-testid="user-export-btn"
           :disabled="exporting"
           @click="exportUsers"
@@ -43,19 +54,53 @@
     </WsPageHeader>
 
     <WsFilterBar>
-      <div role="group" aria-label="按角色筛选" class="flex flex-wrap items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="按角色筛选" class="flex flex-wrap items-center gap-1.5">
+          <Button
+            v-for="item in visibleRoleFilters"
+            :key="item.testId"
+            type="button"
+            size="sm"
+            :variant="query.roleCode === item.value && !query.auditStatus ? 'default' : 'outline'"
+            :aria-pressed="query.roleCode === item.value && !query.auditStatus"
+            :data-testid="item.testId"
+            @click="selectRole(item.value)"
+          >
+            {{ item.label }}
+          </Button>
+        </div>
+
         <Button
-          v-for="item in visibleRoleFilters"
-          :key="item.testId"
+          v-if="store.isAdmin || store.isSchool"
           type="button"
           size="sm"
-          :variant="query.roleCode === item.value ? 'default' : 'outline'"
-          :aria-pressed="query.roleCode === item.value"
-          :data-testid="item.testId"
-          @click="selectRole(item.value)"
+          :variant="query.roleCode === 'COACH' && query.auditStatus === 'PENDING_REVIEW' ? 'default' : 'outline'"
+          :aria-pressed="query.roleCode === 'COACH' && query.auditStatus === 'PENDING_REVIEW'"
+          data-testid="filter-pending-coaches"
+          @click="togglePendingCoachesFilter"
         >
-          {{ item.label }}
+          待审教练
         </Button>
+
+        <div
+          v-if="(store.isAdmin || store.isSchool) && query.roleCode === 'COACH'"
+          role="group"
+          aria-label="按教练审核状态筛选"
+          class="flex flex-wrap items-center gap-1"
+        >
+          <Button
+            v-for="opt in COACH_AUDIT_FILTERS"
+            :key="opt.testId"
+            type="button"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            :variant="query.auditStatus === opt.value ? 'secondary' : 'ghost'"
+            :data-testid="opt.testId"
+            @click="selectCoachAuditStatus(opt.value)"
+          >
+            {{ opt.label }}
+          </Button>
+        </div>
       </div>
 
       <template #actions>
@@ -109,11 +154,11 @@
     <WsDataTable
       data-testid="user-table"
       aria-label="账号列表"
-      min-width="680px"
+      min-width="720px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无匹配账号"
-      empty-description="尝试切换角色筛选条件或清空用户名关键字。"
+      empty-description="尝试切换角色/审核筛选条件或清空用户名关键字。"
     >
       <template #header>
         <TableRow>
@@ -121,9 +166,9 @@
           <TableHead class="w-20">角色</TableHead>
           <TableHead class="w-32">手机号</TableHead>
           <TableHead v-if="store.isAdmin" class="min-w-28">所属驾校</TableHead>
-          <TableHead class="min-w-28">阶段 / 绑定教练</TableHead>
+          <TableHead class="min-w-32">阶段 / 绑定与审核</TableHead>
           <TableHead class="w-20">状态</TableHead>
-          <TableHead class="w-32 text-right ws-sticky-action">操作</TableHead>
+          <TableHead class="w-36 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -150,6 +195,34 @@
               {{ row.coachNickname }}
             </span>
           </div>
+          <div
+            v-else-if="row.roleCode === 'COACH' && (row.auditStatus || row.invitedByCode)"
+            class="flex flex-col items-start gap-1"
+          >
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                v-if="row.auditStatus"
+                :data-testid="`coach-audit-badge-${row.id}`"
+                class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                :class="coachAuditBadgeClass(row.auditStatus)"
+              >
+                {{ formatCoachAuditStatus(row.auditStatus) }}
+              </span>
+              <span
+                v-if="row.invitedByCode"
+                class="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+              >
+                邀请码 {{ row.invitedByCode }}
+              </span>
+            </div>
+            <span
+              v-if="row.auditRemark"
+              class="max-w-44 truncate text-[11px] text-muted-foreground"
+              :title="row.auditRemark"
+            >
+              {{ row.auditRemark }}
+            </span>
+          </div>
           <span v-else class="text-xs text-muted-foreground">—</span>
         </TableCell>
         <TableCell class="whitespace-nowrap">
@@ -157,6 +230,17 @@
         </TableCell>
         <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              v-if="canAuditCoach(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+              :data-testid="`coach-audit-btn-${row.id}`"
+              @click="openCoachAuditDialog(row)"
+            >
+              审核
+            </Button>
             <Button
               v-if="row.roleCode === 'STUDENT' && row.studentRowId"
               type="button"
@@ -183,7 +267,7 @@
               {{ isEnabledFlag(row.status) ? '停用' : '启用' }}
             </Button>
             <span
-              v-if="!(row.roleCode === 'STUDENT' && row.studentRowId) && !store.isAdmin"
+              v-if="!canAuditCoach(row) && !(row.roleCode === 'STUDENT' && row.studentRowId) && !store.isAdmin"
               class="text-xs text-muted-foreground"
             >
               —
@@ -507,6 +591,242 @@
       </DialogContent>
     </Dialog>
 
+    <!-- 教练入驻审核弹窗 -->
+    <Dialog v-model:open="coachAuditDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>审核教练入驻申请</DialogTitle>
+          <DialogDescription>
+            审核通过后将启用该教练账号并自动同步加入本校教练协同群；驳回后教练登录时将看到驳回原因。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div v-if="coachAuditTarget" class="space-y-4">
+          <div class="rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-3 text-xs space-y-1.5">
+            <div class="flex justify-between gap-2">
+              <span class="text-muted-foreground">教练账号</span>
+              <span class="font-medium text-foreground">
+                {{ coachAuditTarget.nickname || coachAuditTarget.username }}（{{ coachAuditTarget.username }}）
+              </span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-muted-foreground">所属驾校</span>
+              <span class="text-foreground">{{ coachAuditTarget.schoolName || (coachAuditTarget.schoolId ? `驾校 #${coachAuditTarget.schoolId}` : '—') }}</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <Label>审核结论</Label>
+            <div class="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                :variant="coachAuditForm.decision === 'APPROVE' ? 'default' : 'outline'"
+                data-testid="coach-audit-approve-option"
+                @click="coachAuditForm.decision = 'APPROVE'"
+              >
+                审核通过
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="coachAuditForm.decision === 'REJECT' ? 'destructive' : 'outline'"
+                data-testid="coach-audit-reject-option"
+                @click="coachAuditForm.decision = 'REJECT'"
+              >
+                驳回申请
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="coach-audit-remark">
+              审核备注{{ coachAuditForm.decision === 'REJECT' ? '（请填写驳回原因）' : '（可选）' }}
+            </Label>
+            <Textarea
+              id="coach-audit-remark"
+              v-model="coachAuditForm.remark"
+              data-testid="coach-audit-remark"
+              rows="3"
+              maxlength="255"
+              :placeholder="coachAuditForm.decision === 'REJECT' ? '例如：未查到本校在职记录，请核对后联系驾校管理员' : '可选，填写审核备注'"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="coachAuditSubmitting" @click="coachAuditDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            :variant="coachAuditForm.decision === 'REJECT' ? 'destructive' : 'default'"
+            :disabled="coachAuditSubmitting"
+            data-testid="coach-audit-submit-btn"
+            @click="submitCoachAudit"
+          >
+            <Loader2 v-if="coachAuditSubmitting" class="size-4 animate-spin" aria-hidden="true" />
+            <span>{{ coachAuditSubmitting ? '提交中...' : (coachAuditForm.decision === 'REJECT' ? '确认驳回' : '确认通过') }}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 驾校教练邀请码管理抽屉 -->
+    <Sheet v-model:open="inviteDrawerOpen">
+      <SheetContent side="right" class="w-full sm:max-w-lg flex flex-col bg-[var(--ws-surface)] text-[var(--ws-ink)]">
+        <SheetHeader>
+          <SheetTitle>驾校教练邀请码管理</SheetTitle>
+          <SheetDescription>
+            生成邀请码发给本校在职教练，注册时填写有效邀请码即可免审直接激活并加入本校教练协同群。
+          </SheetDescription>
+        </SheetHeader>
+
+        <div class="flex-1 min-h-0 overflow-y-auto px-4 pb-6 space-y-5">
+          <div class="rounded-xl border border-border bg-[var(--ws-surface-muted,#f8fafc)] p-4 space-y-3">
+            <div v-if="store.isAdmin" class="space-y-1.5">
+              <Label for="invite-school-select">目标驾校</Label>
+              <Select
+                :model-value="inviteSchoolId != null ? String(inviteSchoolId) : ''"
+                :disabled="schoolsLoading"
+                @update:model-value="handleInviteSchoolChange($event)"
+              >
+                <SelectTrigger id="invite-school-select" class="w-full" data-testid="invite-school-select">
+                  <SelectValue :placeholder="schoolsLoading ? '加载驾校中...' : '请选择驾校'">
+                    {{ selectedSchoolLabel(inviteSchoolId) }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="s in schoolOpts" :key="s.id" :value="String(s.id)">
+                    {{ s.name }} (#{{ s.id }})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div class="space-y-1.5">
+                <Label for="invite-max-uses">最大可用次数</Label>
+                <Input
+                  id="invite-max-uses"
+                  type="number"
+                  min="1"
+                  max="500"
+                  :model-value="inviteCreateForm.maxUses"
+                  data-testid="invite-max-uses-input"
+                  @update:model-value="inviteCreateForm.maxUses = Math.max(1, Number($event) || 1)"
+                />
+              </div>
+              <div class="space-y-1.5">
+                <Label for="invite-expire-days">有效期</Label>
+                <Select
+                  :model-value="String(inviteCreateForm.expireDays)"
+                  @update:model-value="inviteCreateForm.expireDays = Number($event)"
+                >
+                  <SelectTrigger id="invite-expire-days" class="w-full" data-testid="invite-expire-select">
+                    <SelectValue>{{ expireDaysLabel(inviteCreateForm.expireDays) }}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">长期有效</SelectItem>
+                    <SelectItem value="7">7 天内有效</SelectItem>
+                    <SelectItem value="30">30 天内有效</SelectItem>
+                    <SelectItem value="90">90 天内有效</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              size="sm"
+              class="w-full"
+              data-testid="invite-create-btn"
+              :disabled="inviteCreating"
+              @click="createInviteCode"
+            >
+              <Loader2 v-if="inviteCreating" class="size-3.5 animate-spin" aria-hidden="true" />
+              <KeyRound v-else class="size-3.5" aria-hidden="true" />
+              <span>{{ inviteCreating ? '生成中...' : '一键生成邀请码' }}</span>
+            </Button>
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold text-muted-foreground">已生成邀请码（{{ inviteCodes.length }}）</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                :disabled="inviteLoading"
+                @click="loadInviteCodes"
+              >
+                刷新
+              </Button>
+            </div>
+
+            <div v-if="inviteLoading" class="py-8 text-center text-xs text-muted-foreground">
+              正在加载邀请码...
+            </div>
+            <div v-else-if="!inviteCodes.length" class="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+              暂无邀请码，点击上方按钮即可生成。
+            </div>
+            <div v-else class="space-y-2">
+              <div
+                v-for="item in inviteCodes"
+                :key="item.id"
+                :data-testid="`invite-code-row-${item.id}`"
+                class="rounded-xl border border-border bg-[var(--ws-surface)] p-3 space-y-2"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-mono text-sm font-bold tracking-wider text-foreground">
+                      {{ item.code }}
+                    </span>
+                    <span
+                      class="inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+                      :class="inviteStatusClass(item)"
+                    >
+                      {{ inviteStatusLabel(item) }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="h-7 px-2 text-xs"
+                      :data-testid="`invite-copy-${item.id}`"
+                      @click="copyInviteCode(item.code)"
+                    >
+                      <Copy class="size-3" aria-hidden="true" />
+                      <span>复制</span>
+                    </Button>
+                    <Button
+                      v-if="Number(item.status) === 1"
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      :data-testid="`invite-revoke-${item.id}`"
+                      :disabled="inviteRevokingId === item.id"
+                      @click="revokeInviteCode(item)"
+                    >
+                      作废
+                    </Button>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+                  <span>使用进度：{{ item.usedCount ?? 0 }} / {{ item.maxUses ?? 0 }}</span>
+                  <span>有效期：{{ item.expiresAt || '长期有效' }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+
     <WsConfirmDialog
       :open="statusConfirmOpen"
       :title="statusConfirmTitle"
@@ -523,12 +843,16 @@
 
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { Download, Eye, EyeOff, Loader2, Search, UserCog, UserPlus } from 'lucide-vue-next'
+import { Copy, Download, Eye, EyeOff, KeyRound, Loader2, Search, UserCog, UserPlus } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
+  coachAudit,
   coachOptions,
   reportExportUsers,
   rosterLearningStage,
+  schoolInviteCodeCreate,
+  schoolInviteCodeRevoke,
+  schoolInviteCodes,
   schoolsPage,
   userCreateCoach,
   userCreateStudent,
@@ -554,6 +878,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -576,6 +907,13 @@ const ROLE_FILTERS = [
   { value: 'SCHOOL', label: '驾校', testId: 'role-filter-SCHOOL' },
   { value: 'COACH', label: '教练', testId: 'role-filter-COACH' },
   { value: 'STUDENT', label: '学员', testId: 'role-filter-STUDENT' },
+]
+
+const COACH_AUDIT_FILTERS = [
+  { value: '', label: '全部状态', testId: 'coach-audit-filter-ALL' },
+  { value: 'PENDING_REVIEW', label: '待审核', testId: 'coach-audit-filter-PENDING_REVIEW' },
+  { value: 'APPROVED', label: '已通过', testId: 'coach-audit-filter-APPROVED' },
+  { value: 'REJECTED', label: '已驳回', testId: 'coach-audit-filter-REJECTED' },
 ]
 
 const STAGE_OPTIONS = [
@@ -633,6 +971,48 @@ function parseNullableNumber(val) {
   return Number.isFinite(num) ? num : null
 }
 
+function formatCoachAuditStatus(raw) {
+  const val = String(raw || '').trim().toUpperCase()
+  if (val === 'PENDING_REVIEW') return '待审核'
+  if (val === 'REJECTED') return '已驳回'
+  if (val === 'APPROVED') return '已通过'
+  return raw || '—'
+}
+
+function coachAuditBadgeClass(raw) {
+  const val = String(raw || '').trim().toUpperCase()
+  if (val === 'PENDING_REVIEW') {
+    return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200'
+  }
+  if (val === 'REJECTED') {
+    return 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/70 dark:text-red-200'
+  }
+  return 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200'
+}
+
+function expireDaysLabel(days) {
+  const n = Number(days)
+  if (!n) return '长期有效'
+  return `${n} 天内有效`
+}
+
+function inviteStatusLabel(item) {
+  if (Number(item?.status) !== 1) return '已作废'
+  if (item?.maxUses != null && Number(item?.usedCount || 0) >= Number(item.maxUses)) return '已用完'
+  if (item?.expiresAt) {
+    const expMs = new Date(String(item.expiresAt).replace(' ', 'T')).getTime()
+    if (!Number.isNaN(expMs) && expMs < Date.now()) return '已过期'
+  }
+  return '有效'
+}
+
+function inviteStatusClass(item) {
+  const label = inviteStatusLabel(item)
+  if (label === '有效') return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+  if (label === '已用完') return 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+  return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+}
+
 const store = useUserStore()
 const loading = ref(false)
 const refreshing = ref(false)
@@ -641,7 +1021,7 @@ const submitting = ref(false)
 const exporting = ref(false)
 const showCoachPassword = ref(false)
 const showStuPassword = ref(false)
-const query = reactive({ current: 1, size: 10, roleCode: '', username: '' })
+const query = reactive({ current: 1, size: 10, roleCode: '', username: '', auditStatus: '' })
 const table = reactive({ records: [], total: 0 })
 const coachDlg = ref(false)
 const stuDlg = ref(false)
@@ -657,6 +1037,21 @@ const stageForm = reactive({ userId: null, studentRowId: null, nickname: '', use
 const statusConfirmOpen = ref(false)
 const statusConfirmTarget = ref(null)
 const statusUpdatingId = ref(null)
+
+// 教练审核弹窗状态
+const coachAuditDlg = ref(false)
+const coachAuditTarget = ref(null)
+const coachAuditSubmitting = ref(false)
+const coachAuditForm = reactive({ decision: 'APPROVE', remark: '' })
+
+// 驾校教练邀请码抽屉状态
+const inviteDrawerOpen = ref(false)
+const inviteSchoolId = ref(null)
+const inviteCodes = ref([])
+const inviteLoading = ref(false)
+const inviteCreating = ref(false)
+const inviteRevokingId = ref(null)
+const inviteCreateForm = reactive({ maxUses: 20, expireDays: 30 })
 
 let latestLoadId = 0
 let latestCoachOptsId = 0
@@ -688,6 +1083,13 @@ const statusConfirmDescription = computed(() => {
 
 function isSelfUser(row) {
   return store.user?.id != null && Number(row?.id) === Number(store.user.id)
+}
+
+function canAuditCoach(row) {
+  if (!(store.isAdmin || store.isSchool)) return false
+  if (row?.roleCode !== 'COACH') return false
+  const auditStatus = String(row?.auditStatus || '').trim().toUpperCase()
+  return (auditStatus === 'PENDING_REVIEW' || auditStatus === 'REJECTED') && Boolean(row?.coachId || row?.id)
 }
 
 function selectedSchoolLabel(schoolId) {
@@ -751,11 +1153,11 @@ function handleStudentCoachChange(val) {
 
 const pageDescription = computed(() =>
   store.isAdmin
-    ? '管理全平台管理员、驾校、教练与学员账号，支持角色筛选与用户名检索。'
-    : '管理本校教练与学员账号，支持角色筛选与用户名检索。',
+    ? '管理全平台管理员、驾校、教练与学员账号，支持角色筛选、待审教练审批与邀请码管理。'
+    : '管理本校教练与学员账号，支持待审教练审批、教练邀请码管理与用户名检索。',
 )
 
-const hasActiveFilter = computed(() => Boolean(query.roleCode || query.username.trim()))
+const hasActiveFilter = computed(() => Boolean(query.roleCode || query.username.trim() || query.auditStatus))
 
 async function load({ background = false } = {}) {
   const loadId = ++latestLoadId
@@ -773,6 +1175,7 @@ async function load({ background = false } = {}) {
     if (query.roleCode) params.roleCode = query.roleCode
     const trimmedUsername = query.username.trim()
     if (trimmedUsername) params.username = trimmedUsername
+    if (query.auditStatus) params.auditStatus = query.auditStatus
 
     const res = await usersPage(params)
     if (!disposed && loadId === latestLoadId) {
@@ -798,6 +1201,27 @@ async function load({ background = false } = {}) {
 
 function selectRole(roleCode) {
   query.roleCode = roleCode
+  if (roleCode !== 'COACH') {
+    query.auditStatus = ''
+  }
+  query.current = 1
+  void load()
+}
+
+function togglePendingCoachesFilter() {
+  if (query.roleCode === 'COACH' && query.auditStatus === 'PENDING_REVIEW') {
+    query.auditStatus = ''
+  } else {
+    query.roleCode = 'COACH'
+    query.auditStatus = 'PENDING_REVIEW'
+  }
+  query.current = 1
+  void load()
+}
+
+function selectCoachAuditStatus(status) {
+  query.roleCode = 'COACH'
+  query.auditStatus = status
   query.current = 1
   void load()
 }
@@ -810,8 +1234,143 @@ function handleSearch() {
 function resetFilters() {
   query.roleCode = ''
   query.username = ''
+  query.auditStatus = ''
   query.current = 1
   void load()
+}
+
+function openCoachAuditDialog(row) {
+  if (!row) return
+  coachAuditTarget.value = row
+  coachAuditForm.decision = 'APPROVE'
+  coachAuditForm.remark = row.auditRemark || ''
+  coachAuditDlg.value = true
+}
+
+async function submitCoachAudit() {
+  const target = coachAuditTarget.value
+  if (!target || coachAuditSubmitting.value) return
+  const remark = String(coachAuditForm.remark || '').trim()
+  if (coachAuditForm.decision === 'REJECT' && !remark) {
+    ElMessage.warning('请填写驳回原因')
+    return
+  }
+  const targetCoachId = target.coachId ?? target.id
+  coachAuditSubmitting.value = true
+  try {
+    await coachAudit(targetCoachId, {
+      decision: coachAuditForm.decision,
+      remark: remark || undefined,
+    })
+    if (disposed) return
+    ElMessage.success(coachAuditForm.decision === 'APPROVE' ? '已审核通过并激活教练账号' : '已驳回教练入驻申请')
+    coachAuditDlg.value = false
+    coachAuditTarget.value = null
+    await load()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '教练审核提交失败')
+    }
+  } finally {
+    coachAuditSubmitting.value = false
+  }
+}
+
+async function openInviteDrawer() {
+  inviteDrawerOpen.value = true
+  if (store.isAdmin) {
+    if (!schoolOpts.value.length) {
+      await loadSchoolOptions()
+    }
+    if (!inviteSchoolId.value) {
+      inviteSchoolId.value = store.user?.schoolId || schoolOpts.value[0]?.id || null
+    }
+  } else {
+    inviteSchoolId.value = store.user?.schoolId || null
+  }
+  await loadInviteCodes()
+}
+
+function handleInviteSchoolChange(val) {
+  inviteSchoolId.value = parseOptionalNumber(val) ?? null
+  void loadInviteCodes()
+}
+
+async function loadInviteCodes() {
+  if (inviteLoading.value) return
+  inviteLoading.value = true
+  try {
+    const params = store.isAdmin && inviteSchoolId.value ? { schoolId: inviteSchoolId.value } : undefined
+    const res = await schoolInviteCodes(params)
+    if (!disposed) {
+      inviteCodes.value = Array.isArray(res) ? res : (Array.isArray(res?.records) ? res.records : [])
+    }
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '邀请码加载失败')
+    }
+  } finally {
+    if (!disposed) inviteLoading.value = false
+  }
+}
+
+async function createInviteCode() {
+  if (inviteCreating.value) return
+  if (store.isAdmin && !inviteSchoolId.value) {
+    ElMessage.warning('请先选择目标驾校')
+    return
+  }
+  inviteCreating.value = true
+  try {
+    const payload = {
+      maxUses: Math.max(1, Number(inviteCreateForm.maxUses) || 20),
+    }
+    if (store.isAdmin && inviteSchoolId.value) {
+      payload.schoolId = inviteSchoolId.value
+    }
+    if (Number(inviteCreateForm.expireDays) > 0) {
+      payload.expireDays = Number(inviteCreateForm.expireDays)
+    }
+    const created = await schoolInviteCodeCreate(payload)
+    if (disposed) return
+    ElMessage.success(created?.code ? `已生成邀请码：${created.code}` : '邀请码已生成')
+    await loadInviteCodes()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '生成邀请码失败')
+    }
+  } finally {
+    inviteCreating.value = false
+  }
+}
+
+async function copyInviteCode(code) {
+  if (!code) return
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code)
+    }
+    ElMessage.success(`已复制邀请码 ${code}`)
+  } catch {
+    ElMessage.warning('复制失败，请手动选中复制')
+  }
+}
+
+async function revokeInviteCode(item) {
+  if (!item?.id || inviteRevokingId.value !== null) return
+  inviteRevokingId.value = item.id
+  try {
+    await schoolInviteCodeRevoke(item.id)
+    if (disposed) return
+    ElMessage.success('邀请码已作废')
+    await loadInviteCodes()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '作废邀请码失败')
+    }
+  } finally {
+    inviteRevokingId.value = null
+  }
 }
 
 function openCoach() {
@@ -996,6 +1555,8 @@ onDeactivated(() => {
   coachDlg.value = false
   stuDlg.value = false
   stageDlg.value = false
+  coachAuditDlg.value = false
+  inviteDrawerOpen.value = false
   statusConfirmOpen.value = false
 })
 
@@ -1009,18 +1570,30 @@ defineExpose({
   openStudent,
   openStageDialog,
   saveStudentStage,
+  openCoachAuditDialog,
+  submitCoachAudit,
+  openInviteDrawer,
+  loadInviteCodes,
+  createInviteCode,
+  revokeInviteCode,
   openStatusConfirm,
   confirmToggleStatus,
   saveCoach,
   saveStudent,
   exportUsers,
   selectRole,
+  togglePendingCoachesFilter,
+  selectCoachAuditStatus,
   handleSearch,
   resetFilters,
   coachDlg,
   stuDlg,
   stageDlg,
   stageForm,
+  coachAuditDlg,
+  coachAuditForm,
+  inviteDrawerOpen,
+  inviteCodes,
   statusConfirmOpen,
   coachForm,
   stuForm,
