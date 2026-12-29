@@ -162,4 +162,49 @@ class PublicRateLimitGuardTest {
             assertThatCode(() -> guard.checkLogin(directSpoof)).doesNotThrowAnyException();
         }
     }
+
+    @Test
+    void enforcesFileUploadAndOnboardingUploadQuotasForUsersGuestsAndIps() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-29T12:00:00Z"));
+        InMemoryRateLimitCounterStore store = new InMemoryRateLimitCounterStore(clock, 1000);
+        PublicRateLimitProperties props = new PublicRateLimitProperties();
+        PublicRateLimitGuard guard = new PublicRateLimitGuard(store, props);
+
+        // Authenticated user upload: 20 / min
+        for (int i = 0; i < 20; i++) {
+            assertThatCode(() -> guard.checkFileUpload("USER:101", false)).doesNotThrowAnyException();
+        }
+        assertThatThrownBy(() -> guard.checkFileUpload("USER:101", false))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(429));
+
+        // Guest upload: 5 / 10 min
+        for (int i = 0; i < 5; i++) {
+            assertThatCode(() -> guard.checkFileUpload("GUEST:501", true)).doesNotThrowAnyException();
+        }
+        assertThatThrownBy(() -> guard.checkFileUpload("GUEST:501", true))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(429));
+
+        // Onboarding upload: 10 / 10 min per IP
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("198.51.100.77");
+        for (int i = 0; i < 10; i++) {
+            assertThatCode(() -> guard.checkOnboardingUpload(req)).doesNotThrowAnyException();
+        }
+        assertThatThrownBy(() -> guard.checkOnboardingUpload(req))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(429));
+
+        // Advance 61s -> user 1-min quota resets, guest/onboarding 10-min quotas still active
+        clock.advance(Duration.ofSeconds(61));
+        assertThatCode(() -> guard.checkFileUpload("USER:101", false)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> guard.checkFileUpload("GUEST:501", true)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> guard.checkOnboardingUpload(req)).isInstanceOf(BusinessException.class);
+
+        // Advance 10 more min -> guest/onboarding reset
+        clock.advance(Duration.ofMinutes(10));
+        assertThatCode(() -> guard.checkFileUpload("GUEST:501", true)).doesNotThrowAnyException();
+        assertThatCode(() -> guard.checkOnboardingUpload(req)).doesNotThrowAnyException();
+    }
 }

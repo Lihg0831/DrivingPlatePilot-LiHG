@@ -14,6 +14,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import java.util.stream.Collectors;
 
@@ -72,6 +74,13 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.OK)
     public R<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
         return R.fail(HttpStatus.METHOD_NOT_ALLOWED.value(), "不支持的请求方式: " + e.getMethod());
+    }
+
+    @ExceptionHandler({MaxUploadSizeExceededException.class, MultipartException.class})
+    @ResponseStatus(HttpStatus.OK)
+    public R<Void> handleMultipartException(Exception e) {
+        log.warn("文件上传请求异常: type={}", e.getClass().getSimpleName());
+        return R.fail(ResultCode.BAD_REQUEST.getCode(), "上传文件大小超出限制或格式错误");
     }
 
     @ExceptionHandler(Exception.class)

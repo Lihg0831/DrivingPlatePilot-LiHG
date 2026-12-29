@@ -20,6 +20,9 @@ public class BizReview {
     private String content;
     /** 0正常 1因违规被管理员屏蔽 */
     private Integer hidden;
+    private String schoolReply;
+    private Long schoolReplyBy;
+    private LocalDateTime schoolReplyAt;
     private LocalDateTime createTime;
 }
 

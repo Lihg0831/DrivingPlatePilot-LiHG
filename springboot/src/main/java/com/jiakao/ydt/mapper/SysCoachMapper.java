@@ -25,4 +25,7 @@ public interface SysCoachMapper extends BaseMapper<SysCoach> {
             + "(SELECT COUNT(r.id) FROM biz_review r WHERE r.coach_id = c.id AND r.hidden = 0) AS ratingCount "
             + "FROM sys_coach c JOIN sys_user u ON u.id = c.user_id WHERE c.school_id = #{schoolId} AND u.status = 1")
     List<CoachInSchoolVO> selectCoachesBySchool(@Param("schoolId") Long schoolId);
+
+    @Select("SELECT * FROM sys_coach WHERE id = #{id} FOR UPDATE")
+    SysCoach selectByIdForUpdate(@Param("id") Long id);
 }

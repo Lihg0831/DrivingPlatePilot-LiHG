@@ -83,7 +83,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/schools/public/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/coaches/public/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/reviews/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/reviews/public/stages", "/reviews/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/files/public/**", "/files/private/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/files/upload", "/files/upload/onboarding").permitAll()
                         .requestMatchers(HttpMethod.GET, "/ai/chat/suggestions/initial").permitAll()
                         .requestMatchers(HttpMethod.POST, "/mock-exams/public/start", "/mock-exams/public/check", "/mock-exams/public/submit",
                                 "/mock-exams/public/progress", "/ai/chat", "/ai/chat/stream",

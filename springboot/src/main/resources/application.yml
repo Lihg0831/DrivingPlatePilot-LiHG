@@ -6,6 +6,10 @@ server:
 spring:
   application:
     name: jiakao-ydt-server
+  servlet:
+    multipart:
+      max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:12MB}
+      max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:15MB}
   # 2026-09-18：HTTP 客户端基础超时（Boot 3.5 HttpClientProperties；DashScope 模型主链路另由
   # AgentGraphHttpClientConfiguration 的 @Primary RestClient.Builder 显式配置 180s 四项 OkHttp 超时）。
   http:
@@ -111,6 +115,33 @@ app:
       refresh-per-minute: ${APP_RATE_LIMIT_REFRESH_PER_MINUTE:30}
       guest-chat-per-minute: ${APP_RATE_LIMIT_GUEST_CHAT_PER_MINUTE:20}
       feedback-per-ten-minutes: ${APP_RATE_LIMIT_FEEDBACK_PER_TEN_MINUTES:10}
+      file-upload-per-minute: ${APP_RATE_LIMIT_FILE_UPLOAD_PER_MINUTE:20}
+      guest-file-upload-per-ten-minutes: ${APP_RATE_LIMIT_GUEST_FILE_UPLOAD_PER_TEN_MINUTES:5}
+      onboarding-upload-per-ten-minutes: ${APP_RATE_LIMIT_ONBOARDING_UPLOAD_PER_TEN_MINUTES:10}
+  storage:
+    provider: ${APP_STORAGE_PROVIDER:local}
+    local-root: ${APP_STORAGE_LOCAL_ROOT:./data/uploads}
+    signed-url-ttl-seconds: ${APP_STORAGE_SIGNED_URL_TTL_SECONDS:900}
+    onboarding-bind-ttl-seconds: ${APP_STORAGE_ONBOARDING_BIND_TTL_SECONDS:7200}
+    url-signing-secret: ${APP_STORAGE_URL_SIGNING_SECRET:}
+    s3:
+      endpoint: ${APP_STORAGE_S3_ENDPOINT:}
+      bucket: ${APP_STORAGE_S3_BUCKET:ydt-media}
+      region: ${APP_STORAGE_S3_REGION:us-east-1}
+      access-key: ${APP_STORAGE_S3_ACCESS_KEY:}
+      secret-key: ${APP_STORAGE_S3_SECRET_KEY:}
+      path-style-access: ${APP_STORAGE_S3_PATH_STYLE_ACCESS:true}
+      allowed-hosts: ${APP_STORAGE_S3_ALLOWED_HOSTS:}
+      connect-timeout-seconds: ${APP_STORAGE_S3_CONNECT_TIMEOUT_SECONDS:5}
+      read-timeout-seconds: ${APP_STORAGE_S3_READ_TIMEOUT_SECONDS:30}
+  exam:
+    decree162-enforcement-enabled: ${APP_EXAM_DECREE162_ENFORCEMENT_ENABLED:true}
+    permit-validity-years: ${APP_EXAM_PERMIT_VALIDITY_YEARS:3}
+    max-practical-attempts: ${APP_EXAM_MAX_PRACTICAL_ATTEMPTS:5}
+    permit-warn-days: ${APP_EXAM_PERMIT_WARN_DAYS:90}
+    permit-urgent-days: ${APP_EXAM_PERMIT_URGENT_DAYS:30}
+    default-min-hours-subject2: ${APP_EXAM_DEFAULT_MIN_HOURS_SUBJECT2:16.0}
+    default-min-hours-subject3: ${APP_EXAM_DEFAULT_MIN_HOURS_SUBJECT3:24.0}
   mail:
     from: ${MAIL_FROM:${MAIL_USERNAME:}}
     allow-dev-fallback: ${APP_MAIL_ALLOW_DEV_FALLBACK:true}
