@@ -142,10 +142,10 @@ class PasswordResetAndMailChannelTest {
         user.setTokenVersion(3);
         when(userMapper.selectOne(any())).thenReturn(user);
 
-        // 1) Invalid captcha rejected with 4011
+        // 1) Invalid captcha rejected with 4011 WITHOUT consuming 60s email cooldown on real55@qq.com
         PasswordResetCodeRequest badCapReq = new PasswordResetCodeRequest();
         badCapReq.setUsername("stu55");
-        badCapReq.setEmail("badcap@qq.com");
+        badCapReq.setEmail("real55@qq.com");
         badCapReq.setCaptchaId("no-such-id");
         badCapReq.setCaptchaCode("999");
         assertThatThrownBy(() -> service.sendResetCode(badCapReq, "198.51.100.1"))
@@ -164,14 +164,25 @@ class PasswordResetAndMailChannelTest {
                 .hasMessage("账号或绑定邮箱不匹配，请核对后重试")
                 .hasMessageNotContaining("real55@qq.com");
 
-        // 3) Valid sendResetCode sends 6-digit code and stores SHA-256 hash only
+        // 3) Same email (real55@qq.com) immediately succeeds once valid SVG captcha is supplied
         var capOk = captchaService.generate();
         PasswordResetCodeRequest okCodeReq = new PasswordResetCodeRequest();
         okCodeReq.setUsername("stu55");
         okCodeReq.setEmail("REAL55@qq.com");
         okCodeReq.setCaptchaId(capOk.getCaptchaId());
         okCodeReq.setCaptchaCode(stateStore.get("sec:captcha:" + capOk.getCaptchaId()).orElseThrow());
-        service.sendResetCode(okCodeReq, "198.51.100.3");
+        service.sendResetCode(okCodeReq, "198.51.100.1");
+
+        // 3b) Immediate repeat within 60s for same email after valid captcha is rate-limited (429)
+        var capRepeat = captchaService.generate();
+        PasswordResetCodeRequest repeatReq = new PasswordResetCodeRequest();
+        repeatReq.setUsername("stu55");
+        repeatReq.setEmail("real55@qq.com");
+        repeatReq.setCaptchaId(capRepeat.getCaptchaId());
+        repeatReq.setCaptchaCode(stateStore.get("sec:captcha:" + capRepeat.getCaptchaId()).orElseThrow());
+        assertThatThrownBy(() -> service.sendResetCode(repeatReq, "198.51.100.9"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo(429));
 
         assertThat(sentMessage.get()).isNotNull();
         String code = sentMessage.get().code();

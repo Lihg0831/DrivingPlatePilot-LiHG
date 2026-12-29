@@ -31,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,6 +60,8 @@ public class AuthService {
     private final SchoolInviteCodeService schoolInviteCodeService;
     private final ChatSessionEvictor chatSessionEvictor;
     private final boolean onboardingAuditEnabled;
+    @Autowired(required = false)
+    private CacheManager cacheManager;
 
     @Autowired
     public AuthService(
@@ -337,14 +341,31 @@ public class AuthService {
         c.setInvitedByCode(consumedCode);
         coachMapper.insert(c);
 
-        // Review Focus #2: 仅免审/有效邀请码激活时发布 coachCreated，待审教练严禁进教练群
-        if (approvedImmediately && eventPublisher != null) {
-            eventPublisher.publishEvent(ChatRelationshipEvent.coachCreated(req.getSchoolId(), c.getId(), u.getId()));
+        // Review Focus #2: 仅免审/有效邀请码激活时发布 coachCreated 并驱逐驾校详情缓存，待审教练严禁进教练群
+        if (approvedImmediately) {
+            evictSchoolDetailCache();
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(ChatRelationshipEvent.coachCreated(req.getSchoolId(), c.getId(), u.getId()));
+            }
         }
         if (approvedImmediately) {
             return new RegisterResultVO(false, "注册成功");
         }
         return new RegisterResultVO(true, "教练入驻申请已提交，等待所属驾校或管理员审核通过后登录");
+    }
+
+    private void evictSchoolDetailCache() {
+        if (cacheManager == null) {
+            return;
+        }
+        try {
+            Cache cache = cacheManager.getCache(RedisCacheConfig.SCHOOLS_PUBLIC_DETAIL);
+            if (cache != null) {
+                cache.clear();
+            }
+        } catch (RuntimeException ex) {
+            log.warn("register_coach_evict_cache_failed errorType={}", ex.getClass().getSimpleName());
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

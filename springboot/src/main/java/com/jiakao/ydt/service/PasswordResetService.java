@@ -105,11 +105,16 @@ public class PasswordResetService {
         }
         String username = normalizeUsername(req.getUsername());
         String email = normalizeEmail(req.getEmail());
+        // 先做 IP 级基础频控防图形码爆破，但必须先通过 SVG 验证码再扣减目标邮箱的 60 秒冷却配额，
+        // 避免输错一次图形码误触发 60 秒锁定或遭跨 IP 恶意占满受害者邮箱冷却（#26 P1）
         if (rateLimitGuard != null) {
-            rateLimitGuard.checkPasswordResetCode(clientIp, email);
+            rateLimitGuard.checkCaptchaByIp(clientIp);
         }
         if (!captchaService.verifyAndConsume(req.getCaptchaId(), req.getCaptchaCode())) {
             throw new BusinessException(ResultCode.CAPTCHA_REQUIRED.getCode(), "图形验证码错误或已过期，请重新输入");
+        }
+        if (rateLimitGuard != null) {
+            rateLimitGuard.checkPasswordResetCode(clientIp, email);
         }
 
         SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()

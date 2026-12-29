@@ -117,6 +117,7 @@ class OnboardingAuditAndInviteCodeTest {
         authService = new AuthService(
                 userMapper, schoolMapper, studentMapper, coachMapper, reviewMapper,
                 passwordEncoder, jwtUtils, eventPublisher, null, null, inviteCodeService, null, true);
+        ReflectionTestUtils.setField(authService, "cacheManager", cacheManager);
     }
 
     @Test
@@ -287,8 +288,9 @@ class OnboardingAuditAndInviteCodeTest {
         verify(coachMapper).insert(coachCapB.capture());
         assertThat(coachCapB.getValue().getAuditStatus()).isEqualTo(OnboardingAuditService.STATUS_PENDING_REVIEW);
         verifyNoInteractions(eventPublisher);
+        verify(detailCache, never()).clear();
 
-        // Path A: valid invite code -> locks row, atomic increment, APPROVED, publishes coachCreated
+        // Path A: valid invite code -> locks row, atomic increment, APPROVED, publishes coachCreated & evicts school detail cache
         SysSchoolInviteCode validCode = new SysSchoolInviteCode();
         validCode.setId(9L);
         validCode.setSchoolId(10L);
@@ -311,6 +313,7 @@ class OnboardingAuditAndInviteCodeTest {
         verify(inviteCodeMapper).selectByCodeForUpdate("ABCD2345");
         verify(inviteCodeMapper).incrementUsedCountIfAvailable(eq(9L), any());
         verify(eventPublisher).publishEvent(ChatRelationshipEvent.coachCreated(10L, 401L, 301L));
+        verify(detailCache).clear();
 
         // Invalid codes rejected: expired, revoked, wrong school, maxed out
         SysSchoolInviteCode expired = new SysSchoolInviteCode();
