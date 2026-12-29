@@ -8,7 +8,11 @@ const api = vi.hoisted(() => ({
   userCreateCoach: vi.fn(),
   userCreateStudent: vi.fn(),
   userStatus: vi.fn(),
+  coachAudit: vi.fn(),
   schoolsPage: vi.fn(),
+  schoolInviteCodes: vi.fn(),
+  schoolInviteCodeCreate: vi.fn(),
+  schoolInviteCodeRevoke: vi.fn(),
   coachOptions: vi.fn(),
   rosterLearningStage: vi.fn(),
   reportExportUsers: vi.fn(),
@@ -47,7 +51,11 @@ describe('UserList resilience', () => {
     api.userCreateCoach.mockReset()
     api.userCreateStudent.mockReset()
     api.userStatus.mockReset()
+    api.coachAudit.mockReset()
     api.schoolsPage.mockReset()
+    api.schoolInviteCodes.mockReset()
+    api.schoolInviteCodeCreate.mockReset()
+    api.schoolInviteCodeRevoke.mockReset()
     api.coachOptions.mockReset()
     api.rosterLearningStage.mockReset()
     api.reportExportUsers.mockReset()
@@ -58,6 +66,10 @@ describe('UserList resilience', () => {
     api.userCreateCoach.mockResolvedValue({})
     api.userCreateStudent.mockResolvedValue({})
     api.userStatus.mockResolvedValue({})
+    api.coachAudit.mockResolvedValue({})
+    api.schoolInviteCodes.mockResolvedValue([])
+    api.schoolInviteCodeCreate.mockResolvedValue({ id: 90, code: 'ABCD2345', maxUses: 20, usedCount: 0, status: 1 })
+    api.schoolInviteCodeRevoke.mockResolvedValue({ id: 90, status: 0 })
     api.schoolsPage.mockResolvedValue({ records: [{ id: 9, name: '南湖驾校' }], total: 1 })
     api.coachOptions.mockResolvedValue([{ coachId: 2, schoolId: 9, nickname: '李志强', username: 'coach_102' }])
     api.rosterLearningStage.mockResolvedValue({})
@@ -156,7 +168,11 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     api.userCreateCoach.mockReset()
     api.userCreateStudent.mockReset()
     api.userStatus.mockReset()
+    api.coachAudit.mockReset()
     api.schoolsPage.mockReset()
+    api.schoolInviteCodes.mockReset()
+    api.schoolInviteCodeCreate.mockReset()
+    api.schoolInviteCodeRevoke.mockReset()
     api.coachOptions.mockReset()
     api.rosterLearningStage.mockReset()
     api.reportExportUsers.mockReset()
@@ -176,6 +192,10 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     api.userCreateCoach.mockResolvedValue({})
     api.userCreateStudent.mockResolvedValue({})
     api.userStatus.mockResolvedValue({})
+    api.coachAudit.mockResolvedValue({})
+    api.schoolInviteCodes.mockResolvedValue([])
+    api.schoolInviteCodeCreate.mockResolvedValue({ id: 90, code: 'ABCD2345', maxUses: 20, usedCount: 0, status: 1 })
+    api.schoolInviteCodeRevoke.mockResolvedValue({ id: 90, status: 0 })
     api.schoolsPage.mockResolvedValue({ records: [{ id: 9, name: '南湖驾校' }, { id: 2, name: '兰剑驾校' }], total: 2 })
     api.coachOptions.mockResolvedValue([{ coachId: 2, schoolId: 9, nickname: '李志强', username: 'coach_102' }])
     api.rosterLearningStage.mockResolvedValue({})
@@ -391,5 +411,67 @@ describe('UserList Precision Zinc Studio workspace (WsUserList)', () => {
     expect(wrapper.find('[data-testid="role-filter-STUDENT"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="user-toggle-status-521"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="user-stage-edit-521"]').exists()).toBe(true)
+  })
+
+  it('filters pending coaches, submits coach audit decisions, and manages school invite codes in drawer (AC-S1-03)', async () => {
+    store.isAdmin = false
+    store.isSchool = true
+    store.user = { id: 10, schoolId: 9, roleCode: 'SCHOOL' }
+    api.usersPage.mockResolvedValue({
+      records: [
+        {
+          id: 71,
+          coachId: 171,
+          nickname: '待审教练',
+          username: 'coach_pending_1',
+          roleCode: 'COACH',
+          schoolId: 9,
+          status: 0,
+          auditStatus: 'PENDING_REVIEW',
+        },
+      ],
+      total: 1,
+    })
+    api.schoolInviteCodes.mockResolvedValue([
+      { id: 88, schoolId: 9, code: 'NH2026AB', maxUses: 20, usedCount: 3, status: 1, expiresAt: null },
+    ])
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="filter-pending-coaches"]').trigger('click')
+    await flushPromises()
+    expect(api.usersPage).toHaveBeenLastCalledWith({
+      current: 1,
+      size: 10,
+      roleCode: 'COACH',
+      auditStatus: 'PENDING_REVIEW',
+    })
+
+    expect(wrapper.get('[data-testid="coach-audit-badge-71"]').text()).toBe('待审核')
+    await wrapper.get('[data-testid="coach-audit-btn-71"]').trigger('click')
+    await flushPromises()
+    wrapper.vm.coachAuditForm.decision = 'APPROVE'
+    wrapper.vm.coachAuditForm.remark = '本校在职教练确认'
+    await wrapper.vm.submitCoachAudit()
+    await flushPromises()
+    expect(api.coachAudit).toHaveBeenCalledWith(171, {
+      decision: 'APPROVE',
+      remark: '本校在职教练确认',
+    })
+
+    // Open invite code drawer, create & revoke
+    await wrapper.vm.openInviteDrawer()
+    await flushPromises()
+    expect(api.schoolInviteCodes).toHaveBeenCalled()
+    expect(wrapper.vm.inviteCodes[0].code).toBe('NH2026AB')
+
+    await wrapper.vm.createInviteCode()
+    await flushPromises()
+    expect(api.schoolInviteCodeCreate).toHaveBeenCalledWith({ maxUses: 20, expireDays: 30 })
+
+    await wrapper.vm.revokeInviteCode({ id: 88 })
+    await flushPromises()
+    expect(api.schoolInviteCodeRevoke).toHaveBeenCalledWith(88)
   })
 })

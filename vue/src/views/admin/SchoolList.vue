@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <WsPageHeader
       title="驾校管理"
-      description="统一管理平台入驻驾校档案、收费标准及初始管理员账号。"
+      description="统一管理平台入驻驾校档案、入驻审核、收费标准及初始管理员账号。"
       badge="平台管理"
     >
       <template #actions>
@@ -41,7 +41,7 @@
       <WsStatCard
         label="总驾校数"
         :value="table.total"
-        hint="平台已登记驾校总数量"
+        hint="当前筛选条件下驾校总数量"
         tone="primary"
         :loading="loading && table.records.length === 0"
       >
@@ -63,6 +63,23 @@
       </WsStatCard>
     </section>
 
+    <WsFilterBar>
+      <div role="group" aria-label="按入驻审核状态筛选" class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-for="item in AUDIT_STATUS_FILTERS"
+          :key="item.testId"
+          type="button"
+          size="sm"
+          :variant="query.auditStatus === item.value ? 'default' : 'outline'"
+          :aria-pressed="query.auditStatus === item.value"
+          :data-testid="item.testId"
+          @click="selectAuditStatus(item.value)"
+        >
+          {{ item.label }}
+        </Button>
+      </div>
+    </WsFilterBar>
+
     <WsErrorBanner
       v-if="loadError"
       :message="loadError"
@@ -75,11 +92,11 @@
     <WsDataTable
       data-testid="school-table"
       aria-label="驾校列表"
-      min-width="700px"
+      min-width="780px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无驾校数据"
-      empty-description="点击右上角「新增驾校」即可登记合作驾校。"
+      empty-description="尝试切换审核状态筛选，或点击右上角「新增驾校」登记合作驾校。"
     >
       <template #header>
         <TableRow>
@@ -87,8 +104,9 @@
           <TableHead class="min-w-40">驾校名称</TableHead>
           <TableHead class="min-w-40">地址与电话</TableHead>
           <TableHead class="w-28">C1 / C2 收费</TableHead>
+          <TableHead class="w-32">审核状态</TableHead>
           <TableHead class="w-20">状态</TableHead>
-          <TableHead class="w-28 text-right ws-sticky-action">操作</TableHead>
+          <TableHead class="w-36 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
       </template>
 
@@ -117,11 +135,40 @@
             <span class="text-muted-foreground">C2 {{ formatPrice(row.priceC2) }}</span>
           </div>
         </TableCell>
+        <TableCell>
+          <div class="flex flex-col items-start gap-1">
+            <span
+              :data-testid="`school-audit-badge-${row.id}`"
+              class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+              :class="auditStatusBadgeClass(row.auditStatus)"
+            >
+              {{ formatAuditStatus(row.auditStatus) }}
+            </span>
+            <span
+              v-if="row.auditRemark"
+              class="max-w-36 truncate text-[11px] text-muted-foreground"
+              :title="row.auditRemark"
+            >
+              {{ row.auditRemark }}
+            </span>
+          </div>
+        </TableCell>
         <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="enabled" />
         </TableCell>
         <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
+            <Button
+              v-if="canAuditSchool(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+              :data-testid="`school-audit-btn-${row.id}`"
+              @click="openAuditDialog(row)"
+            >
+              审核
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -349,6 +396,89 @@
       </DialogContent>
     </Dialog>
 
+    <!-- 驾校入驻审核弹窗 -->
+    <Dialog v-model:open="auditDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>审核驾校入驻申请</DialogTitle>
+          <DialogDescription>
+            核对驾校资质编号后决定通过或驳回；通过后将自动激活管理员账号、上架公开榜并创建教练协同群。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div v-if="auditTarget" class="space-y-4">
+          <div class="rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-3 text-xs space-y-1.5">
+            <div class="flex justify-between gap-2">
+              <span class="text-muted-foreground">驾校名称</span>
+              <span class="font-medium text-foreground">{{ auditTarget.name }}</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-muted-foreground">经营许可证号</span>
+              <span class="font-mono text-foreground">{{ auditTarget.licenseNo || '—' }}</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-muted-foreground">城市 / 电话</span>
+              <span class="text-foreground">{{ [auditTarget.city, auditTarget.contactPhone].filter(Boolean).join(' · ') || '—' }}</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <Label>审核结论</Label>
+            <div class="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                :variant="auditForm.decision === 'APPROVE' ? 'default' : 'outline'"
+                data-testid="school-audit-approve-option"
+                @click="auditForm.decision = 'APPROVE'"
+              >
+                审核通过
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="auditForm.decision === 'REJECT' ? 'destructive' : 'outline'"
+                data-testid="school-audit-reject-option"
+                @click="auditForm.decision = 'REJECT'"
+              >
+                驳回申请
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="school-audit-remark">
+              审核备注{{ auditForm.decision === 'REJECT' ? '（驳回时建议填写具体原因）' : '（可选）' }}
+            </Label>
+            <Textarea
+              id="school-audit-remark"
+              v-model="auditForm.remark"
+              data-testid="school-audit-remark"
+              rows="3"
+              maxlength="255"
+              :placeholder="auditForm.decision === 'REJECT' ? '例如：经营许可证编号核验不通过，请补充完整后重新提交' : '可选，填写审核说明'"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="auditSubmitting" @click="auditDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            :variant="auditForm.decision === 'REJECT' ? 'destructive' : 'default'"
+            :disabled="auditSubmitting"
+            data-testid="school-audit-submit-btn"
+            @click="submitSchoolAudit"
+          >
+            <Loader2 v-if="auditSubmitting" class="size-4 animate-spin" aria-hidden="true" />
+            <span>{{ auditSubmitting ? '提交中...' : (auditForm.decision === 'REJECT' ? '确认驳回' : '确认通过') }}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
     <WsConfirmDialog
       :open="statusConfirmOpen"
       :title="statusConfirmTitle"
@@ -367,7 +497,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Plus, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { schoolCreate, schoolsPage, schoolUpdate } from '@/api/biz'
+import { schoolAudit, schoolCreate, schoolsPage, schoolUpdate } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import { Button } from '@/components/ui/button'
 import {
@@ -381,10 +511,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 import {
   WsConfirmDialog,
   WsDataTable,
   WsErrorBanner,
+  WsFilterBar,
   WsPageHeader,
   WsPagination,
   WsStatCard,
@@ -392,6 +524,13 @@ import {
 } from '@/components/workspace'
 
 defineOptions({ name: 'WsSchoolList' })
+
+const AUDIT_STATUS_FILTERS = [
+  { value: '', label: '全部', testId: 'school-audit-filter-ALL' },
+  { value: 'PENDING_REVIEW', label: '待审核', testId: 'school-audit-filter-PENDING_REVIEW' },
+  { value: 'APPROVED', label: '已通过', testId: 'school-audit-filter-APPROVED' },
+  { value: 'REJECTED', label: '已驳回', testId: 'school-audit-filter-REJECTED' },
+]
 
 function createEmptyForm() {
   return {
@@ -432,12 +571,41 @@ function formatPrice(value) {
   return `¥${Number.isInteger(num) ? num : num.toFixed(2)}`
 }
 
+function normalizeAuditStatus(raw) {
+  const value = String(raw || '').trim().toUpperCase()
+  if (value === 'PENDING_REVIEW' || value === 'REJECTED' || value === 'APPROVED') return value
+  return 'APPROVED'
+}
+
+function formatAuditStatus(raw) {
+  const normalized = normalizeAuditStatus(raw)
+  if (normalized === 'PENDING_REVIEW') return '待审核'
+  if (normalized === 'REJECTED') return '已驳回'
+  return '已通过'
+}
+
+function auditStatusBadgeClass(raw) {
+  const normalized = normalizeAuditStatus(raw)
+  if (normalized === 'PENDING_REVIEW') {
+    return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200'
+  }
+  if (normalized === 'REJECTED') {
+    return 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/70 dark:text-red-200'
+  }
+  return 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200'
+}
+
+function canAuditSchool(row) {
+  const status = String(row?.auditStatus || '').trim().toUpperCase()
+  return status === 'PENDING_REVIEW' || status === 'REJECTED'
+}
+
 const loading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
 const submitting = ref(false)
 const showPassword = ref(false)
-const query = reactive({ current: 1, size: 10 })
+const query = reactive({ current: 1, size: 10, auditStatus: '' })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const editingId = ref(null)
@@ -445,6 +613,11 @@ const form = reactive(createEmptyForm())
 const statusConfirmOpen = ref(false)
 const statusConfirmTarget = ref(null)
 const statusUpdatingId = ref(null)
+
+const auditDlg = ref(false)
+const auditTarget = ref(null)
+const auditSubmitting = ref(false)
+const auditForm = reactive({ decision: 'APPROVE', remark: '' })
 
 let latestLoadId = 0
 let pendingForegroundLoads = 0
@@ -481,7 +654,11 @@ async function load({ background = false } = {}) {
   }
 
   try {
-    const res = await schoolsPage({ current: query.current, size: query.size })
+    const params = { current: query.current, size: query.size }
+    if (query.auditStatus) {
+      params.auditStatus = query.auditStatus
+    }
+    const res = await schoolsPage(params)
     if (!disposed && loadId === latestLoadId) {
       table.records = Array.isArray(res?.records) ? res.records : []
       table.total = Number(res?.total || 0)
@@ -501,6 +678,12 @@ async function load({ background = false } = {}) {
       if (!disposed && pendingForegroundLoads === 0) loading.value = false
     }
   }
+}
+
+function selectAuditStatus(status) {
+  query.auditStatus = status
+  query.current = 1
+  void load()
 }
 
 function handleRefresh() {
@@ -535,6 +718,42 @@ function openEdit(row) {
   })
   showPassword.value = false
   dlg.value = true
+}
+
+function openAuditDialog(row) {
+  if (!row) return
+  auditTarget.value = row
+  auditForm.decision = 'APPROVE'
+  auditForm.remark = row.auditRemark || ''
+  auditDlg.value = true
+}
+
+async function submitSchoolAudit() {
+  const target = auditTarget.value
+  if (!target || auditSubmitting.value) return
+  const remark = String(auditForm.remark || '').trim()
+  if (auditForm.decision === 'REJECT' && !remark) {
+    ElMessage.warning('请填写驳回原因')
+    return
+  }
+  auditSubmitting.value = true
+  try {
+    await schoolAudit(target.id, {
+      decision: auditForm.decision,
+      remark: remark || undefined,
+    })
+    if (disposed) return
+    ElMessage.success(auditForm.decision === 'APPROVE' ? '已审核通过并启用驾校' : '已驳回入驻申请')
+    auditDlg.value = false
+    auditTarget.value = null
+    await load()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '审核提交失败')
+    }
+  } finally {
+    auditSubmitting.value = false
+  }
 }
 
 function openToggleStatus(row) {
@@ -639,6 +858,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   dlg.value = false
+  auditDlg.value = false
   statusConfirmOpen.value = false
 })
 
@@ -650,10 +870,15 @@ onBeforeUnmount(() => {
 defineExpose({
   openAdd,
   openEdit,
+  openAuditDialog,
+  submitSchoolAudit,
+  selectAuditStatus,
   openToggleStatus,
   confirmToggleStatus,
   save,
   dlg,
+  auditDlg,
+  auditForm,
   editingId,
   statusConfirmOpen,
   form,

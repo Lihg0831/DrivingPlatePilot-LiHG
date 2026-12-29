@@ -155,9 +155,11 @@
           :school-insights="schoolInsights"
           :detail-insight="detailInsight"
           :detail-insight-loading="detailInsightLoading"
+          :can-report="Boolean(store.token)"
           @open-school="openSchool"
           @close-detail="detailVisible = false"
           @inquire-school="handleInquireSchool"
+          @report-review="openReviewReport"
         />
       </div>
 
@@ -212,6 +214,13 @@
       ref="guestInquiryWidgetRef"
       :schools="publicState.schools.items"
     />
+
+    <ContentReportDialog
+      v-model:open="reportDialogOpen"
+      target-type="REVIEW"
+      :target-id="reportTargetId"
+      :preview-text="reportPreviewText"
+    />
   </div>
 </template>
 
@@ -221,6 +230,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import BrandMark from '@/components/BrandMark.vue'
 import GuestInquiryWidget from '@/components/chat/GuestInquiryWidget.vue'
+import ContentReportDialog from '@/components/moderation/ContentReportDialog.vue'
 import HomeHero from '@/components/home/HomeHero.vue'
 import LearningFlowSection from '@/components/home/LearningFlowSection.vue'
 import ExamHub from '@/components/home/ExamHub.vue'
@@ -294,6 +304,9 @@ const detailError = ref('')
 const schoolInsights = ref({})
 const detailInsight = ref(null)
 const detailInsightLoading = ref(false)
+const reportDialogOpen = ref(false)
+const reportTargetId = ref(null)
+const reportPreviewText = ref('')
 const enrollSubmitting = ref(false)
 const reviewSubmitting = ref(false)
 const coachState = reactive({ items: [], loading: false, error: '' })
@@ -594,7 +607,28 @@ function goWorkspace(event) {
     authenticated: Boolean(store.token),
   })
 }
-function logout() { identityEpoch += 1; resetPrivateState(); selectedEnrollSchoolId.value = null; selectedEnrollSchoolName.value = ''; ElMessage.closeAll?.(); store.clearAuth(); enrollment.value = null; wrongBook.value = null; latestExam.value = null; Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false }) }
+function openReviewReport(review) {
+  if (!store.token || !review?.id) return
+  reportTargetId.value = review.id
+  reportPreviewText.value = review.content || ''
+  reportDialogOpen.value = true
+}
+async function logout() {
+  identityEpoch += 1
+  resetPrivateState()
+  selectedEnrollSchoolId.value = null
+  selectedEnrollSchoolName.value = ''
+  ElMessage.closeAll?.()
+  if (typeof store.logout === 'function') {
+    await store.logout()
+  } else {
+    store.clearAuth()
+  }
+  enrollment.value = null
+  wrongBook.value = null
+  latestExam.value = null
+  Object.values(studentState).forEach((state) => { state.loading = false; state.error = ''; state.loaded = false })
+}
 async function loadSchoolDetail(id) {
   const requestId = ++detailRequestId
   detailLoading.value = true; detailError.value = ''
@@ -684,7 +718,11 @@ async function submitEnrollment(payload) {
     const current = mounted && context.requestId === enrollmentSubmitId && context.epoch === identityEpoch && currentToken() === context.token && identitySignature() === context.signature
     if (!current) return
     if (result?.token && store.setAuth) {
-      store.setAuth(result.token, result.user)
+      if (result.refreshToken !== undefined) {
+        store.setAuth(result.token, result.user, result.refreshToken)
+      } else {
+        store.setAuth(result.token, result.user)
+      }
       await nextTick()
     } else if (await restoreIdentity()) {
       await loadStudentState()

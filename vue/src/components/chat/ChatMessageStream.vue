@@ -336,6 +336,18 @@
           <span aria-hidden="true">🗑️</span>
           <span>撤回（10分钟内）</span>
         </button>
+
+        <button
+          v-if="!isGuest && !contextMenu.msg.mine && !contextMenu.msg.recalled && contextMenu.msg.msgType !== 'SYSTEM_TIP'"
+          type="button"
+          role="menuitem"
+          :data-testid="`msg-report-${contextMenu.msg.id}`"
+          class="w-full px-3 py-1.5 text-left text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer"
+          @click="triggerReport"
+        >
+          <span aria-hidden="true">🚩</span>
+          <span>举报消息</span>
+        </button>
       </div>
     </Teleport>
   </div>
@@ -370,6 +382,7 @@ const emit = defineEmits([
   'edit-announcement',
   'open-appointment',
   'accept-enroll-invite',
+  'report',
 ])
 
 const scrollerRef = ref(null)
@@ -400,6 +413,7 @@ function hasContextActions(msg) {
   if (canInteract.value) return true
   if (msg.msgType === 'TEXT' && msg.content) return true
   if (canForwardMsg(msg)) return true
+  if (!props.isGuest && !msg.mine) return true
   return false
 }
 
@@ -552,6 +566,12 @@ function triggerRecall() {
   const msg = contextMenu.msg
   closeContextMenu()
   if (msg) emit('recall', msg.id)
+}
+
+function triggerReport() {
+  const msg = contextMenu.msg
+  closeContextMenu()
+  if (msg) emit('report', msg)
 }
 
 function applyScrollHighlight(targetMsgId) {

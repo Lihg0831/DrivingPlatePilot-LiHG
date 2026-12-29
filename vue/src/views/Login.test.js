@@ -9,6 +9,9 @@ import { useUserStore } from '@/stores/user'
 const routerPush = vi.hoisted(() => vi.fn())
 const routeState = vi.hoisted(() => ({ query: {} }))
 const loginApi = vi.hoisted(() => vi.fn())
+const fetchCaptchaApi = vi.hoisted(() => vi.fn())
+const sendPasswordResetCodeApi = vi.hoisted(() => vi.fn())
+const resetPasswordByEmailApi = vi.hoisted(() => vi.fn())
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
@@ -17,6 +20,9 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/auth', () => ({
   login: loginApi,
+  fetchCaptcha: fetchCaptchaApi,
+  sendPasswordResetCode: sendPasswordResetCodeApi,
+  resetPasswordByEmail: resetPasswordByEmailApi,
 }))
 
 vi.mock('@/api/request', () => ({
@@ -137,5 +143,105 @@ describe('Login page architectural light split-screen redesign', () => {
     expect(source).toMatch(/\.login-page::before\s*\{[^}]*radial-gradient/)
     expect(source).toMatch(/\.login-page\s*\{[^}]*radial-gradient/)
     expect(source).toContain('login-page-foot')
+  })
+
+  it('auto-reveals SVG captcha on 4011 error, submits captchaId/captchaCode, and shows lockout banner on 423', async () => {
+    fetchCaptchaApi.mockResolvedValueOnce({
+      captchaId: 'cap-101',
+      svgDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      expireSeconds: 180,
+    })
+    loginApi.mockRejectedValueOnce(Object.assign(new Error('请输入图形验证码'), { code: 4011 }))
+
+    const wrapper = mountLogin()
+    const inputs = wrapper.findAll('input')
+    await inputs[0].setValue('stu1')
+    await inputs[1].setValue('wrong1')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(fetchCaptchaApi).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="login-captcha-box"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="login-captcha-refresh"] img').attributes('src')).toBe(
+      'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    )
+
+    // Submit with captcha -> succeeds with refreshToken
+    loginApi.mockResolvedValueOnce({
+      token: 'jwt-with-cap',
+      refreshToken: 'rt-with-cap',
+      user: { id: 7, username: 'stu1', roleCode: 'STUDENT' },
+    })
+    await wrapper.get('[data-testid="login-captcha-input"]').setValue('12')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(loginApi).toHaveBeenLastCalledWith({
+      username: 'stu1',
+      password: 'wrong1',
+      captchaId: 'cap-101',
+      captchaCode: '12',
+    })
+    expect(useUserStore().refreshToken).toBe('rt-with-cap')
+
+    // 423 lockout banner
+    loginApi.mockRejectedValueOnce(Object.assign(new Error('连续失败 5 次，已锁定 15 分钟'), { code: 423 }))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="login-lockout-banner"]').text()).toContain('锁定 15 分钟')
+  })
+
+  it('supports forgot-password dialog with SVG captcha, 60s email code cooldown, and strong password reset', async () => {
+    fetchCaptchaApi.mockResolvedValueOnce({
+      captchaId: 'cap-reset-1',
+      svgDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      expireSeconds: 180,
+    })
+    sendPasswordResetCodeApi.mockResolvedValueOnce(null)
+    resetPasswordByEmailApi.mockResolvedValueOnce(null)
+
+    const wrapper = mountLogin()
+    await wrapper.get('[data-testid="forgot-password-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="password-reset-dialog"]').exists()).toBe(true)
+    expect(fetchCaptchaApi).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="reset-username"]').setValue('stu_mail')
+    await wrapper.get('[data-testid="reset-email"]').setValue('stu@qq.com')
+    await wrapper.get('[data-testid="reset-captcha-input"]').setValue('15')
+    await wrapper.get('[data-testid="reset-send-code-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(sendPasswordResetCodeApi).toHaveBeenCalledWith({
+      username: 'stu_mail',
+      email: 'stu@qq.com',
+      captchaId: 'cap-reset-1',
+      captchaCode: '15',
+    })
+    expect(wrapper.get('[data-testid="reset-send-code-btn"]').text()).toContain('60s')
+
+    // Weak password blocked client-side
+    await wrapper.get('[data-testid="reset-email-code"]').setValue('123456')
+    await wrapper.get('[data-testid="reset-new-password"]').setValue('12345678')
+    await wrapper.get('[data-testid="reset-confirm-password"]').setValue('12345678')
+    await wrapper.get('[data-testid="password-reset-dialog"] form').trigger('submit')
+    await flushPromises()
+    expect(resetPasswordByEmailApi).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="reset-error"]').text()).toContain('字母和数字')
+
+    // Strong password succeeds
+    await wrapper.get('[data-testid="reset-new-password"]').setValue('Abcd1234')
+    await wrapper.get('[data-testid="reset-confirm-password"]').setValue('Abcd1234')
+    await wrapper.get('[data-testid="password-reset-dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(resetPasswordByEmailApi).toHaveBeenCalledWith({
+      username: 'stu_mail',
+      email: 'stu@qq.com',
+      code: '123456',
+      newPassword: 'Abcd1234',
+    })
+    expect(wrapper.find('[data-testid="password-reset-dialog"]').exists()).toBe(false)
   })
 })

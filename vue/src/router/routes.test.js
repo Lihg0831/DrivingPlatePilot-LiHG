@@ -3,13 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const userStore = vi.hoisted(() => ({
   token: '',
+  refreshToken: '',
   user: null,
   loadProfile: vi.fn(),
   clearAuth: vi.fn(),
 }))
 
+const ensureFreshAccessTokenMock = vi.hoisted(() => vi.fn())
+
 vi.mock('@/stores/user', () => ({
   useUserStore: () => userStore,
+}))
+
+vi.mock('@/api/authSession', () => ({
+  ensureFreshAccessToken: ensureFreshAccessTokenMock,
 }))
 
 import router from './index'
@@ -20,9 +27,11 @@ describe('Router 404 fallback & menu group contract (AC-S1-01)', () => {
     vi.stubGlobal('scrollTo', vi.fn())
     setActivePinia(createPinia())
     userStore.token = ''
+    userStore.refreshToken = ''
     userStore.user = null
     userStore.loadProfile.mockReset()
     userStore.clearAuth.mockReset()
+    ensureFreshAccessTokenMock.mockReset()
     await router.replace('/')
   }, 30000)
 
@@ -82,5 +91,36 @@ describe('Router 404 fallback & menu group contract (AC-S1-01)', () => {
     userStore.user = { id: 7, roleCode: 'STUDENT' }
     await router.push('/app/my-driving')
     expect(router.currentRoute.value.name).toBe('MyDriving')
-  })
+  }, 30000)
+
+  it('registers /app/audit-logs inside 平台与治理 for ADMIN & SCHOOL and restores cold-start sessions via refreshToken', async () => {
+    const auditRoute = appChildRoutes.find((r) => r.path === 'audit-logs')
+    expect(auditRoute).toMatchObject({
+      path: 'audit-logs',
+      name: 'AuditAndModeration',
+      meta: {
+        title: '审计与风控',
+        roles: ['ADMIN', 'SCHOOL'],
+        group: '平台与治理',
+        icon: 'ShieldCheck',
+      },
+    })
+
+    // Cold-start recovery: access token missing, 7-day refreshToken present -> silent refresh before loadProfile
+    userStore.token = ''
+    userStore.refreshToken = 'rt-7days'
+    userStore.user = null
+    ensureFreshAccessTokenMock.mockImplementationOnce(async () => {
+      userStore.token = 'recovered-jwt'
+      return 'recovered-jwt'
+    })
+    userStore.loadProfile.mockImplementationOnce(async () => {
+      userStore.user = { id: 1, roleCode: 'ADMIN' }
+    })
+
+    await router.push('/app/audit-logs')
+    expect(ensureFreshAccessTokenMock).toHaveBeenCalledTimes(1)
+    expect(userStore.loadProfile).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.name).toBe('AuditAndModeration')
+  }, 30000)
 })
