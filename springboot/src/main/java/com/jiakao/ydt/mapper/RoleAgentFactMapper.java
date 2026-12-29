@@ -709,6 +709,7 @@ public interface RoleAgentFactMapper {
                    CURRENT_TIMESTAMP AS dataAsOf
               FROM sys_coach c JOIN sys_user u ON u.id = c.user_id
               LEFT JOIN biz_review r ON r.coach_id = c.id AND r.school_id = #{schoolId}
+                                      AND r.hidden = 0
                                       AND r.create_time >= #{from}
                                       AND r.create_time < CURRENT_TIMESTAMP
              WHERE c.school_id = #{schoolId}

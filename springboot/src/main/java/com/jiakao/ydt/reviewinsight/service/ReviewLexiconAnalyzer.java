@@ -251,7 +251,7 @@ public class ReviewLexiconAnalyzer {
         }
         List<BizReview> valid = new ArrayList<>();
         for (BizReview r : rawReviews) {
-            if (r == null) {
+            if (r == null || Integer.valueOf(1).equals(r.getHidden())) {
                 continue;
             }
             if (r.getSchoolStars() == null && r.getCoachStars() == null) {

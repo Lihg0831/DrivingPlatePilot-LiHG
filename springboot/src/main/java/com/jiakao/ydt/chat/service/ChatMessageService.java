@@ -28,6 +28,7 @@ import com.jiakao.ydt.entity.BizAppointment;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.security.moderation.ContentModerationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,6 +75,7 @@ public class ChatMessageService implements ChatReadMarker {
     private final ObjectMapper objectMapper;
     private final ChatBusinessCardBuilder businessCardBuilder;
     private final BizAppointmentMapper appointmentMapper;
+    private final ContentModerationService contentModerationService;
 
     @Autowired
     public ChatMessageService(
@@ -89,12 +91,14 @@ public class ChatMessageService implements ChatReadMarker {
             ChatRealtimeBroadcaster broadcaster,
             ObjectMapper objectMapper,
             ObjectProvider<ChatBusinessCardBuilder> businessCardBuilderProvider,
-            ObjectProvider<BizAppointmentMapper> appointmentMapperProvider) {
+            ObjectProvider<BizAppointmentMapper> appointmentMapperProvider,
+            ObjectProvider<ContentModerationService> contentModerationServiceProvider) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
                 broadcaster, objectMapper,
                 businessCardBuilderProvider == null ? null : businessCardBuilderProvider.getIfAvailable(),
-                appointmentMapperProvider == null ? null : appointmentMapperProvider.getIfAvailable());
+                appointmentMapperProvider == null ? null : appointmentMapperProvider.getIfAvailable(),
+                contentModerationServiceProvider == null ? null : contentModerationServiceProvider.getIfAvailable());
     }
 
     public ChatMessageService(
@@ -112,7 +116,7 @@ public class ChatMessageService implements ChatReadMarker {
             ChatBusinessCardBuilder businessCardBuilder) {
         this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
                 conversationService, permissionService, guestSessionService, forwardPolicy,
-                broadcaster, objectMapper, businessCardBuilder, null);
+                broadcaster, objectMapper, businessCardBuilder, null, null);
     }
 
     public ChatMessageService(
@@ -129,6 +133,26 @@ public class ChatMessageService implements ChatReadMarker {
             ObjectMapper objectMapper,
             ChatBusinessCardBuilder businessCardBuilder,
             BizAppointmentMapper appointmentMapper) {
+        this(conversationMapper, participantMapper, messageMapper, reactionMapper, userMapper,
+                conversationService, permissionService, guestSessionService, forwardPolicy,
+                broadcaster, objectMapper, businessCardBuilder, appointmentMapper, null);
+    }
+
+    public ChatMessageService(
+            BizChatConversationMapper conversationMapper,
+            BizChatParticipantMapper participantMapper,
+            BizChatMessageMapper messageMapper,
+            BizChatMessageReactionMapper reactionMapper,
+            SysUserMapper userMapper,
+            ChatConversationService conversationService,
+            ChatPermissionService permissionService,
+            ChatGuestSessionService guestSessionService,
+            ChatForwardPolicy forwardPolicy,
+            ChatRealtimeBroadcaster broadcaster,
+            ObjectMapper objectMapper,
+            ChatBusinessCardBuilder businessCardBuilder,
+            BizAppointmentMapper appointmentMapper,
+            ContentModerationService contentModerationService) {
         this.conversationMapper = conversationMapper;
         this.participantMapper = participantMapper;
         this.messageMapper = messageMapper;
@@ -142,6 +166,7 @@ public class ChatMessageService implements ChatReadMarker {
         this.objectMapper = objectMapper;
         this.businessCardBuilder = businessCardBuilder;
         this.appointmentMapper = appointmentMapper;
+        this.contentModerationService = contentModerationService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -183,6 +208,9 @@ public class ChatMessageService implements ChatReadMarker {
             int maxCp = actor.isGuest() ? GUEST_MAX_TEXT_CODE_POINTS : MAX_TEXT_CODE_POINTS;
             if (content.codePointCount(0, content.length()) > maxCp) {
                 throw new BusinessException(400, "单条消息不能超过 " + maxCp + " 字");
+            }
+            if (contentModerationService != null) {
+                contentModerationService.assertAllowed(ContentModerationService.ModerationScene.CHAT_MESSAGE, content);
             }
             previewText = truncateCodePoints(content.replaceAll("\\s+", " ").trim(), CONV_PREVIEW_CODE_POINTS);
         } else if (ChatConstants.MSG_STICKER.equals(msgType)) {

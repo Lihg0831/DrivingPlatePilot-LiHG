@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   schoolsPage: vi.fn(),
   schoolCreate: vi.fn(),
   schoolUpdate: vi.fn(),
+  schoolAudit: vi.fn(),
 }))
 const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 
@@ -38,12 +39,14 @@ describe('SchoolList resilience', () => {
     api.schoolsPage.mockReset()
     api.schoolCreate.mockReset()
     api.schoolUpdate.mockReset()
+    api.schoolAudit.mockReset()
     message.success.mockReset()
     message.error.mockReset()
     message.warning.mockReset()
     api.schoolsPage.mockResolvedValue({ records: [{ id: 1, name: '平安驾校' }], total: 1 })
     api.schoolCreate.mockResolvedValue({})
     api.schoolUpdate.mockResolvedValue({})
+    api.schoolAudit.mockResolvedValue({})
   })
 
   it('keeps the table and retries a failed page load without an unhandled rejection', async () => {
@@ -122,6 +125,7 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
     api.schoolsPage.mockReset()
     api.schoolCreate.mockReset()
     api.schoolUpdate.mockReset()
+    api.schoolAudit.mockReset()
     message.success.mockReset()
     message.error.mockReset()
     message.warning.mockReset()
@@ -156,6 +160,7 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
     })
     api.schoolCreate.mockResolvedValue({})
     api.schoolUpdate.mockResolvedValue({})
+    api.schoolAudit.mockResolvedValue({})
   })
 
   it('supports editing school details, toggling enabled status with confirmation, and validates empty create form (DEF-05 / ADMIN-UX-03)', async () => {
@@ -376,5 +381,54 @@ describe('SchoolList Precision Zinc Studio workspace (WsSchoolList)', () => {
       hostWrapper.unmount()
       document.body.removeAttribute('style')
     }
+  })
+
+  it('filters schools by auditStatus and submits APPROVE / REJECT audit decisions via schoolAudit (AC-S1-02)', async () => {
+    api.schoolsPage.mockResolvedValue({
+      records: [
+        {
+          id: 31,
+          name: '新申请驾校',
+          city: '武汉',
+          licenseNo: '91420100MA4K888888',
+          status: 0,
+          auditStatus: 'PENDING_REVIEW',
+          auditRemark: null,
+        },
+        {
+          id: 32,
+          name: '驳回驾校',
+          city: '宜昌',
+          licenseNo: '91420500MA4K111111',
+          status: 0,
+          auditStatus: 'REJECTED',
+          auditRemark: '证号核验未通过',
+        },
+      ],
+      total: 2,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="school-audit-badge-31"]').text()).toBe('待审核')
+    expect(wrapper.get('[data-testid="school-audit-badge-32"]').text()).toBe('已驳回')
+    expect(wrapper.text()).toContain('证号核验未通过')
+
+    await wrapper.get('[data-testid="school-audit-filter-PENDING_REVIEW"]').trigger('click')
+    await flushPromises()
+    expect(api.schoolsPage).toHaveBeenLastCalledWith({ current: 1, size: 10, auditStatus: 'PENDING_REVIEW' })
+
+    await wrapper.get('[data-testid="school-audit-btn-31"]').trigger('click')
+    await flushPromises()
+    wrapper.vm.auditForm.decision = 'APPROVE'
+    wrapper.vm.auditForm.remark = '资质核验通过'
+    await wrapper.vm.submitSchoolAudit()
+    await flushPromises()
+
+    expect(api.schoolAudit).toHaveBeenCalledWith(31, {
+      decision: 'APPROVE',
+      remark: '资质核验通过',
+    })
   })
 })

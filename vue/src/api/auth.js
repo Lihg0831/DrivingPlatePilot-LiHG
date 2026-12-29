@@ -4,6 +4,34 @@ export function login(data) {
   return request.post('/auth/login', data)
 }
 
+export function fetchCaptcha(config) {
+  return request.get('/auth/captcha', config ? { skipAuth: true, ...config } : { skipAuth: true })
+}
+
+export function refreshAuthToken(refreshToken, config) {
+  return request.post(
+    '/auth/refresh',
+    { refreshToken },
+    config ? { skipAuth: true, ...config } : { skipAuth: true },
+  )
+}
+
+export function logoutApi(refreshToken) {
+  const payload = refreshToken ? { refreshToken } : {}
+  return request.post('/auth/logout', payload, {
+    silentError: true,
+    skipUnauthorizedRedirect: true,
+  })
+}
+
+export function sendPasswordResetCode(payload) {
+  return request.post('/auth/password/reset-code', payload, { skipAuth: true })
+}
+
+export function resetPasswordByEmail(payload) {
+  return request.post('/auth/password/reset', payload, { skipAuth: true })
+}
+
 export function registerStudent(data) {
   return request.post('/auth/register/student', data)
 }

@@ -118,7 +118,8 @@ public class ReviewTrendService {
         if (forcedSchoolId != null) {
             query.eq("school_id", forcedSchoolId);
         }
-        query.ge("create_time", startTime)
+        query.eq("hidden", 0)
+                .ge("create_time", startTime)
                 .lt("create_time", endExclusive)
                 .orderByAsc("create_time");
 
@@ -128,7 +129,7 @@ public class ReviewTrendService {
 
         List<NormalizedReview> matched = new ArrayList<>();
         for (BizReview row : rawRows) {
-            if (row == null || row.getCreateTime() == null) {
+            if (row == null || row.getCreateTime() == null || Integer.valueOf(1).equals(row.getHidden())) {
                 continue;
             }
             if (forcedSchoolId != null && !Objects.equals(forcedSchoolId, row.getSchoolId())) {

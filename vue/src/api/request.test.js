@@ -12,6 +12,7 @@ const axiosBridge = vi.hoisted(() => {
     post: vi.fn(),
     put: vi.fn(),
     delete: vi.fn(),
+    request: vi.fn(),
     defaults: { headers: {} },
   }
   return { instance, requestHandlers, responseHandlers }
@@ -23,7 +24,18 @@ const messageMock = vi.hoisted(() => ({
 
 const storeMock = vi.hoisted(() => ({
   token: 'test-token',
-  clearAuth: vi.fn(),
+  refreshToken: '',
+  user: null,
+  setAuth: vi.fn((token, user, refreshToken) => {
+    storeMock.token = token || ''
+    if (user !== undefined) storeMock.user = user
+    if (refreshToken !== undefined) storeMock.refreshToken = refreshToken || ''
+  }),
+  clearAuth: vi.fn(() => {
+    storeMock.token = ''
+    storeMock.refreshToken = ''
+    storeMock.user = null
+  }),
 }))
 
 const routerMock = vi.hoisted(() => ({
@@ -55,6 +67,8 @@ describe('api/request hardening', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     storeMock.token = 'test-token'
+    storeMock.refreshToken = ''
+    storeMock.user = null
     routerMock.currentRoute = { value: { name: 'Dashboard' } }
   })
 
@@ -260,6 +274,10 @@ describe('api/request hardening', () => {
       '/reviews/public/recent',
       '/auth/login',
       '/auth/register/student',
+      '/auth/captcha',
+      '/auth/refresh',
+      '/auth/password/reset-code',
+      '/auth/password/reset',
       '/ai/exam-tutor/public/stream',
       '/ai/exam-review/public',
     ]
@@ -268,6 +286,10 @@ describe('api/request hardening', () => {
       const config = requestInterceptor()({ url, headers: {} })
       expect(config.headers.Authorization).toBeUndefined()
     }
+
+    // PUT /auth/password (authenticated password change) MUST still receive Authorization
+    const changePwdCfg = requestInterceptor()({ url: '/auth/password', headers: {} })
+    expect(changePwdCfg.headers.Authorization).toBe('Bearer test-token')
 
     const skipped = requestInterceptor()({ url: '/custom/open', skipAuth: true, headers: {} })
     expect(skipped.headers.Authorization).toBeUndefined()
@@ -367,5 +389,90 @@ describe('api/request hardening', () => {
     expect(storeMock.clearAuth).toHaveBeenCalledTimes(1)
     expect(routerMock.push).not.toHaveBeenCalled()
     expect(messageMock.error).not.toHaveBeenCalled()
+  })
+
+  it('does NOT trigger clearAuth or redirect to Login on business codes 4011 (captcha required) and 423 (locked)', async () => {
+    const { fulfilled } = responseInterceptor()
+
+    await expect(
+      fulfilled({
+        status: 200,
+        config: { url: '/auth/login' },
+        data: { code: 4011, message: '请输入图形验证码', data: null },
+      }),
+    ).rejects.toMatchObject({ code: 4011, message: '请输入图形验证码' })
+
+    await expect(
+      fulfilled({
+        status: 200,
+        config: { url: '/auth/login' },
+        data: { code: 423, message: '登录失败次数过多，请 15 分钟后再试', data: null },
+      }),
+    ).rejects.toMatchObject({ code: 423 })
+
+    expect(storeMock.clearAuth).not.toHaveBeenCalled()
+    expect(routerMock.push).not.toHaveBeenCalled()
+  })
+
+  it('refreshes access token via single-flight when JWT expired + refreshToken present before request dispatch', async () => {
+    const encode = (obj) => Buffer.from(JSON.stringify(obj), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+    const expiredJwt = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '1', exp: 1 })}.sig`
+    const freshJwt = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '1', exp: Math.floor(Date.now() / 1000) + 7200 })}.sig`
+
+    storeMock.token = expiredJwt
+    storeMock.refreshToken = 'rt-valid-1'
+    axiosBridge.instance.post.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        code: 0,
+        data: { token: freshJwt, refreshToken: 'rt-rotated-2', user: { id: 1, roleCode: 'ADMIN' } },
+      },
+    })
+
+    const nextConfig = await requestInterceptor()({ url: '/schools', headers: {} })
+    expect(axiosBridge.instance.post).toHaveBeenCalledWith('/auth/refresh', { refreshToken: 'rt-valid-1' })
+    expect(nextConfig.headers.Authorization).toBe(`Bearer ${freshJwt}`)
+    expect(storeMock.clearAuth).not.toHaveBeenCalled()
+  })
+
+  it('refreshes and replays original request once on envelope 401 when refreshToken exists', async () => {
+    const encode = (obj) => Buffer.from(JSON.stringify(obj), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '')
+    const freshJwt = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: '1', exp: Math.floor(Date.now() / 1000) + 7200 })}.sig`
+
+    storeMock.token = 'stale-token'
+    storeMock.refreshToken = 'rt-replay-1'
+    axiosBridge.instance.post.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        code: 0,
+        data: { token: freshJwt, refreshToken: 'rt-replay-2', user: { id: 1, roleCode: 'ADMIN' } },
+      },
+    })
+    axiosBridge.instance.request.mockResolvedValueOnce({ records: [{ id: 1 }], total: 1 })
+
+    const { fulfilled } = responseInterceptor()
+    const result = await fulfilled({
+      status: 200,
+      config: { url: '/schools', method: 'get', headers: { Authorization: 'Bearer stale-token' } },
+      data: { code: 401, message: '登录已过期', data: null },
+    })
+
+    expect(result).toEqual({ records: [{ id: 1 }], total: 1 })
+    expect(axiosBridge.instance.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: '/schools',
+        _retriedAfterRefresh: true,
+        headers: expect.objectContaining({ Authorization: `Bearer ${freshJwt}` }),
+      }),
+    )
+    expect(routerMock.push).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ensureFreshAccessToken } from '@/api/authSession'
 import { useUserStore } from '@/stores/user'
+import { isJwtExpired } from '@/utils/jwt'
 import routes from './routes'
 
 function defaultWorkspacePath(role) {
@@ -38,8 +40,18 @@ router.beforeEach(async (to, from, next) => {
     }
     return next()
   }
-  if (!store.token) {
-    return next({ name: 'Login', query: { redirect: to.fullPath } })
+  if (!store.token || isJwtExpired(store.token)) {
+    if (store.refreshToken) {
+      const freshToken = await ensureFreshAccessToken()
+      if (!freshToken) {
+        return next({ name: 'Login', query: { redirect: to.fullPath } })
+      }
+    } else {
+      if (store.token) {
+        store.clearAuth()
+      }
+      return next({ name: 'Login', query: { redirect: to.fullPath } })
+    }
   }
   if (!store.user) {
     try {

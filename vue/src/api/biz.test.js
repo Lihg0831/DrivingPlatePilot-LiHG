@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 vi.mock('./request', () => ({ default: mocks }))
 
 import {
+  coachAudit,
   examRegOfficialBooking,
   examRegReadiness,
   mockCheck,
@@ -20,6 +21,10 @@ import {
   publicReviewInsight,
   publicReviewInsightsBatch,
   refreshWorkspaceReviewInsight,
+  schoolAudit,
+  schoolInviteCodeCreate,
+  schoolInviteCodeRevoke,
+  schoolInviteCodes,
   workspaceReviewInsight,
 } from './biz'
 
@@ -115,6 +120,30 @@ describe('exam 12123 collaboration API wrappers', () => {
       officialBookingStatus: 'CONFIRMED',
       officialReceiptNo: 'R-001',
     })
+    mocks.put.mockClear()
+  })
+})
+
+describe('onboarding audit and invite code API wrappers', () => {
+  it('calls school audit, coach audit, and invite-code endpoints', () => {
+    schoolAudit(12, { decision: 'APPROVE', remark: '通过' })
+    expect(mocks.put).toHaveBeenCalledWith('/schools/12/audit', { decision: 'APPROVE', remark: '通过' })
+    mocks.put.mockClear()
+
+    coachAudit(34, { decision: 'REJECT', remark: '信息不符' })
+    expect(mocks.put).toHaveBeenCalledWith('/users/coaches/34/audit', { decision: 'REJECT', remark: '信息不符' })
+    mocks.put.mockClear()
+
+    schoolInviteCodes({ schoolId: 9 })
+    expect(mocks.get).toHaveBeenCalledWith('/schools/invite-codes', { params: { schoolId: 9 } })
+    mocks.get.mockClear()
+
+    schoolInviteCodeCreate({ schoolId: 9, maxUses: 20, expireDays: 30 })
+    expect(mocks.post).toHaveBeenCalledWith('/schools/invite-codes', { schoolId: 9, maxUses: 20, expireDays: 30 })
+    mocks.post.mockClear()
+
+    schoolInviteCodeRevoke(77)
+    expect(mocks.put).toHaveBeenCalledWith('/schools/invite-codes/77/revoke')
     mocks.put.mockClear()
   })
 })

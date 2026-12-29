@@ -22,6 +22,7 @@ export const appChildRoutes = [
   { path: 'knowledge-base', name: 'KnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: 'AI知识库', roles: ['ADMIN'], group: '平台与治理', icon: 'BookOpenCheck' } },
   { path: 'agent-model-settings', name: 'AgentModelSettings', component: () => import('@/views/admin/AgentModelSettings.vue'), meta: { title: 'Agent 模型配置', roles: ['ADMIN'], group: '平台与治理', icon: 'SlidersHorizontal' } },
   { path: 'reports', name: 'Reports', component: () => import('@/views/report/ReportExport.vue'), meta: { title: '报表导出', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'FileSpreadsheet' } },
+  { path: 'audit-logs', name: 'AuditAndModeration', component: () => import('@/views/admin/AuditAndModeration.vue'), meta: { title: '审计与风控', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'ShieldCheck' } },
 ]
 
 export const routes = [
@@ -46,6 +47,7 @@ export const routes = [
     redirect: '/app/dashboard',
     children: appChildRoutes,
   },
+  { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
 ]
 
 export default routes

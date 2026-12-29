@@ -14,9 +14,9 @@ public interface BizReviewMapper extends BaseMapper<BizReview> {
     @Select("SELECT COUNT(*) FROM biz_review WHERE student_user_id = #{uid}")
     long countByStudentUserId(@Param("uid") Long uid);
 
-    @Select("SELECT COALESCE(AVG(school_stars), 0) FROM biz_review WHERE school_id = #{schoolId}")
+    @Select("SELECT COALESCE(AVG(school_stars), 0) FROM biz_review WHERE school_id = #{schoolId} AND hidden = 0")
     BigDecimal avgSchoolStars(@Param("schoolId") Long schoolId);
 
-    @Select("SELECT COUNT(*) FROM biz_review WHERE school_id = #{schoolId}")
+    @Select("SELECT COUNT(*) FROM biz_review WHERE school_id = #{schoolId} AND hidden = 0")
     long countSchoolReviews(@Param("schoolId") Long schoolId);
 }

@@ -583,7 +583,11 @@ async function submitPassword() {
       newPassword: pwdForm.newPassword,
     })
     if (resp?.token && typeof store.setAuth === 'function') {
-      store.setAuth(resp.token, resp.user || profile.value)
+      if (resp.refreshToken !== undefined) {
+        store.setAuth(resp.token, resp.user || profile.value, resp.refreshToken)
+      } else {
+        store.setAuth(resp.token, resp.user || profile.value)
+      }
     }
     if (resp?.user) {
       hydrateForm(resp.user)

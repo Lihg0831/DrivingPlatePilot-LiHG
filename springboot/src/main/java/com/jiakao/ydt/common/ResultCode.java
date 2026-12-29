@@ -13,6 +13,8 @@ public enum ResultCode {
     FORBIDDEN(403, "无权限"),
     NOT_FOUND(404, "资源不存在"),
     CONFLICT(409, "数据冲突"),
+    ACCOUNT_LOCKED(423, "登录失败次数过多，请稍后再试"),
+    CAPTCHA_REQUIRED(4011, "请输入图形验证码"),
     SERVER_ERROR(500, "服务器内部错误");
 
     private final int code;

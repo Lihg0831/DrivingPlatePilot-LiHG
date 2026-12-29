@@ -68,6 +68,16 @@
             <p class="sub">登录驾考直通车，同步对话历史、错题本与专属工作台</p>
           </div>
 
+          <div
+            v-if="lockoutMessage"
+            data-testid="login-lockout-banner"
+            role="alert"
+            class="lockout-banner"
+          >
+            <strong>账号已临时保护锁定</strong>
+            <p>{{ lockoutMessage }}</p>
+          </div>
+
           <el-form :model="form" :rules="rules" ref="formRef" label-width="0" class="login-form" @submit.prevent="onSubmit">
             <div class="field-group">
               <label class="field-label" for="login-username">用户名</label>
@@ -84,7 +94,17 @@
             </div>
 
             <div class="field-group">
-              <label class="field-label" for="login-password">密码</label>
+              <div class="field-label-row">
+                <label class="field-label" for="login-password">密码</label>
+                <button
+                  type="button"
+                  data-testid="forgot-password-btn"
+                  class="forgot-link"
+                  @click="openResetDialog"
+                >
+                  忘记密码？
+                </button>
+              </div>
               <el-form-item prop="password">
                 <el-input
                   id="login-password"
@@ -112,6 +132,38 @@
               </el-form-item>
             </div>
 
+            <div v-if="captchaRequired" class="field-group" data-testid="login-captcha-box">
+              <label class="field-label" for="login-captcha">图形验证码</label>
+              <div class="captcha-row">
+                <el-input
+                  id="login-captcha"
+                  v-model="form.captchaCode"
+                  data-testid="login-captcha-input"
+                  size="large"
+                  placeholder="请输入验证码结果"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  data-testid="login-captcha-refresh"
+                  class="captcha-img-btn"
+                  :disabled="captchaLoading"
+                  title="点击刷新图形验证码"
+                  aria-label="刷新图形验证码"
+                  @click="refreshLoginCaptcha"
+                >
+                  <img
+                    v-if="captchaSvgUri"
+                    :src="captchaSvgUri"
+                    alt="图形验证码，点击刷新"
+                    class="captcha-img"
+                  />
+                  <span v-else class="captcha-placeholder">{{ captchaLoading ? '加载中...' : '点击获取' }}</span>
+                </button>
+              </div>
+              <p class="captcha-hint">为保护账号安全，请填写图中计算结果或字符（点击图片可刷新）。</p>
+            </div>
+
             <el-form-item class="submit-item">
               <el-button type="primary" size="large" native-type="submit" class="submit-btn" :loading="loading">
                 登录
@@ -136,22 +188,203 @@
     </div>
 
     <p class="login-page-foot">驾考直通车 · 科一至科四 AI 智能伴学与多端协同平台</p>
+
+    <!-- 邮箱验证码找回密码弹窗 -->
+    <div
+      v-if="resetOpen"
+      class="reset-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reset-dialog-title"
+      data-testid="password-reset-dialog"
+      @keydown.esc="closeResetDialog"
+    >
+      <div class="reset-modal-card">
+        <div class="reset-modal-header">
+          <div>
+            <h3 id="reset-dialog-title">通过绑定邮箱找回密码</h3>
+            <p>验证账号与绑定邮箱后，系统将发送 6 位邮箱验证码（5 分钟内有效）。</p>
+          </div>
+          <button
+            type="button"
+            class="reset-close-btn"
+            aria-label="关闭找回密码弹窗"
+            @click="closeResetDialog"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div v-if="resetError" data-testid="reset-error" role="alert" class="reset-alert reset-alert--error">
+          {{ resetError }}
+        </div>
+        <div v-if="resetNotice" data-testid="reset-notice" class="reset-alert reset-alert--info">
+          {{ resetNotice }}
+        </div>
+
+        <form class="reset-form" @submit.prevent="submitPasswordReset">
+          <div class="reset-grid">
+            <div class="field-group">
+              <label class="field-label" for="reset-username">登录账号</label>
+              <input
+                id="reset-username"
+                v-model="resetForm.username"
+                data-testid="reset-username"
+                type="text"
+                class="reset-input"
+                placeholder="请输入需要找回的用户名"
+                autocomplete="username"
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="reset-email">绑定邮箱</label>
+              <input
+                id="reset-email"
+                v-model="resetForm.email"
+                data-testid="reset-email"
+                type="email"
+                class="reset-input"
+                placeholder="例如：123456@qq.com"
+                autocomplete="email"
+              />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="reset-captcha-input">图形验证码</label>
+            <div class="captcha-row">
+              <input
+                id="reset-captcha-input"
+                v-model="resetForm.captchaCode"
+                data-testid="reset-captcha-input"
+                type="text"
+                class="reset-input"
+                placeholder="请输入右侧图形验证码"
+                autocomplete="off"
+              />
+              <button
+                type="button"
+                data-testid="reset-captcha-refresh"
+                class="captcha-img-btn"
+                :disabled="resetCaptchaLoading"
+                title="点击刷新图形验证码"
+                aria-label="刷新找回密码图形验证码"
+                @click="refreshResetCaptcha"
+              >
+                <img
+                  v-if="resetCaptchaSvgUri"
+                  :src="resetCaptchaSvgUri"
+                  alt="图形验证码，点击刷新"
+                  class="captcha-img"
+                />
+                <span v-else class="captcha-placeholder">{{ resetCaptchaLoading ? '加载中...' : '点击获取' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="reset-email-code">邮箱验证码</label>
+            <div class="email-code-row">
+              <input
+                id="reset-email-code"
+                v-model="resetForm.code"
+                data-testid="reset-email-code"
+                type="text"
+                maxlength="6"
+                class="reset-input"
+                placeholder="请输入 6 位数字验证码"
+                autocomplete="one-time-code"
+              />
+              <button
+                type="button"
+                data-testid="reset-send-code-btn"
+                class="send-code-btn"
+                :disabled="sendingResetCode || resetCooldown > 0"
+                @click="handleSendResetCode"
+              >
+                {{
+                  sendingResetCode
+                    ? '发送中...'
+                    : resetCooldown > 0
+                      ? `${resetCooldown}s 后重发`
+                      : '获取邮箱验证码'
+                }}
+              </button>
+            </div>
+          </div>
+
+          <div class="reset-grid">
+            <div class="field-group">
+              <label class="field-label" for="reset-new-password">新密码</label>
+              <input
+                id="reset-new-password"
+                v-model="resetForm.newPassword"
+                data-testid="reset-new-password"
+                type="password"
+                class="reset-input"
+                placeholder="至少 8 位，需含字母和数字"
+                autocomplete="new-password"
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="reset-confirm-password">确认新密码</label>
+              <input
+                id="reset-confirm-password"
+                v-model="resetForm.confirmPassword"
+                data-testid="reset-confirm-password"
+                type="password"
+                class="reset-input"
+                placeholder="请再次输入新密码"
+                autocomplete="new-password"
+              />
+            </div>
+          </div>
+
+          <p class="reset-tip">
+            提示：如账号尚未绑定邮箱，请先登录后在工作台左下角「个人资料」中绑定，或联系所属驾校 / 平台管理员协助重置。
+          </p>
+
+          <div class="reset-modal-actions">
+            <button type="button" class="reset-btn-secondary" :disabled="resetSubmitting" @click="closeResetDialog">
+              取消
+            </button>
+            <button
+              type="submit"
+              data-testid="reset-submit-btn"
+              class="reset-btn-primary"
+              :disabled="resetSubmitting"
+            >
+              {{ resetSubmitting ? '重置中...' : '确认重置密码' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ClipboardCheck, Eye, EyeOff, Layers, MessageSquareText } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
 import heroImage from '@/assets/imgs/home-hero.jpg'
-import { login } from '@/api/auth'
+import {
+  fetchCaptcha,
+  login,
+  resetPasswordByEmail,
+  sendPasswordResetCode,
+} from '@/api/auth'
 import { chatClaimGuest } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
 import { clearGuestIdentity, loadGuestIdentity } from '@/features/chat/guestChatIdentity'
 import { useUserStore } from '@/stores/user'
 import { defaultWorkspacePath } from '@/router'
+
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
 const router = useRouter()
 const route = useRoute()
@@ -160,10 +393,39 @@ const formRef = ref()
 const loading = ref(false)
 const passwordVisible = ref(false)
 const heroImageFailed = ref(false)
+
+const captchaRequired = ref(false)
+const captchaId = ref('')
+const captchaSvgUri = ref('')
+const captchaLoading = ref(false)
+const lockoutMessage = ref('')
+
 const form = reactive({
   username: typeof route.query?.username === 'string' ? route.query.username : '',
   password: '',
+  captchaCode: '',
 })
+
+const resetOpen = ref(false)
+const resetCaptchaId = ref('')
+const resetCaptchaSvgUri = ref('')
+const resetCaptchaLoading = ref(false)
+const sendingResetCode = ref(false)
+const resetSubmitting = ref(false)
+const resetCooldown = ref(0)
+const resetError = ref('')
+const resetNotice = ref('')
+let resetTimerId = null
+
+const resetForm = reactive({
+  username: '',
+  email: '',
+  captchaCode: '',
+  code: '',
+  newPassword: '',
+  confirmPassword: '',
+})
+
 const studentRegisterLink = computed(() => {
   const redirect = typeof route.query?.redirect === 'string' ? route.query.redirect : ''
   const match = redirect.match(/[?&]enrollSchoolId=(\d+)/)
@@ -172,9 +434,170 @@ const studentRegisterLink = computed(() => {
   }
   return '/register'
 })
+
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+}
+
+async function refreshLoginCaptcha() {
+  if (captchaLoading.value || typeof fetchCaptcha !== 'function') return
+  captchaLoading.value = true
+  try {
+    const res = await fetchCaptcha({ silentError: true })
+    captchaId.value = res?.captchaId || ''
+    captchaSvgUri.value = res?.svgDataUri || ''
+  } catch {
+    captchaId.value = ''
+    captchaSvgUri.value = ''
+  } finally {
+    captchaLoading.value = false
+  }
+}
+
+async function refreshResetCaptcha() {
+  if (resetCaptchaLoading.value || typeof fetchCaptcha !== 'function') return
+  resetCaptchaLoading.value = true
+  try {
+    const res = await fetchCaptcha({ silentError: true })
+    resetCaptchaId.value = res?.captchaId || ''
+    resetCaptchaSvgUri.value = res?.svgDataUri || ''
+  } catch {
+    resetCaptchaId.value = ''
+    resetCaptchaSvgUri.value = ''
+  } finally {
+    resetCaptchaLoading.value = false
+  }
+}
+
+function stopResetCooldown() {
+  if (resetTimerId !== null) {
+    globalThis.clearInterval(resetTimerId)
+    resetTimerId = null
+  }
+  resetCooldown.value = 0
+}
+
+function startResetCooldown(seconds = 60) {
+  stopResetCooldown()
+  resetCooldown.value = seconds
+  resetTimerId = globalThis.setInterval(() => {
+    if (resetCooldown.value <= 1) {
+      stopResetCooldown()
+    } else {
+      resetCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+function openResetDialog() {
+  resetError.value = ''
+  resetNotice.value = ''
+  resetForm.username = form.username.trim()
+  resetForm.captchaCode = ''
+  resetForm.code = ''
+  resetForm.newPassword = ''
+  resetForm.confirmPassword = ''
+  resetOpen.value = true
+  void refreshResetCaptcha()
+}
+
+function closeResetDialog() {
+  if (resetSubmitting.value) return
+  resetOpen.value = false
+}
+
+async function handleSendResetCode() {
+  if (sendingResetCode.value || resetCooldown.value > 0) return
+  resetError.value = ''
+  resetNotice.value = ''
+
+  const username = resetForm.username.trim()
+  const email = resetForm.email.trim()
+  const captchaCode = resetForm.captchaCode.trim()
+  if (!username) {
+    resetError.value = '请先输入登录账号'
+    return
+  }
+  if (!EMAIL_RE.test(email)) {
+    resetError.value = '请输入正确的绑定邮箱地址'
+    return
+  }
+  if (!captchaCode || !resetCaptchaId.value) {
+    resetError.value = '请先输入图形验证码'
+    if (!resetCaptchaId.value) void refreshResetCaptcha()
+    return
+  }
+
+  sendingResetCode.value = true
+  try {
+    await sendPasswordResetCode({
+      username,
+      email,
+      captchaId: resetCaptchaId.value,
+      captchaCode,
+    })
+    resetNotice.value = '邮箱验证码已发送，请查收邮件并在 5 分钟内完成重置。'
+    ElMessage.success('验证码已发送至绑定邮箱')
+    startResetCooldown(60)
+  } catch (err) {
+    resetError.value = err?.message || '发送邮箱验证码失败，请核对信息后重试'
+    resetForm.captchaCode = ''
+    void refreshResetCaptcha()
+  } finally {
+    sendingResetCode.value = false
+  }
+}
+
+async function submitPasswordReset() {
+  if (resetSubmitting.value) return
+  resetError.value = ''
+  resetNotice.value = ''
+
+  const username = resetForm.username.trim()
+  const email = resetForm.email.trim()
+  const code = resetForm.code.trim()
+  const newPassword = resetForm.newPassword
+  if (!username) {
+    resetError.value = '请输入登录账号'
+    return
+  }
+  if (!EMAIL_RE.test(email)) {
+    resetError.value = '请输入正确的绑定邮箱地址'
+    return
+  }
+  if (!/^\d{6}$/.test(code)) {
+    resetError.value = '请输入 6 位数字邮箱验证码'
+    return
+  }
+  if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    resetError.value = '新密码至少 8 位，且需同时包含字母和数字'
+    return
+  }
+  if (newPassword !== resetForm.confirmPassword) {
+    resetError.value = '两次输入的新密码不一致'
+    return
+  }
+
+  resetSubmitting.value = true
+  try {
+    await resetPasswordByEmail({
+      username,
+      email,
+      code,
+      newPassword,
+    })
+    ElMessage.success('密码重置成功，请使用新密码登录')
+    form.username = username
+    form.password = ''
+    lockoutMessage.value = ''
+    resetOpen.value = false
+    stopResetCooldown()
+  } catch (err) {
+    resetError.value = err?.message || '密码重置失败，请核对验证码后重试'
+  } finally {
+    resetSubmitting.value = false
+  }
 }
 
 async function onSubmit() {
@@ -186,8 +609,25 @@ async function onSubmit() {
     } catch {
       return
     }
-    const res = await login(form)
-    store.setAuth(res.token, res.user)
+    if (captchaRequired.value && !form.captchaCode.trim()) {
+      ElMessage.warning('请输入图形验证码')
+      return
+    }
+    const payload = {
+      username: form.username,
+      password: form.password,
+    }
+    if (captchaRequired.value) {
+      payload.captchaId = captchaId.value
+      payload.captchaCode = form.captchaCode.trim()
+    }
+    const res = await login(payload)
+    lockoutMessage.value = ''
+    if (res.refreshToken !== undefined) {
+      store.setAuth(res.token, res.user, res.refreshToken)
+    } else {
+      store.setAuth(res.token, res.user)
+    }
     if (res.user?.roleCode === 'STUDENT') {
       const savedGuest = loadGuestIdentity()
       if (savedGuest?.guestToken) {
@@ -203,13 +643,38 @@ async function onSubmit() {
     const redirect = route.query.redirect || defaultWorkspacePath(res.user?.roleCode)
     router.push(redirect)
   } catch (err) {
-    if (!isHandledApiError(err)) {
-      ElMessage.error(err?.message || '登录失败，请检查账号和密码')
+    const code = Number(err?.code)
+    if (code === 4011) {
+      lockoutMessage.value = ''
+      captchaRequired.value = true
+      form.captchaCode = ''
+      await refreshLoginCaptcha()
+      if (!isHandledApiError(err)) {
+        ElMessage.warning(err?.message || '请完成图形验证码校验')
+      }
+    } else if (code === 423) {
+      lockoutMessage.value = err?.message || '连续登录失败次数过多，账号已临时锁定 15 分钟，请稍后再试'
+      if (!isHandledApiError(err)) {
+        ElMessage.error(lockoutMessage.value)
+      }
+    } else {
+      lockoutMessage.value = ''
+      if (captchaRequired.value) {
+        form.captchaCode = ''
+        void refreshLoginCaptcha()
+      }
+      if (!isHandledApiError(err)) {
+        ElMessage.error(err?.message || '登录失败，请检查账号和密码')
+      }
     }
   } finally {
     loading.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  stopResetCooldown()
+})
 </script>
 
 <style scoped>
@@ -534,7 +999,7 @@ async function onSubmit() {
 }
 
 .auth-header {
-  margin-block-end: 26px;
+  margin-block-end: 22px;
 }
 
 h2 {
@@ -552,6 +1017,27 @@ h2 {
   line-height: 1.6;
 }
 
+.lockout-banner {
+  margin-block-end: 16px;
+  padding: 10px 12px;
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.lockout-banner strong {
+  display: block;
+  margin-block-end: 2px;
+  font-size: 13px;
+}
+
+.lockout-banner p {
+  margin: 0;
+}
+
 .login-form {
   display: grid;
   gap: 4px;
@@ -562,10 +1048,73 @@ h2 {
   gap: 6px;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .field-label {
   color: var(--lp-ink-secondary);
   font-size: 13px;
   font-weight: 600;
+}
+
+.forgot-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lp-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.forgot-link:hover {
+  color: var(--lp-primary-hover);
+  text-decoration: underline;
+}
+
+.captcha-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.captcha-img-btn {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  height: 40px;
+  border: 1px solid var(--lp-border-strong);
+  border-radius: 10px;
+  background: #f8fafc;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.captcha-img-btn:hover {
+  border-color: var(--lp-primary);
+}
+
+.captcha-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.captcha-placeholder {
+  font-size: 12px;
+  color: var(--lp-ink-muted);
+}
+
+.captcha-hint {
+  margin: 0 0 8px;
+  color: var(--lp-ink-muted);
+  font-size: 11.5px;
 }
 
 .login-form :deep(.el-input__wrapper) {
@@ -666,6 +1215,196 @@ h2 {
   color: var(--lp-border-strong);
 }
 
+/* 找回密码弹窗 */
+.reset-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.reset-modal-card {
+  width: min(520px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid var(--lp-border);
+  border-radius: 18px;
+  background: #ffffff;
+  color: var(--lp-ink);
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.22);
+}
+
+.reset-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.reset-modal-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--lp-ink);
+}
+
+.reset-modal-header p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--lp-ink-muted);
+  line-height: 1.5;
+}
+
+.reset-close-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--lp-ink-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.reset-close-btn:hover {
+  background: #f1f5f9;
+  color: var(--lp-ink);
+}
+
+.reset-alert {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.reset-alert--error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.reset-alert--info {
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.reset-form {
+  display: grid;
+  gap: 12px;
+}
+
+.reset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.reset-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--lp-border-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--lp-ink);
+  font-size: 13.5px;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.reset-input:focus {
+  border-color: var(--lp-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.email-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px;
+  gap: 8px;
+}
+
+.send-code-btn {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--lp-primary-line);
+  border-radius: 10px;
+  background: var(--lp-primary-tint);
+  color: var(--lp-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.send-code-btn:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+.send-code-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.reset-tip {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--lp-ink-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.reset-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.reset-btn-secondary,
+.reset-btn-primary {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reset-btn-secondary {
+  border: 1px solid var(--lp-border-strong);
+  background: #ffffff;
+  color: var(--lp-ink-secondary);
+}
+
+.reset-btn-primary {
+  border: 0;
+  background: var(--lp-primary);
+  color: #ffffff;
+}
+
+.reset-btn-primary:hover:not(:disabled) {
+  background: var(--lp-primary-hover);
+}
+
+.reset-btn-primary:disabled,
+.reset-btn-secondary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 @media (max-width: 960px) {
   .login-page {
     padding: 16px;
@@ -684,6 +1423,12 @@ h2 {
 
   .mobile-brand {
     display: inline-flex;
+  }
+}
+
+@media (max-width: 520px) {
+  .reset-grid {
+    grid-template-columns: 1fr;
   }
 }
 

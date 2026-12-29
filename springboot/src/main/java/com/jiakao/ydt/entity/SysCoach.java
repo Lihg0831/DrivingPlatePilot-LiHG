@@ -17,5 +17,10 @@ public class SysCoach {
     private String licenseNo;
     private String specialty;
     private String intro;
+    private String auditStatus;
+    private String auditRemark;
+    private Long auditedBy;
+    private LocalDateTime auditedAt;
+    private String invitedByCode;
     private LocalDateTime createTime;
 }

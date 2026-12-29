@@ -3,16 +3,20 @@ package com.jiakao.ydt.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
+import com.jiakao.ydt.dto.OnboardingAuditRequest;
 import com.jiakao.ydt.dto.SchoolPublicCardVO;
 import com.jiakao.ydt.dto.SchoolPublicDetailVO;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
+import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.service.OnboardingAuditService;
 import com.jiakao.ydt.service.SchoolCommandService;
 import com.jiakao.ydt.service.SchoolQueryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/schools")
@@ -34,6 +39,8 @@ public class SchoolController {
     private final SysSchoolMapper schoolMapper;
     private final SchoolQueryService schoolQueryService;
     private final SchoolCommandService schoolCommandService;
+    @Autowired(required = false)
+    private OnboardingAuditService onboardingAuditService;
 
     @GetMapping("/public/list")
     public R<List<SysSchool>> publicList() {
@@ -50,11 +57,43 @@ public class SchoolController {
         return R.ok(schoolQueryService.publicDetail(id));
     }
 
+    /** Backwards-compatible 2-arg overload for direct controller unit tests. */
+    public R<Page<SysSchool>> page(long current, long size) {
+        return page(current, size, null);
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public R<Page<SysSchool>> page(@RequestParam(defaultValue = "1") long current,
-                                   @RequestParam(defaultValue = "10") long size) {
-        return R.ok(schoolMapper.selectPage(new Page<>(current, size), new LambdaQueryWrapper<>()));
+                                   @RequestParam(defaultValue = "10") long size,
+                                   @RequestParam(required = false) String auditStatus) {
+        LambdaQueryWrapper<SysSchool> q = new LambdaQueryWrapper<>();
+        if (auditStatus != null && !auditStatus.isBlank()) {
+            String normalized = auditStatus.trim().toUpperCase(Locale.ROOT);
+            if (OnboardingAuditService.STATUS_APPROVED.equals(normalized)) {
+                q.and(w -> w.eq(SysSchool::getAuditStatus, OnboardingAuditService.STATUS_APPROVED)
+                        .or()
+                        .isNull(SysSchool::getAuditStatus));
+            } else {
+                q.eq(SysSchool::getAuditStatus, normalized);
+            }
+        }
+        q.orderByDesc(SysSchool::getId);
+        Page<SysSchool> page = schoolMapper.selectPage(new Page<>(current, size), q);
+        if (page != null && page.getRecords() != null) {
+            for (SysSchool item : page.getRecords()) {
+                if (item != null && (item.getAuditStatus() == null || item.getAuditStatus().isBlank())) {
+                    item.setAuditStatus(OnboardingAuditService.STATUS_APPROVED);
+                }
+            }
+        }
+        return R.ok(page);
+    }
+
+    @PutMapping("/{id}/audit")
+    @PreAuthorize("hasRole('ADMIN')")
+    public R<SysSchool> audit(@PathVariable Long id, @Valid @RequestBody OnboardingAuditRequest req) {
+        return R.ok(onboardingAuditService.auditSchool(SecurityUtils.requireUser(), id, req));
     }
 
     @PostMapping

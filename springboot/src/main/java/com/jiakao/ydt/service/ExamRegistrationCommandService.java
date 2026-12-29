@@ -13,6 +13,7 @@ import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.BizExamVenueMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.audit.AuditLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -90,11 +91,23 @@ public class ExamRegistrationCommandService {
         registrationMapper.insert(r);
     }
 
+    @AuditLog(
+            module = "EXAM",
+            action = "EXAM_RESULT_UPDATE",
+            resourceType = "EXAM_REGISTRATION",
+            resourceIdSpel = "#id",
+            summarySpel = "'修改报考状态 id=' + #id + ' -> ' + #status")
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(SecurityUser u, Long id, String status) {
         updateStatus(u, id, status, null);
     }
 
+    @AuditLog(
+            module = "EXAM",
+            action = "EXAM_RESULT_UPDATE",
+            resourceType = "EXAM_REGISTRATION",
+            resourceIdSpel = "#id",
+            summarySpel = "'修改报考结果 id=' + #id + ' -> ' + #status + (#examScore != null ? ' score=' + #examScore : '')")
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(SecurityUser u, Long id, String status, Integer examScore) {
         BizExamRegistration r = registrationMapper.selectById(id);

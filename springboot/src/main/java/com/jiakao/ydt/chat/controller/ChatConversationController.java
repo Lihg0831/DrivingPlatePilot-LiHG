@@ -18,9 +18,11 @@ import com.jiakao.ydt.chat.service.ChatMessageService;
 import com.jiakao.ydt.chat.service.ChatPermissionService;
 import com.jiakao.ydt.chat.service.ChatPresenceLookup;
 import com.jiakao.ydt.common.R;
+import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -48,6 +50,8 @@ public class ChatConversationController {
     private final ChatGroupGovernanceService groupGovernanceService;
     private final ChatContextSuggestionService suggestionService;
     private final ObjectProvider<ChatPresenceLookup> presenceLookupProvider;
+    @Autowired(required = false)
+    private PublicRateLimitGuard publicRateLimitGuard;
 
     @GetMapping("/contacts")
     @PreAuthorize("isAuthenticated()")
@@ -77,6 +81,9 @@ public class ChatConversationController {
     public R<ChatConversationVO> openGuestInquiry(
             @RequestBody GuestInquiryRequest req,
             HttpServletRequest request) {
+        if (publicRateLimitGuard != null) {
+            publicRateLimitGuard.checkGuestChat(request);
+        }
         ChatIdentity actor = identityResolver.resolveRequired(request);
         ChatConversationVO conv = conversationService.openOrGetGuestInquiry(
                 actor, req == null ? null : req.schoolId(), req == null ? null : req.coachId());
