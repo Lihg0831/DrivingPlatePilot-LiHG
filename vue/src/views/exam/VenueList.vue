@@ -547,6 +547,17 @@
                 data-testid="route-field-mapImageUrl"
                 placeholder="可选，静态示意图地址"
               />
+              <MediaUploadField
+                scope="VENUE_MAP"
+                :model-value="rForm.mapImageUrl || ''"
+                accept="image/jpeg,image/png,image/webp"
+                :max-size-mb="5"
+                compact
+                label="上传线路示意图"
+                hint="支持 JPG/PNG/WEBP，不超过 5 MB"
+                test-id-prefix="route-map-upload"
+                @update:model-value="(url) => (rForm.mapImageUrl = url || '')"
+              />
             </div>
 
             <div class="space-y-1.5 sm:col-span-2">
@@ -790,6 +801,7 @@ import { useUserStore } from '@/stores/user'
 import { loadAmapScript } from '@/utils/amapLoader'
 import VenueRouteTipsDrawer from '@/components/exam/VenueRouteTipsDrawer.vue'
 import Subject3LightingSimulatorDialog from '@/components/exam/Subject3LightingSimulatorDialog.vue'
+import MediaUploadField from '@/components/common/MediaUploadField.vue'
 
 defineOptions({ name: 'WsVenueList' })
 
