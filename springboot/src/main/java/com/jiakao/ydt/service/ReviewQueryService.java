@@ -76,6 +76,8 @@ public class ReviewQueryService {
             vo.setSchoolStars(r.getSchoolStars());
             vo.setCoachStars(r.getCoachStars());
             vo.setContent(r.getContent());
+            vo.setSchoolReply(r.getSchoolReply());
+            vo.setSchoolReplyAt(r.getSchoolReplyAt());
             vo.setCreateTime(r.getCreateTime());
             String nick = userNick.getOrDefault(r.getStudentUserId(), "学员");
             vo.setReviewerLabel(maskName(nick));
