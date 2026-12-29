@@ -8,6 +8,7 @@ import com.jiakao.ydt.entity.*;
 import com.jiakao.ydt.mapper.*;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
+import com.jiakao.ydt.security.audit.AuditLog;
 import com.jiakao.ydt.service.ReviewTrendService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -159,6 +160,7 @@ public class ReportController {
 
     @GetMapping("/export/enrollments")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'enrollments'", summary = "导出招生报名报表")
     public ResponseEntity<byte[]> exportEnrollments() {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizEnrollment> q = new LambdaQueryWrapper<>();
@@ -188,6 +190,7 @@ public class ReportController {
     }
     @GetMapping("/export/appointments")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'appointments'", summary = "导出练车预约报表")
     public ResponseEntity<byte[]> exportAppointments() {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizAppointment> q = new LambdaQueryWrapper<>();
@@ -220,6 +223,7 @@ public class ReportController {
 
     @GetMapping("/export/trainings")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'trainings'", summary = "导出练车培训报表")
     public ResponseEntity<byte[]> exportTrainings() {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizTraining> q = new LambdaQueryWrapper<>();
@@ -255,6 +259,7 @@ public class ReportController {
 
     @GetMapping("/export/exam-registrations")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'exam-registrations'", summary = "导出考场报考报表")
     public ResponseEntity<byte[]> exportExamRegistrations() {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<BizExamRegistration> q = new LambdaQueryWrapper<>();
@@ -287,6 +292,7 @@ public class ReportController {
 
     @GetMapping("/export/questions")
     @PreAuthorize("hasAnyRole('ADMIN')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'questions'", summary = "导出全量题库报表")
     public ResponseEntity<byte[]> exportQuestions() {
         // only global ADMIN can export question bank
         LambdaQueryWrapper<BizQuestion> query = new LambdaQueryWrapper<>();
@@ -319,6 +325,7 @@ public class ReportController {
 
     @GetMapping("/export/users")
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @AuditLog(module = "REPORT", action = "REPORT_EXPORT", resourceType = "REPORT", resourceIdSpel = "'users'", summary = "导出用户列表报表")
     public ResponseEntity<byte[]> exportUsers() {
         SecurityUser u = SecurityUtils.requireUser();
         LambdaQueryWrapper<com.jiakao.ydt.entity.SysUser> q = new LambdaQueryWrapper<>();

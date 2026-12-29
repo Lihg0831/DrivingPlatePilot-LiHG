@@ -4,7 +4,9 @@ import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.LoginResponse;
 import com.jiakao.ydt.dto.StudentEnrollRequest;
+import com.jiakao.ydt.dto.StudentReviewRequest;
 import com.jiakao.ydt.entity.BizEnrollment;
+import com.jiakao.ydt.entity.BizReview;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
@@ -15,9 +17,14 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.security.crypto.PiiCryptoService;
+import com.jiakao.ydt.security.moderation.ContentModerationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +36,9 @@ import static org.mockito.Mockito.*;
  */
 class StudentPortalServiceTest {
 
+    private static final String TEST_PII_MASTER_KEY = Base64.getEncoder()
+            .encodeToString("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
+
     private SysUserMapper userMapper;
     private SysSchoolMapper schoolMapper;
     private SysCoachMapper coachMapper;
@@ -36,6 +46,8 @@ class StudentPortalServiceTest {
     private BizReviewMapper bizReviewMapper;
     private BizEnrollmentMapper enrollmentMapper;
     private AuthService authService;
+    private PiiCryptoService piiCryptoService;
+    private ContentModerationService moderationService;
     private StudentPortalService service;
 
     @BeforeEach
@@ -47,9 +59,16 @@ class StudentPortalServiceTest {
         bizReviewMapper = mock(BizReviewMapper.class);
         enrollmentMapper = mock(BizEnrollmentMapper.class);
         authService = mock(AuthService.class);
+        piiCryptoService = new PiiCryptoService(TEST_PII_MASTER_KEY, false);
+        moderationService = new ContentModerationService(true, "");
+        // Keep backwards-compatible 7-arg constructor verified
+        assertThat(new StudentPortalService(
+                userMapper, schoolMapper, coachMapper, studentMapper,
+                bizReviewMapper, enrollmentMapper, authService)).isNotNull();
         service = new StudentPortalService(
                 userMapper, schoolMapper, coachMapper, studentMapper,
-                bizReviewMapper, enrollmentMapper, authService);
+                bizReviewMapper, enrollmentMapper, authService, null,
+                piiCryptoService, moderationService);
     }
 
     @Test
@@ -103,7 +122,16 @@ class StudentPortalServiceTest {
         assertThat(synced.getSchoolId()).isEqualTo(1L);
         assertThat(synced.getApplicantName()).isEqualTo("林同学");
         assertThat(synced.getPhone()).isEqualTo("13911112222");
-        assertThat(synced.getIdCard()).isEqualTo("420100200001011234");
+        assertThat(synced.getIdCard()).isEqualTo("4201**********1234");
+        assertThat(synced.getIdCardMasked()).isEqualTo("4201**********1234");
+        assertThat(synced.getIdCardCipher()).startsWith("ENC:v1:");
+        assertThat(synced.getIdCardHash()).hasSize(64);
+        assertThat(piiCryptoService.decryptIdCard(synced.getIdCardCipher(), PiiCryptoService.AAD_ENROLLMENT))
+                .isEqualTo("420100200001011234");
+        assertThat(student.getIdCardNo()).isEqualTo("4201**********1234");
+        assertThat(student.getIdCardMasked()).isEqualTo("4201**********1234");
+        assertThat(student.getIdCardCipher()).startsWith("ENC:v1:");
+        assertThat(student.getIdCardHash()).hasSize(64);
         assertThat(synced.getSource()).isEqualTo("门户在线报名");
         assertThat(synced.getStatus()).isEqualTo("APPROVED");
         assertThat(synced.getRemark()).contains("stu_portal_1");
@@ -142,5 +170,50 @@ class StudentPortalServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("无需重复报名");
         verify(enrollmentMapper, never()).insert(any());
+    }
+
+    @Test
+    void submitReviewBlocksFraudKeywordsAndExposedPhoneWhileAllowingNormalReview() {
+        SysUser user = new SysUser();
+        user.setId(521L);
+        user.setUsername("stu_review");
+        user.setRoleCode(Roles.STUDENT);
+        when(userMapper.selectById(521L)).thenReturn(user);
+
+        SysStudent student = new SysStudent();
+        student.setId(88L);
+        student.setUserId(521L);
+        student.setSchoolId(1L);
+        student.setCoachId(2L);
+        when(studentMapper.selectOne(any())).thenReturn(student);
+        when(bizReviewMapper.countByStudentUserId(521L)).thenReturn(0L);
+
+        StudentReviewRequest fraudReq = new StudentReviewRequest();
+        fraudReq.setSchoolStars(5);
+        fraudReq.setCoachStars(5);
+        fraudReq.setContent("交包过费可以内部关系免考，加微信私下转账");
+        assertThatThrownBy(() -> service.submitReview(521L, fraudReq))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("违规");
+        verify(bizReviewMapper, never()).insert(any());
+
+        StudentReviewRequest phoneReq = new StudentReviewRequest();
+        phoneReq.setSchoolStars(5);
+        phoneReq.setCoachStars(5);
+        phoneReq.setContent("教练不错，报名联系我 13800138000");
+        assertThatThrownBy(() -> service.submitReview(521L, phoneReq))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("联系方式");
+        verify(bizReviewMapper, never()).insert(any());
+
+        StudentReviewRequest okReq = new StudentReviewRequest();
+        okReq.setSchoolStars(5);
+        okReq.setCoachStars(5);
+        okReq.setContent("教练耐心细致，讲解清晰，一把过！");
+        service.submitReview(521L, okReq);
+
+        ArgumentCaptor<BizReview> reviewCaptor = ArgumentCaptor.forClass(BizReview.class);
+        verify(bizReviewMapper).insert(reviewCaptor.capture());
+        assertThat(reviewCaptor.getValue().getHidden()).isEqualTo(0);
     }
 }

@@ -13,10 +13,13 @@ import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysCoachMapper;
+import com.jiakao.ydt.mapper.SysRefreshTokenMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.audit.AuditLog;
+import com.jiakao.ydt.security.crypto.PiiCryptoService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -59,6 +62,8 @@ public class UserProfileCommandService {
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final CacheManager cacheManager;
+    private final PiiCryptoService piiCryptoService;
+    private final SysRefreshTokenMapper refreshTokenMapper;
 
     @Autowired
     public UserProfileCommandService(
@@ -68,9 +73,13 @@ public class UserProfileCommandService {
             SysSchoolMapper schoolMapper,
             PasswordEncoder passwordEncoder,
             AuthService authService,
-            ObjectProvider<CacheManager> cacheManagerProvider) {
+            ObjectProvider<CacheManager> cacheManagerProvider,
+            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
+            ObjectProvider<SysRefreshTokenMapper> refreshTokenMapperProvider) {
         this(userMapper, studentMapper, coachMapper, schoolMapper, passwordEncoder, authService,
-                cacheManagerProvider == null ? null : cacheManagerProvider.getIfAvailable());
+                cacheManagerProvider == null ? null : cacheManagerProvider.getIfAvailable(),
+                piiCryptoServiceProvider == null ? null : piiCryptoServiceProvider.getIfAvailable(),
+                refreshTokenMapperProvider == null ? null : refreshTokenMapperProvider.getIfAvailable());
     }
 
     public UserProfileCommandService(
@@ -81,6 +90,20 @@ public class UserProfileCommandService {
             PasswordEncoder passwordEncoder,
             AuthService authService,
             CacheManager cacheManager) {
+        this(userMapper, studentMapper, coachMapper, schoolMapper, passwordEncoder, authService,
+                cacheManager, null, null);
+    }
+
+    public UserProfileCommandService(
+            SysUserMapper userMapper,
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            SysSchoolMapper schoolMapper,
+            PasswordEncoder passwordEncoder,
+            AuthService authService,
+            CacheManager cacheManager,
+            PiiCryptoService piiCryptoService,
+            SysRefreshTokenMapper refreshTokenMapper) {
         this.userMapper = userMapper;
         this.studentMapper = studentMapper;
         this.coachMapper = coachMapper;
@@ -88,6 +111,8 @@ public class UserProfileCommandService {
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
         this.cacheManager = cacheManager;
+        this.piiCryptoService = piiCryptoService;
+        this.refreshTokenMapper = refreshTokenMapper;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -152,6 +177,12 @@ public class UserProfileCommandService {
         return authService.profile(user.getId());
     }
 
+    @AuditLog(
+            module = "AUTH",
+            action = "PASSWORD_CHANGE",
+            resourceType = "USER",
+            resourceIdSpel = "#securityUser?.id",
+            summary = "用户自助修改密码")
     @Transactional(rollbackFor = Exception.class)
     public LoginResponse changeMyPassword(SecurityUser securityUser, ChangePasswordRequest req) {
         if (securityUser == null || securityUser.getId() == null) {
@@ -177,6 +208,9 @@ public class UserProfileCommandService {
         int nextVersion = (user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1;
         user.setTokenVersion(nextVersion);
         userMapper.updateById(user);
+        if (refreshTokenMapper != null) {
+            refreshTokenMapper.revokeAllByUserId(user.getId());
+        }
         return authService.refreshLogin(user.getId());
     }
 
@@ -197,7 +231,13 @@ public class UserProfileCommandService {
         if (st == null) {
             throw new BusinessException(400, "学员档案不存在");
         }
-        st.setIdCardNo(rawIdCard.toUpperCase(Locale.ROOT));
+        PiiCryptoService crypto = piiCryptoService != null ? piiCryptoService : PiiCryptoService.noKeyFallback();
+        PiiCryptoService.ProtectedIdCard protectedId =
+                crypto.protectIdCard(rawIdCard.toUpperCase(Locale.ROOT), PiiCryptoService.AAD_STUDENT);
+        st.setIdCardNo(protectedId.masked());
+        st.setIdCardMasked(protectedId.masked());
+        st.setIdCardCipher(protectedId.cipher());
+        st.setIdCardHash(protectedId.hash());
         studentMapper.updateById(st);
     }
 

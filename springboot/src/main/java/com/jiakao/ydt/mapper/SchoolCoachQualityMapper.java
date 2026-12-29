@@ -114,6 +114,7 @@ public interface SchoolCoachQualityMapper {
                    r.create_time AS createTime
               FROM biz_review r
              WHERE r.school_id = #{schoolId}
+               AND r.hidden = 0
                AND r.coach_id IS NOT NULL
                AND r.create_time &gt;= #{from}
                AND r.create_time &lt;= #{cutoff}

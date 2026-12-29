@@ -32,6 +32,7 @@ import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.moderation.ContentModerationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,10 +75,16 @@ public class PlatformFeedbackService {
     private final ObjectMapper objectMapper;
 
     private ApplicationEventPublisher eventPublisher;
+    private ContentModerationService contentModerationService;
 
     @Autowired(required = false)
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
+    }
+
+    @Autowired(required = false)
+    public void setContentModerationService(ContentModerationService contentModerationService) {
+        this.contentModerationService = contentModerationService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -106,6 +113,10 @@ public class PlatformFeedbackService {
         }
         if (content.codePointCount(0, content.length()) > 1000) {
             throw new BusinessException(400, "反馈正文不能超过 1000 字");
+        }
+        if (contentModerationService != null) {
+            contentModerationService.assertAllowed(
+                    ContentModerationService.ModerationScene.FEEDBACK, title + "\n" + content);
         }
 
         SysUser submitter = userMapper.selectById(su.getId());
@@ -223,6 +234,9 @@ public class PlatformFeedbackService {
         }
         BizPlatformFeedback fb = requireAuthorizedFeedback(su, feedbackId);
         boolean isAdmin = Roles.ADMIN.equals(su.getRoleCode());
+        if (!isAdmin && contentModerationService != null) {
+            contentModerationService.assertAllowed(ContentModerationService.ModerationScene.FEEDBACK, content);
+        }
         LocalDateTime now = LocalDateTime.now();
 
         String nextStatus;

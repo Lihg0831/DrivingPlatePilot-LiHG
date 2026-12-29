@@ -17,12 +17,14 @@ import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.BizReviewMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
+import com.jiakao.ydt.mapper.SysRefreshTokenMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.security.JwtAuthFilter;
 import com.jiakao.ydt.security.JwtUtils;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.crypto.PiiCryptoService;
 import jakarta.servlet.FilterChain;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
@@ -42,8 +44,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,12 +64,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserProfileCommandServiceTest {
 
     private static final String TEST_JWT_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String TEST_PII_MASTER_KEY = Base64.getEncoder()
+            .encodeToString("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
 
     private SysUserMapper userMapper;
     private SysStudentMapper studentMapper;
     private SysCoachMapper coachMapper;
     private SysSchoolMapper schoolMapper;
     private BizReviewMapper reviewMapper;
+    private SysRefreshTokenMapper refreshTokenMapper;
+    private PiiCryptoService piiCryptoService;
     private PasswordEncoder passwordEncoder;
     private JwtUtils jwtUtils;
     private AuthService authService;
@@ -93,6 +101,8 @@ class UserProfileCommandServiceTest {
         coachMapper = mock(SysCoachMapper.class);
         schoolMapper = mock(SysSchoolMapper.class);
         reviewMapper = mock(BizReviewMapper.class);
+        refreshTokenMapper = mock(SysRefreshTokenMapper.class);
+        piiCryptoService = new PiiCryptoService(TEST_PII_MASTER_KEY, false);
         passwordEncoder = new BCryptPasswordEncoder();
         jwtUtils = new JwtUtils(TEST_JWT_SECRET, 120);
         authService = new AuthService(userMapper, schoolMapper, studentMapper, coachMapper,
@@ -106,8 +116,14 @@ class UserProfileCommandServiceTest {
         when(cacheManager.getCache(RedisCacheConfig.SCHOOLS_PUBLIC_RANKINGS)).thenReturn(rankingsCache);
         when(cacheManager.getCache(RedisCacheConfig.SCHOOLS_PUBLIC_DETAIL)).thenReturn(detailCache);
 
+        // Verify backwards-compatible 7-arg constructor still exists
+        assertThat(new UserProfileCommandService(
+                userMapper, studentMapper, coachMapper, schoolMapper, passwordEncoder, authService, cacheManager))
+                .isNotNull();
+
         profileService = new UserProfileCommandService(
-                userMapper, studentMapper, coachMapper, schoolMapper, passwordEncoder, authService, cacheManager);
+                userMapper, studentMapper, coachMapper, schoolMapper, passwordEncoder, authService,
+                cacheManager, piiCryptoService, refreshTokenMapper);
     }
 
     @AfterEach
@@ -164,14 +180,19 @@ class UserProfileCommandServiceTest {
         assertThat(st.getIdCardNo()).isEqualTo("420102199901011234");
         verify(listCache, never()).clear();
 
-        // Non-blank valid 18-digit idCardNo updates and returns masked value
+        // Non-blank valid 18-digit idCardNo encrypts cipher+hash, overwrites legacy column with 4+4 mask
         UserProfileVO vo2 = profileService.updateMyProfile(secUser, objectMapper.readTree("""
                 {
                   "nickname": "学员小明",
                   "idCardNo": "11010120001212123x"
                 }
                 """));
-        assertThat(st.getIdCardNo()).isEqualTo("11010120001212123X");
+        assertThat(st.getIdCardNo()).isEqualTo("1101**********123X");
+        assertThat(st.getIdCardMasked()).isEqualTo("1101**********123X");
+        assertThat(st.getIdCardCipher()).startsWith("ENC:v1:");
+        assertThat(st.getIdCardHash()).hasSize(64);
+        assertThat(piiCryptoService.decryptIdCard(st.getIdCardCipher(), PiiCryptoService.AAD_STUDENT))
+                .isEqualTo("11010120001212123X");
         assertThat(vo2.getIdCardMasked()).isEqualTo("1101**********123X");
     }
 
@@ -329,6 +350,7 @@ class UserProfileCommandServiceTest {
         assertThat(passwordEncoder.matches("newStrongPass99", user.getPassword())).isTrue();
         assertThat(resp.getToken()).isNotBlank().isNotEqualTo(oldToken);
         verify(userMapper).updateById(user);
+        verify(refreshTokenMapper).revokeAllByUserId(101L);
 
         // Real JwtAuthFilter immediately rejects old token (tv=2 != db tv=3) and accepts new token (tv=3)
         JwtAuthFilter filter = new JwtAuthFilter(jwtUtils, objectMapper, userMapper, schoolMapper);

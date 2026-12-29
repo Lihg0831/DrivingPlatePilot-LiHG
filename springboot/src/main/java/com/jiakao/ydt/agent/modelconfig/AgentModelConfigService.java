@@ -20,6 +20,7 @@ import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysUserMapper;
 import com.jiakao.ydt.rag.service.RagEmbeddingModelResolver;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.audit.AuditLog;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -226,6 +227,12 @@ public class AgentModelConfigService {
                 ragEnabled);
     }
 
+    @AuditLog(
+            module = "MODEL_CONFIG",
+            action = "MODEL_CONFIG_SAVE",
+            resourceType = "AGENT_MODEL",
+            resourceIdSpel = "#scopeRaw",
+            summarySpel = "'变更模型配置 scope=' + #scopeRaw + ', apiKeyAction=' + (#req != null ? #req.apiKeyAction : 'UNKNOWN')")
     @Transactional
     public ScopeConfigView saveRevision(
             String scopeRaw,
