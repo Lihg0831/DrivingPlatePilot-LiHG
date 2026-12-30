@@ -111,6 +111,22 @@
           </el-input>
         </el-form-item>
       </div>
+      <el-form-item label="营业执照 / 办学许可证照片（可选，加速人工核验）">
+        <MediaUploadField
+          onboarding
+          value-mode="fileId"
+          :model-value="qualificationUpload.fileId ?? ''"
+          :preview-url="qualificationUpload.previewUrl"
+          accept="image/jpeg,image/png,image/webp"
+          :max-size-mb="5"
+          compact
+          label="上传营业执照照片"
+          hint="支持 JPG/PNG/WEBP，不超过 5 MB，仅用于平台入驻审核"
+          test-id-prefix="school-license-upload"
+          @uploaded="handleQualificationUploaded"
+          @cleared="clearQualificationUpload"
+        />
+      </el-form-item>
       <el-form-item class="submit-item">
         <el-button type="primary" size="large" native-type="submit" class="submit-btn" :loading="loading">
           提交入驻申请
@@ -139,6 +155,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import AuthSplitLayout from '@/components/auth/AuthSplitLayout.vue'
+import MediaUploadField from '@/components/common/MediaUploadField.vue'
 import { login, registerSchool } from '@/api/auth'
 import { isHandledApiError } from '@/api/request'
 import { useUserStore } from '@/stores/user'
@@ -150,6 +167,23 @@ const formRef = ref()
 const loading = ref(false)
 const passwordVisible = ref(false)
 const pendingNotice = ref('')
+const qualificationUpload = reactive({
+  fileId: null,
+  bindToken: '',
+  previewUrl: '',
+})
+
+function handleQualificationUploaded(vo) {
+  qualificationUpload.fileId = vo?.fileId ?? null
+  qualificationUpload.bindToken = vo?.bindToken || ''
+  qualificationUpload.previewUrl = vo?.previewUrl || vo?.url || ''
+}
+
+function clearQualificationUpload() {
+  qualificationUpload.fileId = null
+  qualificationUpload.bindToken = ''
+  qualificationUpload.previewUrl = ''
+}
 
 const form = reactive({
   city: '',
@@ -205,6 +239,10 @@ async function submit() {
     }
     if (form.contactPhone.trim()) payload.contactPhone = form.contactPhone.trim()
     if (form.email.trim()) payload.email = form.email.trim()
+    if (qualificationUpload.fileId && qualificationUpload.bindToken) {
+      payload.licenseAttachmentFileId = qualificationUpload.fileId
+      payload.licenseAttachmentBindToken = qualificationUpload.bindToken
+    }
 
     const regRes = await registerSchool(payload)
     if (regRes?.pendingReview === true) {

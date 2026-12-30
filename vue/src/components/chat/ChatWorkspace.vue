@@ -172,6 +172,8 @@
               :suggestions-loading="chatStore.suggestionsLoading"
               @send-text="handleSendText"
               @send-sticker="handleSendSticker"
+              @send-image="handleSendImage"
+              @send-audio="handleSendAudio"
               @send-enroll-invite="handleSendEnrollInvite"
               @clear-quote="chatStore.setQuoteDraft(activeConv.id, null)"
               @refresh-suggestions="chatStore.loadSuggestions(activeConv.id, chatStore.activeQuoteDraft?.id || null, { force: true })"
@@ -441,6 +443,41 @@ async function handleSendSticker(sticker) {
     await chatStore.sendMessage(activeConv.value.id, {
       msgType: 'STICKER',
       payload: { packCode: sticker.packCode, stickerCode: sticker.stickerCode },
+      replyToMsgId: chatStore.activeQuoteDraft?.id || null,
+    })
+  } catch {
+    // Handled by interceptor
+  } finally {
+    sending.value = false
+  }
+}
+
+async function handleSendImage(media) {
+  if (!activeConv.value?.id || !media?.fileId) return
+  sending.value = true
+  try {
+    await chatStore.sendMessage(activeConv.value.id, {
+      msgType: 'IMAGE',
+      payload: { fileId: media.fileId },
+      replyToMsgId: chatStore.activeQuoteDraft?.id || null,
+    })
+  } catch {
+    // Handled by interceptor
+  } finally {
+    sending.value = false
+  }
+}
+
+async function handleSendAudio(media) {
+  if (!activeConv.value?.id || !media?.fileId) return
+  sending.value = true
+  try {
+    await chatStore.sendMessage(activeConv.value.id, {
+      msgType: 'AUDIO',
+      payload: {
+        fileId: media.fileId,
+        durationSec: media.durationSec,
+      },
       replyToMsgId: chatStore.activeQuoteDraft?.id || null,
     })
   } catch {

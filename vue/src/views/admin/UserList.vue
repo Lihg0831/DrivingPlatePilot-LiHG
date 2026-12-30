@@ -222,6 +222,15 @@
             >
               {{ row.auditRemark }}
             </span>
+            <button
+              v-if="row.licenseAttachmentUrl"
+              type="button"
+              :data-testid="`coach-license-preview-${row.id}`"
+              class="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+              @click="openLicensePreview(row.licenseAttachmentUrl)"
+            >
+              查看教练证
+            </button>
           </div>
           <span v-else class="text-xs text-muted-foreground">—</span>
         </TableCell>
@@ -613,6 +622,31 @@
               <span class="text-muted-foreground">所属驾校</span>
               <span class="text-foreground">{{ coachAuditTarget.schoolName || (coachAuditTarget.schoolId ? `驾校 #${coachAuditTarget.schoolId}` : '—') }}</span>
             </div>
+            <div v-if="coachAuditTarget.licenseAttachmentUrl" class="pt-2 border-t border-border/70 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-muted-foreground">教练证附件</span>
+                <button
+                  type="button"
+                  data-testid="coach-audit-license-zoom"
+                  class="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                  @click="openLicensePreview(coachAuditTarget.licenseAttachmentUrl)"
+                >
+                  查看大图
+                </button>
+              </div>
+              <button
+                type="button"
+                class="block overflow-hidden rounded-lg border border-border bg-white cursor-zoom-in"
+                @click="openLicensePreview(coachAuditTarget.licenseAttachmentUrl)"
+              >
+                <img
+                  :src="coachAuditTarget.licenseAttachmentUrl"
+                  alt="教练证附件"
+                  data-testid="coach-audit-license-thumb"
+                  class="max-h-40 w-full object-contain"
+                />
+              </button>
+            </div>
           </div>
 
           <div class="space-y-2">
@@ -838,6 +872,34 @@
       @update:open="handleStatusConfirmOpenChange"
       @confirm="confirmToggleStatus"
     />
+
+    <Teleport v-if="licensePreviewUrl && canTeleport" to="body">
+      <div
+        data-ws-portal
+        data-testid="coach-license-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="教练证附件预览"
+        class="fixed inset-0 z-[2700] flex items-center justify-center bg-slate-950/80 p-4"
+        @click.self="closeLicensePreview"
+      >
+        <div class="relative max-w-[92vw] max-h-[88vh]">
+          <img
+            :src="licensePreviewUrl"
+            alt="教练证附件大图"
+            class="max-w-[90vw] max-h-[84vh] rounded-xl object-contain shadow-2xl bg-white"
+          />
+          <button
+            type="button"
+            aria-label="关闭预览"
+            class="absolute -top-3 -right-3 size-8 rounded-full bg-slate-900/90 text-white text-sm font-bold shadow-lg hover:bg-slate-800 cursor-pointer"
+            @click="closeLicensePreview"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -1043,6 +1105,30 @@ const coachAuditDlg = ref(false)
 const coachAuditTarget = ref(null)
 const coachAuditSubmitting = ref(false)
 const coachAuditForm = reactive({ decision: 'APPROVE', remark: '' })
+const licensePreviewUrl = ref('')
+const canTeleport = typeof document !== 'undefined' && !!document.body
+
+function handleLicensePreviewKeydown(event) {
+  if (licensePreviewUrl.value && event.key === 'Escape') {
+    event.preventDefault()
+    closeLicensePreview()
+  }
+}
+
+function openLicensePreview(url) {
+  if (!url) return
+  licensePreviewUrl.value = url
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleLicensePreviewKeydown)
+  }
+}
+
+function closeLicensePreview() {
+  licensePreviewUrl.value = ''
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleLicensePreviewKeydown)
+  }
+}
 
 // 驾校教练邀请码抽屉状态
 const inviteDrawerOpen = ref(false)
@@ -1558,11 +1644,13 @@ onDeactivated(() => {
   coachAuditDlg.value = false
   inviteDrawerOpen.value = false
   statusConfirmOpen.value = false
+  closeLicensePreview()
 })
 
 onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
+  closeLicensePreview()
 })
 
 defineExpose({

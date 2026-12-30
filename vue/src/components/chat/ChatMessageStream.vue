@@ -163,6 +163,91 @@
                   @quote-card="$emit('quote', msg)"
                 />
 
+                <!-- Image Message -->
+                <div
+                  v-else-if="msg.msgType === 'IMAGE'"
+                  class="rounded-2xl p-1.5 shadow-xs"
+                  :class="msg.mine
+                    ? 'bg-blue-600/10 border border-blue-200 dark:border-blue-800/70'
+                    : 'bg-[var(--ws-surface,#ffffff)] border border-[var(--ws-border,#e2e8f0)]'"
+                >
+                  <button
+                    v-if="msg.replyToMsgId"
+                    type="button"
+                    :data-testid="`msg-quote-jump-${msg.id}`"
+                    class="w-full text-left mb-1.5 pl-2.5 py-1 pr-2 rounded-md border-l-2 border-blue-500 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11.5px] cursor-pointer block"
+                    @click="jumpToMessage(msg.replyToMsgId)"
+                  >
+                    <template v-if="msg.replyRecalled">
+                      <span class="italic opacity-80">原消息已撤回</span>
+                    </template>
+                    <template v-else>
+                      <span class="font-semibold">{{ msg.replySnapshot?.senderName }}：</span>
+                      <span>{{ msg.replySnapshot?.summary }}</span>
+                    </template>
+                  </button>
+                  <button
+                    v-if="msg.payload?.url"
+                    type="button"
+                    :data-testid="`msg-image-trigger-${msg.id}`"
+                    class="block overflow-hidden rounded-xl cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    aria-label="点击查看大图"
+                    @click="openImageLightbox(msg)"
+                  >
+                    <img
+                      :src="msg.payload.url"
+                      :alt="msg.content || '聊天图片'"
+                      loading="lazy"
+                      class="max-w-[240px] max-h-[240px] rounded-xl object-cover block"
+                    />
+                  </button>
+                  <div v-else class="px-3 py-2 text-xs text-slate-400">
+                    [图片暂不可用]
+                  </div>
+                </div>
+
+                <!-- Audio Message -->
+                <div
+                  v-else-if="msg.msgType === 'AUDIO'"
+                  class="rounded-2xl px-3.5 py-2.5 shadow-xs space-y-1.5 min-w-[220px]"
+                  :class="msg.mine
+                    ? 'bg-blue-600 text-white rounded-tr-sm'
+                    : 'bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] border border-[var(--ws-border,#e2e8f0)] rounded-tl-sm'"
+                >
+                  <button
+                    v-if="msg.replyToMsgId"
+                    type="button"
+                    :data-testid="`msg-quote-jump-${msg.id}`"
+                    class="w-full text-left mb-1 pl-2.5 py-1 pr-2 rounded-md border-l-2 text-[11.5px] cursor-pointer block"
+                    :class="msg.mine
+                      ? 'bg-blue-700/60 border-blue-200 text-blue-50'
+                      : 'bg-slate-100 dark:bg-slate-800 border-blue-500 text-slate-600 dark:text-slate-300'"
+                    @click="jumpToMessage(msg.replyToMsgId)"
+                  >
+                    <template v-if="msg.replyRecalled">
+                      <span class="italic opacity-80">原消息已撤回</span>
+                    </template>
+                    <template v-else>
+                      <span class="font-semibold">{{ msg.replySnapshot?.senderName }}：</span>
+                      <span>{{ msg.replySnapshot?.summary }}</span>
+                    </template>
+                  </button>
+                  <div class="flex items-center justify-between gap-2 text-xs font-medium">
+                    <span :data-testid="`msg-audio-duration-${msg.id}`">
+                      🎙️ 语音 {{ msg.payload?.durationSec ?? '?' }}"
+                    </span>
+                  </div>
+                  <audio
+                    v-if="msg.payload?.url"
+                    controls
+                    preload="none"
+                    :src="msg.payload.url"
+                    :data-testid="`msg-audio-player-${msg.id}`"
+                    class="h-8 w-full max-w-[240px]"
+                  />
+                  <div v-else class="text-[11px] opacity-80">语音资源已失效</div>
+                </div>
+
                 <!-- Text Bubble (with optional Quote Snapshot) -->
                 <div
                   v-else
@@ -326,6 +411,18 @@
         </button>
 
         <button
+          v-else-if="!isGuest && contextMenu.msg.msgType === 'AUDIO' && !contextMenu.msg.recalled"
+          type="button"
+          role="menuitem"
+          data-testid="msg-forward-disabled-audio"
+          class="w-full px-3 py-1.5 text-left text-xs text-slate-400 flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-not-allowed"
+          @click="notifyAudioForwardDisabled"
+        >
+          <span aria-hidden="true">🚫</span>
+          <span>语音消息暂不支持转发</span>
+        </button>
+
+        <button
           v-if="contextMenu.msg.mine && canInteract && canRecall(contextMenu.msg, contextMenu.openedAt)"
           type="button"
           role="menuitem"
@@ -348,6 +445,36 @@
           <span aria-hidden="true">🚩</span>
           <span>举报消息</span>
         </button>
+      </div>
+    </Teleport>
+
+    <!-- Fullscreen Native Image Lightbox -->
+    <Teleport v-if="lightbox.open && canTeleport" to="body">
+      <div
+        data-ws-portal
+        data-testid="chat-image-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="图片预览"
+        class="fixed inset-0 z-[2700] flex items-center justify-center bg-slate-950/85 p-4"
+        @click.self="closeImageLightbox"
+      >
+        <div class="relative max-w-[92vw] max-h-[88vh]">
+          <img
+            :src="lightbox.url"
+            :alt="lightbox.alt || '聊天图片大图'"
+            class="max-w-[90vw] max-h-[84vh] rounded-xl object-contain shadow-2xl bg-slate-900"
+          />
+          <button
+            type="button"
+            data-testid="chat-image-lightbox-close"
+            aria-label="关闭图片预览"
+            class="absolute -top-3 -right-3 size-8 rounded-full bg-slate-900/90 text-white text-sm font-bold shadow-lg hover:bg-slate-800 cursor-pointer"
+            @click="closeImageLightbox"
+          >
+            ✕
+          </button>
+        </div>
       </div>
     </Teleport>
   </div>
@@ -399,6 +526,45 @@ const contextMenu = reactive({
   msg: null,
   openedAt: 0,
 })
+
+const canTeleport = typeof document !== 'undefined' && !!document.body
+const lightbox = reactive({
+  open: false,
+  url: '',
+  alt: '',
+})
+
+function handleLightboxKeydown(event) {
+  if (lightbox.open && event.key === 'Escape') {
+    event.preventDefault()
+    closeImageLightbox()
+  }
+}
+
+function openImageLightbox(msg) {
+  const url = msg?.payload?.url
+  if (!url) return
+  lightbox.url = url
+  lightbox.alt = msg?.content || '聊天图片'
+  lightbox.open = true
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleLightboxKeydown)
+  }
+}
+
+function closeImageLightbox() {
+  lightbox.open = false
+  lightbox.url = ''
+  lightbox.alt = ''
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleLightboxKeydown)
+  }
+}
+
+function notifyAudioForwardDisabled() {
+  closeContextMenu()
+  ElMessage.info('语音消息暂不支持转发')
+}
 
 const isGroup = computed(() =>
   props.conversation?.convType === 'SCHOOL_COACH_GROUP' || props.conversation?.convType === 'COACH_STUDENT_GROUP',
@@ -587,7 +753,10 @@ function applyScrollHighlight(targetMsgId) {
 
 watch(
   () => props.conversation?.id,
-  () => closeContextMenu(),
+  () => {
+    closeContextMenu()
+    closeImageLightbox()
+  },
 )
 
 watch(
@@ -642,6 +811,7 @@ onBeforeUnmount(() => {
   scrollerResizeObserver?.disconnect?.()
   scrollerResizeObserver = null
   detachGlobalMenuListeners()
+  closeImageLightbox()
 })
 
 function isBusinessCard(type) {
@@ -663,7 +833,13 @@ function canRecall(msg, nowMs = Date.now()) {
 
 function canForwardMsg(msg) {
   if (props.isGuest || !msg || msg.recalled) return false
-  if (msg.msgType === 'TEXT' || msg.msgType === 'STICKER' || msg.msgType === 'CARD_WRONG_QUESTION') return true
+  if (msg.msgType === 'AUDIO') return false
+  if (
+    msg.msgType === 'TEXT'
+    || msg.msgType === 'STICKER'
+    || msg.msgType === 'IMAGE'
+    || msg.msgType === 'CARD_WRONG_QUESTION'
+  ) return true
   if (msg.msgType === 'CARD_SCHOOL_INQUIRY' && props.userRole === 'SCHOOL') return true
   return false
 }

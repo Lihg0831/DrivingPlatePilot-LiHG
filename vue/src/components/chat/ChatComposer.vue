@@ -216,6 +216,51 @@
         </template>
       </div>
 
+      <!-- Active Voice Recording Bar -->
+      <div
+        v-if="isRecording"
+        data-testid="composer-recording-bar"
+        class="px-3.5 py-2 bg-rose-50/90 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-900/60 flex items-center justify-between gap-2 text-xs"
+      >
+        <div class="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-medium">
+          <span class="size-2.5 rounded-full bg-rose-500 animate-pulse" aria-hidden="true" />
+          <span>正在录制语音… {{ recordingSec }}s / 60s</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="composer-recording-cancel-btn"
+            class="rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 cursor-pointer"
+            @click="cancelVoiceRecording"
+          >取消</button>
+          <button
+            type="button"
+            data-testid="composer-recording-stop-btn"
+            class="rounded-lg bg-rose-600 hover:bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+            @click="stopAndSendRecording"
+          >完成并发送</button>
+        </div>
+      </div>
+
+      <!-- Hidden Media File Inputs -->
+      <input
+        ref="imageFileInputRef"
+        type="file"
+        class="hidden"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        data-testid="composer-image-input"
+        @change="handleImageSelected"
+      />
+      <input
+        v-if="!isGuest"
+        ref="audioFileInputRef"
+        type="file"
+        class="hidden"
+        accept="audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav,.webm,.ogg,.m4a,.mp3,.wav"
+        data-testid="composer-audio-file-input"
+        @change="handleAudioFileSelected"
+      />
+
       <!-- Toolbar -->
       <div ref="toolbarRef" class="px-3 pt-2 flex items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1">
@@ -230,6 +275,44 @@
             <span>😊</span>
             <span class="hidden sm:inline text-slate-600 dark:text-slate-300">表情/驾考包</span>
           </button>
+
+          <button
+            type="button"
+            data-testid="composer-image-btn"
+            class="min-w-7 min-h-7 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            :disabled="uploadingMedia || sending || isRecording"
+            :title="isGuest ? '发送图片（不超过 3 MB）' : '发送图片（不超过 5 MB）'"
+            @click="openImagePicker"
+          >
+            <span>🖼️</span>
+            <span class="hidden sm:inline text-slate-600 dark:text-slate-300">{{ uploadingMedia ? '上传中...' : '图片' }}</span>
+          </button>
+
+          <button
+            v-if="!isGuest"
+            type="button"
+            data-testid="composer-voice-btn"
+            class="min-w-7 min-h-7 px-2 rounded-lg text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            :class="isRecording
+              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold'
+              : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'"
+            :disabled="uploadingMedia || sending"
+            :title="supportsMediaRecorder ? '点击录制语音（最长 60 秒）' : '当前浏览器不支持直录，点击选择音频文件上传'"
+            @click="handleVoiceButtonClick"
+          >
+            <span>{{ isRecording ? '⏹️' : '🎙️' }}</span>
+            <span class="hidden sm:inline">{{ isRecording ? `结束(${recordingSec}s)` : (supportsMediaRecorder ? '语音' : '传语音') }}</span>
+          </button>
+
+          <button
+            v-if="!isGuest && supportsMediaRecorder && !isRecording"
+            type="button"
+            data-testid="composer-audio-upload-btn"
+            class="min-w-7 min-h-7 px-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-500 dark:text-slate-400 cursor-pointer disabled:opacity-50"
+            :disabled="uploadingMedia || sending"
+            title="选择本地语音文件上传（≤3 MB，最长 60 秒）"
+            @click="openAudioFilePicker"
+          >📎 音频</button>
 
           <button
             v-if="isGroup"
@@ -293,6 +376,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import ChatEmojiStickerPopover from './ChatEmojiStickerPopover.vue'
 
 const props = defineProps({
@@ -320,6 +404,8 @@ const AI_DRAFT_TONES = Object.freeze([
 const emit = defineEmits([
   'send-text',
   'send-sticker',
+  'send-image',
+  'send-audio',
   'send-enroll-invite',
   'clear-quote',
   'refresh-suggestions',
@@ -328,6 +414,8 @@ const emit = defineEmits([
 
 const draft = ref('')
 const textareaRef = ref(null)
+const imageFileInputRef = ref(null)
+const audioFileInputRef = ref(null)
 const emojiBtnRef = ref(null)
 const emojiPopoverRef = ref(null)
 const mentionPopoverRef = ref(null)
@@ -336,6 +424,315 @@ const showEmojiPicker = ref(false)
 const showMentionPicker = ref(false)
 const emojiPopoverStyle = ref({})
 const canTeleport = typeof document !== 'undefined' && !!document.body
+const uploadingMedia = ref(false)
+const isRecording = ref(false)
+const recordingSec = ref(0)
+
+let mediaRecorder = null
+let mediaStream = null
+let recordedChunks = []
+let recordingTimer = null
+let recordingStartedAt = 0
+let recordingCancelled = false
+
+const supportsMediaRecorder = computed(() =>
+  typeof window !== 'undefined'
+  && typeof window.MediaRecorder === 'function'
+  && Boolean(typeof navigator !== 'undefined' && navigator?.mediaDevices?.getUserMedia),
+)
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+const ALLOWED_AUDIO_MIMES = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/mp3', 'audio/x-m4a'])
+const ALLOWED_AUDIO_EXTS = ['.webm', '.ogg', '.m4a', '.mp4', '.mp3', '.wav']
+const MAX_AUDIO_DURATION_SEC = 60
+const MAX_AUDIO_BYTES = 3 * 1024 * 1024
+
+function openImagePicker() {
+  if (uploadingMedia.value || props.sending || isRecording.value) return
+  closePopovers()
+  imageFileInputRef.value?.click()
+}
+
+function openAudioFilePicker() {
+  if (props.isGuest || uploadingMedia.value || props.sending || isRecording.value) return
+  closePopovers()
+  audioFileInputRef.value?.click()
+}
+
+function handleVoiceButtonClick() {
+  if (props.isGuest) return
+  if (isRecording.value) {
+    stopAndSendRecording()
+    return
+  }
+  if (supportsMediaRecorder.value) {
+    void startVoiceRecording()
+  } else {
+    openAudioFilePicker()
+  }
+}
+
+async function handleImageSelected(event) {
+  const input = event?.target
+  const file = input?.files?.[0]
+  if (!file) return
+
+  const mime = String(file.type || '').toLowerCase()
+  const name = String(file.name || '').toLowerCase()
+  const maxMb = props.isGuest ? 3 : 5
+  if (mime === 'image/svg+xml' || name.endsWith('.svg') || (mime && !ALLOWED_IMAGE_MIMES.has(mime))) {
+    ElMessage.warning('仅支持 JPG、PNG、WEBP、GIF 格式图片')
+    if (input) input.value = ''
+    return
+  }
+  if (file.size > maxMb * 1024 * 1024) {
+    ElMessage.warning(props.isGuest ? '游客发送图片不能超过 3 MB' : '发送图片不能超过 5 MB')
+    if (input) input.value = ''
+    return
+  }
+
+  const targetConvId = props.conversationId
+  uploadingMedia.value = true
+  try {
+    const { uploadMediaFile } = await import('@/api/storage')
+    const res = await uploadMediaFile(file, 'CHAT_MEDIA')
+    if (disposed || props.readOnly || props.conversationId !== targetConvId) return
+    if (res?.fileId) {
+      emit('send-image', res)
+    }
+  } catch (err) {
+    if (!disposed) {
+      ElMessage.error(err?.displayMessage || err?.message || '图片上传失败，请稍后重试')
+    }
+  } finally {
+    uploadingMedia.value = false
+    if (input) input.value = ''
+  }
+}
+
+function estimateAudioDuration(file) {
+  const fallback = Math.max(1, Math.min(MAX_AUDIO_DURATION_SEC, Math.round((file?.size || 16000) / 16000) || 5))
+  if (typeof window === 'undefined' || typeof Audio !== 'function' || typeof URL?.createObjectURL !== 'function') {
+    return Promise.resolve({ durationSec: fallback, exact: false })
+  }
+  return new Promise((resolve) => {
+    let settled = false
+    let objectUrl = ''
+    const finish = (val) => {
+      if (settled) return
+      settled = true
+      if (objectUrl && typeof URL.revokeObjectURL === 'function') {
+        try { URL.revokeObjectURL(objectUrl) } catch {}
+      }
+      resolve(val)
+    }
+    const timer = globalThis.setTimeout(() => finish({ durationSec: fallback, exact: false }), 350)
+    try {
+      objectUrl = URL.createObjectURL(file)
+      const audio = new Audio()
+      audio.preload = 'metadata'
+      audio.onloadedmetadata = () => {
+        globalThis.clearTimeout(timer)
+        const sec = Number(audio.duration)
+        if (Number.isFinite(sec) && sec > 0) {
+          finish({ durationSec: Math.round(sec), exact: true })
+        } else {
+          finish({ durationSec: fallback, exact: false })
+        }
+      }
+      audio.onerror = () => {
+        globalThis.clearTimeout(timer)
+        finish({ durationSec: fallback, exact: false })
+      }
+      audio.src = objectUrl
+    } catch {
+      globalThis.clearTimeout(timer)
+      finish({ durationSec: fallback, exact: false })
+    }
+  })
+}
+
+async function uploadAndEmitAudio(file, durationSec) {
+  if (!file || props.isGuest) return
+  if (file.size > MAX_AUDIO_BYTES) {
+    ElMessage.warning('语音文件大小不能超过 3 MB')
+    return
+  }
+  const safeDuration = Math.max(1, Math.min(MAX_AUDIO_DURATION_SEC, Math.round(Number(durationSec) || 1)))
+  const targetConvId = props.conversationId
+  uploadingMedia.value = true
+  try {
+    const { uploadMediaFile } = await import('@/api/storage')
+    const res = await uploadMediaFile(file, 'CHAT_MEDIA', { durationSec: safeDuration })
+    if (disposed || props.readOnly || props.conversationId !== targetConvId) return
+    if (res?.fileId) {
+      emit('send-audio', {
+        ...res,
+        durationSec: res.durationSec || safeDuration,
+      })
+    }
+  } catch (err) {
+    if (!disposed) {
+      ElMessage.error(err?.displayMessage || err?.message || '语音上传失败，请稍后重试')
+    }
+  } finally {
+    uploadingMedia.value = false
+  }
+}
+
+async function handleAudioFileSelected(event) {
+  const input = event?.target
+  const file = input?.files?.[0]
+  if (!file) return
+
+  const mime = String(file.type || '').toLowerCase()
+  const name = String(file.name || '').toLowerCase()
+  const okExt = ALLOWED_AUDIO_EXTS.some((ext) => name.endsWith(ext))
+  const okMime = mime && (ALLOWED_AUDIO_MIMES.has(mime) || mime.startsWith('audio/'))
+  if (!okMime && !okExt) {
+    ElMessage.warning('仅支持 WebM、OGG、M4A、MP3、WAV 格式语音文件')
+    if (input) input.value = ''
+    return
+  }
+  if (file.size > MAX_AUDIO_BYTES) {
+    ElMessage.warning('语音文件大小不能超过 3 MB')
+    if (input) input.value = ''
+    return
+  }
+
+  try {
+    const probed = await estimateAudioDuration(file)
+    if (probed.exact && probed.durationSec > MAX_AUDIO_DURATION_SEC) {
+      ElMessage.warning('语音时长不能超过 60 秒')
+      return
+    }
+    await uploadAndEmitAudio(file, Math.max(1, Math.min(MAX_AUDIO_DURATION_SEC, probed.durationSec)))
+  } finally {
+    if (input) input.value = ''
+  }
+}
+
+function chooseRecordingMimeType() {
+  if (typeof window === 'undefined' || typeof window.MediaRecorder?.isTypeSupported !== 'function') {
+    return ''
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+    'audio/mp4',
+  ]
+  return candidates.find((c) => window.MediaRecorder.isTypeSupported(c)) || ''
+}
+
+function extensionForAudioMime(mime) {
+  const lower = String(mime || '').toLowerCase()
+  if (lower.includes('ogg')) return 'ogg'
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a'
+  if (lower.includes('wav')) return 'wav'
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3'
+  return 'webm'
+}
+
+function cleanupRecordingResources() {
+  if (recordingTimer) {
+    globalThis.clearInterval(recordingTimer)
+    recordingTimer = null
+  }
+  if (mediaStream) {
+    try {
+      mediaStream.getTracks().forEach((track) => track.stop())
+    } catch {}
+    mediaStream = null
+  }
+  mediaRecorder = null
+  isRecording.value = false
+}
+
+async function startVoiceRecording() {
+  if (props.isGuest || isRecording.value || uploadingMedia.value) return
+  closePopovers()
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  } catch {
+    ElMessage.warning('无法访问麦克风，您可以点击「📎 音频」选择本地音频文件上传')
+    cleanupRecordingResources()
+    return
+  }
+
+  try {
+    const preferredMime = chooseRecordingMimeType()
+    const options = preferredMime ? { mimeType: preferredMime } : undefined
+    const recorder = new window.MediaRecorder(mediaStream, options)
+    mediaRecorder = recorder
+    recordedChunks = []
+    recordingCancelled = false
+    recordingSec.value = 0
+    recordingStartedAt = Date.now()
+    isRecording.value = true
+
+    recorder.ondataavailable = (ev) => {
+      if (ev?.data && ev.data.size > 0) {
+        recordedChunks.push(ev.data)
+      }
+    }
+    recorder.onstop = () => {
+      const wasCancelled = recordingCancelled
+      const elapsedSec = Math.max(
+        1,
+        Math.min(MAX_AUDIO_DURATION_SEC, Math.round((Date.now() - recordingStartedAt) / 1000) || recordingSec.value || 1),
+      )
+      const mime = recorder.mimeType || preferredMime || 'audio/webm'
+      const chunks = [...recordedChunks]
+      recordedChunks = []
+      cleanupRecordingResources()
+      if (wasCancelled || disposed || !chunks.length) return
+      const blob = new Blob(chunks, { type: mime })
+      const ext = extensionForAudioMime(mime)
+      const audioFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime.split(';')[0] })
+      void uploadAndEmitAudio(audioFile, elapsedSec)
+    }
+
+    recorder.start()
+    recordingTimer = globalThis.setInterval(() => {
+      const sec = Math.min(MAX_AUDIO_DURATION_SEC, Math.floor((Date.now() - recordingStartedAt) / 1000))
+      recordingSec.value = sec
+      if (sec >= MAX_AUDIO_DURATION_SEC) {
+        stopAndSendRecording()
+      }
+    }, 300)
+  } catch {
+    ElMessage.warning('语音录制初始化失败，请尝试上传本地音频文件')
+    cleanupRecordingResources()
+  }
+}
+
+function stopAndSendRecording() {
+  if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+    cleanupRecordingResources()
+    return
+  }
+  recordingCancelled = false
+  try {
+    mediaRecorder.stop()
+  } catch {
+    cleanupRecordingResources()
+  }
+}
+
+function cancelVoiceRecording() {
+  recordingCancelled = true
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    try {
+      mediaRecorder.stop()
+    } catch {
+      cleanupRecordingResources()
+    }
+  } else {
+    cleanupRecordingResources()
+  }
+}
 
 function updateEmojiPopoverPosition() {
   if (typeof window === 'undefined' || !emojiBtnRef.value) return
@@ -510,12 +907,20 @@ watch(
   [() => props.conversationId, () => props.readOnly],
   () => {
     closeAiDraft()
+    if (isRecording.value) {
+      cancelVoiceRecording()
+    }
   },
 )
 
 onBeforeUnmount(() => {
   disposed = true
   aiDraftSeq += 1
+  if (isRecording.value) {
+    cancelVoiceRecording()
+  } else {
+    cleanupRecordingResources()
+  }
   detachPopoverListeners()
 })
 

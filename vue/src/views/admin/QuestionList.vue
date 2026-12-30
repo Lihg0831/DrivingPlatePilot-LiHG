@@ -380,6 +380,28 @@
                 placeholder="可选，作答解析与法规依据"
               />
             </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="question-image-url">题目配图（可选）</Label>
+              <Input
+                id="question-image-url"
+                :model-value="form.imageUrl || ''"
+                data-testid="question-image-url-input"
+                placeholder="可选，直接上传配图或填写静态图片地址"
+                @update:model-value="(val) => (form.imageUrl = String(val || '').trim() || null)"
+              />
+              <MediaUploadField
+                scope="QUESTION_IMAGE"
+                :model-value="form.imageUrl || ''"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                :max-size-mb="5"
+                compact
+                label="上传题目配图"
+                hint="支持 JPG/PNG/WEBP/GIF，不超过 5 MB"
+                test-id-prefix="question-image-upload"
+                @update:model-value="(url) => (form.imageUrl = url || null)"
+              />
+            </div>
           </div>
 
           <QuestionEditAiAssist
@@ -432,6 +454,7 @@ import { questionAiDetail } from '@/api/copilot'
 import { isHandledApiError } from '@/api/request'
 import QuestionEditAiAssist from '@/components/admin/QuestionEditAiAssist.vue'
 import QuestionQualityAuditDrawer from '@/components/admin/QuestionQualityAuditDrawer.vue'
+import MediaUploadField from '@/components/common/MediaUploadField.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
