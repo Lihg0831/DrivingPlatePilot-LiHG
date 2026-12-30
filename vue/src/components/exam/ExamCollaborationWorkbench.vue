@@ -115,6 +115,66 @@
             </div>
           </div>
 
+          <div
+            v-if="hasDecree162Metrics"
+            data-testid="decree162-metrics-bar"
+            class="grid grid-cols-1 gap-2 sm:grid-cols-3"
+          >
+            <div
+              data-testid="decree162-permit-card"
+              class="rounded-lg border border-border/80 bg-card px-3 py-2 text-xs"
+            >
+              <div class="text-[11px] text-muted-foreground">学习驾驶证明（3 年有效期）</div>
+              <div
+                class="mt-0.5 font-semibold tabular-nums"
+                :class="permitToneClass"
+              >
+                {{ permitHeadline }}
+              </div>
+              <div v-if="readiness.learningPermitExpireDate" class="text-[11px] text-muted-foreground tabular-nums">
+                到期日：{{ readiness.learningPermitExpireDate }}
+              </div>
+            </div>
+
+            <div
+              v-if="readiness.subjectAttemptsLimit != null"
+              data-testid="decree162-attempts-card"
+              class="rounded-lg border border-border/80 bg-card px-3 py-2 text-xs"
+            >
+              <div class="text-[11px] text-muted-foreground">162 号令 5 次约考上限</div>
+              <div
+                class="mt-0.5 font-semibold tabular-nums"
+                :class="attemptsToneClass"
+              >
+                剩余 {{ attemptsRemaining }} / {{ readiness.subjectAttemptsLimit }} 次
+              </div>
+              <div class="text-[11px] text-muted-foreground tabular-nums">
+                已未通过 {{ readiness.subjectAttemptsUsed ?? 0 }} 次
+              </div>
+            </div>
+
+            <div
+              v-if="readiness.requiredHours != null"
+              data-testid="decree162-hours-card"
+              class="rounded-lg border border-border/80 bg-card px-3 py-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                <span>实操学时门槛</span>
+                <span
+                  class="rounded px-1 py-0.5 text-[10px] font-medium"
+                  :class="readiness.strictHoursEnforced
+                    ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                    : 'bg-muted text-muted-foreground'"
+                >
+                  {{ readiness.strictHoursEnforced ? '严格拦截' : '建议参考' }}
+                </span>
+              </div>
+              <div class="mt-0.5 font-semibold tabular-nums text-foreground">
+                {{ readiness.completedHours ?? 0 }} / {{ readiness.requiredHours }} 学时
+              </div>
+            </div>
+          </div>
+
           <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <li
               v-for="item in readiness.checks || []"
@@ -372,6 +432,50 @@ let copyTimer = null
 let lastAnnouncement = ''
 
 const isTheorySubject = computed(() => props.selectedSubject === 'SUBJECT1' || props.selectedSubject === 'SUBJECT4')
+
+const hasDecree162Metrics = computed(() => {
+  const r = props.readiness
+  if (!r) return false
+  return Boolean(
+    r.learningPermitExpireDate
+    || r.permitDaysRemaining != null
+    || r.subjectAttemptsLimit != null
+    || r.requiredHours != null,
+  )
+})
+
+const permitHeadline = computed(() => {
+  const r = props.readiness
+  if (!r || (!r.learningPermitExpireDate && r.permitDaysRemaining == null)) {
+    return '暂未录入（以 12123 为准）'
+  }
+  const days = Number(r.permitDaysRemaining ?? 0)
+  if (days < 0) return `已过期 ${Math.abs(days)} 天`
+  if (days === 0) return '今日到期'
+  return `剩余 ${days} 天`
+})
+
+const permitToneClass = computed(() => {
+  const days = props.readiness?.permitDaysRemaining
+  if (days == null) return 'text-foreground'
+  if (days < 0 || days <= 30) return 'text-red-600 dark:text-red-400'
+  if (days <= 90) return 'text-amber-600 dark:text-amber-400'
+  return 'text-emerald-700 dark:text-emerald-300'
+})
+
+const attemptsRemaining = computed(() => {
+  const r = props.readiness
+  if (!r || r.subjectAttemptsLimit == null) return 0
+  if (r.subjectAttemptsRemaining != null) return r.subjectAttemptsRemaining
+  return Math.max(0, Number(r.subjectAttemptsLimit) - Number(r.subjectAttemptsUsed || 0))
+})
+
+const attemptsToneClass = computed(() => {
+  const rem = attemptsRemaining.value
+  if (rem <= 0) return 'text-red-600 dark:text-red-400'
+  if (rem === 1) return 'text-amber-600 dark:text-amber-400'
+  return 'text-emerald-700 dark:text-emerald-300'
+})
 
 const activeApprovedRecord = computed(() => {
   const list = Array.isArray(props.records) ? props.records : []

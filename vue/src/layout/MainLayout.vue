@@ -454,6 +454,7 @@ export const KEEP_ALIVE_VIEWS = [
   'WsEnrollmentList',
   'WsAppointmentList',
   'WsTrainingList',
+  'WsTeachingOps',
   'WsCoachStudents',
   'WsVenueList',
   'WsExamRegistration',
@@ -507,6 +508,7 @@ import {
   UserCog,
   UserPlus,
   Users,
+  Wrench,
   X,
 } from 'lucide-vue-next'
 import BrandMark from '@/components/BrandMark.vue'
@@ -546,6 +548,7 @@ const ICON_COMPONENTS = {
   UserPlus,
   CalendarClock,
   ClipboardCheck,
+  Wrench,
   MapPinned,
   FileCheck2,
   GraduationCap,
