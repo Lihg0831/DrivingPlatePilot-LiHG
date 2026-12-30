@@ -42,6 +42,37 @@
       </template>
     </WsPageHeader>
 
+    <div
+      v-if="store.isAdmin || store.isSchool"
+      role="tablist"
+      aria-label="招生与学籍异动视图切换"
+      class="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1 gap-1"
+    >
+      <button
+        type="button"
+        role="tab"
+        data-testid="enrollment-tab-enrollments"
+        :aria-selected="activeTab === 'enrollments'"
+        class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+        :class="activeTab === 'enrollments' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+        @click="switchTab('enrollments')"
+      >
+        招生线索
+      </button>
+      <button
+        type="button"
+        role="tab"
+        data-testid="enrollment-tab-transfers"
+        :aria-selected="activeTab === 'transfers'"
+        class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+        :class="activeTab === 'transfers' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+        @click="switchTab('transfers')"
+      >
+        学籍异动审批
+      </button>
+    </div>
+
+    <template v-if="activeTab === 'enrollments'">
     <WsFilterBar>
       <div role="group" aria-label="按审核状态筛选" class="flex flex-wrap items-center gap-1.5">
         <Button
@@ -165,6 +196,195 @@
         />
       </template>
     </WsDataTable>
+    </template>
+
+    <!-- Tab 2: 学员换教练 / 退学审批（严格切 Tab 懒加载） -->
+    <template v-else>
+      <WsFilterBar>
+        <div class="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="按异动审批状态筛选" class="flex flex-wrap items-center gap-1.5">
+            <Button
+              v-for="item in TRANSFER_STATUS_FILTERS"
+              :key="item.value || 'ALL'"
+              type="button"
+              size="sm"
+              :variant="transferQuery.status === item.value ? 'default' : 'outline'"
+              :data-testid="`transfer-status-filter-${item.value || 'ALL'}`"
+              @click="selectTransferStatus(item.value)"
+            >
+              {{ item.label }}
+            </Button>
+          </div>
+          <div role="group" aria-label="按异动类型筛选" class="flex items-center gap-1">
+            <Button
+              v-for="item in TRANSFER_TYPE_FILTERS"
+              :key="item.value || 'ALL'"
+              type="button"
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              :variant="transferQuery.requestType === item.value ? 'secondary' : 'ghost'"
+              :data-testid="`transfer-type-filter-${item.value || 'ALL'}`"
+              @click="selectTransferType(item.value)"
+            >
+              {{ item.label }}
+            </Button>
+          </div>
+        </div>
+        <template #actions>
+          <span class="text-xs text-muted-foreground tabular-nums">共 {{ transferTable.total }} 条异动申请</span>
+        </template>
+      </WsFilterBar>
+
+      <WsErrorBanner
+        v-if="transferError"
+        :message="transferError"
+        :loading="transferLoading"
+        test-id="transfers-error"
+        retry-test-id="transfers-retry"
+        @retry="loadTransfers()"
+      />
+
+      <WsDataTable
+        data-testid="transfer-table"
+        aria-label="学员换教练与退学审批列表"
+        min-width="840px"
+        :loading="transferLoading && transferTable.records.length === 0"
+        :empty="!transferLoading && transferTable.records.length === 0"
+        empty-title="暂无学籍异动申请"
+        empty-description="学员提交换教练或退学申请后将进入此处待驾校审批。"
+      >
+        <template #header>
+          <TableRow>
+            <TableHead class="w-28">学员</TableHead>
+            <TableHead class="w-28">异动类型</TableHead>
+            <TableHead class="min-w-40">教练变更</TableHead>
+            <TableHead class="min-w-52">申请原因与说明</TableHead>
+            <TableHead class="w-24">状态</TableHead>
+            <TableHead class="w-36">提交时间</TableHead>
+            <TableHead class="w-36 text-right">审批操作</TableHead>
+          </TableRow>
+        </template>
+
+        <TableRow v-for="row in transferTable.records" :key="row.id">
+          <TableCell class="text-xs">
+            <div class="font-medium text-foreground">{{ row.studentName || `学员 #${row.studentId}` }}</div>
+            <div v-if="row.schoolName" class="text-[11px] text-muted-foreground">{{ row.schoolName }}</div>
+          </TableCell>
+          <TableCell class="text-xs font-medium">
+            <span
+              class="inline-flex items-center rounded border px-2 py-0.5 text-[11px]"
+              :class="row.requestType === 'WITHDRAW'
+                ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300'
+                : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'"
+            >
+              {{ row.requestType === 'CHANGE_COACH' ? '更换教练' : '申请退学' }}
+            </span>
+          </TableCell>
+          <TableCell class="text-xs text-muted-foreground">
+            <span v-if="row.requestType === 'CHANGE_COACH'">
+              {{ row.fromCoachName || '原教练' }} → <strong class="text-foreground">{{ row.toCoachName || `教练 #${row.toCoachId}` }}</strong>
+            </span>
+            <span v-else>{{ row.fromCoachName ? `原教练：${row.fromCoachName}` : '退学解绑' }}</span>
+          </TableCell>
+          <TableCell class="text-xs max-w-72">
+            <div class="text-foreground break-words">{{ row.reason || '—' }}</div>
+            <div v-if="row.handleRemark" class="mt-0.5 text-[11px] text-muted-foreground break-words">
+              审批说明：{{ row.handleRemark }}
+            </div>
+          </TableCell>
+          <TableCell class="text-xs whitespace-nowrap">
+            <span class="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium">
+              {{ formatTransferStatus(row.status) }}
+            </span>
+          </TableCell>
+          <TableCell class="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+            {{ row.createTime || '—' }}
+          </TableCell>
+          <TableCell class="text-right whitespace-nowrap">
+            <div v-if="row.status === 'PENDING'" class="inline-flex items-center justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                :data-testid="`transfer-approve-${row.id}`"
+                @click="openTransferHandle(row, 'APPROVE')"
+              >
+                通过
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                :data-testid="`transfer-reject-${row.id}`"
+                @click="openTransferHandle(row, 'REJECT')"
+              >
+                驳回
+              </Button>
+            </div>
+            <span v-else class="text-xs text-muted-foreground">已处理</span>
+          </TableCell>
+        </TableRow>
+
+        <template #footer>
+          <WsPagination
+            v-model:current="transferQuery.current"
+            :size="transferQuery.size"
+            :total="transferTable.total"
+            :disabled="transferLoading"
+            @change="loadTransfers()"
+          />
+        </template>
+      </WsDataTable>
+    </template>
+
+    <Dialog v-model:open="transferHandleDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {{ transferHandleForm.decision === 'APPROVE' ? '确认通过学籍异动申请' : '确认驳回学籍异动申请' }}
+          </DialogTitle>
+          <DialogDescription>
+            {{
+              transferHandleForm.decision === 'APPROVE'
+                ? (transferHandleTarget?.requestType === 'WITHDRAW'
+                  ? '通过退学后将自动取消未开始预约、关闭待审报考、清空学籍归属并归档原 IM 群组与私聊。'
+                  : '通过换教练后将即时切换学员绑定教练并自动同步 IM 练车群。')
+                : '驳回后将通知学员并维持原学籍与带教关系不变。'
+            }}
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-3">
+          <div class="space-y-1.5">
+            <Label for="transfer-handle-remark">审批说明</Label>
+            <Textarea
+              id="transfer-handle-remark"
+              v-model="transferHandleForm.handleRemark"
+              data-testid="transfer-handle-remark-input"
+              rows="3"
+              maxlength="255"
+              placeholder="选填，向学员展示审批意见并留存审计"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="transferHandling" @click="transferHandleDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            :variant="transferHandleForm.decision === 'REJECT' ? 'destructive' : 'default'"
+            :disabled="transferHandling"
+            data-testid="transfer-handle-submit-btn"
+            @click="submitTransferHandle"
+          >
+            <Loader2 v-if="transferHandling" class="size-4 animate-spin" aria-hidden="true" />
+            <span>确认提交</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog v-model:open="dlg">
       <DialogContent class="max-w-[92vw] sm:max-w-lg max-h-[90vh] overflow-y-auto">
@@ -270,6 +490,7 @@ import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref }
 import { Download, Loader2, Plus } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { enrollmentCreate, enrollmentStatus, enrollmentsPage, reportExportEnrollments } from '@/api/biz'
+import { fetchStudentTransfers, handleStudentTransfer } from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
 import { Button } from '@/components/ui/button'
@@ -303,6 +524,19 @@ const STATUS_FILTERS = [
   { value: 'PENDING', label: '待审核', testId: 'status-filter-PENDING' },
   { value: 'APPROVED', label: '已通过', testId: 'status-filter-APPROVED' },
   { value: 'REJECTED', label: '已拒绝', testId: 'status-filter-REJECTED' },
+]
+
+const TRANSFER_STATUS_FILTERS = [
+  { value: '', label: '全部' },
+  { value: 'PENDING', label: '待审批' },
+  { value: 'APPROVED', label: '已通过' },
+  { value: 'REJECTED', label: '已驳回' },
+]
+
+const TRANSFER_TYPE_FILTERS = [
+  { value: '', label: '全部类型' },
+  { value: 'CHANGE_COACH', label: '更换教练' },
+  { value: 'WITHDRAW', label: '申请退学' },
 ]
 
 const store = useUserStore()
@@ -347,7 +581,19 @@ const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const form = reactive(createEmptyForm())
 
+const activeTab = ref('enrollments')
+const transferLoading = ref(false)
+const transferError = ref('')
+const transferQuery = reactive({ current: 1, size: 10, status: '', requestType: '' })
+const transferTable = reactive({ records: [], total: 0 })
+const transferHandleDlg = ref(false)
+const transferHandleTarget = ref(null)
+const transferHandling = ref(false)
+const transferHandleForm = reactive({ decision: 'APPROVE', handleRemark: '' })
+
 let latestLoadId = 0
+let latestTransferLoadId = 0
+let transfersLoadedOnce = false
 let hasLoadedOnce = false
 let disposed = false
 
@@ -386,6 +632,90 @@ function selectStatus(status) {
   query.status = status
   query.current = 1
   void load()
+}
+
+function formatTransferStatus(status) {
+  if (status === 'PENDING') return '待审批'
+  if (status === 'APPROVED') return '已通过'
+  if (status === 'REJECTED') return '已驳回'
+  if (status === 'CANCELLED') return '已撤销'
+  return status || '—'
+}
+
+async function loadTransfers() {
+  const loadId = ++latestTransferLoadId
+  transferLoading.value = true
+  transferError.value = ''
+  try {
+    const params = { current: transferQuery.current, size: transferQuery.size }
+    if (transferQuery.status) params.status = transferQuery.status
+    if (transferQuery.requestType) params.requestType = transferQuery.requestType
+    const res = await fetchStudentTransfers(params)
+    if (!disposed && loadId === latestTransferLoadId) {
+      transferTable.records = Array.isArray(res?.records) ? res.records : []
+      transferTable.total = Number(res?.total || 0)
+      transfersLoadedOnce = true
+      transferError.value = ''
+    }
+  } catch (e) {
+    if (!disposed && loadId === latestTransferLoadId) {
+      transferError.value = e?.message || '学籍异动申请加载失败'
+    }
+  } finally {
+    if (!disposed && loadId === latestTransferLoadId) {
+      transferLoading.value = false
+    }
+  }
+}
+
+function switchTab(tab) {
+  activeTab.value = tab
+  if (tab === 'transfers' && !transfersLoadedOnce) {
+    void loadTransfers()
+  }
+}
+
+function selectTransferStatus(status) {
+  transferQuery.status = status
+  transferQuery.current = 1
+  void loadTransfers()
+}
+
+function selectTransferType(requestType) {
+  transferQuery.requestType = requestType
+  transferQuery.current = 1
+  void loadTransfers()
+}
+
+function openTransferHandle(row, decision) {
+  if (!row || row.status !== 'PENDING') return
+  transferHandleTarget.value = row
+  transferHandleForm.decision = decision
+  transferHandleForm.handleRemark = ''
+  transferHandleDlg.value = true
+}
+
+async function submitTransferHandle() {
+  const target = transferHandleTarget.value
+  if (!target || transferHandling.value) return
+  transferHandling.value = true
+  try {
+    await handleStudentTransfer(target.id, {
+      decision: transferHandleForm.decision,
+      handleRemark: transferHandleForm.handleRemark.trim() || undefined,
+    })
+    if (disposed) return
+    ElMessage.success(transferHandleForm.decision === 'APPROVE' ? '已审批通过并同步通知相关方' : '已驳回该异动申请')
+    transferHandleDlg.value = false
+    transferHandleTarget.value = null
+    await loadTransfers()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '审批提交失败')
+    }
+  } finally {
+    transferHandling.value = false
+  }
 }
 
 function reset() {
@@ -488,11 +818,13 @@ onActivated(() => {
 
 onDeactivated(() => {
   dlg.value = false
+  transferHandleDlg.value = false
 })
 
 onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
+  latestTransferLoadId += 1
 })
 
 defineExpose({
@@ -513,5 +845,14 @@ defineExpose({
   statusLoading,
   isStatusLoading,
   isStatusDisabled,
+  activeTab,
+  switchTab,
+  loadTransfers,
+  openTransferHandle,
+  submitTransferHandle,
+  transferQuery,
+  transferTable,
+  transferHandleDlg,
+  transferHandleForm,
 })
 </script>

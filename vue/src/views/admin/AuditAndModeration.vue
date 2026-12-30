@@ -25,12 +25,12 @@
           variant="outline"
           size="sm"
           data-testid="security-refresh-btn"
-          :disabled="activeTab === 'audit' ? auditLoading : reportLoading"
+          :disabled="activeTabLoading"
           @click="refreshActiveTab"
         >
           <RefreshCw
             class="size-3.5"
-            :class="{ 'animate-spin': activeTab === 'audit' ? auditLoading : reportLoading }"
+            :class="{ 'animate-spin': activeTabLoading }"
             aria-hidden="true"
           />
           <span>刷新</span>
@@ -47,12 +47,15 @@
     </div>
 
     <Tabs v-model="activeTab" class="space-y-4">
-      <TabsList class="grid w-full max-w-md grid-cols-2">
+      <TabsList class="grid w-full max-w-xl grid-cols-3">
         <TabsTrigger value="audit" data-testid="tab-audit-logs">
           {{ store.isAdmin ? '操作审计日志' : '操作审计日志（本校）' }}
         </TabsTrigger>
         <TabsTrigger value="reports" data-testid="tab-content-reports">
           {{ store.isAdmin ? '内容举报处理' : '本校内容举报' }}
+        </TabsTrigger>
+        <TabsTrigger value="appeals" data-testid="tab-review-appeals">
+          {{ store.isAdmin ? '评价申诉复核' : '本校评价申诉' }}
         </TabsTrigger>
       </TabsList>
 
@@ -353,7 +356,206 @@
           </template>
         </WsDataTable>
       </TabsContent>
+
+      <!-- Tab 3: 评价申诉复核（切 Tab 懒加载；仅 ADMIN 可裁决，SCHOOL 只读查看进度） -->
+      <TabsContent value="appeals" class="space-y-4">
+        <div
+          v-if="!store.isAdmin"
+          data-testid="school-appeal-readonly-notice"
+          class="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+        >
+          当前为驾校只读视图：您可在此追踪本校提交的评价申诉复核进度与平台裁决结果；是否屏蔽评价由平台管理员统一独立裁决。
+        </div>
+
+        <WsFilterBar>
+          <div role="group" aria-label="按申诉状态筛选" class="flex flex-wrap items-center gap-1.5">
+            <Button
+              v-for="item in APPEAL_STATUS_FILTERS"
+              :key="item.value || 'ALL'"
+              type="button"
+              size="sm"
+              :variant="appealQuery.status === item.value ? 'default' : 'outline'"
+              :data-testid="`appeal-status-${item.value || 'ALL'}`"
+              @click="selectAppealStatus(item.value)"
+            >
+              {{ item.label }}
+            </Button>
+          </div>
+        </WsFilterBar>
+
+        <WsErrorBanner
+          v-if="appealError"
+          :message="appealError"
+          :loading="appealLoading"
+          test-id="appeals-error"
+          retry-test-id="appeals-retry"
+          @retry="loadAppeals()"
+        />
+
+        <WsDataTable
+          data-testid="appeals-table"
+          aria-label="评价申诉复核列表"
+          min-width="860px"
+          :loading="appealLoading"
+          :empty="!appealLoading && appealTable.records.length === 0"
+          empty-title="暂无评价申诉记录"
+          empty-description="驾校对疑似不实或恶意评价提起申诉后，将在此队列中由平台管理员独立复核。"
+        >
+          <template #header>
+            <TableRow>
+              <TableHead class="w-28">申诉对象</TableHead>
+              <TableHead class="min-w-60">评价快照与申诉理由</TableHead>
+              <TableHead class="w-24">佐证材料</TableHead>
+              <TableHead class="w-28">申诉驾校</TableHead>
+              <TableHead class="w-28">状态</TableHead>
+              <TableHead class="w-36">裁决说明 / 时间</TableHead>
+              <TableHead v-if="store.isAdmin" class="w-40 text-right ws-sticky-action">裁决操作</TableHead>
+            </TableRow>
+          </template>
+
+          <TableRow v-for="row in appealTable.records" :key="row.id">
+            <TableCell class="text-xs">
+              <div class="font-medium text-foreground">
+                {{ row.reviewType === 'STAGE_REVIEW' ? '阶段评价' : '结业总评' }} #{{ row.reviewId }}
+              </div>
+              <div v-if="row.reviewSchoolStars || row.reviewCoachStars" class="text-[11px] text-muted-foreground">
+                驾校 {{ row.reviewSchoolStars ?? '—' }}★ / 教练 {{ row.reviewCoachStars ?? '—' }}★
+              </div>
+            </TableCell>
+            <TableCell class="max-w-80">
+              <div class="rounded-lg border border-border/70 bg-[var(--ws-surface-muted,#f8fafc)] px-2.5 py-1.5 text-xs text-foreground break-words">
+                {{ row.reviewContentSnapshot || '（原评价无文字）' }}
+              </div>
+              <p class="mt-1 text-[11.5px] text-muted-foreground break-words">
+                申诉理由：{{ row.reason }}
+              </p>
+            </TableCell>
+            <TableCell class="text-xs whitespace-nowrap">
+              <a
+                v-if="row.evidenceUrl"
+                :href="row.evidenceUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                :data-testid="`appeal-evidence-link-${row.id}`"
+                class="text-primary underline"
+              >
+                查看佐证图
+              </a>
+              <span v-else class="text-muted-foreground">无附图</span>
+            </TableCell>
+            <TableCell class="text-xs">
+              <div class="font-medium text-foreground">{{ row.schoolName || `驾校 #${row.schoolId}` }}</div>
+              <div class="text-[10.5px] text-muted-foreground tabular-nums">{{ row.createTime || '' }}</div>
+            </TableCell>
+            <TableCell class="whitespace-nowrap">
+              <span
+                :data-testid="`appeal-status-badge-${row.id}`"
+                class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                :class="appealStatusClass(row.status)"
+              >
+                {{ formatAppealStatus(row.status) }}
+              </span>
+            </TableCell>
+            <TableCell class="text-xs text-muted-foreground">
+              <div v-if="row.handleRemark" class="text-foreground break-words">{{ row.handleRemark }}</div>
+              <div v-if="row.handledAt" class="text-[11px] tabular-nums">{{ row.handledAt }}</div>
+              <span v-if="!row.handleRemark && !row.handledAt">—</span>
+            </TableCell>
+            <TableCell v-if="store.isAdmin" class="text-right ws-sticky-action whitespace-nowrap">
+              <div v-if="row.status === 'PENDING'" class="inline-flex items-center justify-end gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  :data-testid="`appeal-uphold-btn-${row.id}`"
+                  @click="openAppealHandleDialog(row, 'UPHELD_HIDDEN')"
+                >
+                  裁决成立并屏蔽
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  :data-testid="`appeal-reject-btn-${row.id}`"
+                  @click="openAppealHandleDialog(row, 'REJECTED')"
+                >
+                  裁决驳回
+                </Button>
+              </div>
+              <span v-else class="text-xs text-muted-foreground">已裁决</span>
+            </TableCell>
+          </TableRow>
+
+          <template #footer>
+            <WsPagination
+              v-model:current="appealQuery.current"
+              :size="appealQuery.size"
+              :total="appealTable.total"
+              :disabled="appealLoading"
+              @change="loadAppeals()"
+            />
+          </template>
+        </WsDataTable>
+      </TabsContent>
     </Tabs>
+
+    <!-- 管理员裁决评价申诉弹窗 -->
+    <Dialog v-if="store.isAdmin" v-model:open="appealHandleDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {{ appealHandleForm.decision === 'UPHELD_HIDDEN' ? '确认裁决申诉成立并屏蔽评价' : '确认驳回该评价申诉' }}
+          </DialogTitle>
+          <DialogDescription>
+            {{
+              appealHandleForm.decision === 'UPHELD_HIDDEN'
+                ? '成立后将屏蔽目标评价，同步驱逐 4 个公开榜单/评价缓存并后台刷新 AI 口碑洞察。'
+                : '驳回后将维持原评价公开展示，裁决说明会同步通知申诉驾校并写入审计日志。'
+            }}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div v-if="appealHandleTarget" class="space-y-3">
+          <div class="rounded-lg border border-border bg-[var(--ws-surface-muted,#f8fafc)] p-3 text-xs space-y-1">
+            <div class="font-medium text-muted-foreground">
+              {{ appealHandleTarget.schoolName || `驾校 #${appealHandleTarget.schoolId}` }} · 评价 #{{ appealHandleTarget.reviewId }}
+            </div>
+            <div class="text-foreground break-words">原评：{{ appealHandleTarget.reviewContentSnapshot || '—' }}</div>
+            <div class="text-muted-foreground break-words">申诉理由：{{ appealHandleTarget.reason }}</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="appeal-handle-remark">裁决说明</Label>
+            <Textarea
+              id="appeal-handle-remark"
+              v-model="appealHandleForm.handleRemark"
+              data-testid="appeal-handle-remark-input"
+              rows="3"
+              maxlength="255"
+              placeholder="请填写简明裁决依据（记录至审计日志并通知申诉驾校）"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="appealHandleSubmitting" @click="appealHandleDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            :variant="appealHandleForm.decision === 'UPHELD_HIDDEN' ? 'destructive' : 'default'"
+            :disabled="appealHandleSubmitting"
+            data-testid="appeal-handle-submit-btn"
+            @click="submitHandleAppeal"
+          >
+            <Loader2 v-if="appealHandleSubmitting" class="size-4 animate-spin" aria-hidden="true" />
+            <span>{{ appealHandleSubmitting ? '提交中...' : '确认裁决' }}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <!-- 管理员处置举报弹窗 -->
     <Dialog v-if="store.isAdmin" v-model:open="handleDlg">
@@ -434,6 +636,7 @@ import {
   fetchContentReports,
   handleContentReport,
 } from '@/api/security'
+import { fetchReviewAppeals, handleReviewAppeal } from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import { Button } from '@/components/ui/button'
 import {
@@ -481,6 +684,8 @@ const AUDIT_MODULES = [
   { value: 'REPORT', label: '报表导出' },
   { value: 'MODERATION', label: '内容风控' },
   { value: 'SECURITY', label: '数据加密' },
+  { value: 'STUDENT_OPS', label: '学籍异动' },
+  { value: 'REVIEW', label: '口碑评价' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -501,7 +706,18 @@ const AUDIT_ACTION_LABELS = {
   PASSWORD_RESET: '邮箱重置密码',
   CONTENT_REPORT_HANDLE: '处置内容举报',
   PII_BACKFILL: '存量身份证加密迁移',
+  STUDENT_TRANSFER_HANDLE: '审批学员异动',
+  SCHOOL_REVIEW_REPLY: '驾校回复评价',
+  REVIEW_APPEAL_CREATE: '驾校提起评价申诉',
+  REVIEW_APPEAL_HANDLE: '裁决评价申诉',
 }
+
+const APPEAL_STATUS_FILTERS = [
+  { value: '', label: '全部状态' },
+  { value: 'PENDING', label: '待复核' },
+  { value: 'UPHELD_HIDDEN', label: '已成立屏蔽' },
+  { value: 'REJECTED', label: '已驳回' },
+]
 
 const RESULT_FILTERS = [
   { value: '', label: '全部结果' },
@@ -548,14 +764,31 @@ const handleTarget = ref(null)
 const handleSubmitting = ref(false)
 const handleForm = reactive({ decision: 'RESOLVED_HIDDEN', handleRemark: '' })
 
+const appealLoading = ref(false)
+const appealError = ref('')
+const appealQuery = reactive({ current: 1, size: 10, status: '' })
+const appealTable = reactive({ records: [], total: 0 })
+const appealHandleDlg = ref(false)
+const appealHandleTarget = ref(null)
+const appealHandleSubmitting = ref(false)
+const appealHandleForm = reactive({ decision: 'UPHELD_HIDDEN', handleRemark: '' })
+
 const backfillConfirmOpen = ref(false)
 const backfilling = ref(false)
 const backfillSummary = ref('')
 
 let latestAuditLoadId = 0
 let latestReportLoadId = 0
+let latestAppealLoadId = 0
 let reportsLoadedOnce = false
+let appealsLoadedOnce = false
 let disposed = false
+
+const activeTabLoading = computed(() => {
+  if (activeTab.value === 'reports') return reportLoading.value
+  if (activeTab.value === 'appeals') return appealLoading.value
+  return auditLoading.value
+})
 
 const pageDescription = computed(() =>
   store.isAdmin
@@ -696,8 +929,88 @@ function selectReportType(val) {
 function refreshActiveTab() {
   if (activeTab.value === 'reports') {
     void loadReports()
+  } else if (activeTab.value === 'appeals') {
+    void loadAppeals()
   } else {
     void loadAuditLogs()
+  }
+}
+
+function formatAppealStatus(status) {
+  if (status === 'PENDING') return '待复核'
+  if (status === 'UPHELD_HIDDEN') return '已成立屏蔽'
+  if (status === 'REJECTED') return '已驳回'
+  return status || '—'
+}
+
+function appealStatusClass(status) {
+  if (status === 'PENDING') {
+    return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200'
+  }
+  if (status === 'UPHELD_HIDDEN') {
+    return 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/70 dark:text-red-200'
+  }
+  return 'border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+}
+
+async function loadAppeals() {
+  const loadId = ++latestAppealLoadId
+  appealLoading.value = true
+  appealError.value = ''
+  try {
+    const params = { current: appealQuery.current, size: appealQuery.size }
+    if (appealQuery.status) params.status = appealQuery.status
+    const res = await fetchReviewAppeals(params)
+    if (!disposed && loadId === latestAppealLoadId) {
+      appealTable.records = Array.isArray(res?.records) ? res.records : []
+      appealTable.total = Number(res?.total || 0)
+      appealsLoadedOnce = true
+    }
+  } catch (e) {
+    if (!disposed && loadId === latestAppealLoadId) {
+      appealError.value = e?.message || '评价申诉列表加载失败，请重试'
+    }
+  } finally {
+    if (!disposed && loadId === latestAppealLoadId) {
+      appealLoading.value = false
+    }
+  }
+}
+
+function selectAppealStatus(val) {
+  appealQuery.status = val
+  appealQuery.current = 1
+  void loadAppeals()
+}
+
+function openAppealHandleDialog(row, decision) {
+  if (!store.isAdmin || !row) return
+  appealHandleTarget.value = row
+  appealHandleForm.decision = decision
+  appealHandleForm.handleRemark = ''
+  appealHandleDlg.value = true
+}
+
+async function submitHandleAppeal() {
+  const target = appealHandleTarget.value
+  if (!store.isAdmin || !target || appealHandleSubmitting.value) return
+  appealHandleSubmitting.value = true
+  try {
+    await handleReviewAppeal(target.id, {
+      decision: appealHandleForm.decision,
+      handleRemark: appealHandleForm.handleRemark.trim() || undefined,
+    })
+    if (disposed) return
+    ElMessage.success(appealHandleForm.decision === 'UPHELD_HIDDEN' ? '已裁决成立并屏蔽目标评价' : '已驳回该评价申诉')
+    appealHandleDlg.value = false
+    appealHandleTarget.value = null
+    await loadAppeals()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '评价申诉裁决失败')
+    }
+  } finally {
+    appealHandleSubmitting.value = false
   }
 }
 
@@ -760,6 +1073,8 @@ async function runPiiBackfill() {
 watch(activeTab, (tab) => {
   if (tab === 'reports' && !reportsLoadedOnce) {
     void loadReports()
+  } else if (tab === 'appeals' && !appealsLoadedOnce) {
+    void loadAppeals()
   }
 })
 
@@ -776,6 +1091,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   handleDlg.value = false
+  appealHandleDlg.value = false
   backfillConfirmOpen.value = false
 })
 
@@ -783,6 +1099,7 @@ onBeforeUnmount(() => {
   disposed = true
   latestAuditLoadId += 1
   latestReportLoadId += 1
+  latestAppealLoadId += 1
 })
 
 defineExpose({
@@ -798,5 +1115,12 @@ defineExpose({
   openHandleDialog,
   submitHandleReport,
   runPiiBackfill,
+  appealQuery,
+  appealTable,
+  appealHandleDlg,
+  appealHandleForm,
+  loadAppeals,
+  openAppealHandleDialog,
+  submitHandleAppeal,
 })
 </script>
