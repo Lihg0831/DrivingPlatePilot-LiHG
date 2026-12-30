@@ -102,6 +102,22 @@
           autocomplete="email"
         />
       </el-form-item>
+      <el-form-item label="教练证照片（可选，便于驾校审核）">
+        <MediaUploadField
+          onboarding
+          value-mode="fileId"
+          :model-value="qualificationUpload.fileId ?? ''"
+          :preview-url="qualificationUpload.previewUrl"
+          accept="image/jpeg,image/png,image/webp"
+          :max-size-mb="5"
+          compact
+          label="上传教练证照片"
+          hint="支持 JPG/PNG/WEBP，不超过 5 MB，仅用于所属驾校与平台审核"
+          test-id-prefix="coach-license-upload"
+          @uploaded="handleQualificationUploaded"
+          @cleared="clearQualificationUpload"
+        />
+      </el-form-item>
       <el-form-item class="submit-item">
         <el-button type="primary" size="large" native-type="submit" class="submit-btn" :loading="loading">
           {{ form.inviteCode.trim() ? '使用邀请码注册并登录' : '提交教练入驻申请' }}
@@ -130,6 +146,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import AuthSplitLayout from '@/components/auth/AuthSplitLayout.vue'
+import MediaUploadField from '@/components/common/MediaUploadField.vue'
 import { schoolsPublic } from '@/api/biz'
 import { login, registerCoach } from '@/api/auth'
 import { isHandledApiError } from '@/api/request'
@@ -143,6 +160,23 @@ const schools = ref([])
 const loading = ref(false)
 const passwordVisible = ref(false)
 const pendingNotice = ref('')
+const qualificationUpload = reactive({
+  fileId: null,
+  bindToken: '',
+  previewUrl: '',
+})
+
+function handleQualificationUploaded(vo) {
+  qualificationUpload.fileId = vo?.fileId ?? null
+  qualificationUpload.bindToken = vo?.bindToken || ''
+  qualificationUpload.previewUrl = vo?.previewUrl || vo?.url || ''
+}
+
+function clearQualificationUpload() {
+  qualificationUpload.fileId = null
+  qualificationUpload.bindToken = ''
+  qualificationUpload.previewUrl = ''
+}
 
 const form = reactive({
   schoolId: null,
@@ -204,6 +238,10 @@ async function submit() {
     if (form.inviteCode.trim()) payload.inviteCode = form.inviteCode.trim().toUpperCase()
     if (form.licenseNo.trim()) payload.licenseNo = form.licenseNo.trim()
     if (form.email.trim()) payload.email = form.email.trim()
+    if (qualificationUpload.fileId && qualificationUpload.bindToken) {
+      payload.licenseAttachmentFileId = qualificationUpload.fileId
+      payload.licenseAttachmentBindToken = qualificationUpload.bindToken
+    }
 
     const regRes = await registerCoach(payload)
     if (regRes?.pendingReview === true) {

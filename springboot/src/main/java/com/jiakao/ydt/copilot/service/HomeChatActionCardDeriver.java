@@ -23,6 +23,8 @@ import com.jiakao.ydt.reviewinsight.dto.InsightTagVO;
 import com.jiakao.ydt.reviewinsight.dto.ReviewInsightVO;
 import com.jiakao.ydt.reviewinsight.service.ReviewInsightService;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.service.AppointmentCommandService;
+import com.jiakao.ydt.service.CoachScheduleService;
 import com.jiakao.ydt.service.QuestionQueryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -116,6 +118,8 @@ public class HomeChatActionCardDeriver {
     private final QuestionQueryService questionQueryService;
     @Nullable
     private final ReviewInsightService reviewInsightService;
+    @Nullable
+    private final CoachScheduleService coachScheduleService;
 
     @Autowired
     public HomeChatActionCardDeriver(
@@ -126,10 +130,26 @@ public class HomeChatActionCardDeriver {
             SysUserMapper userMapper,
             BizAppointmentMapper appointmentMapper,
             QuestionQueryService questionQueryService,
-            ObjectProvider<ReviewInsightService> reviewInsightServiceProvider) {
+            ObjectProvider<ReviewInsightService> reviewInsightServiceProvider,
+            ObjectProvider<CoachScheduleService> coachScheduleServiceProvider) {
         this(properties, studentMapper, schoolMapper, coachMapper, userMapper, appointmentMapper,
                 questionQueryService,
-                reviewInsightServiceProvider == null ? null : reviewInsightServiceProvider.getIfAvailable());
+                reviewInsightServiceProvider == null ? null : reviewInsightServiceProvider.getIfAvailable(),
+                coachScheduleServiceProvider == null ? null : coachScheduleServiceProvider.getIfAvailable());
+    }
+
+    /** Backwards-compatible 8-arg constructor for existing unit tests. */
+    public HomeChatActionCardDeriver(
+            CopilotActionProperties properties,
+            @Nullable SysStudentMapper studentMapper,
+            @Nullable SysSchoolMapper schoolMapper,
+            @Nullable SysCoachMapper coachMapper,
+            @Nullable SysUserMapper userMapper,
+            @Nullable BizAppointmentMapper appointmentMapper,
+            @Nullable QuestionQueryService questionQueryService,
+            @Nullable ReviewInsightService reviewInsightService) {
+        this(properties, studentMapper, schoolMapper, coachMapper, userMapper, appointmentMapper,
+                questionQueryService, reviewInsightService, null);
     }
 
     public HomeChatActionCardDeriver(
@@ -140,7 +160,8 @@ public class HomeChatActionCardDeriver {
             @Nullable SysUserMapper userMapper,
             @Nullable BizAppointmentMapper appointmentMapper,
             @Nullable QuestionQueryService questionQueryService,
-            @Nullable ReviewInsightService reviewInsightService) {
+            @Nullable ReviewInsightService reviewInsightService,
+            @Nullable CoachScheduleService coachScheduleService) {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.studentMapper = studentMapper;
         this.schoolMapper = schoolMapper;
@@ -149,6 +170,7 @@ public class HomeChatActionCardDeriver {
         this.appointmentMapper = appointmentMapper;
         this.questionQueryService = questionQueryService;
         this.reviewInsightService = reviewInsightService;
+        this.coachScheduleService = coachScheduleService;
     }
 
     public List<AiActionCardVO> derive(
@@ -272,6 +294,9 @@ public class HomeChatActionCardDeriver {
         if (schoolMapper == null || coachMapper == null || userMapper == null || appointmentMapper == null) {
             return null;
         }
+        if (student.getWithdrawStatus() != null && !student.getWithdrawStatus().isBlank()) {
+            return null;
+        }
         SysSchool school = schoolMapper.selectById(student.getSchoolId());
         if (school == null || !Integer.valueOf(1).equals(school.getStatus())) {
             return null;
@@ -343,7 +368,7 @@ public class HomeChatActionCardDeriver {
                         .and(w -> w.eq(BizAppointment::getCoachId, defaultCoach.coachId())
                                 .or().eq(BizAppointment::getStudentId, student.getId()))));
 
-        Set<LocalDateTime> conflictTimes = new HashSet<>();
+        List<TimeInterval> busyIntervals = new ArrayList<>();
         List<LocalDateTime> relevantTimes = new ArrayList<>();
         for (BizAppointment appt : existing) {
             if (appt == null || appt.getAppointmentTime() == null) {
@@ -357,13 +382,20 @@ public class HomeChatActionCardDeriver {
                     && !Objects.equals(appt.getStudentId(), student.getId())) {
                 continue;
             }
-            conflictTimes.add(appt.getAppointmentTime());
+            LocalDateTime end = CoachScheduleService.resolveAppointmentEnd(appt);
+            busyIntervals.add(new TimeInterval(appt.getAppointmentTime(), end));
             relevantTimes.add(appt.getAppointmentTime());
         }
 
-        boolean hasConflict = conflictTimes.contains(suggested);
+        LocalDateTime suggestedEnd = suggested.plusMinutes(CoachScheduleService.DEFAULT_DURATION_MINUTES);
+        boolean overlapsAppointment = overlapsAny(suggested, suggestedEnd, busyIntervals);
+        boolean blockedByLeaveOrSchedule = coachScheduleService != null
+                && coachScheduleService.isIntervalBlockedByScheduleOrLeave(defaultCoach.coachId(), suggested, suggestedEnd);
+        boolean hasConflict = overlapsAppointment || blockedByLeaveOrSchedule;
         String conflictReason = null;
-        if (hasConflict) {
+        if (blockedByLeaveOrSchedule) {
+            conflictReason = "该时段教练已请假或不在排班时间内，建议选择下方空闲时段（仅供参考，以提交校验为准）";
+        } else if (overlapsAppointment) {
             conflictReason = "该时段已有预约冲突，建议选择下方空闲时段（仅供参考，以提交校验为准）";
         } else {
             for (LocalDateTime t : relevantTimes) {
@@ -375,7 +407,8 @@ public class HomeChatActionCardDeriver {
             }
         }
 
-        List<String> candidateSlots = buildCandidateSlots(suggested, effectiveNow, conflictTimes);
+        List<String> candidateSlots = buildCandidateSlots(
+                suggested, effectiveNow, busyIntervals, defaultCoach.coachId(), coachScheduleService);
 
         return AiActionCardVO.appointmentPrefill(
                 "练车预约确认卡",
@@ -724,12 +757,26 @@ public class HomeChatActionCardDeriver {
         };
     }
 
+    private static boolean overlapsAny(LocalDateTime start, LocalDateTime end, List<TimeInterval> intervals) {
+        for (TimeInterval iv : intervals) {
+            if (AppointmentCommandService.intervalsOverlap(start, end, iv.start(), iv.end())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static List<String> buildCandidateSlots(
             LocalDateTime suggested,
             LocalDateTime now,
-            Set<LocalDateTime> conflictTimes) {
+            List<TimeInterval> busyIntervals,
+            Long coachId,
+            @Nullable CoachScheduleService scheduleService) {
         Set<String> slots = new LinkedHashSet<>();
-        if (suggested.isAfter(now) && !conflictTimes.contains(suggested)) {
+        LocalDateTime suggestedEnd = suggested.plusMinutes(CoachScheduleService.DEFAULT_DURATION_MINUTES);
+        if (suggested.isAfter(now)
+                && !overlapsAny(suggested, suggestedEnd, busyIntervals)
+                && (scheduleService == null || !scheduleService.isIntervalBlockedByScheduleOrLeave(coachId, suggested, suggestedEnd))) {
             slots.add(CANONICAL_DT_FMT.format(suggested));
         }
         LocalDate startDay = suggested.toLocalDate();
@@ -737,7 +784,10 @@ public class HomeChatActionCardDeriver {
             LocalDate d = startDay.plusDays(dayOffset);
             for (int h : STANDARD_SLOTS_HOURS) {
                 LocalDateTime candidate = d.atTime(h, 0, 0);
-                if (candidate.isAfter(now) && !conflictTimes.contains(candidate)) {
+                LocalDateTime candidateEnd = candidate.plusMinutes(CoachScheduleService.DEFAULT_DURATION_MINUTES);
+                if (candidate.isAfter(now)
+                        && !overlapsAny(candidate, candidateEnd, busyIntervals)
+                        && (scheduleService == null || !scheduleService.isIntervalBlockedByScheduleOrLeave(coachId, candidate, candidateEnd))) {
                     slots.add(CANONICAL_DT_FMT.format(candidate));
                     if (slots.size() >= 3) {
                         break;
@@ -746,6 +796,9 @@ public class HomeChatActionCardDeriver {
             }
         }
         return List.copyOf(slots);
+    }
+
+    private record TimeInterval(LocalDateTime start, LocalDateTime end) {
     }
 
     private static String clampText(String s, int maxLen) {

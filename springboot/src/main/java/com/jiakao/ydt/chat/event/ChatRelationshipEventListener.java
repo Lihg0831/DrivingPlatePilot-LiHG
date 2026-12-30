@@ -56,6 +56,10 @@ public class ChatRelationshipEventListener {
                         event.userId(), event.statusOrStage() == null ? 1 : event.statusOrStage());
                 case APPOINTMENT_CHANGED -> groupSyncService.onAppointmentStatusChanged(
                         event.studentId(), event.coachId());
+                case STUDENT_COACH_CHANGED -> groupSyncService.onStudentCoachChanged(
+                        event.schoolId(), event.previousCoachId(), event.coachId(), event.studentId(), event.userId());
+                case STUDENT_WITHDRAWN -> groupSyncService.onStudentWithdrawn(
+                        event.schoolId(), event.coachId(), event.studentId(), event.userId());
             }
         } catch (RuntimeException ex) {
             log.warn("chat_relationship_event_failed type={} error={}", event.type(), ex.getMessage());

@@ -30,4 +30,8 @@ public class RegisterSchoolRequest {
     private String username;
     @NotBlank(message = "登录密码不能为空")
     private String password;
+    /** 可选：营业执照/办学许可证附件 fileId（须与 bindToken 成对提交） */
+    private Long licenseAttachmentFileId;
+    @Size(max = 256, message = "资质附件绑定凭证长度异常")
+    private String licenseAttachmentBindToken;
 }

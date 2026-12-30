@@ -13,6 +13,8 @@ public class ReviewPublicVO {
     private Integer coachStars;
     private String content;
     private String reviewerLabel;
+    private String schoolReply;
+    private LocalDateTime schoolReplyAt;
     private LocalDateTime createTime;
 }
 

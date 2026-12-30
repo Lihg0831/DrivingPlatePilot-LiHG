@@ -27,6 +27,8 @@ public final class ChatConstants {
 
     public static final String MSG_TEXT = "TEXT";
     public static final String MSG_STICKER = "STICKER";
+    public static final String MSG_IMAGE = "IMAGE";
+    public static final String MSG_AUDIO = "AUDIO";
     public static final String MSG_CARD_SCHOOL_INQUIRY = "CARD_SCHOOL_INQUIRY";
     public static final String MSG_CARD_WRONG_QUESTION = "CARD_WRONG_QUESTION";
     public static final String MSG_CARD_APPOINTMENT = "CARD_APPOINTMENT";

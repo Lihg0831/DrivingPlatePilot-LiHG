@@ -151,6 +151,15 @@
             >
               {{ row.auditRemark }}
             </span>
+            <button
+              v-if="row.licenseAttachmentUrl"
+              type="button"
+              :data-testid="`school-license-preview-${row.id}`"
+              class="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+              @click="openLicensePreview(row.licenseAttachmentUrl)"
+            >
+              查看资质证件
+            </button>
           </div>
         </TableCell>
         <TableCell class="whitespace-nowrap">
@@ -420,6 +429,31 @@
               <span class="text-muted-foreground">城市 / 电话</span>
               <span class="text-foreground">{{ [auditTarget.city, auditTarget.contactPhone].filter(Boolean).join(' · ') || '—' }}</span>
             </div>
+            <div v-if="auditTarget.licenseAttachmentUrl" class="pt-2 border-t border-border/70 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-muted-foreground">资质证件附件</span>
+                <button
+                  type="button"
+                  data-testid="school-audit-license-zoom"
+                  class="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                  @click="openLicensePreview(auditTarget.licenseAttachmentUrl)"
+                >
+                  查看大图
+                </button>
+              </div>
+              <button
+                type="button"
+                class="block overflow-hidden rounded-lg border border-border bg-white cursor-zoom-in"
+                @click="openLicensePreview(auditTarget.licenseAttachmentUrl)"
+              >
+                <img
+                  :src="auditTarget.licenseAttachmentUrl"
+                  alt="驾校资质证件"
+                  data-testid="school-audit-license-thumb"
+                  class="max-h-40 w-full object-contain"
+                />
+              </button>
+            </div>
           </div>
 
           <div class="space-y-2">
@@ -490,6 +524,34 @@
       @update:open="handleStatusConfirmOpenChange"
       @confirm="confirmToggleStatus"
     />
+
+    <Teleport v-if="licensePreviewUrl && canTeleport" to="body">
+      <div
+        data-ws-portal
+        data-testid="school-license-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-label="驾校资质证件预览"
+        class="fixed inset-0 z-[2700] flex items-center justify-center bg-slate-950/80 p-4"
+        @click.self="closeLicensePreview"
+      >
+        <div class="relative max-w-[92vw] max-h-[88vh]">
+          <img
+            :src="licensePreviewUrl"
+            alt="驾校资质证件大图"
+            class="max-w-[90vw] max-h-[84vh] rounded-xl object-contain shadow-2xl bg-white"
+          />
+          <button
+            type="button"
+            aria-label="关闭预览"
+            class="absolute -top-3 -right-3 size-8 rounded-full bg-slate-900/90 text-white text-sm font-bold shadow-lg hover:bg-slate-800 cursor-pointer"
+            @click="closeLicensePreview"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -618,6 +680,30 @@ const auditDlg = ref(false)
 const auditTarget = ref(null)
 const auditSubmitting = ref(false)
 const auditForm = reactive({ decision: 'APPROVE', remark: '' })
+const licensePreviewUrl = ref('')
+const canTeleport = typeof document !== 'undefined' && !!document.body
+
+function handleLicensePreviewKeydown(event) {
+  if (licensePreviewUrl.value && event.key === 'Escape') {
+    event.preventDefault()
+    closeLicensePreview()
+  }
+}
+
+function openLicensePreview(url) {
+  if (!url) return
+  licensePreviewUrl.value = url
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleLicensePreviewKeydown)
+  }
+}
+
+function closeLicensePreview() {
+  licensePreviewUrl.value = ''
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleLicensePreviewKeydown)
+  }
+}
 
 let latestLoadId = 0
 let pendingForegroundLoads = 0
@@ -860,11 +946,13 @@ onDeactivated(() => {
   dlg.value = false
   auditDlg.value = false
   statusConfirmOpen.value = false
+  closeLicensePreview()
 })
 
 onBeforeUnmount(() => {
   disposed = true
   latestLoadId += 1
+  closeLicensePreview()
 })
 
 defineExpose({

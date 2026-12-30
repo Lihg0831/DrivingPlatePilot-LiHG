@@ -105,6 +105,7 @@
           <TableHead class="min-w-24">教练</TableHead>
           <TableHead class="w-20">科目</TableHead>
           <TableHead class="min-w-36">预约时间与备注</TableHead>
+          <TableHead class="min-w-24">教练车</TableHead>
           <TableHead class="w-20">状态</TableHead>
           <TableHead class="w-48 text-right ws-sticky-action">操作</TableHead>
         </TableRow>
@@ -124,10 +125,21 @@
           <WsStatusBadge :value="row.subjectType" kind="subject" />
         </TableCell>
         <TableCell class="text-xs text-muted-foreground tabular-nums">
-          <div class="font-medium text-foreground/90 whitespace-nowrap">{{ row.appointmentTime || '—' }}</div>
+          <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground/90 whitespace-nowrap">
+            <span>{{ row.appointmentTime || '—' }}</span>
+            <span
+              v-if="row.durationMinutes"
+              class="rounded bg-muted px-1.5 py-0.5 text-[10.5px] font-normal text-muted-foreground"
+            >
+              {{ row.durationMinutes }}分钟
+            </span>
+          </div>
           <div v-if="row.remark" class="mt-0.5 max-w-44 truncate text-[11px] text-muted-foreground" :title="row.remark">
             备注：{{ row.remark }}
           </div>
+        </TableCell>
+        <TableCell class="text-xs text-muted-foreground whitespace-nowrap">
+          <span :data-testid="`appt-vehicle-${row.id}`">{{ row.vehiclePlateNo || '—' }}</span>
         </TableCell>
         <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="status" />
@@ -301,6 +313,24 @@
             </div>
 
             <div class="space-y-1.5">
+              <Label>练车时长</Label>
+              <div role="group" aria-label="练车时长" class="grid grid-cols-4 gap-1.5">
+                <Button
+                  v-for="mins in DURATION_OPTIONS"
+                  :key="mins"
+                  type="button"
+                  size="sm"
+                  :variant="durationMinutes === mins ? 'default' : 'outline'"
+                  :aria-pressed="durationMinutes === mins"
+                  :data-testid="`appointment-duration-${mins}`"
+                  @click="durationMinutes = mins"
+                >
+                  {{ mins }}分钟
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
               <Label>预约时间 <span class="text-destructive">*</span></Label>
               <el-date-picker
                 v-model="form.appointmentTime"
@@ -314,6 +344,59 @@
                 class="w-full!"
                 data-testid="appointment-field-time"
               />
+              <div
+                v-if="form.coachId && (slotsLoading || availableSlots.length > 0)"
+                data-testid="appointment-available-slots"
+                class="rounded-lg border border-border/70 bg-muted/25 p-2 space-y-1.5"
+              >
+                <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>推荐空闲时段（{{ slotQueryDate }}）</span>
+                  <span v-if="slotsLoading">查询中...</span>
+                </div>
+                <div v-if="availableSlots.length > 0" class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="slot in availableSlots"
+                    :key="slot.startTime"
+                    type="button"
+                    :disabled="!slot.available"
+                    :title="slot.available ? `点击选择 ${slot.label}` : (slot.unavailableReason || '不可预约')"
+                    class="rounded-md border px-2 py-1 text-[11px] tabular-nums transition-colors"
+                    :class="slot.available
+                      ? (form.appointmentTime === slot.startTime
+                        ? 'border-primary bg-primary text-primary-foreground cursor-pointer'
+                        : 'border-border bg-card text-foreground hover:border-primary/60 cursor-pointer')
+                      : 'border-border/50 bg-muted text-muted-foreground/60 line-through cursor-not-allowed'"
+                    @click="slot.available && (form.appointmentTime = slot.startTime)"
+                  >
+                    {{ slot.label }}
+                    <span v-if="!slot.available && slot.unavailableReason" class="ml-0.5 text-[10px]">
+                      ({{ slot.unavailableReason }})
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="vehicles.length > 0" class="space-y-1.5">
+              <Label>可选教练车（不选则自动匹配教练默认车辆）</Label>
+              <Select
+                :model-value="selectedVehicleId ? String(selectedVehicleId) : AUTO_VEHICLE_VALUE"
+                @update:model-value="selectedVehicleId = $event === AUTO_VEHICLE_VALUE ? null : Number($event)"
+              >
+                <SelectTrigger class="w-full" data-testid="appointment-field-vehicleId">
+                  <SelectValue placeholder="自动匹配教练默认车辆" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem :value="AUTO_VEHICLE_VALUE">自动匹配教练默认车辆</SelectItem>
+                  <SelectItem
+                    v-for="v in vehicles"
+                    :key="v.id"
+                    :value="String(v.id)"
+                  >
+                    {{ v.plateNo }}（{{ v.transmissionType }} · {{ v.modelName || '标准教练车' }}）
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div class="space-y-1.5">
@@ -365,7 +448,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AlertCircle, CalendarPlus, Download, Loader2, MessageCircle } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
@@ -376,6 +459,7 @@ import {
   coachOptions,
   reportExportAppointments,
 } from '@/api/biz'
+import { fetchAvailableSlots, fetchVehicles } from '@/api/teachingOps'
 import { chatListContacts, chatOpenDirect, chatSendMessage } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
@@ -425,6 +509,9 @@ const SUBJECT_OPTIONS = [
   { value: 'SUBJECT2', label: '科目二' },
   { value: 'SUBJECT3', label: '科目三' },
 ]
+
+const DURATION_OPTIONS = [60, 90, 120, 180]
+const AUTO_VEHICLE_VALUE = '__AUTO__'
 
 const ALLOWED_TRANSITIONS = {
   BOOKED: ['CHECKED_IN', 'COMPLETED', 'CANCELLED'],
@@ -477,11 +564,29 @@ const coachError = ref('')
 const submitting = ref(false)
 const statusUpdating = ref(new Set())
 const form = reactive(createEmptyForm())
+const durationMinutes = ref(120)
+const selectedVehicleId = ref(null)
+const vehicles = ref([])
+const availableSlots = ref([])
+const slotsLoading = ref(false)
 
 let latestLoadId = 0
 let latestCoachLoadId = 0
+let latestSlotsLoadId = 0
 let hasLoadedOnce = false
 let disposed = false
+
+const slotQueryDate = computed(() => {
+  const raw = String(form.appointmentTime || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10)
+  }
+  const tomorrow = new Date(Date.now() + 86400000)
+  const y = tomorrow.getFullYear()
+  const m = String(tomorrow.getMonth() + 1).padStart(2, '0')
+  const d = String(tomorrow.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+})
 
 const roleScopeBadge = computed(() => {
   if (store.isStudent) return '我的预约'
@@ -540,9 +645,64 @@ function selectStatus(status) {
 
 async function openDlg() {
   Object.assign(form, createEmptyForm())
+  durationMinutes.value = 120
+  selectedVehicleId.value = null
+  availableSlots.value = []
   dlg.value = true
+  void loadVehicles()
   await loadCoaches()
 }
+
+async function loadVehicles() {
+  try {
+    const res = await fetchVehicles()
+    if (!disposed) {
+      vehicles.value = Array.isArray(res) ? res : []
+    }
+  } catch {
+    if (!disposed) {
+      vehicles.value = []
+    }
+  }
+}
+
+async function loadAvailableSlots() {
+  if (!dlg.value || !form.coachId) {
+    availableSlots.value = []
+    return
+  }
+  const reqId = ++latestSlotsLoadId
+  slotsLoading.value = true
+  try {
+    const res = await fetchAvailableSlots({
+      coachId: form.coachId,
+      date: slotQueryDate.value,
+      durationMinutes: durationMinutes.value,
+    })
+    if (!disposed && reqId === latestSlotsLoadId) {
+      availableSlots.value = Array.isArray(res) ? res : []
+    }
+  } catch {
+    if (!disposed && reqId === latestSlotsLoadId) {
+      availableSlots.value = []
+    }
+  } finally {
+    if (!disposed && reqId === latestSlotsLoadId) {
+      slotsLoading.value = false
+    }
+  }
+}
+
+watch(
+  [() => dlg.value, () => form.coachId, slotQueryDate, durationMinutes],
+  ([open, coachId]) => {
+    if (open && coachId) {
+      void loadAvailableSlots()
+    } else {
+      availableSlots.value = []
+    }
+  },
+)
 
 async function loadCoaches() {
   const coachLoadId = ++latestCoachLoadId
@@ -577,6 +737,10 @@ async function saveAppt() {
   const payload = {
     ...form,
     appointmentTime: String(form.appointmentTime).replace(' ', 'T'),
+    durationMinutes: durationMinutes.value,
+  }
+  if (selectedVehicleId.value != null) {
+    payload.vehicleId = selectedVehicleId.value
   }
   submitting.value = true
   try {

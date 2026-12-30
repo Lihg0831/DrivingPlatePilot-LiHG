@@ -19,6 +19,7 @@ import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.service.OnboardingAuditService;
 import com.jiakao.ydt.service.UserCommandService;
+import com.jiakao.ydt.storage.MediaStorageService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -52,6 +53,8 @@ public class UserController {
     private SysCoachMapper coachMapper;
     @Autowired(required = false)
     private OnboardingAuditService onboardingAuditService;
+    @Autowired(required = false)
+    private MediaStorageService mediaStorageService;
 
     /** Backwards-compatible 4-arg overload for direct controller unit tests. */
     public R<Page<UserListVO>> page(long current, long size, String roleCode, String username) {
@@ -182,6 +185,10 @@ public class UserController {
                         vo.setAuditStatus(OnboardingAuditService.normalizeAuditStatus(c.getAuditStatus()));
                         vo.setAuditRemark(c.getAuditRemark());
                         vo.setInvitedByCode(c.getInvitedByCode());
+                        if (mediaStorageService != null && c.getLicenseAttachmentFileId() != null) {
+                            vo.setLicenseAttachmentUrl(
+                                    mediaStorageService.buildSignedPrivateUrl(c.getLicenseAttachmentFileId()));
+                        }
                     }
                 }
             }

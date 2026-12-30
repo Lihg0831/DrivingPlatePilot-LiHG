@@ -95,6 +95,17 @@
                     maxlength="255"
                     placeholder="https://... 或站内路径（可选）"
                   />
+                  <MediaUploadField
+                    scope="AVATAR"
+                    :model-value="form.avatar"
+                    accept="image/jpeg,image/png,image/webp"
+                    :max-size-mb="2"
+                    compact
+                    label="上传本地头像"
+                    hint="支持 JPG/PNG/WEBP，不超过 2 MB"
+                    test-id-prefix="profile-avatar-upload"
+                    @update:model-value="(url) => (form.avatar = url)"
+                  />
                 </div>
               </div>
             </fieldset>
@@ -335,6 +346,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useUserStore } from '@/stores/user'
 import { formatRole } from '@/utils/labelMaps'
+import MediaUploadField from '@/components/common/MediaUploadField.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },

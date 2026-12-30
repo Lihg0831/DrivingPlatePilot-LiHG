@@ -28,6 +28,7 @@ public class UserListVO {
     private String auditStatus;
     private String auditRemark;
     private String invitedByCode;
+    private String licenseAttachmentUrl;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

@@ -1,8 +1,10 @@
 package com.jiakao.ydt.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -22,5 +24,9 @@ public class SysCoach {
     private Long auditedBy;
     private LocalDateTime auditedAt;
     private String invitedByCode;
+    @JsonIgnore
+    private Long licenseAttachmentFileId;
+    @TableField(exist = false)
+    private String licenseAttachmentUrl;
     private LocalDateTime createTime;
 }

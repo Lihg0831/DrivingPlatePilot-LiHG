@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.jiakao.ydt.alert.event.CoachReviewSubmittedEvent;
 import com.jiakao.ydt.alert.event.StudentCoachAssignedEvent;
 import com.jiakao.ydt.common.Roles;
@@ -160,11 +161,20 @@ public class StudentPortalService {
             }
         }
 
+        boolean wasWithdrawn = st.getWithdrawStatus() != null || st.getWithdrawnAt() != null;
         st.setSchoolId(req.getSchoolId());
         st.setCoachId(req.getCoachId());
         st.setEnrollDate(LocalDate.now());
         st.setLearningStage(1);
+        st.setWithdrawStatus(null);
+        st.setWithdrawnAt(null);
         studentMapper.updateById(st);
+        if (wasWithdrawn) {
+            studentMapper.update(null, new LambdaUpdateWrapper<SysStudent>()
+                    .eq(SysStudent::getId, st.getId())
+                    .set(SysStudent::getWithdrawStatus, null)
+                    .set(SysStudent::getWithdrawnAt, null));
+        }
 
         BizEnrollment enrollment = new BizEnrollment();
         enrollment.setSchoolId(req.getSchoolId());

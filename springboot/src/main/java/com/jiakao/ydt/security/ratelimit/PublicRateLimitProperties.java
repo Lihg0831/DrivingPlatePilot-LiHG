@@ -22,4 +22,7 @@ public class PublicRateLimitProperties {
     private int refreshPerMinute = 30;
     private int guestChatPerMinute = 20;
     private int feedbackPerTenMinutes = 10;
+    private int fileUploadPerMinute = 20;
+    private int guestFileUploadPerTenMinutes = 5;
+    private int onboardingUploadPerTenMinutes = 10;
 }

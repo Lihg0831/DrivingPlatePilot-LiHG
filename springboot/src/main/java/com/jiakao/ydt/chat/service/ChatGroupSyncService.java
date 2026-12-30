@@ -298,6 +298,133 @@ public class ChatGroupSyncService {
         }
     }
 
+    /**
+     * 学员审批通过更换带教教练：归档原教练群、冻结无活跃预约的原教练私聊、加入新教练练车群（包 2 §6.1）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void onStudentCoachChanged(
+            Long schoolId, Long fromCoachId, Long toCoachId, Long studentId, Long studentUserId) {
+        Long effectiveUserId = studentUserId;
+        SysStudent student = studentId != null ? studentMapper.selectById(studentId) : null;
+        if (effectiveUserId == null && student != null) {
+            effectiveUserId = student.getUserId();
+        }
+        if (effectiveUserId == null) {
+            return;
+        }
+        if (student == null) {
+            student = permissionService.findStudentByUserId(effectiveUserId);
+        }
+        Long effectiveStudentId = studentId != null ? studentId : (student != null ? student.getId() : null);
+
+        List<BizChatParticipant> parts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getIdentityType, ParticipantType.USER.name())
+                .eq(BizChatParticipant::getUserId, effectiveUserId));
+        LocalDateTime now = LocalDateTime.now();
+
+        for (BizChatParticipant p : parts) {
+            BizChatConversation conv = conversationMapper.selectById(p.getConversationId());
+            if (conv == null) {
+                continue;
+            }
+            if (ChatConstants.CONV_COACH_STUDENT_GROUP.equals(conv.getConvType())
+                    && ChatConstants.MEMBERSHIP_ACTIVE.equals(p.getMembershipStatus())
+                    && ((fromCoachId != null && Objects.equals(conv.getCoachId(), fromCoachId))
+                    || (toCoachId != null && conv.getCoachId() != null && !Objects.equals(conv.getCoachId(), toCoachId)))) {
+                p.setMembershipStatus(ChatConstants.MEMBERSHIP_READ_ONLY_LEFT);
+                p.setLeftAtMsgId(conv.getLastMsgId() == null ? 0L : conv.getLastMsgId());
+                p.setUpdateTime(now);
+                participantMapper.updateById(p);
+                insertSystemTip(conv, "学员已更换带教教练，已离开当前练车群");
+                continue;
+            }
+            if (ChatConstants.CONV_DIRECT.equals(conv.getConvType())
+                    && ChatConstants.STATUS_ACTIVE.equals(conv.getStatus())) {
+                BizChatParticipant peer = findPeerParticipant(conv.getId(), effectiveUserId);
+                if (peer != null && Roles.COACH.equals(peer.getRoleCode()) && peer.getUserId() != null) {
+                    SysCoach oldCoach = permissionService.findCoachByUserId(peer.getUserId());
+                    boolean isOldCoach = oldCoach != null
+                            && ((fromCoachId != null && Objects.equals(oldCoach.getId(), fromCoachId))
+                            || (toCoachId != null && !Objects.equals(oldCoach.getId(), toCoachId)));
+                    if (isOldCoach && (effectiveStudentId == null
+                            || !permissionService.hasActiveAppointment(effectiveStudentId, oldCoach.getId()))) {
+                        conv.setStatus(ChatConstants.STATUS_READ_ONLY);
+                        conv.setUpdateTime(now);
+                        insertSystemTip(conv, "学员已更换带教教练，原私聊会话已转为只读归档");
+                    }
+                }
+            }
+        }
+
+        if (toCoachId != null) {
+            BizChatConversation newGroup = syncCoachStudentGroup(toCoachId);
+            if (newGroup != null) {
+                ensureGroupMember(newGroup, effectiveUserId, Roles.STUDENT, ChatConstants.MEMBER_ROLE_MEMBER, false);
+            }
+        }
+    }
+
+    /**
+     * 学员审批通过退学：退出原教练练车群并冻结与原驾校及原教练的私聊会话（包 2 §6.1）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void onStudentWithdrawn(Long schoolId, Long coachId, Long studentId, Long studentUserId) {
+        Long effectiveUserId = studentUserId;
+        if (effectiveUserId == null && studentId != null) {
+            SysStudent st = studentMapper.selectById(studentId);
+            if (st != null) {
+                effectiveUserId = st.getUserId();
+            }
+        }
+        if (effectiveUserId == null) {
+            return;
+        }
+        List<BizChatParticipant> parts = participantMapper.selectList(new LambdaQueryWrapper<BizChatParticipant>()
+                .eq(BizChatParticipant::getIdentityType, ParticipantType.USER.name())
+                .eq(BizChatParticipant::getUserId, effectiveUserId));
+        LocalDateTime now = LocalDateTime.now();
+
+        for (BizChatParticipant p : parts) {
+            BizChatConversation conv = conversationMapper.selectById(p.getConversationId());
+            if (conv == null) {
+                continue;
+            }
+            if (ChatConstants.CONV_COACH_STUDENT_GROUP.equals(conv.getConvType())
+                    && ChatConstants.MEMBERSHIP_ACTIVE.equals(p.getMembershipStatus())) {
+                p.setMembershipStatus(ChatConstants.MEMBERSHIP_READ_ONLY_LEFT);
+                p.setLeftAtMsgId(conv.getLastMsgId() == null ? 0L : conv.getLastMsgId());
+                p.setUpdateTime(now);
+                participantMapper.updateById(p);
+                insertSystemTip(conv, "学员已办理退学，已自动退出当前练车群");
+                continue;
+            }
+            if (ChatConstants.CONV_DIRECT.equals(conv.getConvType())
+                    && ChatConstants.STATUS_ACTIVE.equals(conv.getStatus())) {
+                boolean shouldFreeze = schoolId != null && Objects.equals(conv.getSchoolId(), schoolId);
+                if (!shouldFreeze) {
+                    BizChatParticipant peer = findPeerParticipant(conv.getId(), effectiveUserId);
+                    if (peer != null && peer.getUserId() != null) {
+                        if (Roles.COACH.equals(peer.getRoleCode())) {
+                            SysCoach peerCoach = permissionService.findCoachByUserId(peer.getUserId());
+                            shouldFreeze = peerCoach == null
+                                    || Objects.equals(peerCoach.getId(), coachId)
+                                    || (schoolId != null && Objects.equals(peerCoach.getSchoolId(), schoolId));
+                        } else if (Roles.SCHOOL.equals(peer.getRoleCode())) {
+                            SysSchool peerSchool = permissionService.findSchoolByUserId(peer.getUserId());
+                            shouldFreeze = peerSchool == null
+                                    || (schoolId != null && Objects.equals(peerSchool.getId(), schoolId));
+                        }
+                    }
+                }
+                if (shouldFreeze) {
+                    conv.setStatus(ChatConstants.STATUS_READ_ONLY);
+                    conv.setUpdateTime(now);
+                    insertSystemTip(conv, "学员已办理退学，本会话已自动转为只读归档");
+                }
+            }
+        }
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void onAppointmentStatusChanged(Long studentId, Long coachId) {
         if (studentId == null || coachId == null) {

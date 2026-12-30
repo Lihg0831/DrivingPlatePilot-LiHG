@@ -150,6 +150,105 @@ class NginxGatewayConfigContractTest {
                 .contains("proxy_buffering off");
     }
 
+    @Test
+    void nginxConfigsConfigureFileUploadStreamingWithoutBufferingAndKeepSecurityHeaders() throws IOException {
+        Path containerConf = resolveRepoRoot().resolve("deploy/nginx.conf");
+        String containerContent = Files.readString(containerConf, StandardCharsets.UTF_8);
+        assertBalancedBraces(containerContent, "deploy/nginx.conf");
+        String containerFilesBlock = extractLocationBlock(containerContent, "location /api/files/");
+        assertThat(containerFilesBlock)
+                .as("deploy/nginx.conf 应配置 /api/files/ 禁请求缓冲与 120s 超时")
+                .contains("proxy_pass http://backend:8080;")
+                .contains("proxy_http_version 1.1;")
+                .contains("proxy_request_buffering off;")
+                .contains("proxy_read_timeout 120s;")
+                .contains("proxy_send_timeout 120s;");
+        for (String header : REQUIRED_SECURITY_HEADERS) {
+            assertThat(containerFilesBlock)
+                    .as("deploy/nginx.conf /api/files/ block 必须保留安全头: %s", header)
+                    .contains(header);
+        }
+
+        Path hostConf = resolveRepoRoot().resolve("deploy/host-nginx.conf");
+        String hostContent = Files.readString(hostConf, StandardCharsets.UTF_8);
+        assertBalancedBraces(hostContent, "deploy/host-nginx.conf");
+        String hostFilesBlock = extractLocationBlock(hostContent, "location /api/files/");
+        assertThat(hostFilesBlock)
+                .as("deploy/host-nginx.conf 应配置 /api/files/ 禁请求缓冲与 120s 超时")
+                .contains("proxy_pass http://127.0.0.1:8080;")
+                .contains("proxy_http_version 1.1;")
+                .contains("proxy_request_buffering off;")
+                .contains("proxy_read_timeout 120s;")
+                .contains("proxy_send_timeout 120s;");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void dockerComposeDefinesOptionalMinioStorageProfileAndUploadsVolume() throws IOException {
+        Path composeFile = resolveRepoRoot().resolve("deploy/docker-compose.yml");
+        assertThat(composeFile).isRegularFile();
+
+        String rawYaml = Files.readString(composeFile, StandardCharsets.UTF_8);
+        Object parsed = new Yaml().load(rawYaml);
+        assertThat(parsed).isInstanceOf(Map.class);
+        Map<String, Object> root = (Map<String, Object>) parsed;
+
+        Map<String, Object> services = (Map<String, Object>) root.get("services");
+        assertThat(services).containsKeys("backend", "minio");
+
+        Map<String, Object> minio = (Map<String, Object>) services.get("minio");
+        List<String> profiles = (List<String>) minio.get("profiles");
+        assertThat(profiles).contains("storage");
+
+        Map<String, Object> backend = (Map<String, Object>) services.get("backend");
+        List<String> backendVolumes = (List<String>) backend.get("volumes");
+        assertThat(backendVolumes).anySatisfy(v -> assertThat(v).contains("uploads-data:/app/data/uploads"));
+
+        Map<String, Object> volumes = (Map<String, Object>) root.get("volumes");
+        assertThat(volumes).containsKeys("uploads-data", "minio-data");
+    }
+
+    @Test
+    void pkg2MigrationAndRollbackExistWithAllSevenTablesAndNeverDropReviewUniqueIndex() throws IOException {
+        Path migrationsDir = resolveRepoRoot().resolve("database/migrations");
+        Path upSql = migrationsDir.resolve("V20261231__saas_pkg2_storage_media_im_and_teaching_ops.sql");
+        Path downSql = migrationsDir.resolve("R20261231__saas_pkg2_storage_media_im_and_teaching_ops.sql");
+
+        assertThat(upSql).isRegularFile();
+        assertThat(downSql).isRegularFile();
+
+        String upContent = Files.readString(upSql, StandardCharsets.UTF_8);
+        String downContent = Files.readString(downSql, StandardCharsets.UTF_8);
+
+        for (String table : List.of(
+                "sys_media_file",
+                "biz_coach_schedule",
+                "biz_coach_leave",
+                "biz_vehicle",
+                "biz_student_transfer_request",
+                "biz_stage_review",
+                "biz_review_appeal")) {
+            assertThat(upContent).contains("CREATE TABLE IF NOT EXISTS `" + table + "`");
+            assertThat(downContent).contains("DROP TABLE IF EXISTS `" + table + "`");
+        }
+        assertThat(upContent)
+                .contains("APPEAL_EVIDENCE")
+                .contains("COLLATE=utf8mb4_unicode_ci")
+                .doesNotContainIgnoringCase("DROP INDEX `uk_student_user`")
+                .doesNotContainIgnoringCase("DROP INDEX uk_student_user");
+        assertThat(downContent)
+                .doesNotContainIgnoringCase("DROP INDEX `uk_student_user`")
+                .doesNotContainIgnoringCase("DROP INDEX uk_student_user");
+
+        // R20261231 在同一张表上必须先 DROP INDEX 再 DROP COLUMN
+        assertThat(downContent.indexOf("DROP INDEX `idx_appt_coach_range`"))
+                .isGreaterThan(-1)
+                .isLessThan(downContent.indexOf("DROP COLUMN `appointment_end_time`"));
+        assertThat(downContent.indexOf("DROP INDEX `idx_student_permit_expire`"))
+                .isGreaterThan(-1)
+                .isLessThan(downContent.indexOf("DROP COLUMN `learning_permit_expire_date`"));
+    }
+
     private static void assertWebSocketBlock(String content, String fileName, String expectedUpstream) {
         String wsBlock = extractLocationBlock(content, "location = /api/ws/chat");
         assertThat(wsBlock)

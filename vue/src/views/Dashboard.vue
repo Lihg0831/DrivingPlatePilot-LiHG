@@ -348,6 +348,231 @@
           </div>
         </CardContent>
       </Card>
+
+      <!-- 驾校端：本校评价官方回复与申诉管理（按需展开懒加载，不增加挂载开销） -->
+      <Card
+        v-if="store.isSchool"
+        data-testid="dashboard-school-reviews-card"
+        class="gap-0 overflow-hidden py-0"
+      >
+        <CardHeader class="flex flex-col gap-3 border-b border-border/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                <MessageSquareReply class="size-4" aria-hidden="true" />
+              </span>
+              <CardTitle class="text-base leading-snug">本校评价回复与申诉</CardTitle>
+            </div>
+            <CardDescription>
+              支持对本校未屏蔽评价进行单次官方回复；如遇恶意不实差评可附佐证图向平台提交申诉复核（驾校不可自删差评）
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="dashboard-toggle-review-manage"
+            @click="toggleReviewManage"
+          >
+            {{ reviewManageOpen ? '收起评价管理' : '展开管理评价' }}
+          </Button>
+        </CardHeader>
+
+        <CardContent v-if="reviewManageOpen" class="space-y-4 p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                :variant="schoolReviewQuery.reviewType === 'FINAL_REVIEW' ? 'default' : 'outline'"
+                data-testid="school-review-type-FINAL_REVIEW"
+                @click="selectSchoolReviewType('FINAL_REVIEW')"
+              >
+                结业总评
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="schoolReviewQuery.reviewType === 'STAGE_REVIEW' ? 'default' : 'outline'"
+                data-testid="school-review-type-STAGE_REVIEW"
+                @click="selectSchoolReviewType('STAGE_REVIEW')"
+              >
+                阶段评价
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              :disabled="schoolReviewsLoading"
+              @click="loadSchoolReviews"
+            >
+              刷新列表
+            </Button>
+          </div>
+
+          <div v-if="schoolReviewsLoading" class="text-xs text-muted-foreground">正在加载本校评价...</div>
+          <div v-else-if="schoolReviewsError" class="text-xs text-destructive">{{ schoolReviewsError }}</div>
+          <div v-else-if="schoolReviewTable.records.length === 0" class="text-xs text-muted-foreground">
+            暂无该类型的本校学员评价。
+          </div>
+          <ul v-else class="space-y-3">
+            <li
+              v-for="row in schoolReviewTable.records"
+              :key="`${row.reviewType}-${row.id}`"
+              class="rounded-xl border border-border bg-card p-3.5 text-xs space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 text-muted-foreground">
+                  <strong class="text-foreground">{{ row.reviewerLabel || '学员' }}</strong>
+                  <span>教练：{{ row.coachName || '—' }}</span>
+                  <span v-if="row.stageCode" class="rounded bg-muted px-1.5 py-0.5 text-[11px]">{{ row.stageCode }}</span>
+                  <span>驾校 {{ row.schoolStars }}★ / 教练 {{ row.coachStars }}★</span>
+                  <span v-if="row.hidden === 1" class="rounded bg-red-50 px-1.5 py-0.5 text-red-700 dark:bg-red-950/60 dark:text-red-300">已屏蔽</span>
+                  <span v-else-if="row.hasPendingAppeal" class="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">申诉复核中</span>
+                </div>
+                <span class="text-[11px] text-muted-foreground tabular-nums">{{ row.createTime || '' }}</span>
+              </div>
+
+              <p class="text-foreground leading-relaxed break-words">{{ row.content || '（仅星级评分，无文字评价）' }}</p>
+
+              <div
+                v-if="row.schoolReply"
+                class="rounded-lg border border-blue-200/80 bg-blue-50/50 px-3 py-2 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200"
+              >
+                <span class="font-semibold">官方回复：</span>{{ row.schoolReply }}
+              </div>
+
+              <div v-if="row.hidden !== 1" class="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  v-if="!row.schoolReply"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="h-7 px-2.5 text-xs"
+                  :data-testid="`school-review-reply-btn-${row.id}`"
+                  @click="openReplyDialog(row)"
+                >
+                  官方回复
+                </Button>
+                <Button
+                  v-if="!row.hasPendingAppeal"
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 px-2.5 text-xs text-amber-700 hover:bg-amber-50 dark:text-amber-300"
+                  :data-testid="`school-review-appeal-btn-${row.id}`"
+                  @click="openAppealDialog(row)"
+                >
+                  提起申诉
+                </Button>
+              </div>
+            </li>
+          </ul>
+        </CardContent>
+      </Card>
+
+      <!-- 驾校官方回复弹窗 -->
+      <Dialog v-if="store.isSchool" v-model:open="replyDlg">
+        <DialogContent class="max-w-[92vw] sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>发表驾校官方回复</DialogTitle>
+            <DialogDescription>
+              每条学员评价仅限回复一次且将经平台内容合规校验，请文明回应、切勿外露联系方式。
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-3">
+            <div v-if="replyTarget" class="rounded-lg border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground break-words">
+              学员原评：{{ replyTarget.content || '（无文字）' }}
+            </div>
+            <div class="space-y-1.5">
+              <Label for="school-reply-input">官方回复内容</Label>
+              <Textarea
+                id="school-reply-input"
+                v-model="replyForm.reply"
+                data-testid="school-reply-input"
+                rows="3"
+                maxlength="500"
+                placeholder="请输入 2-500 字的官方回应"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="replySubmitting" @click="replyDlg = false">取消</Button>
+            <Button
+              type="button"
+              :disabled="replySubmitting"
+              data-testid="school-reply-submit-btn"
+              @click="submitSchoolReply"
+            >
+              {{ replySubmitting ? '提交中...' : '确认发表' }}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <!-- 驾校提起评价申诉弹窗（支持上传 APPEAL_EVIDENCE 佐证图） -->
+      <Dialog v-if="store.isSchool" v-model:open="appealDlg">
+        <DialogContent class="max-w-[92vw] sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>提起评价申诉</DialogTitle>
+            <DialogDescription>
+              提交后由平台管理员复核裁决，可附本校考勤、约车或沟通截图作为佐证图片（JPG/PNG/WEBP，≤5MB）。
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-3">
+            <div v-if="appealTarget" class="rounded-lg border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground break-words">
+              申诉评价：{{ appealTarget.content || '（无文字）' }}
+            </div>
+            <div class="space-y-1.5">
+              <Label for="appeal-reason-input">申诉理由（至少 10 字）</Label>
+              <Textarea
+                id="appeal-reason-input"
+                v-model="appealForm.reason"
+                data-testid="appeal-reason-input"
+                rows="3"
+                maxlength="512"
+                placeholder="请具体说明不实或违规情况，以便平台管理员客观裁决"
+              />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="appeal-evidence-file">佐证图片（可选）</Label>
+              <input
+                id="appeal-evidence-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                data-testid="appeal-evidence-file-input"
+                class="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                :disabled="evidenceUploading"
+                @change="onAppealEvidenceInputChange"
+              />
+              <p v-if="evidenceUploading" class="text-[11px] text-muted-foreground">正在上传佐证图片...</p>
+              <div v-else-if="appealForm.evidenceFileId" class="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                <span>已上传佐证图 #{{ appealForm.evidenceFileId }}</span>
+                <a
+                  v-if="appealForm.evidencePreviewUrl"
+                  :href="appealForm.evidencePreviewUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="underline"
+                >预览</a>
+                <button type="button" class="text-destructive underline" @click="clearAppealEvidence">移除</button>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="appealSubmitting" @click="appealDlg = false">取消</Button>
+            <Button
+              type="button"
+              :disabled="appealSubmitting || evidenceUploading"
+              data-testid="appeal-submit-btn"
+              @click="submitReviewAppeal"
+            >
+              {{ appealSubmitting ? '提交中...' : '提交申诉' }}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </template>
   </div>
 </template>
@@ -377,6 +602,7 @@ import {
   Download,
   FileCheck2,
   GraduationCap,
+  MessageSquareReply,
   RefreshCw,
   Sparkles,
   Star,
@@ -395,6 +621,13 @@ import {
   reportExportUsers,
   workspaceReviewInsight,
 } from '@/api/biz'
+import {
+  createReviewAppeal,
+  fetchSchoolManageReviews,
+  replyToFinalReview,
+  replyToStageReview,
+  uploadAppealEvidence,
+} from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import ReviewTrendChart from '@/components/ai/ReviewTrendChart.vue'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
@@ -402,6 +635,16 @@ import ReviewInsightCard from '@/components/review/ReviewInsightCard.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -470,6 +713,23 @@ const insightLoading = ref(false)
 const insightRefreshing = ref(false)
 const insightError = ref('')
 const insightCooldown = ref(0)
+
+const reviewManageOpen = ref(false)
+const schoolReviewsLoading = ref(false)
+const schoolReviewsError = ref('')
+const schoolReviewQuery = reactive({ reviewType: 'FINAL_REVIEW', current: 1, size: 10 })
+const schoolReviewTable = reactive({ records: [], total: 0 })
+
+const replyDlg = ref(false)
+const replyTarget = ref(null)
+const replySubmitting = ref(false)
+const replyForm = reactive({ reply: '' })
+
+const appealDlg = ref(false)
+const appealTarget = ref(null)
+const appealSubmitting = ref(false)
+const evidenceUploading = ref(false)
+const appealForm = reactive({ reason: '', evidenceFileId: null, evidencePreviewUrl: '' })
 
 const data = reactive({
   studentTotal: 0,
@@ -932,7 +1192,149 @@ onActivated(() => {
 
 onDeactivated(() => {
   isActive = false
+  replyDlg.value = false
+  appealDlg.value = false
 })
+
+async function loadSchoolReviews() {
+  if (!store.isSchool || !isMounted) return
+  schoolReviewsLoading.value = true
+  schoolReviewsError.value = ''
+  try {
+    const res = await fetchSchoolManageReviews({
+      reviewType: schoolReviewQuery.reviewType,
+      current: schoolReviewQuery.current,
+      size: schoolReviewQuery.size,
+    })
+    if (!isMounted) return
+    schoolReviewTable.records = Array.isArray(res?.records) ? res.records : []
+    schoolReviewTable.total = Number(res?.total || 0)
+  } catch (e) {
+    if (isMounted) {
+      schoolReviewsError.value = e?.message || '加载本校评价失败'
+    }
+  } finally {
+    if (isMounted) schoolReviewsLoading.value = false
+  }
+}
+
+function toggleReviewManage() {
+  reviewManageOpen.value = !reviewManageOpen.value
+  if (reviewManageOpen.value) {
+    void loadSchoolReviews()
+  }
+}
+
+function selectSchoolReviewType(type) {
+  schoolReviewQuery.reviewType = type
+  schoolReviewQuery.current = 1
+  void loadSchoolReviews()
+}
+
+function openReplyDialog(row) {
+  if (!row) return
+  replyTarget.value = row
+  replyForm.reply = ''
+  replyDlg.value = true
+}
+
+async function submitSchoolReply() {
+  const target = replyTarget.value
+  if (!target || replySubmitting.value) return
+  const text = replyForm.reply.trim()
+  if (text.length < 2) {
+    ElMessage.warning?.('回复内容至少 2 字')
+    return
+  }
+  replySubmitting.value = true
+  try {
+    if (target.reviewType === 'STAGE_REVIEW') {
+      await replyToStageReview(target.id, { reply: text })
+    } else {
+      await replyToFinalReview(target.id, { reply: text })
+    }
+    if (!isMounted) return
+    ElMessage.success('官方回复已发布')
+    replyDlg.value = false
+    replyTarget.value = null
+    await loadSchoolReviews()
+  } catch (e) {
+    if (isMounted && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '发布回复失败')
+    }
+  } finally {
+    if (isMounted) replySubmitting.value = false
+  }
+}
+
+function openAppealDialog(row) {
+  if (!row) return
+  appealTarget.value = row
+  appealForm.reason = ''
+  appealForm.evidenceFileId = null
+  appealForm.evidencePreviewUrl = ''
+  appealDlg.value = true
+}
+
+function clearAppealEvidence() {
+  appealForm.evidenceFileId = null
+  appealForm.evidencePreviewUrl = ''
+}
+
+async function uploadAppealEvidenceFile(file) {
+  if (!file || evidenceUploading.value) return
+  evidenceUploading.value = true
+  try {
+    const res = await uploadAppealEvidence(file)
+    if (!isMounted) return
+    appealForm.evidenceFileId = res?.fileId ?? null
+    appealForm.evidencePreviewUrl = res?.previewUrl || res?.url || ''
+    ElMessage.success('佐证图片上传成功')
+  } catch (e) {
+    if (isMounted && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '佐证图片上传失败')
+    }
+  } finally {
+    if (isMounted) evidenceUploading.value = false
+  }
+}
+
+function onAppealEvidenceInputChange(event) {
+  const file = event?.target?.files?.[0]
+  if (file) {
+    void uploadAppealEvidenceFile(file)
+  }
+}
+
+async function submitReviewAppeal() {
+  const target = appealTarget.value
+  if (!target || appealSubmitting.value) return
+  const reason = appealForm.reason.trim()
+  if (reason.length < 10) {
+    ElMessage.warning?.('申诉理由须不少于 10 字')
+    return
+  }
+  appealSubmitting.value = true
+  try {
+    await createReviewAppeal({
+      reviewType: target.reviewType || schoolReviewQuery.reviewType,
+      reviewId: target.id,
+      reason,
+      evidenceFileId: appealForm.evidenceFileId ?? undefined,
+    })
+    if (!isMounted) return
+    ElMessage.success('评价申诉已提交，请等待平台管理员复核')
+    appealDlg.value = false
+    appealTarget.value = null
+    await loadSchoolReviews()
+  } catch (e) {
+    if (isMounted && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '提交申诉失败')
+    }
+  } finally {
+    if (isMounted) appealSubmitting.value = false
+  }
+}
 
 onBeforeUnmount(() => {
   isMounted = false
@@ -941,5 +1343,19 @@ onBeforeUnmount(() => {
   insightLoadEpoch += 1
   stopInsightCooldownTimer()
   disposeChart()
+})
+
+defineExpose({
+  reviewManageOpen,
+  toggleReviewManage,
+  loadSchoolReviews,
+  openReplyDialog,
+  submitSchoolReply,
+  openAppealDialog,
+  uploadAppealEvidenceFile,
+  submitReviewAppeal,
+  schoolReviewTable,
+  replyForm,
+  appealForm,
 })
 </script>

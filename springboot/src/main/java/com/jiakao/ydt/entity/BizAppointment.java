@@ -18,6 +18,9 @@ public class BizAppointment {
     private Long coachId;
     private String subjectType;
     private LocalDateTime appointmentTime;
+    private Integer durationMinutes;
+    private LocalDateTime appointmentEndTime;
+    private Long vehicleId;
     private String status;
     private String remark;
     private LocalDateTime createTime;
@@ -33,4 +36,6 @@ public class BizAppointment {
     private Long coachUserId;
     @TableField(exist = false)
     private Boolean boundRelation;
+    @TableField(exist = false)
+    private String vehiclePlateNo;
 }

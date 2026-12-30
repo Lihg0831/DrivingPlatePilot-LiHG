@@ -9,6 +9,7 @@ export const appChildRoutes = [
   { path: 'enrollments', name: 'Enrollments', component: () => import('@/views/enrollment/EnrollmentList.vue'), meta: { title: '招生管理', roles: ['ADMIN', 'SCHOOL'], group: '教学与招生', icon: 'UserPlus' } },
   { path: 'appointments', name: 'Appointments', component: () => import('@/views/teaching/AppointmentList.vue'), meta: { title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'CalendarClock' } },
   { path: 'trainings', name: 'Trainings', component: () => import('@/views/teaching/TrainingList.vue'), meta: { title: '培训签到', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'ClipboardCheck' } },
+  { path: 'teaching-ops', name: 'TeachingOps', component: () => import('@/views/teaching/TeachingOps.vue'), meta: { title: '排班与车队', roles: ['ADMIN', 'SCHOOL', 'COACH'], group: '教学与招生', icon: 'Wrench' } },
   // 3. 考试与题库
   { path: 'venues', name: 'Venues', component: () => import('@/views/exam/VenueList.vue'), meta: { title: '考场与线路', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'MapPinned' } },
   { path: 'exam-reg', name: 'ExamReg', component: () => import('@/views/exam/ExamRegistration.vue'), meta: { title: '考场报考', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'FileCheck2' } },

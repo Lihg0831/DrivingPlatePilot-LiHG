@@ -46,6 +46,28 @@
               type="button"
               variant="outline"
               size="sm"
+              data-testid="student-open-stage-review"
+              :aria-expanded="String(stageReviewOpen)"
+              @click="toggleStageReviewPanel"
+            >
+              <MessageSquarePlus class="size-3.5" aria-hidden="true" />
+              <span>{{ stageReviewOpen ? '收起阶段评价' : '阶段评价' }}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="student-open-transfer"
+              :aria-expanded="String(transferOpen)"
+              @click="toggleTransferPanel"
+            >
+              <ArrowLeftRight class="size-3.5" aria-hidden="true" />
+              <span>{{ transferOpen ? '收起异动申请' : '换教练 / 退学' }}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               data-testid="student-go-appointments"
               @click="router.push('/app/appointments')"
             >
@@ -215,6 +237,247 @@
               </Button>
             </div>
           </section>
+
+          <!-- Collapsible stage review panel (lazy-loaded on demand) -->
+          <section
+            v-if="stageReviewOpen"
+            data-testid="student-stage-review-panel"
+            aria-labelledby="student-stage-review-title"
+            class="rounded-xl border border-border bg-muted/25 p-4 space-y-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <h3 id="student-stage-review-title" class="text-sm font-semibold text-foreground">
+                  分阶段教练与驾校评价
+                </h3>
+                <p class="text-xs text-muted-foreground">
+                  达到对应学车阶段即可记录真实体验，每人每阶段限评一次。
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" :disabled="stageLoading" @click="loadStageReviews">
+                刷新
+              </Button>
+            </div>
+
+            <div v-if="stageLoading" class="text-xs text-muted-foreground">
+              正在加载阶段评价记录...
+            </div>
+            <template v-else>
+              <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <button
+                  v-for="item in stageOptions"
+                  :key="item.stageCode"
+                  type="button"
+                  :data-testid="`stage-option-${item.stageCode}`"
+                  :disabled="!item.eligible || item.submitted"
+                  class="rounded-lg border px-3 py-2.5 text-left transition-colors"
+                  :class="stageForm.stageCode === item.stageCode && item.eligible && !item.submitted
+                    ? 'border-primary bg-primary/5 text-foreground'
+                    : 'border-border bg-card text-muted-foreground disabled:opacity-65'"
+                  @click="stageForm.stageCode = item.stageCode"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-foreground">{{ item.label }}</span>
+                    <span class="text-[11px] font-medium" :class="item.submitted ? 'text-emerald-600' : (item.eligible ? 'text-primary' : 'text-muted-foreground')">
+                      {{ item.submitted ? '已评价' : (item.eligible ? '可评价' : '待解锁') }}
+                    </span>
+                  </div>
+                  <p v-if="item.review?.content" class="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                    {{ item.review.content }}
+                  </p>
+                  <p v-if="item.review?.schoolReply" class="mt-1 text-[11px] text-primary">
+                    驾校回复：{{ item.review.schoolReply }}
+                  </p>
+                </button>
+              </div>
+
+              <div v-if="hasEligibleStageToSubmit" class="space-y-3 border-t border-border/70 pt-3">
+                <div class="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div class="space-y-1.5">
+                    <Label class="text-xs text-muted-foreground">驾校评分</Label>
+                    <el-rate v-model="stageForm.schoolStars" />
+                  </div>
+                  <div class="space-y-1.5">
+                    <Label class="text-xs text-muted-foreground">教练评分</Label>
+                    <el-rate v-model="stageForm.coachStars" />
+                  </div>
+                </div>
+                <div class="max-w-xl space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <Label for="stage-review-content" class="text-xs text-muted-foreground">本阶段学习感受</Label>
+                    <span class="text-xs text-muted-foreground tabular-nums">{{ stageForm.content.length }} / 500</span>
+                  </div>
+                  <Textarea
+                    id="stage-review-content"
+                    v-model="stageForm.content"
+                    data-testid="stage-review-content-input"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="请分享本阶段教学耐心度、练车安排等真实感受（请勿填写手机号或微信号）"
+                  />
+                </div>
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="stage-review-submit-btn"
+                    :disabled="stageSubmitting || !canSubmitSelectedStage"
+                    @click="handleSubmitStageReview"
+                  >
+                    <Loader2 v-if="stageSubmitting" class="size-3.5 animate-spin" aria-hidden="true" />
+                    <span>提交阶段评价</span>
+                  </Button>
+                </div>
+              </div>
+              <p v-else class="text-xs text-muted-foreground">
+                当前可评阶段均已提交或尚未进入科目二，完成对应科目学习后可继续评价。
+              </p>
+            </template>
+          </section>
+
+          <!-- Collapsible student transfer / withdraw panel (lazy-loaded on demand) -->
+          <section
+            v-if="transferOpen"
+            data-testid="student-transfer-panel"
+            aria-labelledby="student-transfer-title"
+            class="rounded-xl border border-border bg-muted/25 p-4 space-y-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <h3 id="student-transfer-title" class="text-sm font-semibold text-foreground">
+                  学籍异动（换教练 / 退学申请）
+                </h3>
+                <p class="text-xs text-muted-foreground">
+                  提交后由所属驾校审核办理；审批通过后将自动同步练车群与沟通会话。
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" :disabled="transferLoading" @click="loadTransferPanel">
+                刷新
+              </Button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                :variant="transferForm.requestType === 'CHANGE_COACH' ? 'default' : 'outline'"
+                data-testid="transfer-type-CHANGE_COACH"
+                :disabled="currentStage >= 5"
+                @click="transferForm.requestType = 'CHANGE_COACH'"
+              >
+                更换带教教练
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="transferForm.requestType === 'WITHDRAW' ? 'destructive' : 'outline'"
+                data-testid="transfer-type-WITHDRAW"
+                :disabled="currentStage >= 5"
+                @click="transferForm.requestType = 'WITHDRAW'"
+              >
+                申请退学
+              </Button>
+            </div>
+
+            <div v-if="currentStage >= 5" class="text-xs text-muted-foreground">
+              您已顺利结业，无需办理换教练或退学申请。
+            </div>
+            <div v-else class="max-w-xl space-y-3">
+              <div v-if="transferForm.requestType === 'CHANGE_COACH'" class="space-y-1.5">
+                <Label for="transfer-coach-select" class="text-xs text-muted-foreground">选择本校目标教练</Label>
+                <select
+                  id="transfer-coach-select"
+                  v-model="transferForm.toCoachId"
+                  data-testid="transfer-coach-select"
+                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="">请选择目标教练</option>
+                  <option
+                    v-for="coach in availableTargetCoaches"
+                    :key="coach.coachId"
+                    :value="String(coach.coachId)"
+                  >
+                    {{ coach.nickname || coach.username || `教练 #${coach.coachId}` }}{{ coach.specialty ? `（${coach.specialty}）` : '' }}
+                  </option>
+                </select>
+              </div>
+
+              <p
+                v-else
+                class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/70 dark:bg-amber-950/30 dark:text-amber-200"
+              >
+                退学申请经驾校批准后，将自动取消未开始的练车预约、关闭待审核报考，并退出原练车群；后续如需重新学车可再次报名。
+              </p>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="transfer-reason-input" class="text-xs text-muted-foreground">申请原因</Label>
+                  <span class="text-xs text-muted-foreground tabular-nums">{{ transferForm.reason.length }} / 512</span>
+                </div>
+                <Textarea
+                  id="transfer-reason-input"
+                  v-model="transferForm.reason"
+                  data-testid="transfer-reason-input"
+                  rows="2"
+                  maxlength="512"
+                  placeholder="请简要说明更换教练或退学原因（至少 2 字）"
+                />
+              </div>
+
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="student-transfer-submit-btn"
+                  :disabled="transferSubmitting"
+                  @click="handleSubmitTransfer"
+                >
+                  <Loader2 v-if="transferSubmitting" class="size-3.5 animate-spin" aria-hidden="true" />
+                  <span>{{ transferForm.requestType === 'CHANGE_COACH' ? '提交换教练申请' : '提交退学申请' }}</span>
+                </Button>
+              </div>
+            </div>
+
+            <div class="space-y-2 border-t border-border/70 pt-3">
+              <h4 class="text-xs font-semibold text-foreground">我的申请记录</h4>
+              <div v-if="transferLoading" class="text-xs text-muted-foreground">加载中...</div>
+              <p v-else-if="transferRecords.length === 0" class="text-xs text-muted-foreground">暂无学籍异动申请记录。</p>
+              <ul v-else class="space-y-2">
+                <li
+                  v-for="row in transferRecords"
+                  :key="row.id"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+                >
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-semibold text-foreground">
+                        {{ row.requestType === 'CHANGE_COACH' ? '更换教练' : '申请退学' }}
+                      </span>
+                      <span v-if="row.requestType === 'CHANGE_COACH'" class="text-muted-foreground">
+                        {{ row.fromCoachName || '原教练' }} → {{ row.toCoachName || `教练 #${row.toCoachId}` }}
+                      </span>
+                      <span class="rounded border border-border bg-muted px-1.5 py-0.5 text-[11px]">
+                        {{ transferStatusLabel(row.status) }}
+                      </span>
+                    </div>
+                    <p class="text-muted-foreground break-words">原因：{{ row.reason }}</p>
+                    <p v-if="row.handleRemark" class="text-muted-foreground break-words">审批说明：{{ row.handleRemark }}</p>
+                  </div>
+                  <Button
+                    v-if="row.status === 'PENDING'"
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2 text-xs text-destructive"
+                    :data-testid="`student-transfer-cancel-${row.id}`"
+                    @click="handleCancelTransfer(row.id)"
+                  >
+                    撤销申请
+                  </Button>
+                </li>
+              </ul>
+            </div>
+          </section>
         </div>
 
         <WsEmptyState
@@ -247,9 +510,17 @@
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Award, CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, Star } from 'lucide-vue-next'
+import { ArrowLeftRight, Award, CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, MessageSquarePlus, Star } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { studentEnrollment, studentReview } from '@/api/biz'
+import {
+  cancelStudentTransfer,
+  createStudentTransfer,
+  fetchMyStageReviews,
+  fetchSameSchoolCoaches,
+  fetchStudentTransfers,
+  submitStageReview,
+} from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import DrivingAgentPanel from '@/components/DrivingAgentPanel.vue'
 import { Button } from '@/components/ui/button'
@@ -281,6 +552,19 @@ const info = ref(null)
 const loadError = ref('')
 const review = reactive({ schoolStars: 5, coachStars: 5, content: '' })
 
+const stageReviewOpen = ref(false)
+const stageLoading = ref(false)
+const stageSubmitting = ref(false)
+const stageOptions = ref([])
+const stageForm = reactive({ stageCode: 'SUBJECT2', schoolStars: 5, coachStars: 5, content: '' })
+
+const transferOpen = ref(false)
+const transferLoading = ref(false)
+const transferSubmitting = ref(false)
+const transferRecords = ref([])
+const schoolCoaches = ref([])
+const transferForm = reactive({ requestType: 'CHANGE_COACH', toCoachId: '', reason: '' })
+
 let latestLoadId = 0
 let hasLoadedOnce = false
 let disposed = false
@@ -290,6 +574,154 @@ const currentStage = computed(() => {
   if (!Number.isInteger(num) || num < 1) return 1
   return Math.min(5, num)
 })
+
+const hasEligibleStageToSubmit = computed(() =>
+  stageOptions.value.some((item) => item.eligible && !item.submitted),
+)
+
+const canSubmitSelectedStage = computed(() =>
+  stageOptions.value.some((item) => item.stageCode === stageForm.stageCode && item.eligible && !item.submitted),
+)
+
+const availableTargetCoaches = computed(() => {
+  const currentCoachId = info.value?.coachId
+  return schoolCoaches.value.filter((c) => c && c.coachId != null && c.coachId !== currentCoachId)
+})
+
+function transferStatusLabel(status) {
+  if (status === 'PENDING') return '待驾校审批'
+  if (status === 'APPROVED') return '已通过'
+  if (status === 'REJECTED') return '已驳回'
+  if (status === 'CANCELLED') return '已撤销'
+  return status || '—'
+}
+
+async function loadStageReviews() {
+  if (stageLoading.value || disposed) return
+  stageLoading.value = true
+  try {
+    const res = await fetchMyStageReviews()
+    if (disposed) return
+    const list = Array.isArray(res?.stages) ? res.stages : []
+    stageOptions.value = list
+    const firstEligible = list.find((item) => item.eligible && !item.submitted)
+    if (firstEligible) {
+      stageForm.stageCode = firstEligible.stageCode
+    }
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '加载阶段评价失败')
+    }
+  } finally {
+    if (!disposed) stageLoading.value = false
+  }
+}
+
+function toggleStageReviewPanel() {
+  stageReviewOpen.value = !stageReviewOpen.value
+  if (stageReviewOpen.value) {
+    transferOpen.value = false
+    void loadStageReviews()
+  }
+}
+
+async function handleSubmitStageReview() {
+  if (stageSubmitting.value || !canSubmitSelectedStage.value) return
+  stageSubmitting.value = true
+  try {
+    await submitStageReview({
+      stageCode: stageForm.stageCode,
+      schoolStars: stageForm.schoolStars,
+      coachStars: stageForm.coachStars,
+      content: stageForm.content.trim(),
+    })
+    if (disposed) return
+    ElMessage.success('阶段评价提交成功')
+    stageForm.content = ''
+    await loadStageReviews()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '阶段评价提交失败')
+    }
+  } finally {
+    if (!disposed) stageSubmitting.value = false
+  }
+}
+
+async function loadTransferPanel() {
+  if (transferLoading.value || disposed) return
+  transferLoading.value = true
+  try {
+    const [transfersRes, coachesRes] = await Promise.all([
+      fetchStudentTransfers({ current: 1, size: 10 }),
+      fetchSameSchoolCoaches(),
+    ])
+    if (disposed) return
+    transferRecords.value = Array.isArray(transfersRes?.records) ? transfersRes.records : []
+    schoolCoaches.value = Array.isArray(coachesRes) ? coachesRes : []
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '加载学籍异动数据失败')
+    }
+  } finally {
+    if (!disposed) transferLoading.value = false
+  }
+}
+
+function toggleTransferPanel() {
+  transferOpen.value = !transferOpen.value
+  if (transferOpen.value) {
+    stageReviewOpen.value = false
+    void loadTransferPanel()
+  }
+}
+
+async function handleSubmitTransfer() {
+  if (transferSubmitting.value) return
+  const reason = transferForm.reason.trim()
+  if (reason.length < 2) {
+    ElMessage.warning('请填写至少 2 字的申请原因')
+    return
+  }
+  const isChangeCoach = transferForm.requestType === 'CHANGE_COACH'
+  const toCoachId = isChangeCoach && transferForm.toCoachId ? Number(transferForm.toCoachId) : null
+  if (isChangeCoach && !toCoachId) {
+    ElMessage.warning('请选择目标教练')
+    return
+  }
+  transferSubmitting.value = true
+  try {
+    await createStudentTransfer({
+      requestType: transferForm.requestType,
+      toCoachId: isChangeCoach ? toCoachId : null,
+      reason,
+    })
+    if (disposed) return
+    ElMessage.success('申请已提交，请等待驾校审核')
+    transferForm.reason = ''
+    transferForm.toCoachId = ''
+    await loadTransferPanel()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '提交申请失败')
+    }
+  } finally {
+    if (!disposed) transferSubmitting.value = false
+  }
+}
+
+async function handleCancelTransfer(id) {
+  try {
+    await cancelStudentTransfer(id)
+    if (disposed) return
+    ElMessage.success('已撤销申请')
+    await loadTransferPanel()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '撤销申请失败')
+    }
+  }
+}
 
 function stageLabel(stage) {
   const match = LEARNING_STAGES.find((item) => item.stage === Number(stage))

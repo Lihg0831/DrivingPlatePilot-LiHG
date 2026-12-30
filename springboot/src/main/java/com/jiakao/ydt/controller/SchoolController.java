@@ -12,6 +12,7 @@ import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.service.OnboardingAuditService;
 import com.jiakao.ydt.service.SchoolCommandService;
 import com.jiakao.ydt.service.SchoolQueryService;
+import com.jiakao.ydt.storage.MediaStorageService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -41,6 +42,8 @@ public class SchoolController {
     private final SchoolCommandService schoolCommandService;
     @Autowired(required = false)
     private OnboardingAuditService onboardingAuditService;
+    @Autowired(required = false)
+    private MediaStorageService mediaStorageService;
 
     @GetMapping("/public/list")
     public R<List<SysSchool>> publicList() {
@@ -84,6 +87,10 @@ public class SchoolController {
             for (SysSchool item : page.getRecords()) {
                 if (item != null && (item.getAuditStatus() == null || item.getAuditStatus().isBlank())) {
                     item.setAuditStatus(OnboardingAuditService.STATUS_APPROVED);
+                }
+                if (item != null && mediaStorageService != null && item.getLicenseAttachmentFileId() != null) {
+                    item.setLicenseAttachmentUrl(
+                            mediaStorageService.buildSignedPrivateUrl(item.getLicenseAttachmentFileId()));
                 }
             }
         }
