@@ -496,6 +496,22 @@
           />
 
           <form class="space-y-4" @submit.prevent="saveExamPolicy">
+            <div v-if="store.isAdmin" class="space-y-1.5">
+              <Label for="policy-school">目标驾校 <span class="text-destructive">*</span></Label>
+              <select
+                id="policy-school"
+                v-model.number="selectedPolicySchoolId"
+                data-testid="policy-school-select"
+                class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                @change="loadExamPolicy()"
+              >
+                <option :value="null" disabled>请选择驾校</option>
+                <option v-for="s in schools" :key="s.id" :value="s.id">
+                  {{ s.name || `驾校#${s.id}` }}
+                </option>
+              </select>
+            </div>
+
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div class="space-y-1.5">
                 <Label for="policy-sub2">科目二最低实操学时（小时）</Label>
@@ -609,6 +625,20 @@
           <DialogDescription>登记车牌号、准驾车型、绑定教练及年检保险到期日，到期前 30 天系统自动预警。</DialogDescription>
         </DialogHeader>
         <form class="space-y-3" @submit.prevent="saveVehicle">
+          <div v-if="store.isAdmin && !editingVehicleId" class="space-y-1.5">
+            <Label for="veh-school">所属驾校 <span class="text-destructive">*</span></Label>
+            <select
+              id="veh-school"
+              v-model.number="vehicleForm.schoolId"
+              data-testid="vehicle-school-select"
+              class="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+            >
+              <option :value="null" disabled>请选择所属驾校</option>
+              <option v-for="s in schools" :key="s.id" :value="s.id">
+                {{ s.name || `驾校#${s.id}` }}
+              </option>
+            </select>
+          </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div class="space-y-1.5">
               <Label for="veh-plate">车牌号 <span class="text-destructive">*</span></Label>
@@ -679,10 +709,10 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { CalendarOff, Loader2, Plus, RefreshCw, Save } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
-import { coachOptions } from '@/api/biz'
+import { coachOptions, schoolsPage } from '@/api/biz'
 import {
   cancelCoachLeave,
   createVehicle,
@@ -780,7 +810,9 @@ const pageDescription = computed(() =>
 )
 
 const coaches = ref([])
+const schools = ref([])
 const selectedCoachId = ref(null)
+const selectedPolicySchoolId = ref(null)
 
 const scheduleLoading = ref(false)
 const scheduleSaving = ref(false)
@@ -803,6 +835,7 @@ const vehicleDlg = ref(false)
 const editingVehicleId = ref(null)
 const vehicleSubmitting = ref(false)
 const vehicleForm = reactive({
+  schoolId: null,
   plateNo: '',
   modelName: '',
   transmissionType: 'C1',
@@ -888,6 +921,22 @@ async function loadCoaches() {
       coaches.value = Array.isArray(list) ? list : []
       if (!selectedCoachId.value && coaches.value.length > 0) {
         selectedCoachId.value = coaches.value[0].coachId
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+async function loadSchools() {
+  if (!store.isAdmin) return
+  try {
+    const res = await schoolsPage({ current: 1, size: 200 })
+    const records = Array.isArray(res?.records) ? res.records : (Array.isArray(res) ? res : [])
+    if (!disposed) {
+      schools.value = records
+      if (!selectedPolicySchoolId.value && schools.value.length > 0) {
+        selectedPolicySchoolId.value = schools.value[0].id
       }
     }
   } catch {
@@ -1083,6 +1132,7 @@ async function loadVehicles() {
 
 function openVehicleDialog(v) {
   editingVehicleId.value = v?.id || null
+  vehicleForm.schoolId = v?.schoolId ?? (store.isAdmin ? (selectedPolicySchoolId.value || schools.value[0]?.id || null) : null)
   vehicleForm.plateNo = v?.plateNo || ''
   vehicleForm.modelName = v?.modelName || ''
   vehicleForm.transmissionType = v?.transmissionType || 'C1'
@@ -1096,6 +1146,10 @@ function openVehicleDialog(v) {
 
 async function saveVehicle() {
   if (vehicleSubmitting.value) return
+  if (store.isAdmin && !editingVehicleId.value && !vehicleForm.schoolId) {
+    ElMessage.error('请先选择所属驾校')
+    return
+  }
   if (!vehicleForm.plateNo.trim()) {
     ElMessage.error('请填写车牌号')
     return
@@ -1111,6 +1165,9 @@ async function saveVehicle() {
       inspectionExpireDate: vehicleForm.inspectionExpireDate || null,
       insuranceExpireDate: vehicleForm.insuranceExpireDate || null,
       remark: vehicleForm.remark.trim() || null,
+    }
+    if (store.isAdmin && !editingVehicleId.value) {
+      payload.schoolId = Number(vehicleForm.schoolId)
     }
     if (editingVehicleId.value) {
       await updateVehicle(editingVehicleId.value, payload)
@@ -1177,9 +1234,11 @@ async function loadExamPolicy() {
   policyLoading.value = true
   policyError.value = ''
   try {
-    const res = await fetchSchoolExamPolicy()
+    const targetSchoolId = store.isAdmin ? selectedPolicySchoolId.value : null
+    const params = targetSchoolId ? { schoolId: targetSchoolId } : undefined
+    const res = await fetchSchoolExamPolicy(params)
     if (!disposed && res) {
-      policyInfo.schoolId = res.schoolId ?? null
+      policyInfo.schoolId = res.schoolId ?? targetSchoolId ?? null
       policyInfo.platformDefaultMinHoursSubject2 = res.platformDefaultMinHoursSubject2 ?? '16.0'
       policyInfo.platformDefaultMinHoursSubject3 = res.platformDefaultMinHoursSubject3 ?? '24.0'
       policyInfo.permitValidityYears = res.permitValidityYears ?? 3
@@ -1198,6 +1257,11 @@ async function loadExamPolicy() {
 
 async function saveExamPolicy() {
   if (policySaving.value) return
+  const targetSchoolId = store.isAdmin ? selectedPolicySchoolId.value : policyInfo.schoolId
+  if (store.isAdmin && !targetSchoolId) {
+    ElMessage.error('请先选择目标驾校')
+    return
+  }
   policySaving.value = true
   try {
     const payload = {
@@ -1205,7 +1269,7 @@ async function saveExamPolicy() {
       minHoursSubject3: policyForm.minHoursSubject3 === '' ? null : Number(policyForm.minHoursSubject3),
       strictHoursEnforcement: Boolean(policyForm.strictHoursEnforcement),
     }
-    const params = policyInfo.schoolId ? { schoolId: policyInfo.schoolId } : undefined
+    const params = targetSchoolId ? { schoolId: targetSchoolId } : undefined
     await updateSchoolExamPolicy(payload, params)
     if (!disposed) {
       ElMessage.success('162 号令实操学时策略已保存')
@@ -1240,8 +1304,14 @@ watch(activeTab, (tab) => {
 
 onMounted(async () => {
   disposed = false
-  await loadCoaches()
+  await Promise.all([loadCoaches(), loadSchools()])
   await Promise.all([loadSchedules(), loadLeaves()])
+})
+
+onDeactivated(() => {
+  leaveDlg.value = false
+  vehicleDlg.value = false
+  deleteConfirm.open = false
 })
 
 onBeforeUnmount(() => {
@@ -1251,10 +1321,17 @@ onBeforeUnmount(() => {
 defineExpose({
   activeTab,
   selectedCoachId,
+  selectedPolicySchoolId,
+  schools,
   scheduleRows,
   leaves,
   vehicles,
+  vehicleDlg,
+  vehicleForm,
+  leaveDlg,
+  deleteConfirm,
   policyForm,
+  openVehicleDialog,
   loadSchedules,
   loadLeaves,
   loadVehicles,

@@ -8,6 +8,7 @@ import { appChildRoutes } from '@/router/routes'
 const { bizApi, opsApi, message, store } = vi.hoisted(() => ({
   bizApi: {
     coachOptions: vi.fn(),
+    schoolsPage: vi.fn(),
   },
   opsApi: {
     fetchCoachSchedules: vi.fn(),
@@ -44,6 +45,13 @@ describe('TeachingOps (WsTeachingOps) & 162 Decree UI', () => {
     vi.clearAllMocks()
     Object.assign(store, { isAdmin: false, isSchool: true, isCoach: false, isStudent: false })
     bizApi.coachOptions.mockResolvedValue([{ coachId: 20, nickname: '李教练' }])
+    bizApi.schoolsPage.mockResolvedValue({
+      records: [
+        { id: 10, name: '阳光驾校' },
+        { id: 20, name: '光谷驾校' },
+      ],
+      total: 2,
+    })
     opsApi.fetchCoachSchedules.mockResolvedValue([
       { id: 1, coachId: 20, dayOfWeek: 1, startTime: '08:00:00', endTime: '12:00:00', slotMinutes: 120, enabled: 1 },
     ])
@@ -160,6 +168,53 @@ describe('TeachingOps (WsTeachingOps) & 162 Decree UI', () => {
     expect(wrapper.find('[data-testid="coach-fleet-readonly-notice"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="open-vehicle-dlg-btn"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="delete-vehicle-50"]').exists()).toBe(false)
+  })
+
+  it('allows ADMIN to select schoolId when creating vehicles and loading/saving 162 exam policy', async () => {
+    Object.assign(store, { isAdmin: true, isSchool: false, isCoach: false, isStudent: false })
+    const wrapper = mount(TeachingOps, { attachTo: document.body })
+    await flushPromises()
+
+    expect(bizApi.schoolsPage).toHaveBeenCalledWith({ current: 1, size: 200 })
+    expect(wrapper.vm.selectedPolicySchoolId).toBe(10)
+
+    // ADMIN creates vehicle with schoolId attached
+    wrapper.vm.activeTab = 'vehicles'
+    await nextTick()
+    await flushPromises()
+    wrapper.vm.openVehicleDialog(null)
+    await nextTick()
+    expect(document.body.querySelector('[data-testid="vehicle-school-select"]')).toBeTruthy()
+    wrapper.vm.vehicleForm.schoolId = 20
+    wrapper.vm.vehicleForm.plateNo = '鄂A7788学'
+    wrapper.vm.vehicleForm.transmissionType = 'C2'
+    await wrapper.vm.saveVehicle()
+    await flushPromises()
+    expect(opsApi.createVehicle).toHaveBeenCalledWith(expect.objectContaining({
+      schoolId: 20,
+      plateNo: '鄂A7788学',
+      transmissionType: 'C2',
+    }))
+
+    // ADMIN loads and updates 162 policy with explicit schoolId query param
+    wrapper.vm.activeTab = 'policy'
+    await nextTick()
+    await flushPromises()
+    expect(opsApi.fetchSchoolExamPolicy).toHaveBeenCalledWith({ schoolId: 10 })
+    expect(wrapper.find('[data-testid="policy-school-select"]').exists()).toBe(true)
+
+    wrapper.vm.selectedPolicySchoolId = 20
+    await wrapper.vm.loadExamPolicy()
+    await flushPromises()
+    expect(opsApi.fetchSchoolExamPolicy).toHaveBeenLastCalledWith({ schoolId: 20 })
+
+    wrapper.vm.policyForm.strictHoursEnforcement = true
+    await wrapper.vm.saveExamPolicy()
+    await flushPromises()
+    expect(opsApi.updateSchoolExamPolicy).toHaveBeenCalledWith(
+      { minHoursSubject2: 14, minHoursSubject3: 22, strictHoursEnforcement: true },
+      { schoolId: 20 },
+    )
   })
 
   it('renders Decree 162 permit countdown, 5-attempt quota, and hours progress in ExamCollaborationWorkbench', () => {
