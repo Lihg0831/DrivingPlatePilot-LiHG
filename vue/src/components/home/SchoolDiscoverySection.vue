@@ -161,6 +161,15 @@
                         </button>
                       </div>
                       <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                      <div
+                        v-if="reviewItem.review.schoolReply"
+                        class="review-school-reply"
+                        :data-testid="`review-school-reply-${index}`"
+                      >
+                        <span class="review-school-reply-badge">驾校回复</span>
+                        <span class="review-school-reply-text">{{ reviewItem.review.schoolReply }}</span>
+                        <time v-if="reviewItem.review.schoolReplyAt" class="review-school-reply-time">{{ reviewItem.review.schoolReplyAt }}</time>
+                      </div>
                     </article>
                   </div>
 
@@ -183,6 +192,10 @@
                         <time>{{ reviewItem.review.createTime || '时间待补充' }}</time>
                       </div>
                       <p>{{ reviewItem.review.content || '暂无文字评价' }}</p>
+                      <div v-if="reviewItem.review.schoolReply" class="review-school-reply">
+                        <span class="review-school-reply-badge">驾校回复</span>
+                        <span class="review-school-reply-text">{{ reviewItem.review.schoolReply }}</span>
+                      </div>
                     </article>
                   </div>
                 </div>
@@ -1684,6 +1697,45 @@ h2 {
   border-color: #fca5a5;
   background: #fef2f2;
   color: #b91c1c;
+}
+
+.review-school-reply {
+  margin-block-start: 10px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--hp-primary, #2563eb);
+  border-radius: 8px;
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-ink-secondary, #334155);
+  font-size: 12px;
+  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.review-school-reply-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--hp-primary, #2563eb);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.review-school-reply-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-school-reply-time {
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
