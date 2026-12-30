@@ -238,6 +238,15 @@ class StudentTransferAndImSyncTest {
         assertThat(ev.coachId()).isEqualTo(202L);
         assertThat(ev.studentId()).isEqualTo(1001L);
         assertThat(ev.userId()).isEqualTo(101L);
+
+        ArgumentCaptor<AlertNotificationService.SystemAlertCommand> alertCap =
+                ArgumentCaptor.forClass(AlertNotificationService.SystemAlertCommand.class);
+        verify(alertNotificationService, atLeastOnce()).emitSystemAlert(alertCap.capture());
+        List<AlertNotificationService.SystemAlertCommand> coachAlerts = alertCap.getAllValues().stream()
+                .filter(c -> Roles.COACH.equals(c.recipientRole()))
+                .toList();
+        assertThat(coachAlerts).hasSize(2);
+        assertThat(coachAlerts).allSatisfy(c -> assertThat(c.actionPath()).isEqualTo("/app/my-students"));
     }
 
     @Test
@@ -299,6 +308,15 @@ class StudentTransferAndImSyncTest {
         assertThat(ev.coachId()).isEqualTo(201L);
         assertThat(ev.studentId()).isEqualTo(1001L);
         assertThat(ev.userId()).isEqualTo(101L);
+
+        ArgumentCaptor<AlertNotificationService.SystemAlertCommand> withdrawAlertCap =
+                ArgumentCaptor.forClass(AlertNotificationService.SystemAlertCommand.class);
+        verify(alertNotificationService, atLeastOnce()).emitSystemAlert(withdrawAlertCap.capture());
+        List<AlertNotificationService.SystemAlertCommand> withdrawCoachAlerts = withdrawAlertCap.getAllValues().stream()
+                .filter(c -> Roles.COACH.equals(c.recipientRole()))
+                .toList();
+        assertThat(withdrawCoachAlerts).hasSize(1);
+        assertThat(withdrawCoachAlerts.get(0).actionPath()).isEqualTo("/app/my-students");
     }
 
     @Test

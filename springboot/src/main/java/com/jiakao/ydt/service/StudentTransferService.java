@@ -461,7 +461,7 @@ public class StudentTransferService {
                         studentName,
                         "有新学员转入您的名下",
                         "学员 " + studentName + " 已通过驾校审批转入您的带教列表，并自动加入您的练车群。",
-                        "/app/coach-students",
+                        "/app/my-students",
                         "TRANSFER_TO_COACH:" + record.getId());
             }
         }
@@ -479,7 +479,7 @@ public class StudentTransferService {
                         studentName,
                         "学员已更换其他带教教练",
                         "学员 " + studentName + " 已通过驾校审批转出至其他教练。",
-                        "/app/coach-students",
+                        "/app/my-students",
                         "TRANSFER_FROM_COACH:" + record.getId());
             }
         }
@@ -521,7 +521,7 @@ public class StudentTransferService {
                         studentName,
                         "名下学员已办理退学",
                         "学员 " + studentName + " 的退学申请已通过驾校审批，其未开始预约已自动取消并退出练车群。",
-                        "/app/coach-students",
+                        "/app/my-students",
                         "TRANSFER_WITHDRAW_COACH:" + record.getId());
             }
         }

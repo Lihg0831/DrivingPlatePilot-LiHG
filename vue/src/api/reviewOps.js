@@ -54,9 +54,7 @@ export function uploadAppealEvidence(file) {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('scope', 'APPEAL_EVIDENCE')
-  return request.post('/files/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+  return request.post('/files/upload', formData)
 }
 
 export function createReviewAppeal(payload) {
