@@ -6,14 +6,18 @@ import com.jiakao.ydt.entity.BizExamRegistration;
 import com.jiakao.ydt.entity.BizExamVenue;
 import com.jiakao.ydt.entity.BizMockExam;
 import com.jiakao.ydt.entity.BizTraining;
+import com.jiakao.ydt.entity.BizVehicle;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.BizExamVenueMapper;
+import com.jiakao.ydt.mapper.BizVehicleMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
@@ -30,13 +34,47 @@ import java.util.stream.Collectors;
  * 列表展示用：将学员/教练档案 ID 解析为账号昵称（无昵称则回退用户名）。
  */
 @Service
-@RequiredArgsConstructor
 public class UserDisplayService {
 
     private final SysStudentMapper studentMapper;
     private final SysCoachMapper coachMapper;
     private final SysUserMapper userMapper;
     private final BizExamVenueMapper venueMapper;
+    @Nullable
+    private final BizVehicleMapper vehicleMapper;
+
+    @Autowired
+    public UserDisplayService(
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            SysUserMapper userMapper,
+            BizExamVenueMapper venueMapper,
+            ObjectProvider<BizVehicleMapper> vehicleMapperProvider) {
+        this(studentMapper, coachMapper, userMapper, venueMapper,
+                vehicleMapperProvider == null ? null : vehicleMapperProvider.getIfAvailable());
+    }
+
+    /** Backwards-compatible 4-arg constructor for existing unit tests. */
+    public UserDisplayService(
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            SysUserMapper userMapper,
+            BizExamVenueMapper venueMapper) {
+        this(studentMapper, coachMapper, userMapper, venueMapper, (BizVehicleMapper) null);
+    }
+
+    public UserDisplayService(
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            SysUserMapper userMapper,
+            BizExamVenueMapper venueMapper,
+            @Nullable BizVehicleMapper vehicleMapper) {
+        this.studentMapper = studentMapper;
+        this.coachMapper = coachMapper;
+        this.userMapper = userMapper;
+        this.venueMapper = venueMapper;
+        this.vehicleMapper = vehicleMapper;
+    }
 
     public List<Long> findStudentIdsByKeyword(
             String keyword,
@@ -140,6 +178,19 @@ public class UserDisplayService {
         for (SysCoach c : coachById.values()) {
             if (c.getUserId() != null) userIds.add(c.getUserId());
         }
+        Set<Long> vehicleIds = rows.stream().map(BizAppointment::getVehicleId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> plateByVehicleId = new HashMap<>();
+        if (!vehicleIds.isEmpty() && vehicleMapper != null) {
+            List<BizVehicle> vehicles = vehicleMapper.selectList(
+                    new LambdaQueryWrapper<BizVehicle>().in(BizVehicle::getId, vehicleIds));
+            if (vehicles != null) {
+                for (BizVehicle v : vehicles) {
+                    if (v != null && v.getId() != null && v.getPlateNo() != null) {
+                        plateByVehicleId.put(v.getId(), v.getPlateNo());
+                    }
+                }
+            }
+        }
         Map<Long, String> u2n = loadNickByUserIds(userIds);
         for (BizAppointment a : rows) {
             SysStudent st = studentById.get(a.getStudentId());
@@ -149,6 +200,7 @@ public class UserDisplayService {
             a.setStudentNickname(st != null && st.getUserId() != null ? u2n.getOrDefault(st.getUserId(), "") : "");
             a.setCoachNickname(c != null && c.getUserId() != null ? u2n.getOrDefault(c.getUserId(), "") : "");
             a.setBoundRelation(st != null && st.getCoachId() != null && Objects.equals(st.getCoachId(), a.getCoachId()));
+            a.setVehiclePlateNo(a.getVehicleId() != null ? plateByVehicleId.get(a.getVehicleId()) : null);
         }
     }
 

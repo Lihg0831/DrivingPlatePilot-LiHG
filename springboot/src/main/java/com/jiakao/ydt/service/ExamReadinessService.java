@@ -2,17 +2,22 @@ package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.common.exception.BusinessException;
+import com.jiakao.ydt.config.ExamPolicyProperties;
 import com.jiakao.ydt.dto.ExamReadinessDto;
 import com.jiakao.ydt.entity.BizExamRegistration;
 import com.jiakao.ydt.entity.BizMockExam;
 import com.jiakao.ydt.entity.BizTraining;
+import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
 import com.jiakao.ydt.mapper.BizTrainingMapper;
+import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -28,7 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 学员考前资格与备考充分度自检服务（12123 站内约考协同工作台）。
+ * 学员考前资格与备考充分度自检服务（12123 站内约考协同工作台 + 公安部 162 号令 6 项自检）。
  */
 @Service
 public class ExamReadinessService {
@@ -56,14 +61,45 @@ public class ExamReadinessService {
     private final BizMockExamMapper mockExamMapper;
     private final BizTrainingMapper trainingMapper;
     private final Clock clock;
+    @Nullable
+    private final SysSchoolMapper schoolMapper;
+    private final ExamPolicyProperties examPolicyProperties;
 
     @Autowired
     public ExamReadinessService(
             SysStudentMapper studentMapper,
             BizExamRegistrationMapper registrationMapper,
             BizMockExamMapper mockExamMapper,
+            BizTrainingMapper trainingMapper,
+            ObjectProvider<SysSchoolMapper> schoolMapperProvider,
+            ObjectProvider<ExamPolicyProperties> examPolicyPropertiesProvider) {
+        this(
+                studentMapper,
+                registrationMapper,
+                mockExamMapper,
+                trainingMapper,
+                Clock.system(SHANGHAI),
+                schoolMapperProvider == null ? null : schoolMapperProvider.getIfAvailable(),
+                examPolicyPropertiesProvider == null ? null : examPolicyPropertiesProvider.getIfAvailable());
+    }
+
+    /** Backwards-compatible 4-arg constructor for unit tests. */
+    public ExamReadinessService(
+            SysStudentMapper studentMapper,
+            BizExamRegistrationMapper registrationMapper,
+            BizMockExamMapper mockExamMapper,
             BizTrainingMapper trainingMapper) {
-        this(studentMapper, registrationMapper, mockExamMapper, trainingMapper, Clock.system(SHANGHAI));
+        this(studentMapper, registrationMapper, mockExamMapper, trainingMapper, Clock.system(SHANGHAI), null, null);
+    }
+
+    /** Backwards-compatible 5-arg constructor for unit tests. */
+    public ExamReadinessService(
+            SysStudentMapper studentMapper,
+            BizExamRegistrationMapper registrationMapper,
+            BizMockExamMapper mockExamMapper,
+            BizTrainingMapper trainingMapper,
+            Clock clock) {
+        this(studentMapper, registrationMapper, mockExamMapper, trainingMapper, clock, null, null);
     }
 
     public ExamReadinessService(
@@ -71,12 +107,16 @@ public class ExamReadinessService {
             BizExamRegistrationMapper registrationMapper,
             BizMockExamMapper mockExamMapper,
             BizTrainingMapper trainingMapper,
-            Clock clock) {
+            Clock clock,
+            @Nullable SysSchoolMapper schoolMapper,
+            @Nullable ExamPolicyProperties examPolicyProperties) {
         this.studentMapper = studentMapper;
         this.registrationMapper = registrationMapper;
         this.mockExamMapper = mockExamMapper;
         this.trainingMapper = trainingMapper;
         this.clock = clock == null ? Clock.system(SHANGHAI) : clock;
+        this.schoolMapper = schoolMapper;
+        this.examPolicyProperties = examPolicyProperties == null ? new ExamPolicyProperties() : examPolicyProperties;
     }
 
     public ExamReadinessDto evaluate(SecurityUser user, String rawSubject) {
@@ -87,8 +127,15 @@ public class ExamReadinessService {
 
         SysStudent student = studentMapper.selectOne(
                 new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getUserId, user.getId()));
-        boolean enrolled = student != null && student.getSchoolId() != null;
+        boolean withdrawn = student != null
+                && student.getWithdrawStatus() != null
+                && !student.getWithdrawStatus().isBlank();
+        boolean enrolled = student != null && student.getSchoolId() != null && !withdrawn;
         int currentStage = (student == null || student.getLearningStage() == null) ? 1 : student.getLearningStage();
+
+        SysSchool school = (enrolled && schoolMapper != null)
+                ? schoolMapper.selectById(student.getSchoolId())
+                : null;
 
         List<BizExamRegistration> subjectRegs = student == null
                 ? List.of()
@@ -98,12 +145,18 @@ public class ExamReadinessService {
                 .orderByDesc(BizExamRegistration::getUpdateTime)
                 .orderByDesc(BizExamRegistration::getId)));
 
-        List<ExamReadinessDto.CheckItem> checks = new ArrayList<>(4);
+        List<ExamReadinessDto.CheckItem> checks = new ArrayList<>(6);
 
-        // 1. 驾校建档与科目进度顺序校验
+        // 1. 驾校建档与科目进度顺序校验（含退学阻断）
         boolean alreadyPassed = currentStage > subjectOrder
                 || subjectRegs.stream().anyMatch(r -> "PASSED".equalsIgnoreCase(r.getStatus()));
-        if (!enrolled) {
+        if (withdrawn) {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "ENROLLMENT_AND_STAGE",
+                    "驾校建档与科目进度",
+                    "BLOCK",
+                    "当前学籍处于已退学状态，无法提交报考申请，请重新报名驾校建档后再申报。"));
+        } else if (!enrolled) {
             checks.add(new ExamReadinessDto.CheckItem(
                     "ENROLLMENT_AND_STAGE",
                     "驾校建档与科目进度",
@@ -129,7 +182,95 @@ public class ExamReadinessService {
                     "已完成驾校建档，当前学车阶段与报考" + label + "一致。"));
         }
 
-        // 2. 公安部 162 号令挂科 10 日冷却期校验
+        // 2. 公安部 162 号令学习驾驶证明 3 年有效期校验
+        int validityYears = Math.max(1, examPolicyProperties.getPermitValidityYears());
+        int warnDays = Math.max(1, examPolicyProperties.getPermitWarnDays());
+        LocalDate permitIssueDate = student != null ? student.getLearningPermitIssueDate() : null;
+        LocalDate permitExpireDate = student != null ? student.getLearningPermitExpireDate() : null;
+        if (permitExpireDate == null && permitIssueDate != null) {
+            permitExpireDate = permitIssueDate.plusYears(validityYears);
+        }
+        Integer permitDaysRemaining = permitExpireDate != null
+                ? (int) ChronoUnit.DAYS.between(today, permitExpireDate)
+                : null;
+        if ("SUBJECT1".equals(subject)) {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "PERMIT_VALIDITY",
+                    "学习驾驶证明 3 年有效期",
+                    "PASS",
+                    "科目一免检学习驾驶证明，通过科目一后系统将自动签发 " + validityYears + " 年期学习驾驶证明。"));
+        } else if (permitExpireDate == null) {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "PERMIT_VALIDITY",
+                    "学习驾驶证明 3 年有效期",
+                    "PASS",
+                    "历史档案暂未补录学习驾驶证明日期，请以交管 12123 实时有效期为准（可联系驾校校准）。"));
+        } else if (permitExpireDate.isBefore(today)) {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "PERMIT_VALIDITY",
+                    "学习驾驶证明 3 年有效期",
+                    "BLOCK",
+                    "学习驾驶证明已于 " + permitExpireDate + " 到期（超出公安部 162 号令 " + validityYears
+                            + " 年有效期），已通过科目成绩作废，请联系驾校重新建档。"));
+        } else if (permitDaysRemaining <= warnDays) {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "PERMIT_VALIDITY",
+                    "学习驾驶证明 3 年有效期",
+                    "WARN",
+                    "学习驾驶证明将于 " + permitExpireDate + " 到期（仅剩 " + permitDaysRemaining
+                            + " 天），请尽快统筹安排剩余科目考试。"));
+        } else {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "PERMIT_VALIDITY",
+                    "学习驾驶证明 3 年有效期",
+                    "PASS",
+                    "学习驾驶证明有效至 " + permitExpireDate + "（剩余 " + permitDaysRemaining
+                            + " 天），满足公安部 162 号令有效期要求。"));
+        }
+
+        // 3. 公安部 162 号令科目二/科目三 5 次约考上限校验
+        Integer attemptsUsed = null;
+        Integer attemptsLimit = null;
+        Integer attemptsRemaining = null;
+        if ("SUBJECT2".equals(subject) || "SUBJECT3".equals(subject)) {
+            int maxAttempts = Math.max(1, examPolicyProperties.getMaxPracticalAttempts());
+            int failedCount = (int) subjectRegs.stream()
+                    .filter(r -> "FAILED".equalsIgnoreCase(r.getStatus()))
+                    .count();
+            attemptsUsed = failedCount;
+            attemptsLimit = maxAttempts;
+            attemptsRemaining = Math.max(0, maxAttempts - failedCount);
+            if (failedCount >= maxAttempts) {
+                checks.add(new ExamReadinessDto.CheckItem(
+                        "FIVE_ATTEMPT_LIMIT",
+                        "162 号令 5 次约考上限",
+                        "BLOCK",
+                        "按公安部 162 号令，" + label + "最多可预约 " + maxAttempts + " 次，你已累计未通过 "
+                                + failedCount + " 次（剩余 0 次），已达上限无法继续约考。"));
+            } else if (failedCount == maxAttempts - 1) {
+                checks.add(new ExamReadinessDto.CheckItem(
+                        "FIVE_ATTEMPT_LIMIT",
+                        "162 号令 5 次约考上限",
+                        "WARN",
+                        "按公安部 162 号令，" + label + "已累计未通过 " + failedCount
+                                + " 次，仅剩最后 1 次约考机会，建议充分强化练车后再申报。"));
+            } else {
+                checks.add(new ExamReadinessDto.CheckItem(
+                        "FIVE_ATTEMPT_LIMIT",
+                        "162 号令 5 次约考上限",
+                        "PASS",
+                        label + "已用 " + failedCount + "/" + maxAttempts + " 次约考机会（剩余 "
+                                + attemptsRemaining + " 次），满足 162 号令约考次数要求。"));
+            }
+        } else {
+            checks.add(new ExamReadinessDto.CheckItem(
+                    "FIVE_ATTEMPT_LIMIT",
+                    "162 号令 5 次约考上限",
+                    "PASS",
+                    label + "为理论科目，按公安部 162 号令无 5 次约考上限限制。"));
+        }
+
+        // 4. 公安部 162 号令挂科 10 日冷却期校验
         int cooldownRemaining = 0;
         LocalDate earliestAfterFailure = null;
         for (BizExamRegistration reg : subjectRegs) {
@@ -164,7 +305,7 @@ public class ExamReadinessService {
                     "无 10 日内同科目未通过记录，满足重约时间间隔要求。"));
         }
 
-        // 3. 进行中报考去重检查
+        // 5. 进行中报考去重检查
         boolean hasActive = subjectRegs.stream().anyMatch(r ->
                 "SUBMITTED".equalsIgnoreCase(r.getStatus()) || "APPROVED".equalsIgnoreCase(r.getStatus()));
         if (hasActive) {
@@ -181,8 +322,9 @@ public class ExamReadinessService {
                     "暂无冲突的" + label + "进行中报考申请，可直接发起新申报。"));
         }
 
-        // 4. 备考充分度建议（理论看模考 / 实操看培训）
-        checks.add(buildPreparationCheck(user, student, subject, label));
+        // 6. 备考充分度建议（理论看模考 / 实操看驾校可配置最低学时与软/硬阻断策略）
+        PreparationOutcome prepOutcome = buildPreparationCheck(user, student, school, subject, label);
+        checks.add(prepOutcome.checkItem());
 
         boolean blocked = checks.stream().anyMatch(c -> "BLOCK".equals(c.getStatus()));
         boolean hasWarn = checks.stream().anyMatch(c -> "WARN".equals(c.getStatus()));
@@ -212,12 +354,25 @@ public class ExamReadinessService {
                 cooldownRemaining,
                 hasActive,
                 checks,
-                buildChecklist(subject)
+                buildChecklist(subject),
+                permitIssueDate,
+                permitExpireDate,
+                permitDaysRemaining,
+                attemptsUsed,
+                attemptsLimit,
+                attemptsRemaining,
+                prepOutcome.requiredHours(),
+                prepOutcome.completedHours(),
+                prepOutcome.strictHoursEnforced()
         );
     }
 
-    private ExamReadinessDto.CheckItem buildPreparationCheck(
-            SecurityUser user, SysStudent student, String subject, String label) {
+    private PreparationOutcome buildPreparationCheck(
+            SecurityUser user,
+            @Nullable SysStudent student,
+            @Nullable SysSchool school,
+            String subject,
+            String label) {
         if ("SUBJECT1".equals(subject) || "SUBJECT4".equals(subject)) {
             int numSubject = "SUBJECT1".equals(subject) ? 1 : 4;
             List<BizMockExam> recent = safeList(mockExamMapper.selectList(new LambdaQueryWrapper<BizMockExam>()
@@ -227,11 +382,13 @@ public class ExamReadinessService {
                     .orderByDesc(BizMockExam::getId)
                     .last("LIMIT 5")));
             if (recent.isEmpty()) {
-                return new ExamReadinessDto.CheckItem(
-                        "PREPARATION_EVIDENCE",
-                        "理论模考达标自检",
-                        "WARN",
-                        "尚无" + label + "全真模拟成绩记录，建议考前至少连续 2 次模拟达到 90 分以上。");
+                return new PreparationOutcome(
+                        new ExamReadinessDto.CheckItem(
+                                "PREPARATION_EVIDENCE",
+                                "理论模考达标自检",
+                                "WARN",
+                                "尚无" + label + "全真模拟成绩记录，建议考前至少连续 2 次模拟达到 90 分以上。"),
+                        null, null, false);
             }
             int best = recent.stream().map(BizMockExam::getScore).filter(Objects::nonNull)
                     .mapToInt(Integer::intValue).max().orElse(0);
@@ -243,19 +400,23 @@ public class ExamReadinessService {
             Integer latestScore = recent.get(0).getScore();
             boolean strong = passCount >= 2 || (latestScore != null && latestScore >= 90);
             if (strong) {
-                return new ExamReadinessDto.CheckItem(
-                        "PREPARATION_EVIDENCE",
-                        "理论模考达标自检",
-                        "PASS",
-                        "近 " + recent.size() + " 次" + label + "模拟最高 " + best + " 分、均分 " + avgStr
-                                + " 分（达标 " + passCount + " 次），备考状态良好。");
+                return new PreparationOutcome(
+                        new ExamReadinessDto.CheckItem(
+                                "PREPARATION_EVIDENCE",
+                                "理论模考达标自检",
+                                "PASS",
+                                "近 " + recent.size() + " 次" + label + "模拟最高 " + best + " 分、均分 " + avgStr
+                                        + " 分（达标 " + passCount + " 次），备考状态良好。"),
+                        null, null, false);
             }
-            return new ExamReadinessDto.CheckItem(
-                    "PREPARATION_EVIDENCE",
-                    "理论模考达标自检",
-                    "WARN",
-                    "近 " + recent.size() + " 次" + label + "模拟最高 " + best + " 分、均分 " + avgStr
-                            + " 分，建议再集中刷错题至 90 分以上更稳妥。");
+            return new PreparationOutcome(
+                    new ExamReadinessDto.CheckItem(
+                            "PREPARATION_EVIDENCE",
+                            "理论模考达标自检",
+                            "WARN",
+                            "近 " + recent.size() + " 次" + label + "模拟最高 " + best + " 分、均分 " + avgStr
+                                    + " 分，建议再集中刷错题至 90 分以上更稳妥。"),
+                    null, null, false);
         }
 
         // Practical SUBJECT2 / SUBJECT3
@@ -269,18 +430,52 @@ public class ExamReadinessService {
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(1, RoundingMode.HALF_UP);
-        if (trainings.size() >= 2 || totalHours.compareTo(new BigDecimal("2.0")) >= 0) {
-            return new ExamReadinessDto.CheckItem(
-                    "PREPARATION_EVIDENCE",
-                    "实操培训学时自检",
-                    "PASS",
-                    "已记录 " + trainings.size() + " 次" + label + "实操训练（累计 " + totalHours + " 学时），可与教练确认约考场次。");
+        BigDecimal requiredHours = resolveRequiredHours(school, subject);
+        boolean strictEnforced = school != null && Integer.valueOf(1).equals(school.getStrictHoursEnforcement());
+
+        if (totalHours.compareTo(requiredHours) >= 0) {
+            return new PreparationOutcome(
+                    new ExamReadinessDto.CheckItem(
+                            "PREPARATION_EVIDENCE",
+                            "实操培训学时自检",
+                            "PASS",
+                            "已记录 " + trainings.size() + " 次" + label + "实操训练（累计 " + totalHours
+                                    + "/" + requiredHours + " 学时），达到最低实操学时要求。"),
+                    requiredHours, totalHours, strictEnforced);
         }
-        return new ExamReadinessDto.CheckItem(
-                "PREPARATION_EVIDENCE",
-                "实操培训学时自检",
-                "WARN",
-                "当前仅记录 " + trainings.size() + " 次" + label + "训练（" + totalHours + " 学时），建议先与教练确认实操掌握度后再约考。");
+        if (strictEnforced) {
+            return new PreparationOutcome(
+                    new ExamReadinessDto.CheckItem(
+                            "PREPARATION_EVIDENCE",
+                            "实操培训学时自检",
+                            "BLOCK",
+                            "驾校已开启 162 号令严格学时门槛：" + label + "需累计至少 " + requiredHours
+                                    + " 学时，当前仅 " + totalHours + " 学时，请补足实操训练后再申报。"),
+                    requiredHours, totalHours, true);
+        }
+        return new PreparationOutcome(
+                new ExamReadinessDto.CheckItem(
+                        "PREPARATION_EVIDENCE",
+                        "实操培训学时自检",
+                        "WARN",
+                        "当前已记录 " + trainings.size() + " 次" + label + "训练（累计 " + totalHours
+                                + "/" + requiredHours + " 学时），低于建议学时门槛，建议与教练确认掌握度后再约考。"),
+                requiredHours, totalHours, false);
+    }
+
+    private BigDecimal resolveRequiredHours(@Nullable SysSchool school, String subject) {
+        if ("SUBJECT2".equals(subject)) {
+            if (school != null && school.getMinHoursSubject2() != null) {
+                return school.getMinHoursSubject2().setScale(1, RoundingMode.HALF_UP);
+            }
+            BigDecimal def = examPolicyProperties.getDefaultMinHoursSubject2();
+            return (def != null ? def : new BigDecimal("16.0")).setScale(1, RoundingMode.HALF_UP);
+        }
+        if (school != null && school.getMinHoursSubject3() != null) {
+            return school.getMinHoursSubject3().setScale(1, RoundingMode.HALF_UP);
+        }
+        BigDecimal def = examPolicyProperties.getDefaultMinHoursSubject3();
+        return (def != null ? def : new BigDecimal("24.0")).setScale(1, RoundingMode.HALF_UP);
     }
 
     private List<String> buildChecklist(String subject) {
@@ -319,5 +514,12 @@ public class ExamReadinessService {
 
     private static <T> List<T> safeList(List<T> list) {
         return list == null ? List.of() : list;
+    }
+
+    private record PreparationOutcome(
+            ExamReadinessDto.CheckItem checkItem,
+            @Nullable BigDecimal requiredHours,
+            @Nullable BigDecimal completedHours,
+            boolean strictHoursEnforced) {
     }
 }

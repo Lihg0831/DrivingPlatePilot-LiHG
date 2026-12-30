@@ -99,7 +99,7 @@ class ExamReadinessAndOfficialBookingTest {
         assertThat(dto.getCooldownDaysRemaining()).isZero();
         assertThat(dto.isHasActiveRegistration()).isFalse();
         assertThat(dto.getEarliestRecommendedDate()).isEqualTo(FIXED_TODAY.plusDays(3));
-        assertThat(dto.getChecks()).hasSize(4);
+        assertThat(dto.getChecks()).hasSize(6);
         assertThat(dto.getChecks()).allMatch(item -> "PASS".equals(item.getStatus()));
         assertThat(dto.getPreparationChecklist()).isNotEmpty();
     }
