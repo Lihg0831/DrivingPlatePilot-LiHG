@@ -179,6 +179,65 @@ public class PublicRateLimitGuard {
                 "资质附件上传过于频繁，请稍后再试");
     }
 
+    public void checkPaymentLaunch(Long userId) {
+        String subject = userId == null ? "user:anonymous" : "user:" + userId;
+        checkCustom(
+                "payment-launch",
+                subject,
+                properties.getPaymentLaunchPerMinute(),
+                ONE_MINUTE,
+                "发起支付过于频繁，请稍后再试");
+    }
+
+    public void checkAlipayNotify(HttpServletRequest request) {
+        checkAlipayNotifyByIp(resolveClientIp(request));
+    }
+
+    public void checkAlipayNotifyByIp(String clientIp) {
+        checkCustom(
+                "alipay-notify",
+                "ip:" + normalizeKey(clientIp),
+                properties.getAlipayNotifyPerMinute(),
+                ONE_MINUTE,
+                "支付回调请求过于频繁，请稍后再试");
+    }
+
+    public void checkMockCashier(HttpServletRequest request) {
+        checkMockCashierByIp(resolveClientIp(request));
+    }
+
+    public void checkMockCashierByIp(String clientIp) {
+        checkCustom(
+                "mock-cashier",
+                "ip:" + normalizeKey(clientIp),
+                properties.getMockCashierPerMinute(),
+                ONE_MINUTE,
+                "收银台操作过于频繁，请稍后再试");
+    }
+
+    public void checkBillingOrderCreate(Long userId) {
+        String subject = userId == null ? "user:anonymous" : "user:" + userId;
+        checkCustom(
+                "billing-order-create",
+                subject,
+                properties.getBillingOrderCreatePerTenMinutes(),
+                TEN_MINUTES,
+                "创建学费订单过于频繁，请稍后再试");
+    }
+
+    public void checkPublicPackages(HttpServletRequest request) {
+        checkPublicPackagesByIp(resolveClientIp(request));
+    }
+
+    public void checkPublicPackagesByIp(String clientIp) {
+        checkCustom(
+                "public-packages",
+                "ip:" + normalizeKey(clientIp),
+                properties.getPublicPackagesPerMinute(),
+                ONE_MINUTE,
+                "班型查询过于频繁，请稍后再试");
+    }
+
     public void checkCustom(
             String scope,
             String subjectKey,

@@ -48,6 +48,12 @@ public class StudentPortalService {
     private final ApplicationEventPublisher eventPublisher;
     private final PiiCryptoService piiCryptoService;
     private final ContentModerationService contentModerationService;
+    private StudentWithdrawalBillingHook withdrawalBillingHook;
+
+    @Autowired(required = false)
+    public void setWithdrawalBillingHook(StudentWithdrawalBillingHook withdrawalBillingHook) {
+        this.withdrawalBillingHook = withdrawalBillingHook;
+    }
 
     @Autowired
     public StudentPortalService(
@@ -206,6 +212,9 @@ public class StudentPortalService {
         if (eventPublisher != null) {
             eventPublisher.publishEvent(new StudentCoachAssignedEvent(
                     req.getSchoolId(), req.getCoachId(), st.getId()));
+        }
+        if (withdrawalBillingHook != null) {
+            withdrawalBillingHook.closeCompetingUnpaidOrders(userId, null);
         }
 
         return authService.refreshLogin(userId);

@@ -26,6 +26,8 @@ public class BizEnrollment {
     private String status;
     private String remark;
     private Long handlerUserId;
+    private Long orderId;
+    private String packageName;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

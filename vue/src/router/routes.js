@@ -7,6 +7,7 @@ export const appChildRoutes = [
   { path: 'messages', name: 'Messages', component: () => import('@/views/chat/MessagesPage.vue'), meta: { title: '消息中心', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '概览与智能', icon: 'MessageSquare' } },
   // 2. 教学与招生
   { path: 'enrollments', name: 'Enrollments', component: () => import('@/views/enrollment/EnrollmentList.vue'), meta: { title: '招生管理', roles: ['ADMIN', 'SCHOOL'], group: '教学与招生', icon: 'UserPlus' } },
+  { path: 'billing', name: 'BillingCenter', component: () => import('@/views/billing/BillingCenter.vue'), meta: { title: '班型与学费', roles: ['ADMIN', 'SCHOOL', 'STUDENT'], group: '教学与招生', icon: 'Receipt' } },
   { path: 'appointments', name: 'Appointments', component: () => import('@/views/teaching/AppointmentList.vue'), meta: { title: '练车预约', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'CalendarClock' } },
   { path: 'trainings', name: 'Trainings', component: () => import('@/views/teaching/TrainingList.vue'), meta: { title: '培训签到', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '教学与招生', icon: 'ClipboardCheck' } },
   { path: 'teaching-ops', name: 'TeachingOps', component: () => import('@/views/teaching/TeachingOps.vue'), meta: { title: '排班与车队', roles: ['ADMIN', 'SCHOOL', 'COACH'], group: '教学与招生', icon: 'Wrench' } },
@@ -48,6 +49,7 @@ export const routes = [
     redirect: '/app/dashboard',
     children: appChildRoutes,
   },
+  { path: '/mock-cashier', name: 'MockCashier', component: () => import('@/views/billing/MockCashier.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
 ]
 

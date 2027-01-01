@@ -191,6 +191,7 @@
           @register-coach="goCoachRegister"
           @open-ai="openAi"
           @open-workspace="openWorkspace"
+          @open-paid-checkout="handleOpenPaidCheckout"
         />
       </div>
     </main>
@@ -221,6 +222,13 @@
       :target-id="reportTargetId"
       :preview-text="reportPreviewText"
     />
+
+    <PackageCheckoutDialog
+      v-model:open="checkoutDialogOpen"
+      :school-id="checkoutSchoolId"
+      :schools="publicState.schools.items"
+      @order-created="handleCheckoutOrderCreated"
+    />
   </div>
 </template>
 
@@ -231,6 +239,7 @@ import { ElMessage } from 'element-plus'
 import BrandMark from '@/components/BrandMark.vue'
 import GuestInquiryWidget from '@/components/chat/GuestInquiryWidget.vue'
 import ContentReportDialog from '@/components/moderation/ContentReportDialog.vue'
+import PackageCheckoutDialog from '@/components/billing/PackageCheckoutDialog.vue'
 import HomeHero from '@/components/home/HomeHero.vue'
 import LearningFlowSection from '@/components/home/LearningFlowSection.vue'
 import ExamHub from '@/components/home/ExamHub.vue'
@@ -307,6 +316,9 @@ const detailInsightLoading = ref(false)
 const reportDialogOpen = ref(false)
 const reportTargetId = ref(null)
 const reportPreviewText = ref('')
+const checkoutDialogOpen = ref(false)
+const checkoutSchoolId = ref(null)
+let autoOpenedCheckoutFromQuery = false
 const enrollSubmitting = ref(false)
 const reviewSubmitting = ref(false)
 const coachState = reactive({ items: [], loading: false, error: '' })
@@ -613,6 +625,38 @@ function openReviewReport(review) {
   reportPreviewText.value = review.content || ''
   reportDialogOpen.value = true
 }
+function handleOpenPaidCheckout({ schoolId = null } = {}) {
+  const numId = Number(schoolId)
+  const validId = Number.isFinite(numId) && numId > 0 ? numId : null
+  if (!store.token) {
+    const redirect = validId
+      ? `/?checkoutSchoolId=${encodeURIComponent(String(validId))}`
+      : '/?checkoutSchoolId=all'
+    router.push({ path: '/login', query: { redirect } })
+    return
+  }
+  if (!isStudent()) {
+    ElMessage.info('请使用学员账号选班下单，或前往工作台「班型与学费」管理')
+    return
+  }
+  checkoutSchoolId.value = validId
+  checkoutDialogOpen.value = true
+}
+function handleCheckoutOrderCreated() {
+  if (isStudent()) {
+    void loadStudentState()
+  }
+}
+function maybeAutoOpenCheckoutFromQuery() {
+  if (autoOpenedCheckoutFromQuery) return
+  const raw = route.query?.checkoutSchoolId
+  if (raw === undefined || raw === null || raw === '') return
+  if (!isStudent()) return
+  autoOpenedCheckoutFromQuery = true
+  const numId = Number(raw)
+  checkoutSchoolId.value = Number.isFinite(numId) && numId > 0 ? numId : null
+  checkoutDialogOpen.value = true
+}
 async function logout() {
   identityEpoch += 1
   resetPrivateState()
@@ -794,6 +838,7 @@ const stopIdentityWatch = watch(identitySignature, (signature) => {
     lastStudentLoadSignature = next.signature
     void loadStudentState()
   }
+  maybeAutoOpenCheckoutFromQuery()
 })
 
 onMounted(async () => {
@@ -804,6 +849,7 @@ onMounted(async () => {
   const studentLoad = restored && restoredIdentity.user && isStudent() ? (() => { lastStudentLoadSignature = restoredIdentity.signature; return loadStudentState() })() : null
   await publicLoad
   if (studentLoad) await studentLoad
+  maybeAutoOpenCheckoutFromQuery()
   await nextTick()
   if (route.query.scroll === 'enroll' || route.query.enrollSchoolId) scrollTo('enroll')
 })
