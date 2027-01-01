@@ -10,10 +10,22 @@ public record RagSearchRequest(
         Integer subject,
         Integer topK,
         String sourceScope,
-        String category
+        String category,
+        String licenseType,
+        String regionCode
 ) {
     /** Backward-compatible 3-argument constructor for existing callers and tests. */
     public RagSearchRequest(String query, Integer subject, Integer topK) {
-        this(query, subject, topK, null, null);
+        this(query, subject, topK, null, null, null, null);
+    }
+
+    /** Backward-compatible 5-argument constructor for existing callers and tests. */
+    public RagSearchRequest(
+            String query,
+            Integer subject,
+            Integer topK,
+            String sourceScope,
+            String category) {
+        this(query, subject, topK, sourceScope, category, null, null);
     }
 }

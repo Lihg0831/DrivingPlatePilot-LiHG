@@ -56,6 +56,7 @@ function makeStatus(overrides = {}) {
     milvusConnected: true,
     milvusMessage: '已连接',
     docCollection: 'ydt_driving_documents',
+    vectorStoreProvider: 'qdrant',
     questionStats: {
       subject1SourceCount: 800,
       subject4SourceCount: 480,
@@ -476,5 +477,21 @@ describe('KnowledgeBase.vue (WsKnowledgeBase)', () => {
     await bodyWrapper().get('[data-testid="ws-confirm-submit"]').trigger('click')
     await flushPromises()
     expect(api.ragIndexAsync).toHaveBeenCalledWith({ subject: null, rebuild: false })
+  })
+
+  it('displays vectorStoreProvider engine badge for qdrant and milvus', async () => {
+    api.ragStatus.mockResolvedValueOnce(makeStatus({ vectorStoreProvider: 'qdrant', milvusMessage: 'Qdrant 连接正常' }))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="kb-provider-badge"]').text()).toContain('Qdrant')
+    expect(wrapper.get('[data-testid="kb-milvus-health"]').text()).toContain('Qdrant：Qdrant 连接正常')
+
+    api.ragStatus.mockResolvedValueOnce(makeStatus({ vectorStoreProvider: 'milvus', milvusMessage: 'Milvus 连接正常' }))
+    await wrapper.vm.refreshStatus({ background: false })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="kb-provider-badge"]').text()).toContain('Milvus')
+    expect(wrapper.get('[data-testid="kb-milvus-health"]').text()).toContain('Milvus：Milvus 连接正常')
   })
 })

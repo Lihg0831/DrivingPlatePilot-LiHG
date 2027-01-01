@@ -37,6 +37,8 @@ public final class DegradedReasonCodeMapper {
             Map.entry("EXPERT_ROUND_LIMIT", "EXPERT_ROUND_LIMIT"),
             Map.entry("NO_DELIVERY", "NO_DELIVERY"),
             Map.entry("INVALID_REQUEST", "INVALID_REQUEST"),
+            Map.entry("FINOPS_BUDGET_EXCEEDED", "FINOPS_BUDGET_EXCEEDED"),
+            Map.entry("FINOPSBUDGETEXCEEDED", "FINOPS_BUDGET_EXCEEDED"),
             Map.entry("AGENTFAILURE", "AGENT_FAILURE"),
             Map.entry("AGENT_FAILURE", "AGENT_FAILURE"));
 
@@ -58,6 +60,7 @@ public final class DegradedReasonCodeMapper {
             Map.entry("EXPERT_ROUND_LIMIT", "专家工具轮次上限"),
             Map.entry("NO_DELIVERY", "未生成有效交付物"),
             Map.entry("INVALID_REQUEST", "请求参数无效"),
+            Map.entry("FINOPS_BUDGET_EXCEEDED", "AI 平台预算已达当日/当月上限，已切换为确定性规则方案"),
             Map.entry("AGENT_FAILURE", "执行失败"));
 
     private DegradedReasonCodeMapper() {

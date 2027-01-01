@@ -9,13 +9,20 @@ import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.ai.history.AiAgentRunService;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.security.SecurityUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -30,6 +37,10 @@ public class AgentRunPersistenceService {
 
     private final AiAgentRunService runService;
     private final AgentRunEventHub eventHub;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public AgentRunPersistenceService(
@@ -41,6 +52,11 @@ public class AgentRunPersistenceService {
     public AgentRunPersistenceService(AiAgentRunService runService, AgentRunEventHub eventHub) {
         this.runService = Objects.requireNonNull(runService, "runService");
         this.eventHub = eventHub;
+    }
+
+    public void setFinopsServices(FinopsUsageService finopsUsageService, FinopsModelTierRouter finopsModelTierRouter) {
+        this.finopsUsageService = finopsUsageService;
+        this.finopsModelTierRouter = finopsModelTierRouter;
     }
 
     public boolean isRunning(SecurityUser user, long runId) {
@@ -85,6 +101,7 @@ public class AgentRunPersistenceService {
         AgentRunMetrics metrics = collectMetricsSafely(runId, recorder, degraded, degradedReasonCode);
         List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
         completeRunSafely(user, runId, result, traces, degraded, summary, graphId, orchestration, persistedEvents, metrics);
+        recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, elapsedMillisSince(runStartNanos));
         publishCompleted(runId, roleCode, graphId,
                 degraded ? "DEGRADED" : "SUCCEEDED",
                 degraded, elapsedMillisSince(runStartNanos));
@@ -108,6 +125,7 @@ public class AgentRunPersistenceService {
         List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
         try {
             failRunSafely(user, runId, errorCode, safeMessage, traces, graphId, persistedEvents, metrics);
+            recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, 0L);
         } finally {
             publishFailed(runId, roleCode, graphId, safeMessage);
         }
@@ -206,6 +224,162 @@ public class AgentRunPersistenceService {
         if (eventHub != null) {
             eventHub.publishFailed(runId, roleCode, graphId, safeMessage);
         }
+    }
+
+    private void recordFinopsUsageSafely(
+            SecurityUser user,
+            long runId,
+            String roleCode,
+            AgentTrajectoryRecorder recorder,
+            AgentRunMetrics metrics,
+            long fallbackDurationMs) {
+        if (finopsUsageService == null || recorder == null) {
+            return;
+        }
+        try {
+            String effectiveRole = FinopsFeatureCode.normalizeRole(roleCode);
+            String featureCode = FinopsFeatureCode.forRoleAgent(effectiveRole);
+            Long userId = user == null ? null : user.getId();
+            Long schoolId = user == null ? null : user.getSchoolId();
+
+            record GroupKey(String modelName, String usageSource) {}
+            final class GroupAcc {
+                long inputTokens;
+                long outputTokens;
+                long cachedTokens;
+                boolean anyCached;
+                long durationMs;
+                boolean anyRoute;
+            }
+
+            Map<GroupKey, GroupAcc> groups = new LinkedHashMap<>();
+            List<AgentTrajectoryEvent> events = recorder.events();
+            if (events != null) {
+                for (AgentTrajectoryEvent event : events) {
+                    if (event == null) {
+                        continue;
+                    }
+                    String eventType = event.event();
+                    if (!AgentTrajectoryEvent.ROUTE.equals(eventType)
+                            && !AgentTrajectoryEvent.MODEL.equals(eventType)) {
+                        continue;
+                    }
+                    String modelName = (event.model() == null || event.model().isBlank())
+                            ? (recorder.graphModel() == null || recorder.graphModel().isBlank()
+                                    ? "default" : recorder.graphModel())
+                            : event.model().trim();
+                    String usageSource = normalizeUsageSource(event.usageSource());
+                    GroupAcc acc = groups.computeIfAbsent(
+                            new GroupKey(modelName, usageSource), ignored -> new GroupAcc());
+                    acc.inputTokens += Math.max(0L, event.promptTokens());
+                    acc.outputTokens += Math.max(0L, event.completionTokens());
+                    if (event.cachedTokens() != null) {
+                        acc.cachedTokens += Math.max(0L, event.cachedTokens());
+                        acc.anyCached = true;
+                    }
+                    acc.durationMs += Math.max(0L, event.durationMs());
+                    if (AgentTrajectoryEvent.ROUTE.equals(eventType)) {
+                        acc.anyRoute = true;
+                    }
+                }
+            }
+
+            if (!groups.isEmpty()) {
+                for (Map.Entry<GroupKey, GroupAcc> entry : groups.entrySet()) {
+                    GroupKey key = entry.getKey();
+                    GroupAcc acc = entry.getValue();
+                    String tierLevel = resolveTierLevel(key.modelName(), featureCode, acc.anyRoute);
+                    boolean routed = isRoutedModel(key.modelName(), recorder.graphModel(), acc.anyRoute);
+                    finopsUsageService.recordCall(
+                            effectiveRole,
+                            userId,
+                            schoolId,
+                            featureCode,
+                            runId > 0 ? runId : null,
+                            inferProviderType(key.modelName()),
+                            key.modelName(),
+                            tierLevel,
+                            routed,
+                            acc.inputTokens,
+                            acc.outputTokens,
+                            acc.anyCached ? acc.cachedTokens : null,
+                            key.usageSource(),
+                            acc.durationMs > 0 ? acc.durationMs : fallbackDurationMs);
+                }
+                return;
+            }
+
+            if (metrics != null && metrics.llmCalls() != null && metrics.llmCalls() > 0) {
+                long inTok = metrics.inputTokens() == null ? 0L : Math.max(0L, metrics.inputTokens());
+                long outTok = metrics.outputTokens() == null ? 0L : Math.max(0L, metrics.outputTokens());
+                if (inTok > 0L || outTok > 0L) {
+                    String modelName = recorder.graphModel() == null || recorder.graphModel().isBlank()
+                            ? "default" : recorder.graphModel();
+                    String tierLevel = resolveTierLevel(modelName, featureCode, false);
+                    finopsUsageService.recordCall(
+                            effectiveRole,
+                            userId,
+                            schoolId,
+                            featureCode,
+                            runId > 0 ? runId : null,
+                            inferProviderType(modelName),
+                            modelName,
+                            tierLevel,
+                            false,
+                            inTok,
+                            outTok,
+                            metrics.cachedTokens(),
+                            normalizeUsageSource(metrics.usageSource()),
+                            fallbackDurationMs);
+                }
+            }
+        } catch (RuntimeException ex) {
+            log.warn("ai_agent_finops_record_failed runId={} errorType={}",
+                    runId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private String resolveTierLevel(String modelName, String featureCode, boolean anyRoute) {
+        if (anyRoute && FinopsModelTierRouter.isGeminiModelName(modelName)) {
+            return FinopsTierLevel.LIGHT.name();
+        }
+        if (finopsModelTierRouter != null) {
+            return finopsModelTierRouter.inferTierFromModelName(modelName, featureCode).name();
+        }
+        return FinopsFeatureCode.defaultTierFor(featureCode).name();
+    }
+
+    private boolean isRoutedModel(String modelName, String graphModel, boolean anyRoute) {
+        if (finopsModelTierRouter == null || !finopsModelTierRouter.isTieringActive()) {
+            return false;
+        }
+        if (graphModel != null && !graphModel.isBlank() && !Objects.equals(modelName, graphModel)) {
+            return true;
+        }
+        return FinopsModelTierRouter.isGeminiModelName(modelName) && (anyRoute || finopsModelTierRouter.isTieringActive());
+    }
+
+    private static String inferProviderType(String modelName) {
+        if (FinopsModelTierRouter.isGeminiModelName(modelName)) {
+            return "OPENAI_COMPATIBLE";
+        }
+        if (modelName != null && modelName.toLowerCase(Locale.ROOT).contains("qwen")) {
+            return "DASHSCOPE_NATIVE";
+        }
+        return "OPENAI_COMPATIBLE";
+    }
+
+    private static String normalizeUsageSource(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return FinopsUsageService.USAGE_ESTIMATE;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if (FinopsUsageService.USAGE_PROVIDER.equals(upper)
+                || FinopsUsageService.USAGE_ESTIMATE.equals(upper)
+                || FinopsUsageService.USAGE_MIXED.equals(upper)) {
+            return upper;
+        }
+        return FinopsUsageService.USAGE_ESTIMATE;
     }
 
     private static boolean isTrajectoryPersistenceError(BusinessException ex) {

@@ -37,6 +37,7 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -55,6 +56,7 @@ import java.util.stream.Collectors;
  * Completely isolated from the legacy {@code ydt_driving_knowledge} question collection.
  */
 @Component
+@ConditionalOnProperty(prefix = "rag.vector-store", name = "provider", havingValue = "milvus")
 public class MilvusDocumentVectorStore implements DocumentVectorStore {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusDocumentVectorStore.class);

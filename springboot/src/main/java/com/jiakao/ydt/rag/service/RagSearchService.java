@@ -7,6 +7,7 @@ import com.jiakao.ydt.rag.dto.RagSearchItem;
 import com.jiakao.ydt.rag.dto.RagSearchRequest;
 import com.jiakao.ydt.rag.dto.RagSearchResponse;
 import com.jiakao.ydt.rag.model.RagSearchHit;
+import com.jiakao.ydt.service.QuestionQueryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -74,6 +75,8 @@ public class RagSearchService {
         }
         String scope = normalizeScope(request.sourceScope());
         String category = normalizeCategory(request.category());
+        String licenseType = normalizeLicenseType(request.licenseType());
+        String regionCode = normalizeRegionCode(request.regionCode());
         validateSubject(request.subject(), scope);
         int limit = effectiveLimit(request.topK());
 
@@ -94,7 +97,9 @@ public class RagSearchService {
         RuntimeException questionError = null;
         if (queryQuestions) {
             try {
-                List<RagSearchHit> qHits = vectorStore.search(queryVector, request.subject(), limit);
+                List<RagSearchHit> qHits = (licenseType == null && regionCode == null)
+                        ? vectorStore.search(queryVector, request.subject(), limit)
+                        : vectorStore.search(queryVector, request.subject(), licenseType, regionCode, limit);
                 if (qHits != null) {
                     combined.addAll(qHits);
                 }
@@ -109,7 +114,9 @@ public class RagSearchService {
 
         if (queryDocuments) {
             try {
-                List<RagSearchHit> dHits = documentVectorStore.search(queryVector, request.subject(), category, limit);
+                List<RagSearchHit> dHits = (licenseType == null && regionCode == null)
+                        ? documentVectorStore.search(queryVector, request.subject(), category, limit)
+                        : documentVectorStore.search(queryVector, request.subject(), category, licenseType, regionCode, limit);
                 if (dHits != null) {
                     combined.addAll(dHits);
                 }
@@ -125,6 +132,8 @@ public class RagSearchService {
         List<RagSearchItem> items = combined.stream()
                 .filter(Objects::nonNull)
                 .filter(hit -> matchesSubject(hit, request.subject()))
+                .filter(hit -> matchesLicenseType(hit, licenseType))
+                .filter(hit -> matchesRegionCode(hit, regionCode))
                 .filter(hit -> hit.score() >= ragProperties.getMinScore())
                 .sorted(Comparator.comparingDouble(RagSearchHit::score).reversed())
                 .limit(limit)
@@ -169,6 +178,51 @@ public class RagSearchService {
         if (!Integer.valueOf(1).equals(subject) && !Integer.valueOf(4).equals(subject)) {
             throw new BusinessException("subject 只能是 1 或 4");
         }
+    }
+
+    private boolean matchesLicenseType(RagSearchHit hit, String requestedLicenseType) {
+        if (requestedLicenseType == null) {
+            return true;
+        }
+        Object raw = hit.metadata() == null ? null : hit.metadata().get("licenseTypes");
+        if (raw == null) {
+            return true;
+        }
+        if (raw instanceof java.util.Collection<?> col) {
+            for (Object item : col) {
+                if (item != null) {
+                    String s = String.valueOf(item).trim().toUpperCase();
+                    if ("ALL".equals(s) || requestedLicenseType.equals(s)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        String text = String.valueOf(raw).trim().toUpperCase();
+        return "ALL".equals(text) || requestedLicenseType.equals(text);
+    }
+
+    private boolean matchesRegionCode(RagSearchHit hit, String requestedRegionCode) {
+        if (requestedRegionCode == null) {
+            return true;
+        }
+        Object raw = hit.metadata() == null ? null : hit.metadata().get("regionCode");
+        if (raw == null) {
+            return true;
+        }
+        String text = String.valueOf(raw).trim().toUpperCase();
+        return text.isEmpty() || "ALL".equals(text) || requestedRegionCode.equals(text);
+    }
+
+    private static String normalizeLicenseType(String raw) {
+        String normalized = QuestionQueryService.normalizeLicenseTypeFilter(raw);
+        return "ALL".equals(normalized) ? null : normalized;
+    }
+
+    private static String normalizeRegionCode(String raw) {
+        String normalized = QuestionQueryService.normalizeRegionCodeFilter(raw);
+        return "ALL".equals(normalized) ? null : normalized;
     }
 
     private static String normalizeScope(String raw) {

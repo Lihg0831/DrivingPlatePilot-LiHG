@@ -16,6 +16,12 @@ import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.opsbrief.config.OpsBriefProperties;
 import com.jiakao.ydt.opsbrief.dto.OpsBriefRequest;
@@ -59,6 +65,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
@@ -96,6 +103,12 @@ public class OpsBriefService {
 
     private final Map<String, CachedBrief> lruCache;
     private final ConcurrentHashMap<String, Instant> refreshCooldowns = new ConcurrentHashMap<>();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public OpsBriefService(
@@ -182,11 +195,21 @@ public class OpsBriefService {
         OpsBriefVO result = deterministic;
 
         if (properties.isLlmEnabled()) {
-            ResolvedClient client = resolveModelClient(scope.roleCode());
+            boolean budgetBlocked = finopsBudgetGuard != null
+                    && finopsBudgetGuard.checkAndRecordBlocked(
+                            FinopsFeatureCode.OPS_BRIEF,
+                            scope.roleCode(),
+                            user.getId(),
+                            scope.schoolId(),
+                            null,
+                            "OPENAI_COMPATIBLE",
+                            "default",
+                            FinopsTierLevel.FLAGSHIP.name()).blocked();
+            ResolvedClient client = budgetBlocked ? null : resolveModelClient(scope.roleCode());
             if (client != null) {
                 try {
                     List<Message> messages = buildLlmMessages(ledger, safeFocus);
-                    String raw = callModelWithFallbackOptions(client, messages);
+                    String raw = callModelWithFallbackOptions(scope.roleCode(), user.getId(), scope.schoolId(), client, messages);
                     Optional<OpsBriefVO> llmBrief = parseAndVerifyLlmBrief(raw, ledger, deterministic, safeFocus, now);
                     if (llmBrief.isPresent()) {
                         result = llmBrief.get();
@@ -793,11 +816,14 @@ public class OpsBriefService {
         Duration timeout = Duration.ofMillis(properties.boundedLlmTimeoutMs());
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig cfg = agentModelResolver.resolve(roleCode);
-                if (cfg != null) {
-                    ChatModel model = clientCache.getOrCreate(cfg, timeout);
+                ResolvedAgentModelConfig baseCfg = agentModelResolver.resolve(roleCode);
+                if (baseCfg != null) {
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.OPS_BRIEF)
+                            : baseCfg;
+                    ChatModel model = clientCache.getOrCreate(routed, timeout);
                     if (model != null) {
-                        return new ResolvedClient(cfg, model);
+                        return new ResolvedClient(routed, baseCfg, model);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -810,7 +836,15 @@ public class OpsBriefService {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(timeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseCfg = fallback.config();
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.OPS_BRIEF)
+                            : baseCfg;
+                    boolean changed = !Objects.equals(routed.modelName(), baseCfg.modelName());
+                    ChatModel model = (changed && clientCache != null)
+                            ? clientCache.getOrCreate(routed, timeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routed, baseCfg, model);
                 }
             } catch (RuntimeException ex) {
                 log.warn("ops_brief_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -819,23 +853,50 @@ public class OpsBriefService {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(
+            String roleCode,
+            @Nullable Long userId,
+            @Nullable Long schoolId,
+            ResolvedClient client,
+            List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    roleCode,
+                    userId,
+                    schoolId,
+                    FinopsFeatureCode.OPS_BRIEF,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    FinopsTierLevel.FLAGSHIP.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private static String sanitizeText(@Nullable String raw, int maxCodePoints) {
@@ -893,7 +954,10 @@ public class OpsBriefService {
     private record ResolvedScope(String roleCode, String scopeType, @Nullable Long schoolId, String scopeName) {
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     private record CachedBrief(String factFingerprint, OpsBriefVO brief, Instant expiresAt) {

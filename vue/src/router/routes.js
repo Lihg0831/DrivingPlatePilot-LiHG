@@ -24,6 +24,7 @@ export const appChildRoutes = [
   { path: 'questions', name: 'Questions', component: () => import('@/views/admin/QuestionList.vue'), meta: { title: '题库管理', roles: ['ADMIN'], group: '平台与治理', icon: 'Database' } },
   { path: 'knowledge-base', name: 'KnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: 'AI知识库', roles: ['ADMIN'], group: '平台与治理', icon: 'BookOpenCheck' } },
   { path: 'agent-model-settings', name: 'AgentModelSettings', component: () => import('@/views/admin/AgentModelSettings.vue'), meta: { title: 'Agent 模型配置', roles: ['ADMIN'], group: '平台与治理', icon: 'SlidersHorizontal' } },
+  { path: 'ai-finops', name: 'AiFinopsAndEval', component: () => import('@/views/admin/AiFinopsAndEvalPage.vue'), meta: { title: 'AI 成本与评测', roles: ['ADMIN'], group: '平台与治理', icon: 'Coins' } },
   { path: 'reports', name: 'Reports', component: () => import('@/views/report/ReportExport.vue'), meta: { title: '报表导出', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'FileSpreadsheet' } },
   { path: 'audit-logs', name: 'AuditAndModeration', component: () => import('@/views/admin/AuditAndModeration.vue'), meta: { title: '审计与风控', roles: ['ADMIN', 'SCHOOL'], group: '平台与治理', icon: 'ShieldCheck' } },
 ]

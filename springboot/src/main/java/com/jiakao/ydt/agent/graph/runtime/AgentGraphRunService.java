@@ -56,6 +56,10 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiAgentProperties;
 import com.jiakao.ydt.dto.AiSource;
 import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.rag.dto.RagSearchItem;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.security.SecurityUser;
@@ -121,6 +125,10 @@ public class AgentGraphRunService {
     private final AgentRunEventHub eventHub;
     private final RoleAgentNarrativeVerifier verifier = new RoleAgentNarrativeVerifier();
     private final RoleAgentNarrativeTemplates templates = new RoleAgentNarrativeTemplates();
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
 
     public record RunOutput(
             AgentGraphExecutionService.Execution execution,
@@ -282,7 +290,29 @@ public class AgentGraphRunService {
             return noDataExecution(request, roleScope, analysis, facts, runId, recorder);
         }
 
-        TracedChatModel runModel = resolveRunModel(modelSnapshot);
+        ResolvedAgentModelConfig routedSnapshot = routeModelSnapshot(modelSnapshot, effectiveRoleCode);
+        TracedChatModel runModel = resolveRunModel(routedSnapshot);
+
+        if (finopsBudgetGuard != null) {
+            String featureCode = FinopsFeatureCode.forRoleAgent(effectiveRoleCode);
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    featureCode,
+                    effectiveRoleCode,
+                    user == null ? null : user.getId(),
+                    user == null ? null : user.getSchoolId(),
+                    runId,
+                    runModel.getProvider().name(),
+                    runModel.getModelName(),
+                    finopsModelTierRouter != null
+                            ? finopsModelTierRouter.tierForRoleAgent(effectiveRoleCode).name()
+                            : "STANDARD");
+            if (budget.blocked()) {
+                return budgetBlockedExecution(
+                        request, roleAgentType, roleScope, analysis, facts, runId, runModel, recorder,
+                        effectiveRoleCode, budget.fallbackMessage());
+            }
+        }
+
         publishAuthorStarted(runId, effectiveRoleCode, request.graphId(), "graph_supervisor");
         AgentGraphRegistry.TracedRun traced = registry.runTraced(
                 request, user, requireRemaining(deadlineNanos), facts.knowledgeInputs(), runId,
@@ -351,7 +381,12 @@ public class AgentGraphRunService {
             LocalDateTime factCutoffAt,
             ResolvedAgentModelConfig modelSnapshot,
             AgentTrajectoryRecorder recorder) {
-        TracedChatModel runModel = resolveRunModel(modelSnapshot);
+        String effectiveRole = roleAgentType != null
+                ? roleCodeOf(roleAgentType)
+                : (user != null && user.getRoleCode() != null && !user.getRoleCode().isBlank()
+                        ? user.getRoleCode().trim().toUpperCase(Locale.ROOT) : "STUDENT");
+        ResolvedAgentModelConfig routedSnapshot = routeModelSnapshot(modelSnapshot, effectiveRole);
+        TracedChatModel runModel = resolveRunModel(routedSnapshot);
         AgentGraphDefinition definition = registry.definition(request.graphId());
         String contractVersion = registry.contractVersion();
         List<String> sharedContract = registry.sharedWritingContract();
@@ -538,6 +573,104 @@ public class AgentGraphRunService {
                 response.steps(), response.situation(), response.facts(), response.coverage(),
                 response.warnings(), response.delivery(), response.orchestration(), response.dashboard());
         return DegradationPolicy.markPartial(withCaveats);
+    }
+
+    public void setFinopsServices(FinopsModelTierRouter router, FinopsBudgetGuard budgetGuard) {
+        this.finopsModelTierRouter = router;
+        this.finopsBudgetGuard = budgetGuard;
+    }
+
+    private ResolvedAgentModelConfig routeModelSnapshot(
+            ResolvedAgentModelConfig modelSnapshot,
+            String effectiveRoleCode) {
+        if (modelSnapshot == null || finopsModelTierRouter == null) {
+            return modelSnapshot;
+        }
+        return finopsModelTierRouter.resolveForL2(modelSnapshot, effectiveRoleCode);
+    }
+
+    private RunOutput budgetBlockedExecution(
+            AgentGraphRequest request,
+            RoleAgentType roleAgentType,
+            AgentScope roleScope,
+            RoleAgentAnalysisType analysis,
+            ServerFacts facts,
+            long runId,
+            TracedChatModel runModel,
+            AgentTrajectoryRecorder recorder,
+            String effectiveRoleCode,
+            String fallbackMessage) {
+        String safeMessage = (fallbackMessage == null || fallbackMessage.isBlank())
+                ? FinopsBudgetGuard.DEFAULT_BLOCKED_MESSAGE
+                : fallbackMessage;
+        String delivery = AgentGraphResult.DEGRADE_LABEL + safeMessage;
+        AgentOrchestration orchestration = new AgentOrchestration(
+                request.graphId(), effectiveRoleCode, 0, 0, 0L, 0L, 0L,
+                "", "FINOPS_BUDGET_EXCEEDED", true, safeMessage);
+        recorder.recordDegraded(
+                AgentTrajectoryEvent.FINALIZE,
+                AgentGraphBuilder.FINALIZE_NODE,
+                runModel.getModelName(),
+                "",
+                delivery,
+                "FINOPS_BUDGET_EXCEEDED");
+        AgentGraphResult graphResult = new AgentGraphResult(
+                request.graphId(), AgentGraphResult.STATUS_DEGRADED, delivery, orchestration, recorder.events());
+        AgentGraphResultAssembler.Assembly assembly = new AgentGraphResultAssembler.Assembly(
+                graphResult, AgentCompatibilityFormatter.Narrative.empty(), false, "");
+
+        if (roleAgentType == null) {
+            StudentToolFacts tools = facts.studentTools();
+            MockExamStatsTool.Stats stats = tools == null ? null : tools.stats();
+            WrongBookTool.Result wrongBook = tools == null ? null : tools.wrongBook();
+            DrivingKnowledgeTool.Result knowledge = tools == null ? null : tools.knowledge();
+            DrivingAgentResponse response = new DrivingAgentResponse(
+                    request.subject(),
+                    safeMessage,
+                    true,
+                    stats == null || !stats.hasHistory(),
+                    stats,
+                    wrongBook,
+                    facts.sources(),
+                    stepsOf(recorder),
+                    0,
+                    knowledge == null ? "NOT_EXECUTED" : knowledge.status());
+            response.attachDelivery(delivery, safeMessage, true)
+                    .attachRunId(runId)
+                    .attachOrchestration(orchestration)
+                    .attachDashboard(dashboardAssembler.assembleStudent(
+                            stats, wrongBook, true,
+                            request.subject() == null ? 1 : request.subject(),
+                            safeMessage, List.of()));
+            AgentAnalysisOutcome outcome = buildStudentOutcome(
+                    runId, request, response, facts.bundle(), "FINOPS_BUDGET_EXCEEDED");
+            AgentGraphExecutionService.Execution execution = new AgentGraphExecutionService.Execution(
+                    runId, request.graphId(), request.agentType(), graphResult, assembly,
+                    recorder, facts.bundle(), response, null, outcome);
+            return new RunOutput(
+                    execution, response, traceOf(recorder), true,
+                    AgentRunPreparationService.subjectLabel(request.subject()) + "：" + safeMessage,
+                    orchestration, recorder, "FINOPS_BUDGET_EXCEEDED");
+        }
+
+        RoleAgentAnalysisResponse baseline = roleResultAssembler.assemble(
+                runId, roleScope, analysis, facts.bundle(), traceOf(recorder));
+        BusinessDashboardView dashboard = dashboardAssembler.assembleRole(
+                roleScope.agentType(), analysis, facts.bundle(), baseline, safeMessage, List.of());
+        RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
+                baseline.runId(), baseline.agentType(), baseline.analysisType(), "PARTIAL", true,
+                baseline.scopeLabel(), baseline.generatedAt(), safeMessage,
+                baseline.priorities(), baseline.recommendations(), null, baseline.dataCaveats(),
+                baseline.sources(), baseline.steps(), baseline.situation(), baseline.facts(),
+                baseline.coverage(), baseline.warnings(), delivery, orchestration, dashboard);
+        AgentAnalysisOutcome outcome = buildRoleOutcome(
+                runId, effectiveRoleCode, request.graphId(), response, "FINOPS_BUDGET_EXCEEDED");
+        AgentGraphExecutionService.Execution execution = new AgentGraphExecutionService.Execution(
+                runId, request.graphId(), request.agentType(), graphResult, assembly,
+                recorder, facts.bundle(), null, response, outcome);
+        return new RunOutput(
+                execution, response, traceOf(recorder), true, safeMessage,
+                orchestration, recorder, "FINOPS_BUDGET_EXCEEDED");
     }
 
     private TracedChatModel resolveRunModel(ResolvedAgentModelConfig modelSnapshot) {

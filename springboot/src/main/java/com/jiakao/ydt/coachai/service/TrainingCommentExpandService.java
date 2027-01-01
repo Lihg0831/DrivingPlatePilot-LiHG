@@ -20,6 +20,12 @@ import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
@@ -47,6 +53,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 教练登记培训快捷标签一键扩写结构化评语服务（#7A）。
@@ -80,6 +87,12 @@ public class TrainingCommentExpandService {
     private final HomeChatModelResolver homeChatModelResolver;
     private final CoachCopilotProperties properties;
     private final ObjectMapper objectMapper;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public TrainingCommentExpandService(
@@ -156,13 +169,28 @@ public class TrainingCommentExpandService {
             return baseline;
         }
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.COACH_COPILOT,
+                    role,
+                    user.getId(),
+                    user.getSchoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                return baseline;
+            }
+        }
+
         ResolvedClient client = resolveClient(role, Duration.ofMillis(properties.boundedLlmTimeoutMs()));
         if (client == null) {
             return baseline;
         }
 
         try {
-            String raw = callModelWithFallbackOptions(client, buildMessages(input));
+            String raw = callModelWithFallbackOptions(user, role, client, buildMessages(input));
             return parseLlmOutput(raw, baseline).orElse(baseline);
         } catch (RuntimeException ex) {
             log.warn("training_comment_expand_llm_failed role={} errorType={}",
@@ -218,11 +246,14 @@ public class TrainingCommentExpandService {
     private ResolvedClient resolveClient(String roleCode, Duration timeout) {
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig config = agentModelResolver.resolve(roleCode);
-                if (config != null) {
-                    ChatModel chatModel = clientCache.getOrCreate(config, timeout);
+                ResolvedAgentModelConfig baseConfig = agentModelResolver.resolve(roleCode);
+                if (baseConfig != null) {
+                    ResolvedAgentModelConfig routedConfig = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.COACH_COPILOT)
+                            : baseConfig;
+                    ChatModel chatModel = clientCache.getOrCreate(routedConfig, timeout);
                     if (chatModel != null) {
-                        return new ResolvedClient(config, chatModel);
+                        return new ResolvedClient(routedConfig, baseConfig, chatModel);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -235,7 +266,15 @@ public class TrainingCommentExpandService {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(timeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseConfig = fallback.config();
+                    ResolvedAgentModelConfig routedConfig = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.COACH_COPILOT)
+                            : baseConfig;
+                    boolean routed = !Objects.equals(routedConfig.modelName(), baseConfig.modelName());
+                    ChatModel chatModel = (routed && clientCache != null)
+                            ? clientCache.getOrCreate(routedConfig, timeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routedConfig, baseConfig, chatModel);
                 }
             } catch (RuntimeException ex) {
                 log.warn("training_comment_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -244,23 +283,49 @@ public class TrainingCommentExpandService {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(
+            SecurityUser user,
+            String roleCode,
+            ResolvedClient client,
+            List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    roleCode,
+                    user == null ? null : user.getId(),
+                    user == null ? null : user.getSchoolId(),
+                    FinopsFeatureCode.COACH_COPILOT,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    FinopsTierLevel.STANDARD.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private List<Message> buildMessages(NormalizedInput input) {
@@ -566,7 +631,10 @@ public class TrainingCommentExpandService {
         return "SUBJECT3".equals(subjectType) ? "科目三" : "科目二";
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     record NormalizedInput(

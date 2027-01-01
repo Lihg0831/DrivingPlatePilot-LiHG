@@ -32,6 +32,12 @@ import com.jiakao.ydt.feedbackai.dto.FeedbackClusterVO;
 import com.jiakao.ydt.feedbackai.dto.FeedbackReplyDraftRequest;
 import com.jiakao.ydt.feedbackai.dto.FeedbackReplyDraftVO;
 import com.jiakao.ydt.feedbackai.dto.FeedbackTriageRequest;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.security.SecurityUser;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -137,6 +143,12 @@ public class FeedbackAiTriageService {
 
     private final Set<Long> inFlightFeedbackIds = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<Long, Instant> lastManualTriageAt = new ConcurrentHashMap<>();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public FeedbackAiTriageService(
@@ -387,6 +399,21 @@ public class FeedbackAiTriageService {
             return baseline;
         }
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.FEEDBACK_AI,
+                    Roles.ADMIN,
+                    admin.getId(),
+                    admin.getSchoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return baseline;
+            }
+        }
+
         ResolvedClient client = resolveModelClient();
         if (client == null) {
             return baseline;
@@ -395,7 +422,7 @@ public class FeedbackAiTriageService {
         try {
             List<Message> messages = buildReplyDraftMessages(
                     fb, tone, clusterKey, safeTitle, safeContent, safeContext, recentReplies, similarCount, ragSnippets);
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(admin.getId(), client, messages);
             return parseReplyDraftOutput(raw, baseline, ragEvidence, now).orElse(baseline);
         } catch (RuntimeException ex) {
             log.warn("feedback_ai_reply_draft_llm_failed feedbackId={} errorType={}",
@@ -418,6 +445,20 @@ public class FeedbackAiTriageService {
     }
 
     private Optional<TriageResult> refineTriageWithLlm(BizPlatformFeedback fb, TriageResult baseline) {
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.FEEDBACK_AI,
+                    Roles.ADMIN,
+                    null,
+                    null,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return Optional.empty();
+            }
+        }
         ResolvedClient client = resolveModelClient();
         if (client == null) {
             return Optional.empty();
@@ -456,7 +497,7 @@ public class FeedbackAiTriageService {
 
         try {
             String raw = callModelWithFallbackOptions(
-                    client, List.of(new SystemMessage(systemPrompt), new UserMessage(user.toString())));
+                    null, client, List.of(new SystemMessage(systemPrompt), new UserMessage(user.toString())));
             return parseTriageOutput(raw, fb, baseline);
         } catch (RuntimeException ex) {
             log.warn("feedback_ai_triage_llm_failed feedbackId={} errorType={}",
@@ -841,11 +882,14 @@ public class FeedbackAiTriageService {
         Duration timeout = Duration.ofMillis(properties.boundedLlmTimeoutMs());
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig cfg = agentModelResolver.resolve(Roles.ADMIN);
-                if (cfg != null) {
-                    ChatModel model = clientCache.getOrCreate(cfg, timeout);
+                ResolvedAgentModelConfig baseCfg = agentModelResolver.resolve(Roles.ADMIN);
+                if (baseCfg != null) {
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.FEEDBACK_AI)
+                            : baseCfg;
+                    ChatModel model = clientCache.getOrCreate(routed, timeout);
                     if (model != null) {
-                        return new ResolvedClient(cfg, model);
+                        return new ResolvedClient(routed, baseCfg, model);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -858,7 +902,15 @@ public class FeedbackAiTriageService {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(timeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseCfg = fallback.config();
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.FEEDBACK_AI)
+                            : baseCfg;
+                    boolean changed = !Objects.equals(routed.modelName(), baseCfg.modelName());
+                    ChatModel model = (changed && clientCache != null)
+                            ? clientCache.getOrCreate(routed, timeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routed, baseCfg, model);
                 }
             } catch (RuntimeException ex) {
                 log.warn("feedback_ai_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -867,23 +919,48 @@ public class FeedbackAiTriageService {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(
+            @Nullable Long adminUserId,
+            ResolvedClient client,
+            List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    Roles.ADMIN,
+                    adminUserId,
+                    null,
+                    FinopsFeatureCode.FEEDBACK_AI,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    FinopsTierLevel.LIGHT.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private static final Map<String, String> SAFE_CONTEXT_LABELS = Map.of(
@@ -1104,7 +1181,10 @@ public class FeedbackAiTriageService {
             String source) {
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     private static final class ClusterAcc {

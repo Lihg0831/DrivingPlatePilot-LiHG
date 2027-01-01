@@ -72,6 +72,9 @@ import com.jiakao.ydt.agent.tool.StudentProgressContextTool;
 import com.jiakao.ydt.agent.tool.StudentQuestionActionTool;
 import com.jiakao.ydt.agent.tool.WrongBookTool;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.rag.service.RagSearchService;
 import com.jiakao.ydt.security.SecurityUser;
@@ -155,6 +158,8 @@ public class L2GraphExecutionPipeline {
     private final InsightSafetyGate insightSafetyGate;
     private final FactGroundedReportComposer factGroundedReportComposer;
     private final StablePrefixPromptBuilder promptBuilder = new StablePrefixPromptBuilder();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
 
     @Autowired
     public L2GraphExecutionPipeline(
@@ -1725,51 +1730,73 @@ public class L2GraphExecutionPipeline {
         String failureKind = "";
         String failureReason = "";
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.forRoleAgent(roleCode),
+                    roleCode,
+                    null,
+                    null,
+                    runId,
+                    runModel.getProvider().name(),
+                    runModel.getModelName(),
+                    "COACH".equalsIgnoreCase(roleCode) || "SCHOOL".equalsIgnoreCase(roleCode) || "ADMIN".equalsIgnoreCase(roleCode)
+                            ? "FLAGSHIP" : "STANDARD");
+            if (budget.blocked()) {
+                failureKind = "FINOPS_BUDGET_EXCEEDED";
+                failureReason = budget.fallbackMessage();
+            }
+        }
+
         AgentTrajectoryRecorder.SpanHandle authorSpan = recorder.beginSpan(
                 AgentTrajectoryEvent.SPAN_FINAL_AUTHOR, finalAuthor.name(), "",
                 structuredMode ? "L2 结构化作者合成" : "L2 作者合成");
         publishAuthorStarted(runId, roleCode, definition.graphId(), finalAuthor.name());
-        String authorSpanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
-        String authorSpanErr = "";
+        String authorSpanStatus = failureKind.isEmpty()
+                ? AgentTrajectoryEvent.SPAN_SUCCEEDED : AgentTrajectoryEvent.SPAN_SKIPPED;
+        String authorSpanErr = failureKind.isEmpty() ? "" : failureKind;
         boolean retried = false;
-        try {
-            ChatResponse firstResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
-            recorder.markFirstFeedbackIfUnset();
-            rawDraft = extractText(firstResp);
-            if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
-                retried = true;
-                ChatResponse retryBlankResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
-                rawDraft = extractText(retryBlankResp);
-            }
-        } catch (RuntimeException ex) {
-            ClassifiedFailure classified = FailureClassifier.classify(ex);
-            if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
-                retried = true;
-                log.warn("l2_author_first_call_transient_retry graphId={} category={} errorType={}",
-                        definition.graphId(), classified.category(), ex.getClass().getSimpleName());
-                try {
-                    ChatResponse retryResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
-                    recorder.markFirstFeedbackIfUnset();
-                    rawDraft = extractText(retryResp);
-                } catch (RuntimeException retryEx) {
-                    ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
-                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-                    authorSpanErr = retryClassified.spanErrorCategory();
-                    failureKind = resolveL2FailureKind(retryClassified);
-                    failureReason = resolveL2FailureReason(retryClassified);
-                    log.warn("l2_author_transient_retry_failed graphId={} errorType={}",
-                            definition.graphId(), retryEx.getClass().getSimpleName());
+        if (failureKind.isEmpty()) {
+            try {
+                ChatResponse firstResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+                recorder.markFirstFeedbackIfUnset();
+                rawDraft = extractText(firstResp);
+                if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
+                    retried = true;
+                    ChatResponse retryBlankResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+                    rawDraft = extractText(retryBlankResp);
                 }
-            } else {
-                authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-                authorSpanErr = classified.spanErrorCategory();
-                failureKind = resolveL2FailureKind(classified);
-                failureReason = resolveL2FailureReason(classified);
-                log.warn("l2_author_first_call_failed graphId={} errorType={}",
-                        definition.graphId(), ex.getClass().getSimpleName());
+            } catch (RuntimeException ex) {
+                ClassifiedFailure classified = FailureClassifier.classify(ex);
+                if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
+                    retried = true;
+                    log.warn("l2_author_first_call_transient_retry graphId={} category={} errorType={}",
+                            definition.graphId(), classified.category(), ex.getClass().getSimpleName());
+                    try {
+                        ChatResponse retryResp = runModel.call(stablePrompt.toSpringPrompt(), authorScope);
+                        recorder.markFirstFeedbackIfUnset();
+                        rawDraft = extractText(retryResp);
+                    } catch (RuntimeException retryEx) {
+                        ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
+                        authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                        authorSpanErr = retryClassified.spanErrorCategory();
+                        failureKind = resolveL2FailureKind(retryClassified);
+                        failureReason = resolveL2FailureReason(retryClassified);
+                        log.warn("l2_author_transient_retry_failed graphId={} errorType={}",
+                                definition.graphId(), retryEx.getClass().getSimpleName());
+                    }
+                } else {
+                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                    authorSpanErr = classified.spanErrorCategory();
+                    failureKind = resolveL2FailureKind(classified);
+                    failureReason = resolveL2FailureReason(classified);
+                    log.warn("l2_author_first_call_failed graphId={} errorType={}",
+                            definition.graphId(), ex.getClass().getSimpleName());
+                }
+            } finally {
+                recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 作者首次合成");
             }
-        } finally {
-            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 作者首次合成");
+        } else {
+            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "FinOps 预算熔断跳过模型调用");
         }
 
         StructuredAuthorRenderer.RenderResult renderResult = null;
@@ -3167,50 +3194,52 @@ public class L2GraphExecutionPipeline {
         boolean retried = false;
         boolean usedPlainOptions = false;
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.forRoleAgent(roleCode),
+                    roleCode,
+                    null,
+                    null,
+                    runId,
+                    runModel.getProvider().name(),
+                    runModel.getModelName(),
+                    "COACH".equalsIgnoreCase(roleCode) || "SCHOOL".equalsIgnoreCase(roleCode) || "ADMIN".equalsIgnoreCase(roleCode)
+                            ? "FLAGSHIP" : "STANDARD");
+            if (budget.blocked()) {
+                failureKind = "FINOPS_BUDGET_EXCEEDED";
+                failureReason = budget.fallbackMessage();
+            }
+        }
+
         AgentTrajectoryRecorder.SpanHandle authorSpan = recorder.beginSpan(
                 AgentTrajectoryEvent.SPAN_FINAL_AUTHOR, finalAuthor.name(), "", "L2 轻量洞察合成");
         publishAuthorStarted(runId, roleCode, definition.graphId(), finalAuthor.name());
-        String authorSpanStatus = AgentTrajectoryEvent.SPAN_SUCCEEDED;
-        String authorSpanErr = "";
+        String authorSpanStatus = failureKind.isEmpty()
+                ? AgentTrajectoryEvent.SPAN_SUCCEEDED : AgentTrajectoryEvent.SPAN_SKIPPED;
+        String authorSpanErr = failureKind.isEmpty() ? "" : failureKind;
 
-        try {
-            ChatResponse firstResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
-            recorder.markFirstFeedbackIfUnset();
-            rawDraft = extractText(firstResp);
-            if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
-                retried = true;
-                usedPlainOptions = true;
-                ChatResponse retryBlankResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
-                rawDraft = extractText(retryBlankResp);
-            }
-        } catch (RuntimeException ex) {
-            if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)
-                    && canRetryTransientAuthor(deadlineNanos)) {
-                retried = true;
-                usedPlainOptions = true;
-                log.warn("l2_fact_grounded_http400_strip_options_retry graphId={} model={} errorType={}",
-                        definition.graphId(), runModel.getModelName(), ex.getClass().getSimpleName());
-                try {
-                    ChatResponse plainResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
-                    recorder.markFirstFeedbackIfUnset();
-                    rawDraft = extractText(plainResp);
-                } catch (RuntimeException retryEx) {
-                    ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
-                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-                    authorSpanErr = retryClassified.spanErrorCategory();
-                    failureKind = resolveL2FailureKind(retryClassified);
-                    failureReason = resolveL2FailureReason(retryClassified);
-                }
-            } else {
-                ClassifiedFailure classified = FailureClassifier.classify(ex);
-                if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
+        if (failureKind.isEmpty()) {
+            try {
+                ChatResponse firstResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
+                recorder.markFirstFeedbackIfUnset();
+                rawDraft = extractText(firstResp);
+                if (rawDraft.isBlank() && canRetryTransientAuthor(deadlineNanos)) {
                     retried = true;
-                    log.warn("l2_fact_grounded_transient_retry graphId={} category={} errorType={}",
-                            definition.graphId(), classified.category(), ex.getClass().getSimpleName());
+                    usedPlainOptions = true;
+                    ChatResponse retryBlankResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
+                    rawDraft = extractText(retryBlankResp);
+                }
+            } catch (RuntimeException ex) {
+                if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)
+                        && canRetryTransientAuthor(deadlineNanos)) {
+                    retried = true;
+                    usedPlainOptions = true;
+                    log.warn("l2_fact_grounded_http400_strip_options_retry graphId={} model={} errorType={}",
+                            definition.graphId(), runModel.getModelName(), ex.getClass().getSimpleName());
                     try {
-                        ChatResponse retryResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
+                        ChatResponse plainResp = runModel.call(new Prompt(baseMessages, plainOptions), authorScope);
                         recorder.markFirstFeedbackIfUnset();
-                        rawDraft = extractText(retryResp);
+                        rawDraft = extractText(plainResp);
                     } catch (RuntimeException retryEx) {
                         ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
                         authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
@@ -3219,14 +3248,34 @@ public class L2GraphExecutionPipeline {
                         failureReason = resolveL2FailureReason(retryClassified);
                     }
                 } else {
-                    authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
-                    authorSpanErr = classified.spanErrorCategory();
-                    failureKind = resolveL2FailureKind(classified);
-                    failureReason = resolveL2FailureReason(classified);
+                    ClassifiedFailure classified = FailureClassifier.classify(ex);
+                    if (isTransientProviderFailure(classified) && canRetryTransientAuthor(deadlineNanos)) {
+                        retried = true;
+                        log.warn("l2_fact_grounded_transient_retry graphId={} category={} errorType={}",
+                                definition.graphId(), classified.category(), ex.getClass().getSimpleName());
+                        try {
+                            ChatResponse retryResp = runModel.call(new Prompt(baseMessages, structuredOptions), authorScope);
+                            recorder.markFirstFeedbackIfUnset();
+                            rawDraft = extractText(retryResp);
+                        } catch (RuntimeException retryEx) {
+                            ClassifiedFailure retryClassified = FailureClassifier.classify(retryEx);
+                            authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                            authorSpanErr = retryClassified.spanErrorCategory();
+                            failureKind = resolveL2FailureKind(retryClassified);
+                            failureReason = resolveL2FailureReason(retryClassified);
+                        }
+                    } else {
+                        authorSpanStatus = AgentTrajectoryEvent.SPAN_FAILED;
+                        authorSpanErr = classified.spanErrorCategory();
+                        failureKind = resolveL2FailureKind(classified);
+                        failureReason = resolveL2FailureReason(classified);
+                    }
                 }
+            } finally {
+                recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 轻量洞察合成");
             }
-        } finally {
-            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "L2 轻量洞察合成");
+        } else {
+            recorder.endSpan(authorSpan, authorSpanStatus, authorSpanErr, "FinOps 预算熔断跳过模型调用");
         }
 
         InsightSafetyGate.SanitizedInsights sanitized = null;
@@ -3345,6 +3394,10 @@ public class L2GraphExecutionPipeline {
         return new AuthorOutcome(
                 graphResult, assembly, finalDelivery, headline, plainActions,
                 degraded, guardrailTripped, degradedReason);
+    }
+
+    public void setFinopsBudgetGuard(FinopsBudgetGuard finopsBudgetGuard) {
+        this.finopsBudgetGuard = finopsBudgetGuard;
     }
 
     private boolean isStructuredAuthorEnabled() {

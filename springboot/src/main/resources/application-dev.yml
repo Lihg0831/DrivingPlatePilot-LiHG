@@ -1,0 +1,4 @@
+# 开发环境沙箱开关配置（仅在 spring.profiles.active 包含 dev 时加载）
+app:
+  sandbox:
+    enabled: true

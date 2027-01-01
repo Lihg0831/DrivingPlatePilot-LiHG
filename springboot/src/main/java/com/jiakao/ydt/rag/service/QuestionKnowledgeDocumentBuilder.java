@@ -2,13 +2,16 @@ package com.jiakao.ydt.rag.service;
 
 import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.rag.model.KnowledgeDocument;
+import com.jiakao.ydt.service.QuestionQueryService;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /**
@@ -41,6 +44,9 @@ public class QuestionKnowledgeDocumentBuilder {
         if (!isBlank(question.getChapter())) {
             metadata.put("chapter", question.getChapter().trim());
         }
+        metadata.put("licenseTypes", resolveLicenseTypes(question.getLicenseTypes()));
+        String normalizedRegion = QuestionQueryService.normalizeRegionCodeValue(question.getRegionCode());
+        metadata.put("regionCode", normalizedRegion != null ? normalizedRegion : "ALL");
         metadata.put("contentHash", sha256(content));
 
         return new KnowledgeDocument(
@@ -125,6 +131,17 @@ public class QuestionKnowledgeDocumentBuilder {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }
+    }
+
+    private List<String> resolveLicenseTypes(String rawLicenseTypes) {
+        if (isBlank(rawLicenseTypes)) {
+            return List.of("C1", "C2");
+        }
+        Set<String> tokens = QuestionQueryService.parseLicenseTokenSet(rawLicenseTypes);
+        if (tokens.isEmpty()) {
+            return List.of("C1", "C2");
+        }
+        return List.copyOf(tokens);
     }
 
     private String trimToNull(String value) {

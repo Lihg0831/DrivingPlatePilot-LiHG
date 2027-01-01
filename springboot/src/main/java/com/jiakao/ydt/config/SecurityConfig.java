@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
@@ -36,6 +38,9 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
     private final ObjectMapper objectMapper;
     private final String corsAllowedOrigins;
+
+    @Autowired(required = false)
+    private Environment springEnvironment;
 
     @Autowired
     public SecurityConfig(
@@ -73,7 +78,8 @@ public class SecurityConfig {
                         .cacheControl(Customizer.withDefaults())
                 )
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
+                .authorizeHttpRequests(auth -> {
+                    auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/auth/login",
                                 "/auth/register/student", "/auth/register/coach", "/auth/register/school").permitAll()
@@ -109,9 +115,12 @@ public class SecurityConfig {
                                 "/chat/conversations/*/messages",
                                 "/chat/conversations/*/messages/around/*",
                                 "/chat/conversations/*/messages/search").permitAll()
-                        .requestMatchers(HttpMethod.PATCH, "/chat/conversations/*/settings").permitAll()
-                        .anyRequest().authenticated()
-                )
+                        .requestMatchers(HttpMethod.PATCH, "/chat/conversations/*/settings").permitAll();
+                    if (isSandboxEndpointPermitted()) {
+                        auth.requestMatchers("/sandbox/**").permitAll();
+                    }
+                    auth.anyRequest().authenticated();
+                })
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> {
                             res.setStatus(200);
@@ -143,5 +152,15 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cfg);
         return source;
+    }
+
+    private boolean isSandboxEndpointPermitted() {
+        if (springEnvironment == null) {
+            return false;
+        }
+        boolean profileActive = springEnvironment.acceptsProfiles(Profiles.of("dev", "demo"));
+        boolean sandboxEnabled = Boolean.TRUE.equals(
+                springEnvironment.getProperty("app.sandbox.enabled", Boolean.class, false));
+        return profileActive && sandboxEnabled;
     }
 }

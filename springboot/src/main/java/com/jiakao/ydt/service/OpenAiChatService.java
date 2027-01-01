@@ -12,6 +12,12 @@ import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.dto.AiMessage;
 import com.jiakao.ydt.dto.AiSource;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.security.SecurityUser;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +59,12 @@ public class OpenAiChatService {
     private final RagContextAssembler ragContextAssembler;
     private final AiRoleContextService roleContextService;
     private final HttpClient httpClient;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     /** Preserves ordinary-chat construction used before RAG dependencies were added. */
     public OpenAiChatService(OpenAiProperties properties, ObjectMapper objectMapper) {
@@ -151,10 +163,34 @@ public class OpenAiChatService {
             List<AiSource> sources = ragContext == null ? List.of() : ragContext.sources();
             sourceCount = sources.size();
             AiRolePolicy.RoleProfile roleProfile = AiRolePolicy.resolve(user);
+            String baseUrl = providerBaseUrl();
+            String effectiveModel = resolveEffectiveModel(baseUrl);
+            boolean routedByTiering = !Objects.equals(effectiveModel, properties.getChatModel());
+
+            if (finopsBudgetGuard != null) {
+                BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                        FinopsFeatureCode.HOME_CHAT,
+                        roleProfile.roleCode(),
+                        user == null ? null : user.getId(),
+                        user == null ? null : user.getSchoolId(),
+                        null,
+                        "OPENAI_COMPATIBLE",
+                        effectiveModel,
+                        FinopsTierLevel.STANDARD.name());
+                if (budget.blocked()) {
+                    String fallbackReply = budget.fallbackMessage() + "。您可前往题库练习或查看驾校公开信息。";
+                    onDelta.accept(fallbackReply);
+                    return new AiChatStreamResult(
+                            response(req, fallbackReply, effectiveModel, sources,
+                                    roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), false),
+                            true);
+                }
+            }
+
             List<Map<String, String>> messages = buildMessages(user, req, ragContext, null, true);
 
             Map<String, Object> body = new HashMap<>();
-            body.put("model", properties.getChatModel());
+            body.put("model", effectiveModel);
             body.put("messages", messages);
             body.put("temperature", properties.getTemperature());
             body.put("max_tokens", 600);
@@ -169,7 +205,7 @@ public class OpenAiChatService {
             }
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(providerBaseUrl() + "/chat/completions"))
+                    .uri(URI.create(baseUrl + "/chat/completions"))
                     .timeout(requestTimeout(null))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
@@ -198,12 +234,14 @@ public class OpenAiChatService {
             } finally {
                 closeQuietly(bodyStream);
             }
+            recordOpenAiUsage(user, roleProfile.roleCode(), effectiveModel, routedByTiering,
+                    messages, streamingReply.reply(), streamingReply.usageNode(), elapsedMillis(started));
             boolean complete = streamingReply.complete();
             if (!complete) {
                 outcome = "partial";
             }
             return new AiChatStreamResult(
-                    response(req, streamingReply.reply(), properties.getChatModel(), sources,
+                    response(req, streamingReply.reply(), effectiveModel, sources,
                             roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), !complete),
                     complete);
         } catch (BusinessException e) {
@@ -304,11 +342,32 @@ public class OpenAiChatService {
             List<AiSource> sources = ragContext == null ? List.of() : ragContext.sources();
             sourceCount = sources.size();
             AiRolePolicy.RoleProfile roleProfile = AiRolePolicy.resolve(user);
+            String baseUrl = providerBaseUrl();
+            String effectiveModel = resolveEffectiveModel(baseUrl);
+            boolean routedByTiering = !Objects.equals(effectiveModel, properties.getChatModel());
+
+            if (finopsBudgetGuard != null) {
+                BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                        FinopsFeatureCode.HOME_CHAT,
+                        roleProfile.roleCode(),
+                        user == null ? null : user.getId(),
+                        user == null ? null : user.getSchoolId(),
+                        null,
+                        "OPENAI_COMPATIBLE",
+                        effectiveModel,
+                        FinopsTierLevel.STANDARD.name());
+                if (budget.blocked()) {
+                    String fallbackReply = budget.fallbackMessage() + "。您可前往题库练习或查看驾校公开信息。";
+                    return response(req, fallbackReply, effectiveModel, sources,
+                            roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), false);
+                }
+            }
+
             List<Map<String, String>> messages = buildMessages(
                     user, req, ragContext, trustedFacts, includeRoleContext);
 
             Map<String, Object> body = new HashMap<>();
-            body.put("model", properties.getChatModel());
+            body.put("model", effectiveModel);
             body.put("messages", messages);
             body.put("temperature", properties.getTemperature());
             body.put("max_tokens", 600);
@@ -321,10 +380,8 @@ public class OpenAiChatService {
                 throw new BusinessException("AI 请求序列化失败");
             }
 
-            String baseUrl = properties.getBaseUrl();
-
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(providerBaseUrl() + "/chat/completions"))
+                    .uri(URI.create(baseUrl + "/chat/completions"))
                     .timeout(requestTimeout(remainingBudget))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
@@ -344,7 +401,9 @@ public class OpenAiChatService {
                 if (reply.isBlank()) {
                     throw new BusinessException("AI 返回内容为空");
                 }
-                return response(req, reply, properties.getChatModel(), sources,
+                recordOpenAiUsage(user, roleProfile.roleCode(), effectiveModel, routedByTiering,
+                        messages, reply, root.path("usage"), elapsedMillis(started));
+                return response(req, reply, effectiveModel, sources,
                         roleProfile.roleCode(), mergeCapabilities(roleProfile.capabilities(), ragContext), false);
             } catch (BusinessException e) {
                 throw e;
@@ -492,7 +551,7 @@ public class OpenAiChatService {
         PARTIAL
     }
 
-    private record StreamingReply(String reply, boolean complete) {
+    private record StreamingReply(String reply, boolean complete, JsonNode usageNode) {
     }
 
     private StreamingReply readStreamingReply(InputStream input, Consumer<String> onDelta) throws IOException {
@@ -502,13 +561,14 @@ public class OpenAiChatService {
         StringBuilder reply = new StringBuilder();
         StreamingState state = StreamingState.CONTINUE;
         StringBuilder eventData = new StringBuilder();
+        JsonNode[] capturedUsage = new JsonNode[1];
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8));
         try {
             String line;
             while (state == StreamingState.CONTINUE && (line = reader.readLine()) != null) {
                 if (line.isEmpty()) {
-                    state = processStreamingEvent(eventData, reply, onDelta);
+                    state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
                     eventData.setLength(0);
                     continue;
                 }
@@ -525,7 +585,7 @@ public class OpenAiChatService {
             }
         } catch (IOException e) {
             if (eventData.length() > 0) {
-                state = processStreamingEvent(eventData, reply, onDelta);
+                state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
                 eventData.setLength(0);
             }
             if (state == StreamingState.CONTINUE) {
@@ -537,7 +597,7 @@ public class OpenAiChatService {
         }
 
         if (state == StreamingState.CONTINUE && eventData.length() > 0) {
-            state = processStreamingEvent(eventData, reply, onDelta);
+            state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
         }
         if (state == StreamingState.CONTINUE) {
             if (reply.isEmpty()) {
@@ -548,13 +608,14 @@ public class OpenAiChatService {
         if (reply.isEmpty()) {
             throw new BusinessException("AI 返回内容为空");
         }
-        return new StreamingReply(reply.toString(), state == StreamingState.COMPLETE);
+        return new StreamingReply(reply.toString(), state == StreamingState.COMPLETE, capturedUsage[0]);
     }
 
     private StreamingState processStreamingEvent(
             StringBuilder eventData,
             StringBuilder reply,
-            Consumer<String> onDelta) {
+            Consumer<String> onDelta,
+            JsonNode[] capturedUsage) {
         if (eventData.isEmpty()) {
             return StreamingState.CONTINUE;
         }
@@ -567,6 +628,9 @@ public class OpenAiChatService {
             root = objectMapper.readTree(data);
         } catch (Exception e) {
             throw new BusinessException("AI 流式响应解析失败");
+        }
+        if (root.has("usage") && root.path("usage").isObject()) {
+            capturedUsage[0] = root.path("usage");
         }
         JsonNode choice = root.path("choices").path(0);
         JsonNode content = choice.path("delta").path("content");
@@ -582,6 +646,75 @@ public class OpenAiChatService {
             return StreamingState.COMPLETE;
         }
         return StreamingState.CONTINUE;
+    }
+
+    private String resolveEffectiveModel(String baseUrl) {
+        String configured = properties.getChatModel();
+        if (finopsModelTierRouter == null) {
+            return configured;
+        }
+        return finopsModelTierRouter.resolveModelNameForTier(configured, baseUrl, FinopsTierLevel.STANDARD);
+    }
+
+    private void recordOpenAiUsage(
+            SecurityUser user,
+            String roleCode,
+            String modelName,
+            boolean routedByTiering,
+            List<Map<String, String>> messages,
+            String reply,
+            JsonNode usageNode,
+            long durationMs) {
+        if (finopsUsageService == null) {
+            return;
+        }
+        long inputTokens = 0L;
+        long outputTokens = 0L;
+        Long cachedTokens = null;
+        String usageSource = FinopsUsageService.USAGE_ESTIMATE;
+
+        if (usageNode != null && usageNode.isObject()) {
+            long p = usageNode.path("prompt_tokens").asLong(0L);
+            long c = usageNode.path("completion_tokens").asLong(0L);
+            if (p > 0L || c > 0L) {
+                inputTokens = Math.max(0L, p);
+                outputTokens = Math.max(0L, c);
+                if (usageNode.path("prompt_tokens_details").has("cached_tokens")) {
+                    cachedTokens = Math.max(0L, usageNode.path("prompt_tokens_details").path("cached_tokens").asLong(0L));
+                } else if (usageNode.has("cached_tokens")) {
+                    cachedTokens = Math.max(0L, usageNode.path("cached_tokens").asLong(0L));
+                }
+                usageSource = FinopsUsageService.USAGE_PROVIDER;
+            }
+        }
+        if (FinopsUsageService.USAGE_ESTIMATE.equals(usageSource)) {
+            long promptEstimate = 0L;
+            if (messages != null) {
+                for (Map<String, String> item : messages) {
+                    if (item != null && item.get("content") != null) {
+                        promptEstimate += FinopsUsageService.estimateTextTokens(item.get("content"));
+                    }
+                }
+            }
+            inputTokens = promptEstimate;
+            outputTokens = FinopsUsageService.estimateTextTokens(reply);
+        }
+
+        finopsUsageService.recordCall(
+                roleCode,
+                user == null ? null : user.getId(),
+                user == null ? null : user.getSchoolId(),
+                FinopsFeatureCode.HOME_CHAT,
+                null,
+                "OPENAI_COMPATIBLE",
+                modelName,
+                FinopsTierLevel.STANDARD.name(),
+                routedByTiering,
+                inputTokens,
+                outputTokens,
+                cachedTokens,
+                usageSource,
+                durationMs);
     }
 
     private void closeQuietly(InputStream input) {

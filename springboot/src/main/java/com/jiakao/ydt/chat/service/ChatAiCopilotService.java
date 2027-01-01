@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.agent.coach.CoachStudentDetailFacts;
 import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedAuthorOptions;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
@@ -33,6 +34,12 @@ import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
@@ -45,6 +52,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -120,6 +128,14 @@ public class ChatAiCopilotService {
     private final Map<String, CachedSummaryContent> summaryCache;
     private final ConcurrentHashMap<String, CompletableFuture<CachedSummaryContent>> summaryInFlight = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Instant> summaryRefreshCooldowns = new ConcurrentHashMap<>();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public ChatAiCopilotService(
@@ -265,6 +281,29 @@ public class ChatAiCopilotService {
                     now);
         }
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.CHAT_COPILOT,
+                    actor.roleCode(),
+                    actor.userId(),
+                    actor.schoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return new ChatReplyDraftVO(
+                        convId,
+                        fallbackDraft,
+                        tone,
+                        contextMode,
+                        contextBundle.referencedFacts(),
+                        contextBundle.ragEvidence(),
+                        ChatReplyDraftVO.SOURCE_FALLBACK,
+                        now);
+            }
+        }
+
         HomeChatModelResolver.ResolvedHomeChatClient client = resolveHomeChatClient(properties.boundedReplyDraftTimeoutMs());
         if (client == null) {
             return new ChatReplyDraftVO(
@@ -280,7 +319,9 @@ public class ChatAiCopilotService {
 
         try {
             List<Message> messages = buildReplyDraftMessages(actor, conv, contextMode, tone, safeHint, recentAsc, quoted, contextBundle);
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(
+                    actor.roleCode(), actor.userId(), actor.schoolId(),
+                    properties.boundedReplyDraftTimeoutMs(), client, messages);
             Optional<String> parsed = parseReplyDraftText(raw, actor, contextMode);
             if (parsed.isPresent()) {
                 return new ChatReplyDraftVO(
@@ -880,7 +921,7 @@ public class ChatAiCopilotService {
             }
         }
 
-        CachedSummaryContent content = computeGroupSummarySingleFlight(cacheKey, conv, visibleAsc);
+        CachedSummaryContent content = computeGroupSummarySingleFlight(actor, cacheKey, conv, visibleAsc);
         return toSummaryVo(convId, content, canPinEssence, currentPinnedCount, maxPinnedCount, false, 0);
     }
 
@@ -897,6 +938,7 @@ public class ChatAiCopilotService {
     }
 
     private CachedSummaryContent computeGroupSummarySingleFlight(
+            ChatIdentity actor,
             String cacheKey,
             BizChatConversation conv,
             List<BizChatMessage> visibleAsc) {
@@ -920,7 +962,7 @@ public class ChatAiCopilotService {
 
         CachedSummaryContent result = null;
         try {
-            result = generateFreshGroupSummary(conv, visibleAsc);
+            result = generateFreshGroupSummary(actor, conv, visibleAsc);
             putCachedSummary(cacheKey, result);
             created.complete(result);
             return result;
@@ -939,12 +981,27 @@ public class ChatAiCopilotService {
     }
 
     private CachedSummaryContent generateFreshGroupSummary(
+            ChatIdentity actor,
             BizChatConversation conv,
             List<BizChatMessage> visibleAsc) {
         LocalDateTime now = nowLocal();
         CachedSummaryContent baseline = buildDeterministicGroupSummary(conv, visibleAsc, now);
         if (!properties.isLlmEnabled() || homeChatModelResolver == null) {
             return baseline;
+        }
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.CHAT_COPILOT,
+                    actor == null ? "SYSTEM" : actor.roleCode(),
+                    actor == null ? null : actor.userId(),
+                    actor == null ? null : actor.schoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return baseline;
+            }
         }
         HomeChatModelResolver.ResolvedHomeChatClient client =
                 resolveHomeChatClient(properties.boundedGroupSummaryTimeoutMs());
@@ -953,7 +1010,13 @@ public class ChatAiCopilotService {
         }
         try {
             List<Message> messages = buildGroupSummaryMessages(conv, visibleAsc);
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(
+                    actor == null ? "SYSTEM" : actor.roleCode(),
+                    actor == null ? null : actor.userId(),
+                    actor == null ? null : actor.schoolId(),
+                    properties.boundedGroupSummaryTimeoutMs(),
+                    client,
+                    messages);
             return parseGroupSummaryOutput(raw, baseline, now).orElse(baseline);
         } catch (RuntimeException ex) {
             log.warn("chat_group_summary_llm_failed convId={} errorType={}",
@@ -1247,24 +1310,58 @@ public class ChatAiCopilotService {
     }
 
     private String callModelWithFallbackOptions(
+            String roleCode,
+            @Nullable Long userId,
+            @Nullable Long schoolId,
+            long timeoutMs,
             HomeChatModelResolver.ResolvedHomeChatClient client,
             List<Message> messages) {
-        ResolvedAgentModelConfig cfg = client.config();
+        ResolvedAgentModelConfig baseCfg = client.config();
+        ResolvedAgentModelConfig cfg = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.CHAT_COPILOT)
+                : baseCfg;
+        boolean routed = cfg != null && baseCfg != null && !Objects.equals(cfg.modelName(), baseCfg.modelName());
+        ChatModel chatModel = (routed && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(cfg, Duration.ofMillis(timeoutMs))
+                : client.chatModel();
+
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = chatModel.call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = chatModel.call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    roleCode,
+                    userId,
+                    schoolId,
+                    FinopsFeatureCode.CHAT_COPILOT,
+                    null,
+                    cfg,
+                    baseCfg,
+                    FinopsTierLevel.LIGHT.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private static boolean isLowSignalGroupMessage(@Nullable BizChatMessage m) {

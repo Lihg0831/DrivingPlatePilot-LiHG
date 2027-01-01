@@ -3,10 +3,18 @@ package com.jiakao.ydt.studyplus.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
+import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.ai.chatagent.HomeChatModelResolver;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.BizMockExamSession;
 import com.jiakao.ydt.entity.BizQuestion;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizMockExamSessionMapper;
 import com.jiakao.ydt.mapper.BizWrongBookMapper;
 import com.jiakao.ydt.security.SecurityUser;
@@ -33,8 +41,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,6 +105,14 @@ public class StudyPlusService {
     private final StringRedisTemplate redisTemplate;
     private final Clock clock;
     private final ExecutorService mnemonicExecutor;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     private final Map<Long, String> localMnemonicCache = Collections.synchronizedMap(
             new LinkedHashMap<>(64, 0.75f, true) {
@@ -266,7 +285,7 @@ public class StudyPlusService {
             }
         }
 
-        String llmResult = tryGenerateMnemonicWithLlm(question);
+        String llmResult = tryGenerateMnemonicWithLlm(user, question);
         if (llmResult != null) {
             writeMnemonicCache(questionId, llmResult);
             return new StudyMnemonicVO(questionId, llmResult, "LLM");
@@ -603,20 +622,74 @@ public class StudyPlusService {
         }
     }
 
-    private String tryGenerateMnemonicWithLlm(BizQuestion question) {
+    private String tryGenerateMnemonicWithLlm(@Nullable SecurityUser user, BizQuestion question) {
         if (homeChatModelResolver == null) {
             return null;
         }
+        String roleCode = user == null || user.getRoleCode() == null || user.getRoleCode().isBlank()
+                ? "GUEST" : user.getRoleCode();
+        Long userId = user == null ? null : user.getId();
+        Long schoolId = user == null ? null : user.getSchoolId();
+
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.MNEMONIC,
+                    roleCode,
+                    userId,
+                    schoolId,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return null;
+            }
+        }
+
         Future<String> future = null;
         try {
             future = mnemonicExecutor.submit(() -> {
+                long startedAt = System.nanoTime();
                 var client = homeChatModelResolver.resolveChatModel(Duration.ofMillis(MNEMONIC_LLM_TIMEOUT_MS));
+                ResolvedAgentModelConfig baseConfig = client.config();
+                ResolvedAgentModelConfig effectiveConfig = finopsModelTierRouter != null
+                        ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.MNEMONIC)
+                        : baseConfig;
+                boolean routed = effectiveConfig != null && baseConfig != null
+                        && !Objects.equals(effectiveConfig.modelName(), baseConfig.modelName());
+                ChatModel chatModel = (routed && finopsClientCache != null)
+                        ? finopsClientCache.getOrCreate(effectiveConfig, Duration.ofMillis(MNEMONIC_LLM_TIMEOUT_MS))
+                        : client.chatModel();
+
                 String sys = "你是驾考记忆大师。请根据题目给出1句不超过30字的中文速记口诀，只输出口诀文本本身，不要任何解释、序号或标点前缀。";
                 String usr = "题干：" + safeStr(question.getTitle())
                         + "\n正确答案：" + safeStr(question.getAnswer())
                         + "\n解析：" + safeStr(question.getAnalysis());
-                ChatResponse resp = client.chatModel().call(
-                        new Prompt(List.of(new SystemMessage(sys), new UserMessage(usr))));
+                ChatOptions opts = (effectiveConfig != null
+                        && effectiveConfig.provider() == com.jiakao.ydt.agent.modelconfig.AgentModelProvider.OPENAI_COMPATIBLE
+                        && effectiveConfig.modelName() != null)
+                        ? OpenAiChatOptions.builder().model(effectiveConfig.modelName()).build()
+                        : null;
+                Prompt prompt = opts == null
+                        ? new Prompt(List.of(new SystemMessage(sys), new UserMessage(usr)))
+                        : new Prompt(List.of(new SystemMessage(sys), new UserMessage(usr)), opts);
+                ChatResponse resp = chatModel.call(prompt);
+                if (finopsUsageService != null) {
+                    long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+                    finopsUsageService.recordChatCall(
+                            roleCode,
+                            userId,
+                            schoolId,
+                            FinopsFeatureCode.MNEMONIC,
+                            null,
+                            effectiveConfig,
+                            baseConfig,
+                            FinopsTierLevel.LIGHT.name(),
+                            prompt,
+                            resp,
+                            null,
+                            durationMs);
+                }
                 if (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null) {
                     return null;
                 }

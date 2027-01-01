@@ -401,7 +401,8 @@ public class RagIndexService {
                 questionStats,
                 documentStats,
                 embeddingInfo,
-                ragProperties.getDocCollection());
+                ragProperties.getDocCollection(),
+                vectorStore.providerName());
     }
 
     private RagHealthInfo safeHealthCheck() {
@@ -413,7 +414,8 @@ public class RagIndexService {
             return info != null ? info : new RagHealthInfo(true, "已就绪", null, null);
         } catch (RuntimeException ex) {
             log.warn("rag_status_health_failed errorType={}", ex.getClass().getSimpleName());
-            return new RagHealthInfo(false, "Milvus 暂不可达", null, null);
+            String providerLabel = "qdrant".equalsIgnoreCase(vectorStore.providerName()) ? "Qdrant" : "Milvus";
+            return new RagHealthInfo(false, providerLabel + " 暂不可达", null, null);
         }
     }
 

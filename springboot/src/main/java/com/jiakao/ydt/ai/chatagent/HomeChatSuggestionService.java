@@ -4,6 +4,7 @@ import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
@@ -16,6 +17,12 @@ import com.jiakao.ydt.entity.BizExamRegistration;
 import com.jiakao.ydt.entity.BizMockExam;
 import com.jiakao.ydt.entity.BizWrongBook;
 import com.jiakao.ydt.entity.SysStudent;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.BizMockExamMapper;
@@ -34,6 +41,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -127,6 +135,14 @@ public class HomeChatSuggestionService {
     private final BizAppointmentMapper appointmentMapper;
     private final BizExamRegistrationMapper examRegistrationMapper;
     private final ExecutorService suggestionExecutor;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     public HomeChatSuggestionService(
             HomeChatModelResolver modelResolver,
@@ -214,6 +230,20 @@ public class HomeChatSuggestionService {
         List<String> fallback = ruleFallback(roleCode, userQuestion, assistantReply, safeDataSources);
         if (!properties.isSuggestionsEnabled()) {
             return fallback;
+        }
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.HOME_SUGGESTION,
+                    roleCode,
+                    user == null ? null : user.getId(),
+                    user == null ? null : user.getSchoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return fallback;
+            }
         }
 
         long timeoutMs = properties.boundedSuggestionTimeoutMillis();
@@ -368,16 +398,41 @@ public class HomeChatSuggestionService {
             long timeoutMs) {
         HomeChatModelResolver.ResolvedHomeChatClient client =
                 modelResolver.resolveChatModel(Duration.ofMillis(timeoutMs));
-        ResolvedAgentModelConfig config = client.config();
-        ChatModel chatModel = client.chatModel();
+        ResolvedAgentModelConfig baseConfig = client.config();
+        ResolvedAgentModelConfig config = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.HOME_SUGGESTION)
+                : baseConfig;
+        boolean routed = config != null && baseConfig != null
+                && !Objects.equals(config.modelName(), baseConfig.modelName());
+        ChatModel chatModel = (routed && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(config, Duration.ofMillis(timeoutMs))
+                : client.chatModel();
         AiRolePolicy.RoleProfile profile = AiRolePolicy.resolve(user);
 
         String systemPrompt = buildSuggestionSystemPrompt(profile, roleCode);
         String userPrompt = buildSuggestionUserPrompt(userQuestion, assistantReply, dataSources);
         ChatOptions options = buildSuggestionOptions(config);
-        ChatResponse response = chatModel.call(new Prompt(List.of(
+        Prompt prompt = new Prompt(List.of(
                 new SystemMessage(systemPrompt),
-                new UserMessage(userPrompt)), options));
+                new UserMessage(userPrompt)), options);
+        long startedAt = System.nanoTime();
+        ChatResponse response = chatModel.call(prompt);
+        if (finopsUsageService != null) {
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    roleCode,
+                    user == null ? null : user.getId(),
+                    user == null ? null : user.getSchoolId(),
+                    FinopsFeatureCode.HOME_SUGGESTION,
+                    null,
+                    config,
+                    baseConfig,
+                    FinopsTierLevel.LIGHT.name(),
+                    prompt,
+                    response,
+                    null,
+                    durationMs);
+        }
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return "";
         }

@@ -16,6 +16,7 @@ import com.jiakao.ydt.agent.graph.state.AgentGraphStateFactory;
 import com.jiakao.ydt.agent.graph.state.AgentGraphStateKeys;
 import com.jiakao.ydt.agent.graph.tool.GraphToolCallbackFactory;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.time.Duration;
@@ -73,6 +74,7 @@ public final class AgentGraphBuilder {
     private int messageWindow = DEFAULT_GRAPH_PROPERTIES.getMessageWindow();
     private int maxPromptTokens = DEFAULT_GRAPH_PROPERTIES.getMaxPromptTokens();
     private AiAgentProperties.Graph.ModelTiering modelTiering;
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     /** §12.1 的运行预算；{@code null} 表示用同步缺省。 */
     private Duration deadline;
@@ -149,6 +151,12 @@ public final class AgentGraphBuilder {
         return this;
     }
 
+    /** R1 AI FinOps：可选注入分级模型路由器（未显式传时自动感知当前激活的 Spring Bean）。 */
+    public AgentGraphBuilder withFinopsModelTierRouter(FinopsModelTierRouter finopsModelTierRouter) {
+        this.finopsModelTierRouter = finopsModelTierRouter;
+        return this;
+    }
+
     /** 编译本图；坏拓扑在这里就失败，不会留到运行时。 */
     public CompiledGraph build() throws GraphStateException {
         Duration budget = deadline == null ? AgentGraphRunContext.SYNC_DEADLINE : deadline;
@@ -174,9 +182,12 @@ public final class AgentGraphBuilder {
 
         graph.addEdge(StateGraph.START, TRANSPARENT_NODE);
         graph.addEdge(TRANSPARENT_NODE, SUPERVISOR_NODE);
+        FinopsModelTierRouter effectiveRouter = this.finopsModelTierRouter != null
+                ? this.finopsModelTierRouter
+                : FinopsModelTierRouter.currentActive();
         String routerModel = new AgentModelTieringPolicy().resolveModelName(
-                chatModel.getModelName(), modelTiering, definition.roleCode(),
-                AgentModelTieringPolicy.NodeRole.ROUTER);
+                chatModel.getModelName(), chatModel.getBaseUrl(), modelTiering, definition.roleCode(),
+                AgentModelTieringPolicy.NodeRole.ROUTER, effectiveRouter);
         String routerOverride = Objects.equals(routerModel, chatModel.getModelName()) ? null : routerModel;
         graph.addConditionalEdges(SUPERVISOR_NODE,
                 new TracedSupervisorEdgeAction(definition, chatModel, recorder, guardrail, routerOverride),
