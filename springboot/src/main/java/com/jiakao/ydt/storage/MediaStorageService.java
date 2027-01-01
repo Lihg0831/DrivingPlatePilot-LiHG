@@ -42,6 +42,7 @@ public class MediaStorageService {
 
     public static final String REF_CHAT_MESSAGE = "CHAT_MESSAGE";
     public static final String REF_REVIEW_APPEAL = "REVIEW_APPEAL";
+    public static final String SCOPE_AGREEMENT_DOC = "AGREEMENT_DOC";
 
     private static final DateTimeFormatter PATH_DATE_FMT = DateTimeFormatter.ofPattern("yyyy/MM/dd");
 
@@ -384,6 +385,9 @@ public class MediaStorageService {
         if (file == null || Integer.valueOf(1).equals(file.getDeleted())) {
             throw new BusinessException(404, "文件不存在或已删除");
         }
+        if (SCOPE_AGREEMENT_DOC.equalsIgnoreCase(file.getBizScope())) {
+            throw new BusinessException(403, "电子培训协议不支持通用私密预览链接");
+        }
         if (MediaFileValidator.VISIBILITY_PUBLIC.equalsIgnoreCase(file.getVisibility())) {
             return buildPublicUrl(fileId);
         }
@@ -442,6 +446,7 @@ public class MediaStorageService {
         SysMediaFile file = mediaFileMapper.selectById(fileId);
         if (file == null
                 || Integer.valueOf(1).equals(file.getDeleted())
+                || SCOPE_AGREEMENT_DOC.equalsIgnoreCase(file.getBizScope())
                 || !MediaFileValidator.VISIBILITY_PUBLIC.equalsIgnoreCase(file.getVisibility())) {
             return null;
         }
@@ -459,6 +464,9 @@ public class MediaStorageService {
         SysMediaFile file = mediaFileMapper.selectById(fileId);
         if (file == null || Integer.valueOf(1).equals(file.getDeleted())) {
             return null;
+        }
+        if (SCOPE_AGREEMENT_DOC.equalsIgnoreCase(file.getBizScope())) {
+            throw new BusinessException(403, "电子培训协议不允许通过通用私密链接访问");
         }
         if (MediaFileValidator.SCOPE_CHAT_MEDIA.equals(file.getBizScope())) {
             Long targetMsgId = msgId != null

@@ -25,4 +25,9 @@ public class PublicRateLimitProperties {
     private int fileUploadPerMinute = 20;
     private int guestFileUploadPerTenMinutes = 5;
     private int onboardingUploadPerTenMinutes = 10;
+    private int paymentLaunchPerMinute = 20;
+    private int alipayNotifyPerMinute = 120;
+    private int mockCashierPerMinute = 30;
+    private int billingOrderCreatePerTenMinutes = 15;
+    private int publicPackagesPerMinute = 60;
 }

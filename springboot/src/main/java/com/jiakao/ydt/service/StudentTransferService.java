@@ -72,6 +72,7 @@ public class StudentTransferService {
     private final BizExamRegistrationMapper examRegistrationMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final AlertNotificationService alertNotificationService;
+    private final StudentWithdrawalBillingHook withdrawalBillingHook;
 
     @Autowired
     public StudentTransferService(
@@ -83,7 +84,8 @@ public class StudentTransferService {
             BizAppointmentMapper appointmentMapper,
             BizExamRegistrationMapper examRegistrationMapper,
             ObjectProvider<ApplicationEventPublisher> eventPublisherProvider,
-            ObjectProvider<AlertNotificationService> alertNotificationServiceProvider) {
+            ObjectProvider<AlertNotificationService> alertNotificationServiceProvider,
+            ObjectProvider<StudentWithdrawalBillingHook> withdrawalBillingHookProvider) {
         this(
                 transferMapper,
                 studentMapper,
@@ -93,7 +95,8 @@ public class StudentTransferService {
                 appointmentMapper,
                 examRegistrationMapper,
                 eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null,
-                alertNotificationServiceProvider != null ? alertNotificationServiceProvider.getIfAvailable() : null);
+                alertNotificationServiceProvider != null ? alertNotificationServiceProvider.getIfAvailable() : null,
+                withdrawalBillingHookProvider != null ? withdrawalBillingHookProvider.getIfAvailable() : null);
     }
 
     public StudentTransferService(
@@ -106,6 +109,21 @@ public class StudentTransferService {
             BizExamRegistrationMapper examRegistrationMapper,
             ApplicationEventPublisher eventPublisher,
             AlertNotificationService alertNotificationService) {
+        this(transferMapper, studentMapper, userMapper, coachMapper, schoolMapper,
+                appointmentMapper, examRegistrationMapper, eventPublisher, alertNotificationService, null);
+    }
+
+    public StudentTransferService(
+            BizStudentTransferRequestMapper transferMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysSchoolMapper schoolMapper,
+            BizAppointmentMapper appointmentMapper,
+            BizExamRegistrationMapper examRegistrationMapper,
+            ApplicationEventPublisher eventPublisher,
+            AlertNotificationService alertNotificationService,
+            StudentWithdrawalBillingHook withdrawalBillingHook) {
         this.transferMapper = transferMapper;
         this.studentMapper = studentMapper;
         this.userMapper = userMapper;
@@ -115,6 +133,7 @@ public class StudentTransferService {
         this.examRegistrationMapper = examRegistrationMapper;
         this.eventPublisher = eventPublisher;
         this.alertNotificationService = alertNotificationService;
+        this.withdrawalBillingHook = withdrawalBillingHook;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -396,6 +415,10 @@ public class StudentTransferService {
             record.setHandledAt(now);
             record.setUpdateTime(now);
             transferMapper.updateById(record);
+
+            if (withdrawalBillingHook != null) {
+                withdrawalBillingHook.onStudentWithdrawn(st.getUserId(), oldSchoolId, record.getId());
+            }
 
             if (eventPublisher != null) {
                 eventPublisher.publishEvent(ChatRelationshipEvent.studentWithdrawn(

@@ -118,6 +118,11 @@ app:
       file-upload-per-minute: ${APP_RATE_LIMIT_FILE_UPLOAD_PER_MINUTE:20}
       guest-file-upload-per-ten-minutes: ${APP_RATE_LIMIT_GUEST_FILE_UPLOAD_PER_TEN_MINUTES:5}
       onboarding-upload-per-ten-minutes: ${APP_RATE_LIMIT_ONBOARDING_UPLOAD_PER_TEN_MINUTES:10}
+      payment-launch-per-minute: ${APP_RATE_LIMIT_PAYMENT_LAUNCH_PER_MINUTE:20}
+      alipay-notify-per-minute: ${APP_RATE_LIMIT_ALIPAY_NOTIFY_PER_MINUTE:120}
+      mock-cashier-per-minute: ${APP_RATE_LIMIT_MOCK_CASHIER_PER_MINUTE:30}
+      billing-order-create-per-ten-minutes: ${APP_RATE_LIMIT_BILLING_ORDER_CREATE_PER_TEN_MINUTES:15}
+      public-packages-per-minute: ${APP_RATE_LIMIT_PUBLIC_PACKAGES_PER_MINUTE:60}
   storage:
     provider: ${APP_STORAGE_PROVIDER:local}
     local-root: ${APP_STORAGE_LOCAL_ROOT:./data/uploads}
@@ -148,6 +153,22 @@ app:
   moderation:
     enabled: ${APP_MODERATION_ENABLED:true}
     extra-blocked-words: ${APP_MODERATION_EXTRA_BLOCKED_WORDS:}
+  payment:
+    provider: ${APP_PAYMENT_PROVIDER:auto}
+    platform-fee-rate: ${APP_PAYMENT_PLATFORM_FEE_RATE:0.00}
+    order-expire-minutes: ${APP_PAYMENT_ORDER_EXPIRE_MINUTES:30}
+    reconcile-enabled: ${APP_PAYMENT_RECONCILE_ENABLED:true}
+    reconcile-interval-ms: ${APP_PAYMENT_RECONCILE_INTERVAL_MS:120000}
+    mock:
+      enabled: ${APP_PAYMENT_MOCK_ENABLED:true}
+      secret: ${APP_PAYMENT_MOCK_SECRET:}
+    alipay:
+      app-id: ${ALIPAY_APP_ID:}
+      private-key: ${ALIPAY_PRIVATE_KEY:}
+      public-key: ${ALIPAY_PUBLIC_KEY:}
+      gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
+      notify-url: ${ALIPAY_NOTIFY_URL:http://127.0.0.1:8080/api/payments/alipay/notify}
+      return-url: ${ALIPAY_RETURN_URL:http://127.0.0.1:5173/app/billing}
 
 management:
   health:

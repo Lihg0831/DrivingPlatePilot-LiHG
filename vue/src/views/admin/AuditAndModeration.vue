@@ -689,6 +689,7 @@ const AUDIT_MODULES = [
   { value: 'VEHICLE', label: '车队管理' },
   { value: 'STUDENT_OPS', label: '学籍异动' },
   { value: 'REVIEW', label: '口碑评价' },
+  { value: 'BILLING', label: '班型与账单' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -725,6 +726,22 @@ const AUDIT_ACTION_LABELS = {
   SCHOOL_REVIEW_REPLY: '驾校回复评价',
   REVIEW_APPEAL_CREATE: '驾校提起评价申诉',
   REVIEW_APPEAL_HANDLE: '裁决评价申诉',
+  PACKAGE_CREATE: '创建班型套餐',
+  PACKAGE_UPDATE: '更新班型套餐',
+  PACKAGE_STATUS: '切换班型套餐状态',
+  PACKAGE_DELETE: '删除班型套餐',
+  AGREEMENT_TEMPLATE_CREATE: '创建电子协议模板',
+  AGREEMENT_TEMPLATE_UPDATE: '更新电子协议模板',
+  TUITION_ORDER_CREATE: '创建学费订单',
+  TUITION_ORDER_CANCEL: '取消学费订单',
+  PAYMENT_LAUNCH: '发起账单支付',
+  PAYMENT_SYNC_STATUS: '同步账单支付状态',
+  PAYMENT_RECONCILE_RUN: '执行支付对账',
+  REFUND_CREATE: '提交退款申请',
+  REFUND_REVIEW: '审核退款申请',
+  REFUND_RETRY: '重试失败退款',
+  REFUND_CANCEL: '撤销退款申请',
+  LEDGER_SETTLE: '结算驾校分账台账',
 }
 
 const APPEAL_STATUS_FILTERS = [

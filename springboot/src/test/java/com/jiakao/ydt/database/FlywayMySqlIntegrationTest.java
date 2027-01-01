@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * SPEC-02B T2B-1 / T2B-2 real MySQL 8 Flyway verification:
- * 1) Empty database full chain (V20260101 baseline -> V20261231 latest), including DELIMITER stored procedures;
+ * 1) Empty database full chain (V20260101 baseline -> V20261232 latest), including DELIMITER stored procedures;
  * 2) Schema drift check against existing local database (jiakao_yidiantong);
  * 3) Existing database baseline at latest version without re-running baseline/history;
  * 4) Checksum / bad SQL failure path fails fast with FlywayException.
@@ -66,8 +66,8 @@ class FlywayMySqlIntegrationTest {
 
             MigrateResult result = flyway.migrate();
             assertThat(result.success).isTrue();
-            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(22);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261231");
+            assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(23);
+            assertThat(result.targetSchemaVersion).isEqualTo("20261232");
 
             // Confirm baseline did not import data rows (except singleton sys_ai_rag_index_state)
             try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
@@ -134,7 +134,7 @@ class FlywayMySqlIntegrationTest {
         }
 
         try {
-            // Simulate existing DB already at 20261231 without flyway_schema_history
+            // Simulate existing DB already at 20261232 without flyway_schema_history
             Flyway seed = Flyway.configure()
                     .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
                     .locations("classpath:db/migration")
@@ -145,7 +145,7 @@ class FlywayMySqlIntegrationTest {
                 st.execute("DROP TABLE flyway_schema_history");
             }
 
-            // Copy all V migrations + add a simulated newer V20261232 migration
+            // Copy all V migrations + add a simulated newer V20261233 migration
             Path migrationsDir = Path.of("..", "database", "migrations");
             try (var stream = Files.list(migrationsDir)) {
                 for (Path p : stream.toList()) {
@@ -155,13 +155,13 @@ class FlywayMySqlIntegrationTest {
                     }
                 }
             }
-            Files.writeString(tempDir.resolve("V20261232__simulated_followup.sql"),
+            Files.writeString(tempDir.resolve("V20261233__simulated_followup.sql"),
                     "CREATE TABLE `tmp_flyway_followup_check` (`id` bigint NOT NULL PRIMARY KEY) ENGINE=InnoDB;\n");
 
             Flyway existingFlyway = Flyway.configure()
                     .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
                     .locations("filesystem:" + tempDir.toAbsolutePath())
-                    .baselineVersion("20261231")
+                    .baselineVersion("20261232")
                     .baselineOnMigrate(false)
                     .validateOnMigrate(true)
                     .cleanDisabled(true)
@@ -171,10 +171,10 @@ class FlywayMySqlIntegrationTest {
             MigrateResult result = existingFlyway.migrate();
             assertThat(result.success).isTrue();
             assertThat(result.migrationsExecuted).isEqualTo(1);
-            assertThat(result.targetSchemaVersion).isEqualTo("20261232");
+            assertThat(result.targetSchemaVersion).isEqualTo("20261233");
 
             MigrationInfo[] applied = existingFlyway.info().applied();
-            assertThat(applied).hasSize(2); // Baseline 20261231 + V20261232
+            assertThat(applied).hasSize(2); // Baseline 20261232 + V20261233
         } finally {
             try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
                  Statement st = admin.createStatement()) {
@@ -867,6 +867,180 @@ class FlywayMySqlIntegrationTest {
             assertThat(reapply.success).isTrue();
             assertThat(reapply.migrationsExecuted).isEqualTo(1);
             assertThat(reapply.targetSchemaVersion).isEqualTo("20261231");
+
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                Map<String, TableSnapshot> afterReapply = readSchema(admin, tempDb);
+                afterReapply.remove("flyway_schema_history");
+                assertThat(afterReapply.keySet()).containsExactlyElementsOf(afterForward.keySet());
+                for (String table : afterForward.keySet()) {
+                    assertThat(afterReapply.get(table).columns).isEqualTo(afterForward.get(table).columns);
+                    assertThat(afterReapply.get(table).indexes).isEqualTo(afterForward.get(table).indexes);
+                }
+                assertThat(afterReapply.get("biz_review").indexes).contains(ukStudentUserBefore);
+            }
+        } finally {
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+                 Statement st = admin.createStatement()) {
+                st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            }
+        }
+    }
+
+    @Test
+    void v20261232ForwardRollbackAndReapplyDrillOnIsolatedDatabase() throws Exception {
+        String tempDb = "jiakao_flyway_v20261232_drill";
+        try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD);
+             Statement st = admin.createStatement()) {
+            st.execute("DROP DATABASE IF EXISTS `" + tempDb + "`");
+            st.execute("CREATE DATABASE `" + tempDb + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            // 1) Migrate to 20261231 and snapshot (including biz_review.uk_student_user baseline)
+            Flyway beforeFlyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .target("20261231")
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+            assertThat(beforeFlyway.migrate().success).isTrue();
+
+            Map<String, TableSnapshot> beforeSnap;
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                beforeSnap = readSchema(admin, tempDb);
+                beforeSnap.remove("flyway_schema_history");
+            }
+            String ukStudentUserBefore = beforeSnap.get("biz_review").indexes.stream()
+                    .filter(idx -> idx.startsWith("uk_student_user|"))
+                    .findFirst()
+                    .orElse(null);
+            assertThat(ukStudentUserBefore)
+                    .as("biz_review.uk_student_user unique index must exist before V20261232")
+                    .isNotNull()
+                    .startsWith("uk_student_user|nonUnique=0|");
+
+            // 2) Forward migrate to 20261232 and verify 8 new tables (utf8mb4_unicode_ci), indexes, biz_enrollment columns, and uk_student_user intact
+            Flyway latestFlyway = Flyway.configure()
+                    .dataSource(jdbcUrl(tempDb), USER, PASSWORD)
+                    .locations("classpath:db/migration")
+                    .target("20261232")
+                    .validateOnMigrate(true)
+                    .cleanDisabled(true)
+                    .load();
+            MigrateResult forward = latestFlyway.migrate();
+            assertThat(forward.success).isTrue();
+            assertThat(forward.migrationsExecuted).isEqualTo(1);
+            assertThat(forward.targetSchemaVersion).isEqualTo("20261232");
+
+            Set<String> expectedNewTables = Set.of(
+                    "biz_training_package",
+                    "biz_agreement_template",
+                    "biz_tuition_order",
+                    "biz_tuition_bill",
+                    "biz_payment_transaction",
+                    "biz_training_agreement",
+                    "biz_refund_request",
+                    "biz_school_ledger"
+            );
+            try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
+                 PreparedStatement ps = conn.prepareStatement(
+                         "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?")) {
+                ps.setString(1, tempDb);
+                Map<String, String> collations = new LinkedHashMap<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        collations.put(rs.getString(1), rs.getString(2));
+                    }
+                }
+                for (String t : expectedNewTables) {
+                    assertThat(collations).containsKey(t);
+                    assertThat(collations.get(t)).isEqualTo("utf8mb4_unicode_ci");
+                }
+            }
+
+            Map<String, TableSnapshot> afterForward;
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                afterForward = readSchema(admin, tempDb);
+                afterForward.remove("flyway_schema_history");
+
+                TableSnapshot enrollment = afterForward.get("biz_enrollment");
+                assertThat(enrollment).isNotNull();
+                assertThat(enrollment.columns).containsKeys("order_id", "package_name");
+                assertThat(enrollment.indexes).anyMatch(idx -> idx.startsWith("idx_enrollment_order|"));
+
+                TableSnapshot review = afterForward.get("biz_review");
+                assertThat(review).isNotNull();
+                assertThat(review.indexes)
+                        .as("biz_review.uk_student_user unique index must remain untouched by V20261232")
+                        .contains(ukStudentUserBefore);
+
+                assertThat(afterForward.get("biz_training_package").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_school_pkg_code|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_pkg_school_status|"));
+                assertThat(afterForward.get("biz_agreement_template").indexes)
+                        .anyMatch(idx -> idx.startsWith("idx_agr_tpl_school|"));
+                assertThat(afterForward.get("biz_tuition_order").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_tuition_order_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_order_student|"))
+                        .anyMatch(idx -> idx.startsWith("idx_order_school|"));
+                assertThat(afterForward.get("biz_tuition_bill").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_bill_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("uk_order_phase|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_bill_school_status|"))
+                        .anyMatch(idx -> idx.startsWith("idx_bill_student_status|"));
+                assertThat(afterForward.get("biz_payment_transaction").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_out_trade_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_pay_tx_bill|"))
+                        .anyMatch(idx -> idx.startsWith("idx_pay_tx_gateway|"))
+                        .anyMatch(idx -> idx.startsWith("idx_pay_tx_reconcile|"));
+                assertThat(afterForward.get("biz_training_agreement").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_agreement_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("uk_agreement_order|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_agreement_student|"))
+                        .anyMatch(idx -> idx.startsWith("idx_agreement_school|"));
+                assertThat(afterForward.get("biz_refund_request").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_refund_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_refund_school_status|"))
+                        .anyMatch(idx -> idx.startsWith("idx_refund_order|"))
+                        .anyMatch(idx -> idx.startsWith("idx_refund_student|"));
+                assertThat(afterForward.get("biz_school_ledger").indexes)
+                        .anyMatch(idx -> idx.startsWith("uk_ledger_no|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("uk_ledger_entry_ref|nonUnique=0|"))
+                        .anyMatch(idx -> idx.startsWith("idx_ledger_school_status|"))
+                        .anyMatch(idx -> idx.startsWith("idx_ledger_batch|"));
+            }
+
+            // 3) Apply R20261232 rollback script + remove 20261232 history row and assert zero drift vs 20261231
+            String rollbackSql = Files.readString(
+                    Path.of("..", "database", "migrations", "R20261232__saas_pkg3_packages_billing_and_alipay.sql"));
+            try (Connection conn = DriverManager.getConnection(jdbcUrl(tempDb), USER, PASSWORD);
+                 Statement st = conn.createStatement()) {
+                for (String stmt : rollbackSql.split(";")) {
+                    String trimmed = stmt.replaceAll("(?m)^--.*$", "").trim();
+                    if (!trimmed.isEmpty()) {
+                        st.execute(trimmed);
+                    }
+                }
+                st.execute("DELETE FROM flyway_schema_history WHERE version = '20261232'");
+            }
+
+            try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
+                Map<String, TableSnapshot> afterRollback = readSchema(admin, tempDb);
+                afterRollback.remove("flyway_schema_history");
+                assertThat(afterRollback.keySet()).containsExactlyElementsOf(beforeSnap.keySet());
+                for (String table : beforeSnap.keySet()) {
+                    assertThat(afterRollback.get(table).columns).isEqualTo(beforeSnap.get(table).columns);
+                    assertThat(afterRollback.get(table).indexes).isEqualTo(beforeSnap.get(table).indexes);
+                }
+                assertThat(afterRollback.get("biz_review").indexes).contains(ukStudentUserBefore);
+            }
+
+            // 4) Re-apply 20261232 cleanly and assert zero drift vs initial forward snapshot
+            MigrateResult reapply = latestFlyway.migrate();
+            assertThat(reapply.success).isTrue();
+            assertThat(reapply.migrationsExecuted).isEqualTo(1);
+            assertThat(reapply.targetSchemaVersion).isEqualTo("20261232");
 
             try (Connection admin = DriverManager.getConnection(jdbcUrl(""), USER, PASSWORD)) {
                 Map<String, TableSnapshot> afterReapply = readSchema(admin, tempDb);

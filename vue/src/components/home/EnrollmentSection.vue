@@ -38,6 +38,14 @@
               <div class="section-actions">
                 <button type="button" class="primary-action" @click="emit('login')">登录 / 注册</button>
                 <button type="button" class="secondary-action" @click="emit('find-school')">找驾校</button>
+                <button
+                  type="button"
+                  class="paid-checkout-action"
+                  data-testid="open-paid-checkout"
+                  @click="emit('open-paid-checkout', { schoolId: initialSchoolId || null })"
+                >
+                  付费选班下单
+                </button>
               </div>
             </div>
           </template>
@@ -138,7 +146,17 @@
           </div>
           <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
           <p v-if="coachError" class="form-error" role="alert">教练加载失败：{{ coachError }} <button type="button" class="text-button" @click="handleSchoolChange(form.schoolId)">重试</button></p>
-          <button type="button" class="primary-action" data-testid="submit-enrollment" :disabled="enrollmentSubmitting" @click="handleSubmit">{{ enrollmentSubmitting ? '提交中...' : '提交报名' }}</button>
+          <div class="enroll-submit-row">
+            <button type="button" class="primary-action" data-testid="submit-enrollment" :disabled="enrollmentSubmitting" @click="handleSubmit">{{ enrollmentSubmitting ? '提交中...' : '提交报名' }}</button>
+            <button
+              type="button"
+              class="paid-checkout-action"
+              data-testid="open-paid-checkout"
+              @click="emit('open-paid-checkout', { schoolId: form.schoolId || initialSchoolId || null })"
+            >
+              选付费班型并签约下单
+            </button>
+          </div>
         </div>
         <div v-else class="enrolled-state">
           <div class="enrollment-details">
@@ -260,7 +278,7 @@ const props = defineProps({
   prefillSchoolName: { type: String, default: '' },
   submitEnrollment: { type: Function, default: null }, loadCoaches: { type: Function, default: null }, submitReview: { type: Function, default: null },
 })
-const emit = defineEmits(['login', 'register', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai', 'open-workspace'])
+const emit = defineEmits(['login', 'register', 'find-school', 'school-change', 'register-school', 'register-coach', 'open-ai', 'open-workspace', 'open-paid-checkout'])
 const kind = computed(() => props.persona?.kind || 'GUEST')
 const schoolItems = computed(() => Array.isArray(props.schools) ? props.schools : props.schools?.items || [])
 const guestPrefillLabel = computed(() => {
@@ -563,6 +581,25 @@ button:focus-visible {
   border-color: var(--hp-primary-line, #bfdbfe);
   background: var(--hp-primary-tint, #eff6ff);
   color: var(--hp-primary, #2563eb);
+}
+
+.enroll-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.paid-checkout-action {
+  border: 1px solid var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary-hover, #1d4ed8);
+}
+
+.paid-checkout-action:hover:not(:disabled) {
+  border-color: var(--hp-primary, #2563eb);
+  background: #dbeafe;
+  color: var(--hp-primary-hover, #1d4ed8);
 }
 
 .form-grid {

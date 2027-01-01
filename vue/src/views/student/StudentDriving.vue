@@ -76,6 +76,16 @@
             </Button>
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              data-testid="student-go-billing"
+              @click="router.push('/app/billing')"
+            >
+              <Receipt class="size-3.5" aria-hidden="true" />
+              <span>班型与学费</span>
+            </Button>
+            <Button
+              type="button"
               :variant="currentStage === 5 && !info.reviewSubmitted && (info.canSubmitReview || store.user?.canSubmitReview) ? 'outline' : 'default'"
               size="sm"
               data-testid="student-go-mock-exam"
@@ -486,13 +496,25 @@
           description="前往门户首页查看口碑驾校与教练榜单，完成在线报名后即可追踪学车阶段。"
         >
           <template #action>
-            <Button
-              type="button"
-              size="sm"
-              @click="router.push({ path: '/', query: { scroll: 'enroll' } })"
-            >
-              去首页报名
-            </Button>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                @click="router.push({ path: '/', query: { scroll: 'enroll' } })"
+              >
+                去首页报名
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="student-empty-go-billing"
+                @click="router.push('/app/billing')"
+              >
+                <Receipt class="size-3.5" aria-hidden="true" />
+                <span>班型与学费</span>
+              </Button>
+            </div>
           </template>
         </WsEmptyState>
       </CardContent>
@@ -510,7 +532,7 @@
 <script setup>
 import { computed, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowLeftRight, Award, CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, MessageSquarePlus, Star } from 'lucide-vue-next'
+import { ArrowLeftRight, Award, CalendarClock, Check, CheckCircle2, GraduationCap, Loader2, MessageSquarePlus, Receipt, Star } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { studentEnrollment, studentReview } from '@/api/biz'
 import {
