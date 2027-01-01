@@ -15,6 +15,7 @@ export const appChildRoutes = [
   { path: 'venues', name: 'Venues', component: () => import('@/views/exam/VenueList.vue'), meta: { title: '考场与线路', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'MapPinned' } },
   { path: 'exam-reg', name: 'ExamReg', component: () => import('@/views/exam/ExamRegistration.vue'), meta: { title: '考场报考', roles: ['ADMIN', 'SCHOOL', 'COACH', 'STUDENT'], group: '考试与题库', icon: 'FileCheck2' } },
   { path: 'mock-exam', name: 'MockExam', component: () => import('@/views/mock/MockExam.vue'), meta: { title: '模拟考试', roles: ['STUDENT'], group: '考试与题库', icon: 'GraduationCap' } },
+  { path: 'subject2-sim', name: 'Subject2Sim', component: () => import('@/views/exam/Subject2SimulatorPage.vue'), meta: { title: '科二点位模拟', roles: ['STUDENT', 'COACH', 'SCHOOL', 'ADMIN'], group: '考试与题库', icon: 'Compass' } },
   { path: 'mock-records', name: 'MockRecords', component: () => import('@/views/mock/MockRecords.vue'), meta: { title: '考试记录', roles: ['STUDENT', 'COACH'], group: '考试与题库', icon: 'History' } },
   { path: 'wrong-book', name: 'WrongBook', component: () => import('@/views/mock/WrongBook.vue'), meta: { title: '错题本', roles: ['STUDENT'], group: '考试与题库', icon: 'BookX' } },
   // 4. 平台与治理
@@ -50,6 +51,7 @@ export const routes = [
     children: appChildRoutes,
   },
   { path: '/mock-cashier', name: 'MockCashier', component: () => import('@/views/billing/MockCashier.vue'), meta: { public: true } },
+  { path: '/subject2-sim', name: 'PublicSubject2Sim', component: () => import('@/views/exam/Subject2SimulatorPage.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
 ]
 

@@ -30,4 +30,7 @@ public class PublicRateLimitProperties {
     private int mockCashierPerMinute = 30;
     private int billingOrderCreatePerTenMinutes = 15;
     private int publicPackagesPerMinute = 60;
+    private int studyPlusPublicPerMinute = 60;
+    private int studyPlusMnemonicPerMinute = 30;
+    private int externalReminderTestPerTenMinutes = 10;
 }

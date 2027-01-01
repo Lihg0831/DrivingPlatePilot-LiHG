@@ -1,6 +1,7 @@
 package com.jiakao.ydt.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -13,6 +14,11 @@ import com.jiakao.ydt.examai.service.QuestionTutorCache;
 import com.jiakao.ydt.rag.service.QuestionIndexMapStore;
 import com.jiakao.ydt.security.audit.AuditLog;
 import com.jiakao.ydt.service.QuestionQueryService;
+import com.jiakao.ydt.studyplus.dto.QuestionBatchImportRequest;
+import com.jiakao.ydt.studyplus.dto.QuestionBatchImportVO;
+import com.jiakao.ydt.studyplus.dto.SeedBuiltinResultVO;
+import com.jiakao.ydt.studyplus.service.MultiLicenseQuestionSeedService;
+import com.jiakao.ydt.studyplus.service.StudyPlusService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -24,9 +30,13 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Set;
 
 /**
  * 题库维护（管理员）
@@ -35,33 +45,41 @@ import java.util.HashMap;
 @RequestMapping("/questions")
 public class QuestionController {
 
+    private static final int MAX_BATCH_IMPORT_ITEMS = 500;
+
     private final BizQuestionMapper questionMapper;
     private final QuestionQueryService questionQueryService;
     private final QuestionIndexMapStore questionIndexMapStore;
     private final QuestionTutorCache questionTutorCache;
+    private final MultiLicenseQuestionSeedService multiLicenseQuestionSeedService;
+    private final StudyPlusService studyPlusService;
 
     @Autowired
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService,
             ObjectProvider<QuestionIndexMapStore> mapStoreProvider,
-            ObjectProvider<QuestionTutorCache> tutorCacheProvider) {
+            ObjectProvider<QuestionTutorCache> tutorCacheProvider,
+            ObjectProvider<MultiLicenseQuestionSeedService> seedServiceProvider,
+            ObjectProvider<StudyPlusService> studyPlusServiceProvider) {
         this(questionMapper, questionQueryService,
                 mapStoreProvider != null ? mapStoreProvider.getIfAvailable() : null,
-                tutorCacheProvider != null ? tutorCacheProvider.getIfAvailable() : null);
+                tutorCacheProvider != null ? tutorCacheProvider.getIfAvailable() : null,
+                seedServiceProvider != null ? seedServiceProvider.getIfAvailable() : null,
+                studyPlusServiceProvider != null ? studyPlusServiceProvider.getIfAvailable() : null);
     }
 
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService) {
-        this(questionMapper, questionQueryService, (QuestionIndexMapStore) null, (QuestionTutorCache) null);
+        this(questionMapper, questionQueryService, (QuestionIndexMapStore) null, (QuestionTutorCache) null, null, null);
     }
 
     public QuestionController(
             BizQuestionMapper questionMapper,
             QuestionQueryService questionQueryService,
             QuestionIndexMapStore questionIndexMapStore) {
-        this(questionMapper, questionQueryService, questionIndexMapStore, (QuestionTutorCache) null);
+        this(questionMapper, questionQueryService, questionIndexMapStore, (QuestionTutorCache) null, null, null);
     }
 
     public QuestionController(
@@ -69,14 +87,45 @@ public class QuestionController {
             QuestionQueryService questionQueryService,
             QuestionIndexMapStore questionIndexMapStore,
             QuestionTutorCache questionTutorCache) {
+        this(questionMapper, questionQueryService, questionIndexMapStore, questionTutorCache, null, null);
+    }
+
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService,
+            QuestionIndexMapStore questionIndexMapStore,
+            QuestionTutorCache questionTutorCache,
+            MultiLicenseQuestionSeedService multiLicenseQuestionSeedService) {
+        this(questionMapper, questionQueryService, questionIndexMapStore, questionTutorCache,
+                multiLicenseQuestionSeedService, null);
+    }
+
+    public QuestionController(
+            BizQuestionMapper questionMapper,
+            QuestionQueryService questionQueryService,
+            QuestionIndexMapStore questionIndexMapStore,
+            QuestionTutorCache questionTutorCache,
+            MultiLicenseQuestionSeedService multiLicenseQuestionSeedService,
+            StudyPlusService studyPlusService) {
         this.questionMapper = questionMapper;
         this.questionQueryService = questionQueryService;
         this.questionIndexMapStore = questionIndexMapStore;
         this.questionTutorCache = questionTutorCache;
+        this.multiLicenseQuestionSeedService = multiLicenseQuestionSeedService;
+        this.studyPlusService = studyPlusService;
     }
 
     public R<Page<BizQuestion>> page(long current, long size, Integer subject) {
-        return page(current, size, subject, null, null);
+        return page(current, size, subject, null, null, null, null, null);
+    }
+
+    public R<Page<BizQuestion>> page(
+            long current,
+            long size,
+            Integer subject,
+            String chapter,
+            String keyword) {
+        return page(current, size, subject, chapter, keyword, null, null, null);
     }
 
     @GetMapping
@@ -86,9 +135,16 @@ public class QuestionController {
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) Integer subject,
             @RequestParam(required = false) String chapter,
-            @RequestParam(required = false) String keyword) {
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String licenseType,
+            @RequestParam(required = false) String regionCode,
+            @RequestParam(required = false) String specialTopic) {
         validatePage(current, size);
         validateSubject(subject);
+        String normLicense = QuestionQueryService.normalizeLicenseTypeFilter(licenseType);
+        String normRegion = QuestionQueryService.normalizeRegionCodeFilter(regionCode);
+        String normTopic = QuestionQueryService.normalizeSpecialTopicFilter(specialTopic);
+
         LambdaQueryWrapper<BizQuestion> q = new LambdaQueryWrapper<>();
         if (subject != null) {
             q.eq(BizQuestion::getSubject, subject);
@@ -98,6 +154,33 @@ public class QuestionController {
         }
         if (keyword != null && !keyword.isBlank()) {
             q.like(BizQuestion::getTitle, keyword.trim());
+        }
+        if (!"ALL".equals(normLicense)) {
+            if ("C1".equals(normLicense) || "C2".equals(normLicense)) {
+                q.and(w -> w.isNull(BizQuestion::getLicenseTypes)
+                        .or().eq(BizQuestion::getLicenseTypes, "")
+                        .or().apply("FIND_IN_SET({0}, license_types) > 0", normLicense));
+            } else {
+                q.apply("FIND_IN_SET({0}, license_types) > 0", normLicense);
+            }
+        }
+        if (!"ALL".equals(normRegion)) {
+            q.and(w -> w.isNull(BizQuestion::getRegionCode)
+                    .or().eq(BizQuestion::getRegionCode, "")
+                    .or().eq(BizQuestion::getRegionCode, "ALL")
+                    .or().eq(BizQuestion::getRegionCode, normRegion));
+        }
+        if (!"ALL".equals(normTopic)) {
+            if (QuestionQueryService.TOPIC_TRAFFIC_SIGN.equals(normTopic)) {
+                q.and(w -> w.eq(BizQuestion::getSpecialTopic, QuestionQueryService.TOPIC_TRAFFIC_SIGN)
+                        .or().like(BizQuestion::getChapter, "标志")
+                        .or().like(BizQuestion::getTitle, "标志")
+                        .or().like(BizQuestion::getTitle, "标线"));
+            } else if (QuestionQueryService.TOPIC_POLICE_GESTURE.equals(normTopic)) {
+                q.and(w -> w.eq(BizQuestion::getSpecialTopic, QuestionQueryService.TOPIC_POLICE_GESTURE)
+                        .or().like(BizQuestion::getChapter, "手势")
+                        .or().like(BizQuestion::getTitle, "手势"));
+            }
         }
         q.orderByDesc(BizQuestion::getId);
         return R.ok(questionMapper.selectPage(new Page<>(current, size), q));
@@ -158,6 +241,9 @@ public class QuestionController {
         if (questionTutorCache != null) {
             questionTutorCache.evictByQuestionId(id);
         }
+        if (studyPlusService != null) {
+            studyPlusService.evictMnemonicCache(id);
+        }
         return R.ok();
     }
 
@@ -183,6 +269,9 @@ public class QuestionController {
         }
         if (questionTutorCache != null) {
             questionTutorCache.evictByQuestionId(id);
+        }
+        if (studyPlusService != null) {
+            studyPlusService.evictMnemonicCache(id);
         }
         return R.ok();
     }
@@ -251,19 +340,201 @@ public class QuestionController {
         }
     }
 
+    @PostMapping("/batch-import")
+    @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_BATCH_IMPORT",
+            resourceType = "QUESTION",
+            summary = "批量导入多车型/地区题库")
+    @Transactional(rollbackFor = Exception.class)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_BY_IDS, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_CHAPTERS, allEntries = true)
+    })
+    public R<QuestionBatchImportVO> batchImport(@RequestBody QuestionBatchImportRequest req) {
+        if (req == null) {
+            throw new BusinessException("导入请求不能为空");
+        }
+        String format = req.getFormat() == null ? "JSON" : req.getFormat().trim().toUpperCase(Locale.ROOT);
+        List<BizQuestion> candidates;
+        if ("JSON".equals(format)) {
+            if (req.getItems() == null || req.getItems().isEmpty()) {
+                throw new BusinessException("导入题目列表不能为空");
+            }
+            if (req.getItems().size() > MAX_BATCH_IMPORT_ITEMS) {
+                throw new BusinessException("单次最多批量导入 " + MAX_BATCH_IMPORT_ITEMS + " 道题目");
+            }
+            candidates = new ArrayList<>(req.getItems().size());
+            for (int i = 0; i < req.getItems().size(); i++) {
+                BizQuestion item = req.getItems().get(i);
+                validateQuestion(item, "第 " + (i + 1) + " 条");
+                item.setId(null);
+                item.setCreateTime(LocalDateTime.now());
+                candidates.add(item);
+            }
+        } else if ("CSV".equals(format)) {
+            candidates = parseCsvQuestions(req.getCsvContent());
+        } else {
+            throw new BusinessException("仅支持 JSON 或 CSV 格式导入");
+        }
+
+        List<BizQuestion> existing = questionMapper.selectList(
+                new QueryWrapper<BizQuestion>().select("id", "subject", "title"));
+        Set<String> existingKeys = new HashSet<>();
+        if (existing != null) {
+            for (BizQuestion q : existing) {
+                if (q != null && q.getSubject() != null && q.getTitle() != null) {
+                    existingKeys.add(q.getSubject() + "::" + q.getTitle().trim());
+                }
+            }
+        }
+
+        int imported = 0;
+        int skipped = 0;
+        for (BizQuestion q : candidates) {
+            String key = q.getSubject() + "::" + q.getTitle().trim();
+            if (!existingKeys.add(key)) {
+                skipped++;
+                continue;
+            }
+            if (questionMapper.insert(q) != 1) {
+                throw new BusinessException("题目批量写入失败，已回滚本次导入");
+            }
+            imported++;
+        }
+        return R.ok(new QuestionBatchImportVO(imported, skipped));
+    }
+
+    @PostMapping("/seed-builtin")
+    @PreAuthorize("hasRole('ADMIN')")
+    @AuditLog(
+            module = "QUESTION",
+            action = "QUESTION_SEED_BUILTIN",
+            resourceType = "QUESTION",
+            summary = "幂等写入内置多车型与专项种子题")
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_SUBJECT_ALL, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_BY_IDS, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.QUESTIONS_CHAPTERS, allEntries = true)
+    })
+    public R<SeedBuiltinResultVO> seedBuiltin() {
+        if (multiLicenseQuestionSeedService == null) {
+            throw new BusinessException("内置种子服务暂不可用");
+        }
+        return R.ok(multiLicenseQuestionSeedService.seedBuiltinQuestions());
+    }
+
+    private List<BizQuestion> parseCsvQuestions(String csvContent) {
+        if (csvContent == null || csvContent.isBlank()) {
+            throw new BusinessException("CSV 内容不能为空");
+        }
+        String clean = csvContent.startsWith("\uFEFF") ? csvContent.substring(1) : csvContent;
+        List<List<String>> rows = parseCsvRows(clean);
+        if (rows.size() < 2) {
+            throw new BusinessException("CSV 必须包含表头和至少一条数据行");
+        }
+        List<String> headers = rows.get(0);
+        if (headers == null || headers.isEmpty()) {
+            throw new BusinessException("CSV 表头不能为空");
+        }
+        List<BizQuestion> list = new ArrayList<>();
+        for (int i = 1; i < rows.size(); i++) {
+            List<String> cols = rows.get(i);
+            if (cols == null || cols.stream().allMatch(c -> c == null || c.trim().isEmpty())) {
+                continue;
+            }
+            if (list.size() >= MAX_BATCH_IMPORT_ITEMS) {
+                throw new BusinessException("单次最多批量导入 " + MAX_BATCH_IMPORT_ITEMS + " 道题目");
+            }
+            Map<String, Object> rowMap = new HashMap<>();
+            for (int c = 0; c < headers.size(); c++) {
+                String header = headers.get(c);
+                if (header != null && !header.isBlank()) {
+                    String val = c < cols.size() ? cols.get(c) : "";
+                    rowMap.put(header, val);
+                }
+            }
+            BizQuestion q = parseQuestionRow(rowMap, i + 1);
+            q.setCreateTime(LocalDateTime.now());
+            list.add(q);
+        }
+        if (list.isEmpty()) {
+            throw new BusinessException("未找到可导入的数据行");
+        }
+        return list;
+    }
+
+    private static List<List<String>> parseCsvRows(String text) {
+        List<List<String>> rows = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
+            char ch = text.charAt(i);
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < len && text.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    field.append(ch);
+                }
+            } else {
+                if (ch == '"') {
+                    inQuotes = true;
+                } else if (ch == ',') {
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                } else if (ch == '\r') {
+                    if (i + 1 < len && text.charAt(i + 1) == '\n') {
+                        i++;
+                    }
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                    rows.add(currentRow);
+                    currentRow = new ArrayList<>();
+                } else if (ch == '\n') {
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                    rows.add(currentRow);
+                    currentRow = new ArrayList<>();
+                } else {
+                    field.append(ch);
+                }
+            }
+        }
+        if (inQuotes) {
+            throw new BusinessException("CSV 格式错误：存在未闭合的引号");
+        }
+        if (field.length() > 0 || !currentRow.isEmpty()) {
+            currentRow.add(field.toString());
+            rows.add(currentRow);
+        }
+        return rows;
+    }
+
     private static BizQuestion parseQuestionRow(Map<String, Object> row, int excelRowNum) {
         BizQuestion q = new BizQuestion();
         q.setSubject(parseRequiredInteger(getValue(row, excelRowNum, "subject", "subject_type", "科目"), excelRowNum, "subject"));
         q.setQType(parseRequiredInteger(getValue(row, excelRowNum, "qtype", "q_type", "type", "类型"), excelRowNum, "qType"));
         q.setTitle(requireText(getValue(row, excelRowNum, "title", "question", "题干"), excelRowNum, "title"));
-        q.setOptionA(textOrNull(getValue(row, excelRowNum, "optiona", "option_a", "a", "选项a")));
-        q.setOptionB(textOrNull(getValue(row, excelRowNum, "optionb", "option_b", "b", "选项b")));
-        q.setOptionC(textOrNull(getValue(row, excelRowNum, "optionc", "option_c", "c", "选项c")));
-        q.setOptionD(textOrNull(getValue(row, excelRowNum, "optiond", "option_d", "d", "选项d")));
+        q.setOptionA(optionalValue(row, "optiona", "option_a", "a", "选项a"));
+        q.setOptionB(optionalValue(row, "optionb", "option_b", "b", "选项b"));
+        q.setOptionC(optionalValue(row, "optionc", "option_c", "c", "选项c"));
+        q.setOptionD(optionalValue(row, "optiond", "option_d", "d", "选项d"));
         q.setAnswer(requireText(getValue(row, excelRowNum, "answer", "答案"), excelRowNum, "answer").toUpperCase());
-        q.setAnalysis(textOrNull(getValue(row, excelRowNum, "analysis", "explain", "解析")));
+        q.setAnalysis(optionalValue(row, "analysis", "explain", "解析"));
         q.setImageUrl(optionalImageUrl(row));
-        q.setChapter(textOrNull(getValue(row, excelRowNum, "chapter", "章节")));
+        q.setChapter(optionalValue(row, "chapter", "章节"));
+        q.setLicenseTypes(optionalValue(row, "licensetypes", "license_types", "车型", "准驾车型"));
+        q.setRegionCode(optionalValue(row, "regioncode", "region_code", "地区", "地区编码"));
+        q.setSpecialTopic(optionalValue(row, "specialtopic", "special_topic", "专项", "专项标识"));
         q.setId(null);
         validateQuestion(q, excelRowNum);
         return q;
@@ -299,6 +570,13 @@ public class QuestionController {
         assertFieldLength(prefix, "analysis", q.getAnalysis(), 20000);
         assertFieldLength(prefix, "imageUrl", q.getImageUrl(), 512);
         assertFieldLength(prefix, "chapter", q.getChapter(), 64);
+        try {
+            q.setLicenseTypes(QuestionQueryService.normalizeLicenseTypesCsv(q.getLicenseTypes()));
+            q.setRegionCode(QuestionQueryService.normalizeRegionCodeValue(q.getRegionCode()));
+            q.setSpecialTopic(QuestionQueryService.normalizeSpecialTopicValue(q.getSpecialTopic()));
+        } catch (BusinessException ex) {
+            throw new BusinessException(ex.getCode(), prefix + "：" + ex.getMessage());
+        }
         String answer = q.getAnswer().replaceAll("\\s+", "").toUpperCase();
         q.setAnswer(answer);
         if (!validAnswer(q.getQType(), answer)) {
@@ -383,11 +661,15 @@ public class QuestionController {
     }
 
     private static String optionalImageUrl(Map<String, Object> row) {
+        return optionalValue(row, "imageurl", "image_url", "图片", "image");
+    }
+
+    private static String optionalValue(Map<String, Object> row, String... aliases) {
         Map<String, Object> normalized = new HashMap<>();
         for (Map.Entry<String, Object> entry : row.entrySet()) {
             normalized.put(normalizeHeader(entry.getKey()), entry.getValue());
         }
-        for (String alias : new String[]{"imageurl", "image_url", "图片", "image"}) {
+        for (String alias : aliases) {
             Object value = normalized.get(normalizeHeader(alias));
             if (value != null) {
                 String text = value.toString().trim();

@@ -74,6 +74,50 @@
       <el-form-item v-if="localMode === 'SEQUENTIAL'" label="起始题号">
         <el-input-number v-model="localStartQuestionNo" :min="1" :max="9999" aria-label="起始题号" />
       </el-form-item>
+      <el-form-item v-if="allowStudyFilters" label="车型 / 地区 / 专项过滤（可选）" class="field-wide">
+        <div data-testid="setup-study-filters" class="study-filters-grid">
+          <label class="study-filter-cell">
+            <span>准驾车型</span>
+            <select
+              v-model="localLicenseType"
+              data-testid="setup-license-type-select"
+              aria-label="选择准驾车型"
+              class="study-filter-select"
+            >
+              <option value="ALL">通用（默认 C1/C2）</option>
+              <option v-for="opt in LICENSE_TYPE_OPTIONS" :key="opt.code" :value="opt.code">
+                {{ opt.label }}
+              </option>
+            </select>
+          </label>
+          <label class="study-filter-cell">
+            <span>地区题库</span>
+            <select
+              v-model="localRegionCode"
+              data-testid="setup-region-code-select"
+              aria-label="选择地区题库"
+              class="study-filter-select"
+            >
+              <option v-for="opt in REGION_OPTIONS" :key="opt.code" :value="opt.code">
+                {{ opt.label }}
+              </option>
+            </select>
+          </label>
+          <label class="study-filter-cell">
+            <span>专项分类</span>
+            <select
+              v-model="localSpecialTopic"
+              data-testid="setup-special-topic-select"
+              aria-label="选择专项分类"
+              class="study-filter-select"
+            >
+              <option v-for="opt in SPECIAL_TOPIC_OPTIONS" :key="opt.code" :value="opt.code">
+                {{ opt.label }}
+              </option>
+            </select>
+          </label>
+        </div>
+      </el-form-item>
       <el-form-item label="题量">
         <div class="question-count-row">
           <el-input-number
@@ -114,6 +158,11 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import {
+  LICENSE_TYPE_OPTIONS,
+  REGION_OPTIONS,
+  SPECIAL_TOPIC_OPTIONS,
+} from '@/features/exam/signAndGestureCatalog'
 
 const props = defineProps({
   subject: { type: Number, default: 1 },
@@ -123,9 +172,13 @@ const props = defineProps({
   wrongBook: { type: Boolean, default: false },
   wrongCount: { type: Number, default: null },
   allowWrongBookToggle: { type: Boolean, default: false },
+  allowStudyFilters: { type: Boolean, default: true },
   guest: { type: Boolean, default: false },
   chapters: { type: Array, default: () => [] },
   chapter: { type: String, default: '' },
+  licenseType: { type: String, default: '' },
+  regionCode: { type: String, default: '' },
+  specialTopic: { type: String, default: '' },
   actionLabel: { type: String, default: '开始考试' },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
@@ -146,6 +199,9 @@ const localMode = ref(sanitizeMode(props.mode, localWrongBook.value, props.guest
 const localQuestionCount = ref(props.questionCount)
 const localStartQuestionNo = ref(props.startQuestionNo)
 const localChapter = ref(typeof props.chapter === 'string' ? props.chapter.trim() : '')
+const localLicenseType = ref(String(props.licenseType || 'ALL').trim().toUpperCase() || 'ALL')
+const localRegionCode = ref(String(props.regionCode || 'ALL').trim().toUpperCase() || 'ALL')
+const localSpecialTopic = ref(String(props.specialTopic || 'ALL').trim().toUpperCase() || 'ALL')
 let syncingFromProps = false
 
 const subjectLocked = computed(() => props.subject === 1 || props.subject === 4)
@@ -230,6 +286,15 @@ watch(
   { flush: 'sync' },
 )
 watch(() => props.startQuestionNo, (value) => { if (value) localStartQuestionNo.value = value })
+watch(() => props.licenseType, (val) => {
+  localLicenseType.value = String(val || 'ALL').trim().toUpperCase() || 'ALL'
+})
+watch(() => props.regionCode, (val) => {
+  localRegionCode.value = String(val || 'ALL').trim().toUpperCase() || 'ALL'
+})
+watch(() => props.specialTopic, (val) => {
+  localSpecialTopic.value = String(val || 'ALL').trim().toUpperCase() || 'ALL'
+})
 
 function setWrongBook(next) {
   localWrongBook.value = Boolean(next)
@@ -256,6 +321,15 @@ function start(event) {
   const trimmedChapter = typeof localChapter.value === 'string' ? localChapter.value.trim() : ''
   if (effectiveMode === 'SMART_DRILL' && trimmedChapter) {
     payload.chapter = trimmedChapter
+  }
+  if (localLicenseType.value && localLicenseType.value !== 'ALL') {
+    payload.licenseType = localLicenseType.value
+  }
+  if (localRegionCode.value && localRegionCode.value !== 'ALL') {
+    payload.regionCode = localRegionCode.value
+  }
+  if (localSpecialTopic.value && localSpecialTopic.value !== 'ALL') {
+    payload.specialTopic = localSpecialTopic.value
   }
   emit('start', payload)
 }
@@ -458,8 +532,42 @@ h2 {
   margin-bottom: 16px;
 }
 
+.study-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.study-filter-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--exam-ink-muted, var(--hp-ink-muted, #62716a));
+}
+
+.study-filter-select {
+  height: 36px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--exam-border, var(--hp-border, #e2d9c8));
+  border-radius: 8px;
+  background: var(--exam-surface, var(--hp-surface, #fffdf9));
+  color: var(--exam-ink, var(--hp-ink, #17231e));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
 @media (max-width: 640px) {
   .setup-form {
+    grid-template-columns: 1fr;
+  }
+
+  .study-filters-grid {
     grid-template-columns: 1fr;
   }
 }

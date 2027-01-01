@@ -329,23 +329,63 @@
           <div v-if="row.remark" class="mt-0.5 max-w-40 truncate text-[11px]" :title="row.remark">
             {{ row.remark }}
           </div>
+          <Button
+            v-if="canExportExamIcs(row)"
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="mt-1 h-6 px-1.5 text-[11px] text-primary hover:bg-primary/10"
+            :data-testid="`exam-ics-btn-${row.id}`"
+            :disabled="icsDownloadingIds.has(row.id)"
+            @click="exportExamIcs(row)"
+          >
+            <Calendar class="size-3" aria-hidden="true" />
+            <span>导出考试日历</span>
+          </Button>
         </TableCell>
         <TableCell v-if="store.isStudent" class="text-right ws-sticky-action whitespace-nowrap">
-          <Button
-            v-if="isApprovedStatus(row)"
-            type="button"
-            variant="outline"
-            size="sm"
-            class="h-7 px-2 text-xs"
-            :data-testid="`open-official-sync-${row.id}`"
-            @click="openOfficialSyncDlg(row)"
-          >
-            {{ row.officialReceiptNo || row.officialBookingStatus === 'CONFIRMED' ? '更新回执' : '12123 指引' }}
-          </Button>
+          <div v-if="isApprovedStatus(row)" class="inline-flex items-center justify-end gap-1">
+            <Button
+              v-if="canExportExamIcs(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10"
+              :data-testid="`exam-ics-btn-${row.id}`"
+              :disabled="icsDownloadingIds.has(row.id)"
+              @click="exportExamIcs(row)"
+            >
+              <Calendar class="size-3.5" aria-hidden="true" />
+              <span>导出考试日历</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              :data-testid="`open-official-sync-${row.id}`"
+              @click="openOfficialSyncDlg(row)"
+            >
+              {{ row.officialReceiptNo || row.officialBookingStatus === 'CONFIRMED' ? '更新回执' : '12123 指引' }}
+            </Button>
+          </div>
           <span v-else class="text-xs text-muted-foreground">—</span>
         </TableCell>
         <TableCell v-if="store.isAdmin || store.isSchool" class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex flex-wrap items-center justify-end gap-1">
+            <Button
+              v-if="canExportExamIcs(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10"
+              :data-testid="`exam-ics-btn-${row.id}`"
+              :disabled="icsDownloadingIds.has(row.id)"
+              @click="exportExamIcs(row)"
+            >
+              <Calendar class="size-3.5" aria-hidden="true" />
+              <span>导出考试日历</span>
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -664,6 +704,7 @@ export { resetOfficialInfoCache }
 <script setup>
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
+  Calendar,
   ChevronDown,
   ChevronUp,
   Download,
@@ -675,6 +716,7 @@ import {
   Search,
 } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
+import { downloadExamRegistrationIcs } from '@/api/externalNotify'
 import {
   examRegCreate,
   examRegOfficialBooking,
@@ -797,6 +839,7 @@ const lastRefreshAt = ref(null)
 const coachFilter = reactive({ status: '', studentName: '', examSubject: '' })
 const form = reactive(createEmptyForm(store.user?.learningStage))
 const statusUpdating = reactive({})
+const icsDownloadingIds = reactive(new Set())
 const readinessSubject = ref(resolveDefaultExamSubject(store.user?.learningStage))
 const readiness = ref(null)
 const readinessLoading = ref(false)
@@ -924,6 +967,27 @@ function isAuditClosed(row) {
 
 function isApprovedStatus(row) {
   return String(row?.status || '').toUpperCase() === 'APPROVED'
+}
+
+function canExportExamIcs(row) {
+  return Boolean(row?.id) && isApprovedStatus(row) && Boolean(row?.examDate)
+}
+
+async function exportExamIcs(row) {
+  if (!row?.id || icsDownloadingIds.has(row.id)) return
+  icsDownloadingIds.add(row.id)
+  try {
+    const blob = await downloadExamRegistrationIcs(row.id)
+    if (disposed) return
+    downloadBlob(blob, `exam-${row.id}.ics`)
+    ElMessage.success('已导出考试日历日程（.ics）')
+  } catch (err) {
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '导出考试日历失败，请稍后重试')
+    }
+  } finally {
+    icsDownloadingIds.delete(row.id)
+  }
 }
 
 const OFFICIAL_BOOKING_LABELS = {

@@ -4,10 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.Roles;
+import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.dto.ExamReadinessDto;
 import com.jiakao.ydt.entity.BizExamRegistration;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
+import com.jiakao.ydt.extnotify.ics.IcsCalendarBuilder;
 import com.jiakao.ydt.mapper.BizExamRegistrationMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
@@ -19,7 +21,12 @@ import com.jiakao.ydt.service.UserDisplayService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -41,6 +48,7 @@ public class ExamRegistrationController {
     private final UserDisplayService userDisplayService;
     private final ExamRegistrationCommandService examRegistrationCommandService;
     private final ExamReadinessService examReadinessService;
+    private final IcsCalendarBuilder icsCalendarBuilder;
 
     @Autowired
     public ExamRegistrationController(
@@ -49,13 +57,21 @@ public class ExamRegistrationController {
             SysCoachMapper coachMapper,
             UserDisplayService userDisplayService,
             ExamRegistrationCommandService examRegistrationCommandService,
+            ExamReadinessService examReadinessService,
+            ObjectProvider<IcsCalendarBuilder> icsCalendarBuilderProvider) {
+        this(registrationMapper, studentMapper, coachMapper, userDisplayService, examRegistrationCommandService,
+                examReadinessService, icsCalendarBuilderProvider == null ? null : icsCalendarBuilderProvider.getIfAvailable());
+    }
+
+    public ExamRegistrationController(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            UserDisplayService userDisplayService,
+            ExamRegistrationCommandService examRegistrationCommandService,
             ExamReadinessService examReadinessService) {
-        this.registrationMapper = registrationMapper;
-        this.studentMapper = studentMapper;
-        this.coachMapper = coachMapper;
-        this.userDisplayService = userDisplayService;
-        this.examRegistrationCommandService = examRegistrationCommandService;
-        this.examReadinessService = examReadinessService;
+        this(registrationMapper, studentMapper, coachMapper, userDisplayService, examRegistrationCommandService,
+                examReadinessService, (IcsCalendarBuilder) null);
     }
 
     /** Backwards-compatible constructor for existing unit tests. */
@@ -65,7 +81,25 @@ public class ExamRegistrationController {
             SysCoachMapper coachMapper,
             UserDisplayService userDisplayService,
             ExamRegistrationCommandService examRegistrationCommandService) {
-        this(registrationMapper, studentMapper, coachMapper, userDisplayService, examRegistrationCommandService, null);
+        this(registrationMapper, studentMapper, coachMapper, userDisplayService, examRegistrationCommandService,
+                null, (IcsCalendarBuilder) null);
+    }
+
+    public ExamRegistrationController(
+            BizExamRegistrationMapper registrationMapper,
+            SysStudentMapper studentMapper,
+            SysCoachMapper coachMapper,
+            UserDisplayService userDisplayService,
+            ExamRegistrationCommandService examRegistrationCommandService,
+            ExamReadinessService examReadinessService,
+            @Nullable IcsCalendarBuilder icsCalendarBuilder) {
+        this.registrationMapper = registrationMapper;
+        this.studentMapper = studentMapper;
+        this.coachMapper = coachMapper;
+        this.userDisplayService = userDisplayService;
+        this.examRegistrationCommandService = examRegistrationCommandService;
+        this.examReadinessService = examReadinessService;
+        this.icsCalendarBuilder = icsCalendarBuilder != null ? icsCalendarBuilder : new IcsCalendarBuilder();
     }
 
     public R<Page<BizExamRegistration>> page(long current, long size) {
@@ -173,6 +207,68 @@ public class ExamRegistrationController {
             @Valid @RequestBody LearningPermitBody body) {
         return R.ok(examRegistrationCommandService.updateLearningPermit(
                 SecurityUtils.requireUser(), studentId, body.getIssueDate(), body.getExpireDate()));
+    }
+
+    @GetMapping("/{id}/ics")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> exportIcs(@PathVariable Long id) {
+        SecurityUser u = SecurityUtils.requireUser();
+        BizExamRegistration reg = registrationMapper.selectById(id);
+        if (reg == null) {
+            throw new BusinessException(404, "报考记录不存在");
+        }
+        verifyExamIcsOwnership(u, reg);
+
+        String status = reg.getStatus() == null ? "" : reg.getStatus().trim().toUpperCase(Locale.ROOT);
+        if (!"APPROVED".equals(status) || reg.getExamDate() == null) {
+            throw new BusinessException(400, "仅校内审核通过且已确定考试日期的报考记录支持导出日程");
+        }
+
+        if (userDisplayService != null) {
+            userDisplayService.fillExamRegistrationStudents(List.of(reg));
+        }
+        byte[] payload = icsCalendarBuilder.buildExamRegistrationIcs(reg);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/calendar; charset=utf-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"exam-" + reg.getId() + ".ics\"")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(payload);
+    }
+
+    private void verifyExamIcsOwnership(SecurityUser u, BizExamRegistration reg) {
+        if (Roles.ADMIN.equals(u.getRoleCode())) {
+            return;
+        }
+        if (Roles.STUDENT.equals(u.getRoleCode())) {
+            SysStudent st = studentMapper.selectOne(
+                    new LambdaQueryWrapper<SysStudent>().eq(SysStudent::getUserId, u.getId()));
+            if (st == null || !st.getId().equals(reg.getStudentId())) {
+                throw new BusinessException(403, "无权限导出他人报考日程");
+            }
+            return;
+        }
+        if (Roles.COACH.equals(u.getRoleCode())) {
+            SysCoach coach = coachMapper.selectOne(
+                    new LambdaQueryWrapper<SysCoach>().eq(SysCoach::getUserId, u.getId()));
+            SysStudent st = reg.getStudentId() == null ? null : studentMapper.selectById(reg.getStudentId());
+            if (coach == null
+                    || st == null
+                    || st.getCoachId() == null
+                    || !st.getCoachId().equals(coach.getId())
+                    || st.getSchoolId() == null
+                    || !st.getSchoolId().equals(coach.getSchoolId())) {
+                throw new BusinessException(403, "无权限导出非名下学员的报考日程");
+            }
+            return;
+        }
+        if (Roles.SCHOOL.equals(u.getRoleCode())) {
+            if (u.getSchoolId() == null || !u.getSchoolId().equals(reg.getSchoolId())) {
+                throw new BusinessException(403, "无权限导出非本校报考日程");
+            }
+            return;
+        }
+        throw new BusinessException(403, "无权限导出报考日程");
     }
 
     @Data

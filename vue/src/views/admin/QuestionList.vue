@@ -10,6 +10,30 @@
           type="button"
           variant="outline"
           size="sm"
+          data-testid="question-seed-builtin-btn"
+          :disabled="seedingBuiltin"
+          @click="handleSeedBuiltin"
+        >
+          <Loader2 v-if="seedingBuiltin" class="size-3.5 animate-spin" aria-hidden="true" />
+          <Sparkles v-else class="size-3.5" aria-hidden="true" />
+          <span>{{ seedingBuiltin ? '初始化中...' : '初始化内置多车型题库' }}</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="question-batch-import-btn"
+          @click="openBatchImportDialog"
+        >
+          <Upload class="size-3.5" aria-hidden="true" />
+          <span>JSON/CSV 批量导入</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           data-testid="question-audit-btn"
           @click="openAuditDrawer"
         >
@@ -92,6 +116,45 @@
           </SelectContent>
         </Select>
 
+        <select
+          v-model="query.licenseType"
+          data-testid="question-license-filter"
+          aria-label="按准驾车型筛选"
+          class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          @change="query.current = 1; load()"
+        >
+          <option value="">全部车型</option>
+          <option v-for="opt in LICENSE_TYPE_OPTIONS" :key="opt.code" :value="opt.code">
+            {{ opt.shortLabel }}
+          </option>
+        </select>
+
+        <select
+          v-model="query.regionCode"
+          data-testid="question-region-filter"
+          aria-label="按地区筛选"
+          class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          @change="query.current = 1; load()"
+        >
+          <option value="">全部地区</option>
+          <option v-for="opt in REGION_OPTIONS.filter((r) => r.code !== 'ALL')" :key="opt.code" :value="opt.code">
+            {{ opt.label }}
+          </option>
+        </select>
+
+        <select
+          v-model="query.specialTopic"
+          data-testid="question-topic-filter"
+          aria-label="按专项筛选"
+          class="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          @change="query.current = 1; load()"
+        >
+          <option value="">全部专项</option>
+          <option v-for="opt in SPECIAL_TOPIC_OPTIONS.filter((t) => t.code !== 'ALL')" :key="opt.code" :value="opt.code">
+            {{ opt.label }}
+          </option>
+        </select>
+
         <form class="flex items-center gap-1.5" @submit.prevent="searchKeyword">
           <div class="relative w-44 sm:w-56">
             <Search
@@ -110,7 +173,7 @@
             查询
           </Button>
           <Button
-            v-if="query.chapter || query.keyword"
+            v-if="query.chapter || query.keyword || query.licenseType || query.regionCode || query.specialTopic"
             type="button"
             size="sm"
             variant="ghost"
@@ -226,6 +289,20 @@
         </TableCell>
         <TableCell class="max-w-sm text-foreground" :title="row.title || ''">
           <div class="line-clamp-2 break-words text-xs sm:text-sm leading-snug">{{ row.title || '—' }}</div>
+          <div
+            v-if="row.licenseTypes || row.regionCode || row.specialTopic"
+            class="mt-1 flex flex-wrap items-center gap-1 text-[10.5px]"
+          >
+            <span v-if="row.licenseTypes" class="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+              {{ row.licenseTypes }}
+            </span>
+            <span v-if="row.regionCode" class="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+              {{ row.regionCode }}
+            </span>
+            <span v-if="row.specialTopic" class="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              {{ row.specialTopic === 'TRAFFIC_SIGN' ? '交通标志' : (row.specialTopic === 'POLICE_GESTURE' ? '交警手势' : row.specialTopic) }}
+            </span>
+          </div>
         </TableCell>
         <TableCell class="whitespace-nowrap">
           <Badge variant="secondary" class="font-mono font-semibold">
@@ -370,6 +447,45 @@
               <Input id="question-opt-d" v-model="form.optionD" data-testid="question-option-d" placeholder="判断题可留空" />
             </div>
 
+            <div class="space-y-1.5">
+              <Label for="question-license-types">适用准驾车型（逗号分隔）</Label>
+              <Input
+                id="question-license-types"
+                v-model="form.licenseTypes"
+                data-testid="question-license-types-input"
+                placeholder="例如 C1,C2 或 A,B 或 D,E,F（留空视为 C1,C2）"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="question-region-code">适用地区编码（选填）</Label>
+              <select
+                id="question-region-code"
+                v-model="form.regionCode"
+                data-testid="question-region-code-input"
+                class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="">全国通用</option>
+                <option v-for="opt in REGION_OPTIONS.filter((r) => r.code !== 'ALL')" :key="opt.code" :value="opt.code">
+                  {{ opt.label }} ({{ opt.code }})
+                </option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label for="question-special-topic">专项分类（选填）</Label>
+              <select
+                id="question-special-topic"
+                v-model="form.specialTopic"
+                data-testid="question-special-topic-select"
+                class="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="">常规题（无专项）</option>
+                <option value="TRAFFIC_SIGN">交通标志标线（TRAFFIC_SIGN）</option>
+                <option value="POLICE_GESTURE">交警手势信号（POLICE_GESTURE）</option>
+              </select>
+            </div>
+
             <div class="space-y-1.5 sm:col-span-2">
               <Label for="question-analysis">题目解析</Label>
               <Textarea
@@ -433,6 +549,73 @@
       @edit-question="editFromAuditDrawer"
       @batch-saved="handleAuditBatchSaved"
     />
+
+    <Dialog v-model:open="batchImportDlg">
+      <DialogContent class="max-w-[92vw] sm:max-w-2xl max-h-[86vh] overflow-y-auto" data-testid="question-batch-import-dialog">
+        <DialogHeader>
+          <DialogTitle>JSON / CSV 批量导入题目</DialogTitle>
+          <DialogDescription>
+            支持批量导入多车型、地区及专项试题（单次最多 500 题，重复题干将自动跳过）。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3 text-xs">
+          <div class="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              :variant="batchImportForm.format === 'JSON' ? 'default' : 'outline'"
+              data-testid="batch-import-format-json"
+              @click="batchImportForm.format = 'JSON'"
+            >
+              JSON 格式
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              :variant="batchImportForm.format === 'CSV' ? 'default' : 'outline'"
+              data-testid="batch-import-format-csv"
+              @click="batchImportForm.format = 'CSV'"
+            >
+              CSV 文本
+            </Button>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="batch-import-content">
+              {{ batchImportForm.format === 'JSON'
+                ? 'JSON 数组（字段：subject, qType, title, optionA..D, answer, analysis, chapter, licenseTypes, regionCode, specialTopic）'
+                : 'CSV 文本（首行表头：subject,qType,title,optionA,optionB,optionC,optionD,answer,analysis,imageUrl,chapter,licenseTypes,regionCode,specialTopic）' }}
+            </Label>
+            <Textarea
+              id="batch-import-content"
+              v-model="batchImportForm.content"
+              data-testid="batch-import-textarea"
+              rows="10"
+              class="font-mono text-xs"
+              :placeholder="batchImportForm.format === 'JSON'
+                ? '[{&quot;subject&quot;:1,&quot;qType&quot;:1,&quot;title&quot;:&quot;示例题干&quot;,&quot;optionA&quot;:&quot;A&quot;,&quot;optionB&quot;:&quot;B&quot;,&quot;answer&quot;:&quot;A&quot;,&quot;licenseTypes&quot;:&quot;A,B&quot;}]'
+                : 'subject,qType,title,optionA,optionB,optionC,optionD,answer,analysis,imageUrl,chapter,licenseTypes,regionCode,specialTopic'"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="batchImporting" @click="batchImportDlg = false">
+            取消
+          </Button>
+          <Button
+            type="button"
+            :disabled="batchImporting"
+            data-testid="batch-import-submit-btn"
+            @click="submitBatchImport"
+          >
+            <Loader2 v-if="batchImporting" class="size-4 animate-spin" aria-hidden="true" />
+            <span>{{ batchImporting ? '导入中...' : '确认批量导入' }}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -451,7 +634,13 @@ import {
   reportExportQuestions,
 } from '@/api/biz'
 import { questionAiDetail } from '@/api/copilot'
+import { batchImportQuestions, seedBuiltinQuestions } from '@/api/studyPlus'
 import { isHandledApiError } from '@/api/request'
+import {
+  LICENSE_TYPE_OPTIONS,
+  REGION_OPTIONS,
+  SPECIAL_TOPIC_OPTIONS,
+} from '@/features/exam/signAndGestureCatalog'
 import QuestionEditAiAssist from '@/components/admin/QuestionEditAiAssist.vue'
 import QuestionQualityAuditDrawer from '@/components/admin/QuestionQualityAuditDrawer.vue'
 import MediaUploadField from '@/components/common/MediaUploadField.vue'
@@ -528,6 +717,9 @@ function createEmptyForm() {
     analysis: '',
     chapter: '',
     imageUrl: null,
+    licenseTypes: '',
+    regionCode: '',
+    specialTopic: '',
   }
 }
 
@@ -545,9 +737,22 @@ const loadError = ref('')
 const chapterError = ref('')
 const submitting = ref(false)
 const importing = ref(false)
+const batchImportDlg = ref(false)
+const batchImporting = ref(false)
+const seedingBuiltin = ref(false)
+const batchImportForm = reactive({ format: 'JSON', content: '' })
 const exporting = ref(false)
 const deletingId = ref(null)
-const query = reactive({ current: 1, size: 10, subject: null, chapter: '', keyword: '' })
+const query = reactive({
+  current: 1,
+  size: 10,
+  subject: null,
+  chapter: '',
+  keyword: '',
+  licenseType: '',
+  regionCode: '',
+  specialTopic: '',
+})
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const auditDrawerOpen = ref(false)
@@ -609,6 +814,9 @@ async function load({ background = false } = {}) {
   const params = { current: query.current, size: query.size }
   if (subject != null) params.subject = subject
   if (query.chapter) params.chapter = query.chapter
+  if (query.licenseType) params.licenseType = query.licenseType
+  if (query.regionCode) params.regionCode = query.regionCode
+  if (query.specialTopic) params.specialTopic = query.specialTopic
   const kw = String(query.keyword || '').trim()
   if (kw) params.keyword = kw
 
@@ -668,6 +876,9 @@ function searchKeyword() {
 function resetFilters() {
   query.chapter = ''
   query.keyword = ''
+  query.licenseType = ''
+  query.regionCode = ''
+  query.specialTopic = ''
   query.current = 1
   void load()
 }
@@ -698,6 +909,9 @@ function edit(row) {
     analysis: row?.analysis ?? '',
     chapter: row?.chapter ?? '',
     imageUrl: row?.imageUrl ?? null,
+    licenseTypes: row?.licenseTypes ?? '',
+    regionCode: row?.regionCode ?? '',
+    specialTopic: row?.specialTopic ?? '',
   })
   dlg.value = true
 }
@@ -836,6 +1050,75 @@ async function exportQuestions() {
     }
   } finally {
     exporting.value = false
+  }
+}
+
+function openBatchImportDialog() {
+  batchImportForm.format = 'JSON'
+  batchImportForm.content = ''
+  batchImportDlg.value = true
+}
+
+async function submitBatchImport() {
+  if (batchImporting.value) return
+  const raw = String(batchImportForm.content || '').trim()
+  if (!raw) {
+    ElMessage.warning('请输入待导入的 JSON 或 CSV 内容')
+    return
+  }
+  let payload
+  if (batchImportForm.format === 'JSON') {
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      ElMessage.error('JSON 格式解析失败，请检查语法')
+      return
+    }
+    const items = Array.isArray(parsed) ? parsed : parsed?.items
+    if (!Array.isArray(items) || items.length === 0) {
+      ElMessage.warning('JSON 中未找到题目数组')
+      return
+    }
+    payload = { format: 'JSON', items }
+  } else {
+    payload = { format: 'CSV', csvContent: raw }
+  }
+
+  batchImporting.value = true
+  try {
+    const res = await batchImportQuestions(payload)
+    if (disposed) return
+    chapterCache.clear()
+    batchImportDlg.value = false
+    ElMessage.success(`批量导入完成：成功 ${res?.importedCount ?? 0} 题，跳过 ${res?.skippedCount ?? 0} 题`)
+    await load()
+    void refreshRagPendingSync()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '批量导入失败')
+    }
+  } finally {
+    batchImporting.value = false
+  }
+}
+
+async function handleSeedBuiltin() {
+  if (seedingBuiltin.value) return
+  seedingBuiltin.value = true
+  try {
+    const res = await seedBuiltinQuestions()
+    if (disposed) return
+    chapterCache.clear()
+    ElMessage.success(`内置多车型题库已就绪：新增 ${res?.insertedCount ?? 0} 题，跳过 ${res?.skippedCount ?? 0} 题`)
+    await load()
+    void refreshRagPendingSync()
+  } catch (e) {
+    if (!disposed && !isHandledApiError(e)) {
+      ElMessage.error(e?.message || '初始化内置题库失败')
+    }
+  } finally {
+    seedingBuiltin.value = false
   }
 }
 

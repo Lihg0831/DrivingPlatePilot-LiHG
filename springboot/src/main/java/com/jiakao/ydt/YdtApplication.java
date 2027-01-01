@@ -11,7 +11,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
  * 驾考一点通 - 后端启动类
  */
 @SpringBootApplication
-@MapperScan({"com.jiakao.ydt.mapper", "com.jiakao.ydt.alert.mapper", "com.jiakao.ydt.chat.mapper", "com.jiakao.ydt.feedback.mapper", "com.jiakao.ydt.reviewinsight.mapper", "com.jiakao.ydt.billing.mapper"})
+@MapperScan({"com.jiakao.ydt.mapper", "com.jiakao.ydt.alert.mapper", "com.jiakao.ydt.chat.mapper", "com.jiakao.ydt.feedback.mapper", "com.jiakao.ydt.reviewinsight.mapper", "com.jiakao.ydt.billing.mapper", "com.jiakao.ydt.studyplus.mapper", "com.jiakao.ydt.extnotify.mapper"})
 @EnableMethodSecurity
 @EnableCaching
 @EnableScheduling

@@ -189,14 +189,17 @@ function viewportSize() {
 
 function clampRect(next) {
   const { vw, vh } = viewportSize()
-  const maxWidth = Math.max(MIN_WIDTH, vw - VIEWPORT_MARGIN * 2)
-  const maxHeight = Math.max(MIN_HEIGHT, vh - VIEWPORT_MARGIN * 2)
-  const width = Math.round(Math.max(Math.min(MIN_WIDTH, maxWidth), Math.min(next.width, maxWidth)))
-  const height = Math.round(Math.max(Math.min(MIN_HEIGHT, maxHeight), Math.min(next.height, maxHeight)))
-  const maxLeft = Math.max(0, vw - width)
-  const maxTop = Math.max(0, vh - height)
-  const left = Math.round(Math.max(0, Math.min(next.left, maxLeft)))
-  const top = Math.round(Math.max(0, Math.min(next.top, maxTop)))
+  const margin = vw <= 768 ? 8 : VIEWPORT_MARGIN
+  const minW = Math.min(MIN_WIDTH, Math.max(280, vw - margin * 2))
+  const minH = Math.min(MIN_HEIGHT, Math.max(300, vh - margin * 2 - (vw <= 768 ? 72 : 0)))
+  const maxWidth = Math.max(minW, vw - margin * 2)
+  const maxHeight = Math.max(minH, vh - margin * 2 - (vw <= 768 ? 72 : 0))
+  const width = Math.round(Math.max(minW, Math.min(next.width, maxWidth)))
+  const height = Math.round(Math.max(minH, Math.min(next.height, maxHeight)))
+  const maxLeft = Math.max(margin, vw - width - margin)
+  const maxTop = Math.max(margin, vh - height - (vw <= 768 ? 76 : margin))
+  const left = Math.round(Math.max(margin, Math.min(next.left, maxLeft)))
+  const top = Math.round(Math.max(margin, Math.min(next.top, maxTop)))
   rect.left = left
   rect.top = top
   rect.width = width
@@ -205,6 +208,19 @@ function clampRect(next) {
 
 function initGeometryIfNeeded() {
   const { vw, vh } = viewportSize()
+  if (vw <= 768) {
+    const margin = 8
+    const defaultWidth = Math.max(280, vw - margin * 2)
+    const defaultHeight = Math.min(540, Math.max(320, vh - 120))
+    clampRect({
+      width: defaultWidth,
+      height: defaultHeight,
+      left: margin,
+      top: Math.max(margin, vh - defaultHeight - 80),
+    })
+    initializedRect.value = true
+    return
+  }
   if (!initializedRect.value) {
     const defaultWidth = Math.min(780, Math.max(MIN_WIDTH, vw - 32))
     const defaultHeight = Math.min(620, Math.max(MIN_HEIGHT, vh - 110))
@@ -766,5 +782,27 @@ defineExpose({
 .guest-resize-se:hover .guest-resize-grip {
   border-color: #2563eb;
   opacity: 1;
+}
+
+@media (max-width: 768px) {
+  .guest-inquiry-widget {
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  .guest-fab {
+    padding: 8px 13px;
+    font-size: 12.5px;
+  }
+
+  .guest-drawer {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 88px - env(safe-area-inset-bottom));
+    border-radius: 14px;
+  }
+
+  .guest-drawer-header p {
+    display: none;
+  }
 }
 </style>

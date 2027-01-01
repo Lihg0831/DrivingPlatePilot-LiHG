@@ -690,6 +690,7 @@ const AUDIT_MODULES = [
   { value: 'STUDENT_OPS', label: '学籍异动' },
   { value: 'REVIEW', label: '口碑评价' },
   { value: 'BILLING', label: '班型与账单' },
+  { value: 'NOTIFICATION', label: '站外提醒' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -709,6 +710,8 @@ const AUDIT_ACTION_LABELS = {
   QUESTION_DELETE: '删除题库题目',
   QUESTION_UPDATE: '修改题库题目',
   QUESTION_IMPORT: '批量导入题库',
+  QUESTION_BATCH_IMPORT: 'JSON/CSV 批量导入题库',
+  QUESTION_SEED_BUILTIN: '初始化内置多车型题库',
   MODEL_CONFIG_SAVE: '变更 Agent 模型配置',
   REPORT_EXPORT: '导出业务报表',
   PASSWORD_RESET: '邮箱重置密码',
@@ -742,6 +745,8 @@ const AUDIT_ACTION_LABELS = {
   REFUND_RETRY: '重试失败退款',
   REFUND_CANCEL: '撤销退款申请',
   LEDGER_SETTLE: '结算驾校分账台账',
+  EXTERNAL_REMINDER_PREF_UPDATE: '更新站外提醒配置',
+  EXTERNAL_REMINDER_SCAN: '执行站外提醒扫描',
 }
 
 const APPEAL_STATUS_FILTERS = [

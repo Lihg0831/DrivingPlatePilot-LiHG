@@ -229,6 +229,8 @@
       :schools="publicState.schools.items"
       @order-created="handleCheckoutOrderCreated"
     />
+
+    <MobileBottomTabBar />
   </div>
 </template>
 
@@ -238,6 +240,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import BrandMark from '@/components/BrandMark.vue'
 import GuestInquiryWidget from '@/components/chat/GuestInquiryWidget.vue'
+import MobileBottomTabBar from '@/components/mobile/MobileBottomTabBar.vue'
 import ContentReportDialog from '@/components/moderation/ContentReportDialog.vue'
 import PackageCheckoutDialog from '@/components/billing/PackageCheckoutDialog.vue'
 import HomeHero from '@/components/home/HomeHero.vue'
@@ -1268,10 +1271,15 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 }
 
 @media (max-width: 760px) {
+  .home-page {
+    overflow-x: clip;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+
   .header-inner,
   .page-content,
   .site-footer {
-    inline-size: calc(100% - 24px);
+    inline-size: calc(100% - 20px);
   }
 
   .header-inner {
@@ -1316,12 +1324,13 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
   }
 
   .page-content {
-    padding-block: 10px 48px;
+    padding-block: 10px 32px;
   }
 
   .site-footer {
     display: grid;
     gap: 12px;
+    padding-block: 24px calc(84px + env(safe-area-inset-bottom));
   }
 }
 

@@ -17,3 +17,14 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)
 }
 app.mount('#app')
+
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof navigator.serviceWorker?.register === 'function') {
+  const registerSw = () => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {})
+  }
+  if (typeof window !== 'undefined' && document.readyState === 'complete') {
+    registerSw()
+  } else if (typeof window !== 'undefined') {
+    window.addEventListener('load', registerSw, { once: true })
+  }
+}

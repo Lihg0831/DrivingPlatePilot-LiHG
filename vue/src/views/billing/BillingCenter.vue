@@ -1178,8 +1178,15 @@ const pageDescription = computed(() => {
   return '在线选班签约、分期或全款缴费、下载电子培训协议副本及申请原路退款。'
 })
 
+function resolveDefaultPayChannel() {
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    return 'WAP_H5'
+  }
+  return 'PC_PAGE'
+}
+
 const activeTab = ref('orders')
-const payChannel = ref('PC_PAGE')
+const payChannel = ref(resolveDefaultPayChannel())
 const schoolOptions = ref([])
 
 // Orders

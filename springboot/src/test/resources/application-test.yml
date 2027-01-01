@@ -18,3 +18,9 @@ ai:
       base-url: https://dashscope.aliyuncs.com
       api-key: test-only-env-fallback-key
       model: qwen-plus
+
+app:
+  questions:
+    builtin-seed-enabled: false
+  external-reminder:
+    enabled: false

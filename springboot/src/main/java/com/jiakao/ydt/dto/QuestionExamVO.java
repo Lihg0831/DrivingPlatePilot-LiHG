@@ -26,6 +26,15 @@ public class QuestionExamVO {
     private String chapter;
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String licenseTypes;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String regionCode;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String specialTopic;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String drillTag;
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

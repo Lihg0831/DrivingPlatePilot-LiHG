@@ -679,4 +679,11 @@ describe('MainLayout mobile navigation', () => {
     await nextTick()
     expect(layoutWrapper.find('[data-testid="agent-bg-running-dot"]').exists()).toBe(false)
   })
+
+  it('registers WsSubject2Simulator in KEEP_ALIVE_VIEWS and mounts MobileBottomTabBar', () => {
+    expect(mainLayoutSource).toContain("'WsSubject2Simulator'")
+    expect(mainLayoutSource).toContain('Compass')
+    const layoutWrapper = mountLayout()
+    expect(layoutWrapper.find('[data-testid="mobile-bottom-tabbar"]').exists()).toBe(true)
+  })
 })
