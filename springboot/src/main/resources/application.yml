@@ -179,6 +179,8 @@ app:
     scan-interval-ms: ${APP_EXTERNAL_REMINDER_SCAN_INTERVAL_MS:300000}
     scan-initial-delay-ms: ${APP_EXTERNAL_REMINDER_SCAN_INITIAL_DELAY_MS:60000}
     allow-dev-fallback: ${APP_EXTERNAL_REMINDER_ALLOW_DEV_FALLBACK:true}
+  sandbox:
+    enabled: ${APP_SANDBOX_ENABLED:false}
 
 management:
   health:
@@ -198,6 +200,14 @@ logging:
 
 # In-process AI foundation. The switches remain off until the RAG and Agent beans are implemented.
 ai:
+  finops:
+    enabled: ${AI_FINOPS_ENABLED:true}
+    tiering:
+      enabled: ${AI_FINOPS_TIERING_ENABLED:true}
+      gemini-only-guard: ${AI_FINOPS_GEMINI_ONLY_GUARD:true}
+      light-model: ${AI_FINOPS_LIGHT_MODEL:gemini-2.5-flash-lite}
+      standard-model: ${AI_FINOPS_STANDARD_MODEL:gemini-2.5-flash}
+      flagship-model: ${AI_FINOPS_FLAGSHIP_MODEL:gemini-2.5-pro}
   chat:
     # 首页只读数据库对话智能体总开关；设为 false 立即纯净回退旧 OpenAiChatService
     agent-enabled: ${AI_CHAT_AGENT_ENABLED:true}
@@ -347,7 +357,7 @@ ai:
       admin-report-version: ${AI_AGENT_ADMIN_REPORT_VERSION:v2}
       fact-grounded-insights-enabled: ${AI_AGENT_FACT_GROUNDED_INSIGHTS_ENABLED:true}
       model-tiering:
-        enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:false}
+        enabled: ${AI_AGENT_MODEL_TIERING_ENABLED:true}
         router-models:
           STUDENT: ${AI_AGENT_ROUTER_MODEL_STUDENT:}
           COACH: ${AI_AGENT_ROUTER_MODEL_COACH:}
@@ -395,7 +405,16 @@ milvus:
   database: ${MILVUS_DATABASE:default}
   timeout: ${MILVUS_TIMEOUT_MS:10000}
 
+qdrant:
+  host: ${QDRANT_HOST:localhost}
+  port: ${QDRANT_PORT:6333}
+  api-key: ${QDRANT_API_KEY:}
+  use-tls: ${QDRANT_USE_TLS:false}
+  timeout-ms: ${QDRANT_TIMEOUT_MS:5000}
+
 rag:
+  vector-store:
+    provider: ${RAG_VECTOR_STORE_PROVIDER:qdrant}
   collection: ${RAG_COLLECTION:ydt_driving_knowledge}
   doc-collection: ${RAG_DOC_COLLECTION:ydt_driving_documents}
   top-k: ${RAG_TOP_K:5}

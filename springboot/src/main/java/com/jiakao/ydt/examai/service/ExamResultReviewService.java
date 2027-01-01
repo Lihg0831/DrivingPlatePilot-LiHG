@@ -2,6 +2,7 @@ package com.jiakao.ydt.examai.service;
 
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedAuthorOptions;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer;
@@ -14,6 +15,12 @@ import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.examai.config.ExamAiProperties;
 import com.jiakao.ydt.examai.dto.ExamReviewRequest;
 import com.jiakao.ydt.examai.dto.ExamReviewSummaryVO;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.MockExamService;
 import com.jiakao.ydt.service.QuestionQueryService;
@@ -75,6 +82,14 @@ public class ExamResultReviewService {
     private final HomeChatModelResolver homeChatModelResolver;
     private final ExamAiProperties examAiProperties;
     private final ExecutorService reviewExecutor;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public ExamResultReviewService(
@@ -164,7 +179,10 @@ public class ExamResultReviewService {
                 wrongCount,
                 exam.getDurationSec(),
                 allQuestionIds,
-                wrongIds);
+                wrongIds,
+                user.getId(),
+                user.getRoleCode(),
+                user.getSchoolId());
     }
 
     public ExamReviewSummaryVO reviewForGuest(ExamReviewRequest req) {
@@ -208,7 +226,10 @@ public class ExamResultReviewService {
                 wrongCount,
                 durationSec,
                 allQuestionIds,
-                wrongIds);
+                wrongIds,
+                null,
+                "GUEST",
+                null);
     }
 
     private ExamReviewSummaryVO buildReviewSummary(
@@ -219,7 +240,10 @@ public class ExamResultReviewService {
             int wrongCount,
             Integer durationSec,
             List<Long> allQuestionIds,
-            List<Long> wrongIds) {
+            List<Long> wrongIds,
+            @Nullable Long userId,
+            @Nullable String roleCode,
+            @Nullable Long schoolId) {
         Map<Long, BizQuestion> questionMap = allQuestionIds.isEmpty()
                 ? Map.of()
                 : questionQueryService.mapByIds(allQuestionIds);
@@ -301,7 +325,7 @@ public class ExamResultReviewService {
 
         AiSummaryOutcome summaryOutcome = generateAiSummaryWithFallback(
                 subject, score, totalCount, wrongCount, avgSeconds, paceLabel,
-                chapterBreakdown, qTypeBreakdown);
+                chapterBreakdown, qTypeBreakdown, userId, roleCode, schoolId);
 
         return new ExamReviewSummaryVO(
                 subject, score, totalCount, correctCount, wrongCount,
@@ -318,12 +342,30 @@ public class ExamResultReviewService {
             Integer avgSeconds,
             String paceLabel,
             List<ExamReviewSummaryVO.ChapterStat> chapterBreakdown,
-            List<ExamReviewSummaryVO.QTypeStat> qTypeBreakdown) {
+            List<ExamReviewSummaryVO.QTypeStat> qTypeBreakdown,
+            @Nullable Long userId,
+            @Nullable String roleCode,
+            @Nullable Long schoolId) {
         String fallback = buildDeterministicSummary(
                 subject, score, wrongCount, avgSeconds, paceLabel, chapterBreakdown, qTypeBreakdown);
 
         if (!examAiProperties.isEnabled() || homeChatModelResolver == null) {
             return new AiSummaryOutcome(fallback, true);
+        }
+
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.EXAM_REVIEW,
+                    roleCode == null ? "STUDENT" : roleCode,
+                    userId,
+                    schoolId,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                return new AiSummaryOutcome(fallback, true);
+            }
         }
 
         HomeChatModelResolver.ResolvedHomeChatClient client;
@@ -334,23 +376,45 @@ public class ExamResultReviewService {
             return new AiSummaryOutcome(fallback, true);
         }
 
+        ResolvedAgentModelConfig baseConfig = client.config();
+        ResolvedAgentModelConfig effectiveConfig = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.EXAM_REVIEW)
+                : baseConfig;
+        boolean routed = effectiveConfig != null && baseConfig != null
+                && !Objects.equals(effectiveConfig.modelName(), baseConfig.modelName());
+        ChatModel chatModel = (routed && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(effectiveConfig, CANONICAL_REVIEW_TIMEOUT)
+                : client.chatModel();
+
         Prompt prompt = new Prompt(
                 buildReviewMessages(subject, score, totalCount, wrongCount, avgSeconds, paceLabel,
                         chapterBreakdown, qTypeBreakdown),
-                buildReviewOptions(client.config()));
+                buildReviewOptions(effectiveConfig));
 
         long timeoutMs = examAiProperties.boundedReviewTimeoutMs();
-        Future<String> future = null;
+        long startedAt = System.nanoTime();
+        Future<ChatResponse> future = null;
         try {
-            ChatModel chatModel = client.chatModel();
-            future = reviewExecutor.submit(() -> {
-                ChatResponse resp = chatModel.call(prompt);
-                if (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null) {
-                    return "";
-                }
-                return resp.getResult().getOutput().getText();
-            });
-            String raw = future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            future = reviewExecutor.submit(() -> chatModel.call(prompt));
+            ChatResponse resp = future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            if (finopsUsageService != null) {
+                finopsUsageService.recordChatCall(
+                        roleCode == null ? "STUDENT" : roleCode,
+                        userId,
+                        schoolId,
+                        FinopsFeatureCode.EXAM_REVIEW,
+                        null,
+                        effectiveConfig,
+                        baseConfig,
+                        FinopsTierLevel.STANDARD.name(),
+                        prompt,
+                        resp,
+                        null,
+                        durationMs);
+            }
+            String raw = (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null)
+                    ? "" : resp.getResult().getOutput().getText();
             String stripped = StreamingThinkTagFilter.stripAll(raw);
             String clean = RoleAgentSensitiveDataPolicy.readableTableNames(
                     RoleAgentSensitiveDataPolicy.redactModelText(stripped))

@@ -27,6 +27,12 @@ import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizAppointmentMapper;
 import com.jiakao.ydt.mapper.BizTrainingMapper;
 import com.jiakao.ydt.mapper.SysCoachMapper;
@@ -67,6 +73,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -106,6 +113,12 @@ public class StudentPrepCardService {
 
     private final Map<String, PrepCacheEntry> prepCache;
     private final ConcurrentHashMap<String, Instant> refreshCooldowns = new ConcurrentHashMap<>();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public StudentPrepCardService(
@@ -243,7 +256,7 @@ public class StudentPrepCardService {
 
         StudentPrepCardVO baseline = buildDeterministicCard(portrait, metrics, recentTrainings, upcomingAppointments, now);
         StudentPrepCardVO effective = refineWithLlmIfEnabled(
-                portrait, metrics, recentTrainings, upcomingAppointments, baseline, now);
+                user, coach.getSchoolId(), portrait, metrics, recentTrainings, upcomingAppointments, baseline, now);
         putCached(cacheKey, fingerprint, effective);
         return effective;
     }
@@ -402,6 +415,8 @@ public class StudentPrepCardService {
     }
 
     private StudentPrepCardVO refineWithLlmIfEnabled(
+            SecurityUser user,
+            Long schoolId,
             StudentPortrait portrait,
             PrepMetrics metrics,
             List<BizTraining> recentTrainings,
@@ -411,13 +426,27 @@ public class StudentPrepCardService {
         if (!properties.isLlmEnabled()) {
             return baseline;
         }
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.COACH_COPILOT,
+                    Roles.COACH,
+                    user == null ? null : user.getId(),
+                    schoolId,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                return baseline;
+            }
+        }
         ResolvedClient client = resolveClient(Duration.ofMillis(properties.boundedLlmTimeoutMs()));
         if (client == null) {
             return baseline;
         }
         try {
             List<Message> messages = buildMessages(portrait, metrics, recentTrainings, upcomingAppointments, baseline);
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(user, schoolId, client, messages);
             return parseLlmOutput(raw, baseline, now).orElse(baseline);
         } catch (RuntimeException ex) {
             log.warn("student_prep_card_llm_failed studentId={} errorType={}",
@@ -430,11 +459,14 @@ public class StudentPrepCardService {
     private ResolvedClient resolveClient(Duration timeout) {
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig config = agentModelResolver.resolve(Roles.COACH);
-                if (config != null) {
-                    ChatModel chatModel = clientCache.getOrCreate(config, timeout);
+                ResolvedAgentModelConfig baseConfig = agentModelResolver.resolve(Roles.COACH);
+                if (baseConfig != null) {
+                    ResolvedAgentModelConfig routedConfig = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.COACH_COPILOT)
+                            : baseConfig;
+                    ChatModel chatModel = clientCache.getOrCreate(routedConfig, timeout);
                     if (chatModel != null) {
-                        return new ResolvedClient(config, chatModel);
+                        return new ResolvedClient(routedConfig, baseConfig, chatModel);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -447,7 +479,15 @@ public class StudentPrepCardService {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(timeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseConfig = fallback.config();
+                    ResolvedAgentModelConfig routedConfig = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.COACH_COPILOT)
+                            : baseConfig;
+                    boolean routed = !Objects.equals(routedConfig.modelName(), baseConfig.modelName());
+                    ChatModel chatModel = (routed && clientCache != null)
+                            ? clientCache.getOrCreate(routedConfig, timeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routedConfig, baseConfig, chatModel);
                 }
             } catch (RuntimeException ex) {
                 log.warn("student_prep_card_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -456,23 +496,49 @@ public class StudentPrepCardService {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(
+            SecurityUser user,
+            Long schoolId,
+            ResolvedClient client,
+            List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    Roles.COACH,
+                    user == null ? null : user.getId(),
+                    schoolId,
+                    FinopsFeatureCode.COACH_COPILOT,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    FinopsTierLevel.STANDARD.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private List<Message> buildMessages(
@@ -882,7 +948,10 @@ public class StudentPrepCardService {
         return list == null ? List.of() : list;
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     private record ReadinessAssessment(String level, String label) {

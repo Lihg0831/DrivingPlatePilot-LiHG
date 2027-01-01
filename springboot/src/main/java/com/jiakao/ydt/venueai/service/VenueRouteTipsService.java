@@ -3,6 +3,7 @@ package com.jiakao.ydt.venueai.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedAuthorOptions;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
@@ -13,6 +14,12 @@ import com.jiakao.ydt.copilot.service.DocumentRagSnippetLookup.DocumentSnippet;
 import com.jiakao.ydt.entity.BizExamRoute;
 import com.jiakao.ydt.entity.BizExamVenue;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizExamRouteMapper;
 import com.jiakao.ydt.mapper.BizExamVenueMapper;
 import com.jiakao.ydt.security.SecurityUser;
@@ -25,6 +32,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -81,6 +89,14 @@ public class VenueRouteTipsService {
 
     private final ConcurrentHashMap<Long, CompletableFuture<VenueRouteTipsVO>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Instant> refreshCooldowns = new ConcurrentHashMap<>();
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public VenueRouteTipsService(
@@ -159,10 +175,10 @@ public class VenueRouteTipsService {
             }
         }
 
-        return computeWithSingleFlight(routeId, ctx);
+        return computeWithSingleFlight(user, routeId, ctx);
     }
 
-    private VenueRouteTipsVO computeWithSingleFlight(Long routeId, RouteFactContext ctx) {
+    private VenueRouteTipsVO computeWithSingleFlight(SecurityUser user, Long routeId, RouteFactContext ctx) {
         CompletableFuture<VenueRouteTipsVO> created = new CompletableFuture<>();
         CompletableFuture<VenueRouteTipsVO> existing = inFlight.putIfAbsent(routeId, created);
         if (existing != null) {
@@ -183,7 +199,7 @@ public class VenueRouteTipsService {
 
         VenueRouteTipsVO result = null;
         try {
-            result = generateFresh(ctx);
+            result = generateFresh(user, ctx);
             if (VenueRouteTipsVO.SOURCE_LLM.equals(result.source()) || !properties.isLlmEnabled()) {
                 cache.put(routeId, ctx.contentHash(), result);
             }
@@ -203,7 +219,7 @@ public class VenueRouteTipsService {
         }
     }
 
-    private VenueRouteTipsVO generateFresh(RouteFactContext ctx) {
+    private VenueRouteTipsVO generateFresh(SecurityUser user, RouteFactContext ctx) {
         List<DocumentSnippet> snippets = fetchRagSnippets(ctx);
         LocalDateTime now = nowLocal();
         VenueRouteTipsVO baseline = buildDeterministicTips(ctx, snippets, now);
@@ -212,13 +228,28 @@ public class VenueRouteTipsService {
             return baseline;
         }
 
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.VENUE_TIPS,
+                    user.getRoleCode(),
+                    user.getId(),
+                    user.getSchoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return baseline;
+            }
+        }
+
         HomeChatModelResolver.ResolvedHomeChatClient client = resolveHomeChatClient();
         if (client == null) {
             return baseline;
         }
 
         try {
-            String raw = callModelWithFallbackOptions(client, buildMessages(ctx, baseline, snippets));
+            String raw = callModelWithFallbackOptions(user, client, buildMessages(ctx, baseline, snippets));
             Optional<VenueRouteTipsVO> refined = parseLlmOutput(raw, ctx, baseline, now);
             return refined.orElse(baseline);
         } catch (RuntimeException ex) {
@@ -256,24 +287,55 @@ public class VenueRouteTipsService {
     }
 
     private String callModelWithFallbackOptions(
+            SecurityUser user,
             HomeChatModelResolver.ResolvedHomeChatClient client,
             List<Message> messages) {
-        ResolvedAgentModelConfig cfg = client.config();
+        ResolvedAgentModelConfig baseCfg = client.config();
+        ResolvedAgentModelConfig cfg = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.VENUE_TIPS)
+                : baseCfg;
+        boolean routed = cfg != null && baseCfg != null && !Objects.equals(cfg.modelName(), baseCfg.modelName());
+        ChatModel chatModel = (routed && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(cfg, Duration.ofMillis(properties.boundedLlmTimeoutMs()))
+                : client.chatModel();
+
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = chatModel.call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = chatModel.call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    user.getRoleCode(),
+                    user.getId(),
+                    user.getSchoolId(),
+                    FinopsFeatureCode.VENUE_TIPS,
+                    null,
+                    cfg,
+                    baseCfg,
+                    FinopsTierLevel.LIGHT.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private List<Message> buildMessages(

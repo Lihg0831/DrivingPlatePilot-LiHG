@@ -473,6 +473,7 @@ export const KEEP_ALIVE_VIEWS = [
   'WsRoleAgentWorkspace',
   'WsMessages',
   'WsAgentModelSettings',
+  'WsAiFinopsAndEval',
   'WsKnowledgeBase',
   'WsAuditAndModeration',
 ]
@@ -493,6 +494,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Coins,
   Compass,
   Database,
   FileCheck2,
@@ -559,6 +561,7 @@ const ICON_COMPONENTS = {
   UserPlus,
   CalendarClock,
   ClipboardCheck,
+  Coins,
   Wrench,
   Receipt,
   MapPinned,

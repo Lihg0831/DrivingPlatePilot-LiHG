@@ -21,6 +21,12 @@ import com.jiakao.ydt.copilot.service.DocumentRagSnippetLookup.DocumentSnippet;
 import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.examai.service.QuestionSimilarityService;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.BizQuestionMapper;
 import com.jiakao.ydt.questionai.config.QuestionCopilotProperties;
 import com.jiakao.ydt.questionai.dto.BatchAnalysisDraftRequest;
@@ -67,6 +73,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 题库 AI 编题质检助手、题库一键体检与缺失解析批量待审草稿服务（#10A）。
@@ -119,6 +126,12 @@ public class QuestionAiService {
     private final HomeChatModelResolver homeChatModelResolver;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public QuestionAiService(
@@ -239,7 +252,31 @@ public class QuestionAiService {
                     now);
         }
 
-        ResolvedClient client = resolveModelClient(Duration.ofMillis(properties.boundedLlmTimeoutMs()));
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.QUESTION_AI,
+                    Roles.ADMIN,
+                    null,
+                    null,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                return new QuestionAssistVO(
+                        deterministicAnalysis,
+                        deterministicChapter,
+                        deterministicAudit,
+                        formatWarnings,
+                        duplicates,
+                        ragEvidence,
+                        QuestionAssistVO.SOURCE_RULE,
+                        now);
+            }
+        }
+
+        ResolvedClient client = resolveModelClient(
+                Duration.ofMillis(properties.boundedLlmTimeoutMs()), FinopsTierLevel.STANDARD);
         if (client == null) {
             return new QuestionAssistVO(
                     deterministicAnalysis,
@@ -254,7 +291,7 @@ public class QuestionAiService {
 
         try {
             List<Message> messages = buildAssistMessages(req, normalizedAnswer, standardChapters, ragSnippets);
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(client, FinopsTierLevel.STANDARD, messages);
             Optional<AssistLlmResult> parsed = parseAssistOutput(
                     raw, req.qType(), normalizedAnswer, deterministicChapter, deterministicAnalysis, deterministicAudit);
             if (parsed.isPresent()) {
@@ -430,8 +467,18 @@ public class QuestionAiService {
         long deadlineNanos = System.nanoTime() + properties.boundedBatchTotalBudgetMs() * 1_000_000L;
 
         // 严格只用固定 batchItemTimeoutMs 解析客户端，绝不传动态剩余时间污染 AgentModelClientCache
-        ResolvedClient fixedClient = (properties.isEnabled() && properties.isLlmEnabled())
-                ? resolveModelClient(Duration.ofMillis(fixedItemTimeoutMs))
+        boolean budgetBlocked = finopsBudgetGuard != null
+                && finopsBudgetGuard.checkAndRecordBlocked(
+                        FinopsFeatureCode.QUESTION_AI,
+                        Roles.ADMIN,
+                        null,
+                        null,
+                        null,
+                        "OPENAI_COMPATIBLE",
+                        "default",
+                        FinopsTierLevel.LIGHT.name()).blocked();
+        ResolvedClient fixedClient = (!budgetBlocked && properties.isEnabled() && properties.isLlmEnabled())
+                ? resolveModelClient(Duration.ofMillis(fixedItemTimeoutMs), FinopsTierLevel.LIGHT)
                 : null;
 
         Map<Integer, List<String>> chaptersBySubject = new LinkedHashMap<>();
@@ -717,7 +764,7 @@ public class QuestionAiService {
         }
 
         String raw = callModelWithFallbackOptions(
-                client, List.of(new SystemMessage(systemPrompt), new UserMessage(user.toString())));
+                client, FinopsTierLevel.LIGHT, List.of(new SystemMessage(systemPrompt), new UserMessage(user.toString())));
         String stripped = StreamingThinkTagFilter.stripAll(raw).trim();
         String jsonText = extractJsonObject(stripped);
         if (jsonText.isEmpty()) {
@@ -962,14 +1009,17 @@ public class QuestionAiService {
     }
 
     @Nullable
-    private ResolvedClient resolveModelClient(Duration fixedTimeout) {
+    private ResolvedClient resolveModelClient(Duration fixedTimeout, FinopsTierLevel tier) {
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig cfg = agentModelResolver.resolve(Roles.ADMIN);
-                if (cfg != null) {
-                    ChatModel model = clientCache.getOrCreate(cfg, fixedTimeout);
+                ResolvedAgentModelConfig baseCfg = agentModelResolver.resolve(Roles.ADMIN);
+                if (baseCfg != null) {
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForTier(baseCfg, tier)
+                            : baseCfg;
+                    ChatModel model = clientCache.getOrCreate(routed, fixedTimeout);
                     if (model != null) {
-                        return new ResolvedClient(cfg, model);
+                        return new ResolvedClient(routed, baseCfg, model);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -982,7 +1032,15 @@ public class QuestionAiService {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(fixedTimeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseCfg = fallback.config();
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForTier(baseCfg, tier)
+                            : baseCfg;
+                    boolean changed = !Objects.equals(routed.modelName(), baseCfg.modelName());
+                    ChatModel model = (changed && clientCache != null)
+                            ? clientCache.getOrCreate(routed, fixedTimeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routed, baseCfg, model);
                 }
             } catch (RuntimeException ex) {
                 log.warn("question_ai_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -991,23 +1049,48 @@ public class QuestionAiService {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(
+            ResolvedClient client,
+            FinopsTierLevel tier,
+            List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    Roles.ADMIN,
+                    null,
+                    null,
+                    FinopsFeatureCode.QUESTION_AI,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    tier.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private static int computeHealthScore(
@@ -1145,7 +1228,10 @@ public class QuestionAiService {
         return LocalDateTime.ofInstant(clock.instant(), clock.getZone());
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     private record DirtyChapterCheck(String suggestedChapter, String reason) {

@@ -3,6 +3,9 @@ package com.jiakao.ydt.chat.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
+import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
+import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.ai.chatagent.HomeChatModelResolver;
 import com.jiakao.ydt.chat.dto.ChatSuggestionsVO;
@@ -17,14 +20,22 @@ import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysSchool;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -68,6 +79,14 @@ public class ChatContextSuggestionService {
     private final HomeChatModelResolver modelResolver;
     private final ObjectMapper objectMapper;
     private final ExecutorService executor;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public ChatContextSuggestionService(
@@ -178,19 +197,63 @@ public class ChatContextSuggestionService {
         if (modelResolver == null) {
             return List.of();
         }
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.CHAT_COPILOT,
+                    actor == null ? "SYSTEM" : actor.roleCode(),
+                    actor == null ? null : actor.userId(),
+                    actor == null ? null : actor.schoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.LIGHT.name());
+            if (budget.blocked()) {
+                return List.of();
+            }
+        }
         Future<List<String>> future = null;
         try {
             String systemPrompt = buildSystemPrompt(actor, conv, perspective);
             String userPrompt = buildUserPrompt(actor, recentAsc, quoted);
             future = executor.submit(() -> {
+                long startedAt = System.nanoTime();
                 HomeChatModelResolver.ResolvedHomeChatClient client =
                         modelResolver.resolveChatModel(Duration.ofMillis(LLM_TIMEOUT_MS));
                 if (client == null || client.chatModel() == null) {
                     return List.of();
                 }
-                ChatResponse resp = client.chatModel().call(new Prompt(List.of(
-                        new SystemMessage(systemPrompt),
-                        new UserMessage(userPrompt))));
+                ResolvedAgentModelConfig baseCfg = client.config();
+                ResolvedAgentModelConfig effectiveCfg = (baseCfg != null && finopsModelTierRouter != null)
+                        ? finopsModelTierRouter.resolveForFeature(baseCfg, FinopsFeatureCode.CHAT_COPILOT)
+                        : baseCfg;
+                boolean routed = effectiveCfg != null && baseCfg != null
+                        && !Objects.equals(effectiveCfg.modelName(), baseCfg.modelName());
+                ChatModel chatModel = (routed && finopsClientCache != null)
+                        ? finopsClientCache.getOrCreate(effectiveCfg, Duration.ofMillis(LLM_TIMEOUT_MS))
+                        : client.chatModel();
+                Prompt prompt = (effectiveCfg != null
+                        && effectiveCfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
+                        && effectiveCfg.modelName() != null)
+                        ? new Prompt(List.of(new SystemMessage(systemPrompt), new UserMessage(userPrompt)),
+                                OpenAiChatOptions.builder().model(effectiveCfg.modelName()).build())
+                        : new Prompt(List.of(new SystemMessage(systemPrompt), new UserMessage(userPrompt)));
+                ChatResponse resp = chatModel.call(prompt);
+                if (finopsUsageService != null) {
+                    long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+                    finopsUsageService.recordChatCall(
+                            actor == null ? "SYSTEM" : actor.roleCode(),
+                            actor == null ? null : actor.userId(),
+                            actor == null ? null : actor.schoolId(),
+                            FinopsFeatureCode.CHAT_COPILOT,
+                            null,
+                            effectiveCfg,
+                            baseCfg,
+                            FinopsTierLevel.LIGHT.name(),
+                            prompt,
+                            resp,
+                            null,
+                            durationMs);
+                }
                 if (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null) {
                     return List.of();
                 }

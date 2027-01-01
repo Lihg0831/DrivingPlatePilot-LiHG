@@ -73,6 +73,13 @@
     >
       <div class="flex flex-wrap items-center gap-2.5">
         <span
+          data-testid="kb-provider-badge"
+          class="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 font-medium text-sky-800 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-200"
+        >
+          <span>向量引擎：{{ providerLabel }}</span>
+        </span>
+
+        <span
           data-testid="kb-milvus-health"
           class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium"
           :class="status.milvusConnected
@@ -84,7 +91,7 @@
             :class="status.milvusConnected ? 'bg-emerald-500' : 'bg-red-500'"
             aria-hidden="true"
           />
-          <span>Milvus：{{ status.milvusMessage || (status.milvusConnected ? '已连接' : '未连接') }}</span>
+          <span>{{ providerLabel }}：{{ status.milvusMessage || (status.milvusConnected ? '已连接' : '未连接') }}</span>
         </span>
 
         <span
@@ -548,6 +555,13 @@ let isActive = true
 
 const status = reactive(defaultStatus())
 
+const providerLabel = computed(() => {
+  const raw = String(status.vectorStoreProvider || '').trim().toLowerCase()
+  if (raw === 'milvus') return 'Milvus'
+  if (raw === 'qdrant') return 'Qdrant'
+  return status.vectorStoreProvider || 'Qdrant'
+})
+
 const isRunning = computed(() => Boolean(status.running) || status.status === 'RUNNING')
 const busy = computed(() => indexing.value || rebuilding.value || isRunning.value)
 const pendingSyncCount = computed(() => Number(status.questionStats?.pendingSyncCount || 0))
@@ -642,6 +656,7 @@ function defaultStatus() {
     questionStats: null,
     documentStats: null,
     embeddingInfo: null,
+    vectorStoreProvider: 'qdrant',
   }
 }
 

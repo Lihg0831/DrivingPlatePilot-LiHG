@@ -39,6 +39,7 @@ import io.milvus.param.index.CreateIndexParam;
 import io.milvus.response.SearchResultsWrapper;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +59,7 @@ import java.util.stream.Collectors;
  * Milvus adapter with lazy connection and collection initialization.
  */
 @Component
+@ConditionalOnProperty(prefix = "rag.vector-store", name = "provider", havingValue = "milvus")
 public class MilvusRagVectorStore implements RagVectorStore {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusRagVectorStore.class);

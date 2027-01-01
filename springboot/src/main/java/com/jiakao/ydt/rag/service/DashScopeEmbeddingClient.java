@@ -12,6 +12,9 @@ import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.DefaultAgentChatModelFactory;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.AiRagProperties;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +57,8 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
     private final ObjectMapper objectMapper;
     private volatile TextEmbedding textEmbedding;
     private volatile RestClient openAiRestClient;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
 
     @Autowired
     public DashScopeEmbeddingClient(
@@ -150,6 +155,7 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
                 .parameter("dimension", config.vectorDimension())
                 .build();
         TextEmbeddingResult result;
+        long startedAt = System.nanoTime();
         try {
             result = embeddingClient().call(param);
         } catch (BusinessException e) {
@@ -162,6 +168,10 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
         if (vectors.size() != normalized.size()) {
             throw new BusinessException("DashScope Embedding 返回数量与请求不一致");
         }
+        recordEmbeddingUsage(config, normalized, extractDashScopeUsageTokens(result),
+                extractDashScopeUsageTokens(result) > 0
+                        ? FinopsUsageService.USAGE_PROVIDER : FinopsUsageService.USAGE_ESTIMATE,
+                (System.nanoTime() - startedAt) / 1_000_000L);
         return vectors;
     }
 
@@ -181,6 +191,7 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
         body.put("encoding_format", "float");
 
         String rawJson;
+        long startedAt = System.nanoTime();
         try {
             rawJson = openAiRestClient().post()
                     .uri(endpointUrl)
@@ -199,6 +210,10 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
         if (vectors.size() != normalized.size()) {
             throw new BusinessException("Embedding 返回数量与请求不一致");
         }
+        long providerTokens = extractOpenAiUsageTokens(rawJson);
+        recordEmbeddingUsage(config, normalized, providerTokens,
+                providerTokens > 0 ? FinopsUsageService.USAGE_PROVIDER : FinopsUsageService.USAGE_ESTIMATE,
+                (System.nanoTime() - startedAt) / 1_000_000L);
         return vectors;
     }
 
@@ -322,6 +337,71 @@ public class DashScopeEmbeddingClient implements EmbeddingClient {
             vectors.add(List.copyOf(vector));
         }
         return List.copyOf(vectors);
+    }
+
+    private void recordEmbeddingUsage(
+            RagEmbeddingModelResolver.ResolvedEmbeddingConfig config,
+            List<String> texts,
+            long providerInputTokens,
+            String usageSource,
+            long durationMs) {
+        if (finopsUsageService == null) {
+            return;
+        }
+        long inputTokens = providerInputTokens > 0 ? providerInputTokens : estimateTextsTokens(texts);
+        finopsUsageService.recordCall(
+                "SYSTEM",
+                null,
+                null,
+                FinopsFeatureCode.EMBEDDING,
+                null,
+                config.provider().name(),
+                config.modelName(),
+                FinopsTierLevel.EMBEDDING.name(),
+                false,
+                inputTokens,
+                0L,
+                null,
+                usageSource,
+                Math.max(0L, durationMs));
+    }
+
+    private static long estimateTextsTokens(List<String> texts) {
+        if (texts == null || texts.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        for (String t : texts) {
+            if (t != null && !t.isEmpty()) {
+                total += Math.max(1L, FinopsUsageService.estimateTextTokens(t));
+            }
+        }
+        return total;
+    }
+
+    private static long extractDashScopeUsageTokens(TextEmbeddingResult result) {
+        if (result == null || result.getUsage() == null || result.getUsage().getTotalTokens() == null) {
+            return 0L;
+        }
+        return Math.max(0L, result.getUsage().getTotalTokens());
+    }
+
+    private long extractOpenAiUsageTokens(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return 0L;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(rawJson);
+            JsonNode usage = root.path("usage");
+            if (usage.isObject()) {
+                long prompt = usage.path("prompt_tokens").asLong(0L);
+                long total = usage.path("total_tokens").asLong(0L);
+                return Math.max(0L, prompt > 0 ? prompt : total);
+            }
+        } catch (Exception ignored) {
+            // Fall back to estimate
+        }
+        return 0L;
     }
 
     private String rootMessage(Throwable throwable) {

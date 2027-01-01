@@ -2,6 +2,8 @@ package com.jiakao.ydt.agent.graph.runtime;
 
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 
 import java.util.Objects;
 
@@ -71,21 +73,33 @@ public final class AgentModelTieringPolicy {
 
     /**
      * 仅解析同供应商下的节点级有效模型名（{@link NodeRole#ROUTER} 在开启分层且该角色配置了路由模型时
-     * 返回路由模型名，否则返回原锁定模型名）。
+     * 返回路由模型名，否则返回原锁定模型名；若未配置显式路由模型且为 Gemini 族，委托给 {@link FinopsModelTierRouter}）。
      */
     public String resolveModelName(String pinnedModelName,
                                    AiAgentProperties.Graph.ModelTiering tiering,
                                    String roleCode,
                                    NodeRole nodeRole) {
+        return resolveModelName(pinnedModelName, null, tiering, roleCode, nodeRole, null);
+    }
+
+    public String resolveModelName(String pinnedModelName,
+                                   String baseUrl,
+                                   AiAgentProperties.Graph.ModelTiering tiering,
+                                   String roleCode,
+                                   NodeRole nodeRole,
+                                   FinopsModelTierRouter finopsRouter) {
         Objects.requireNonNull(nodeRole, "nodeRole");
         if (nodeRole != NodeRole.ROUTER || tiering == null || !tiering.isEnabled()) {
             return pinnedModelName;
         }
         String routerOverride = tiering.routerModelFor(roleCode);
-        if (routerOverride == null || routerOverride.isBlank() || routerOverride.equals(pinnedModelName)) {
-            return pinnedModelName;
+        if (routerOverride != null && !routerOverride.isBlank() && !routerOverride.equals(pinnedModelName)) {
+            return routerOverride;
         }
-        return routerOverride;
+        if (finopsRouter != null) {
+            return finopsRouter.resolveModelNameForTier(pinnedModelName, baseUrl, FinopsTierLevel.LIGHT);
+        }
+        return pinnedModelName;
     }
 
     /**

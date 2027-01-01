@@ -11,6 +11,12 @@ import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
 import com.jiakao.ydt.ai.chatagent.HomeChatModelResolver;
 import com.jiakao.ydt.entity.BizReview;
 import com.jiakao.ydt.examai.service.StreamingThinkTagFilter;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.reviewinsight.config.ReviewInsightProperties;
 import com.jiakao.ydt.reviewinsight.dto.InsightTagVO;
 import org.slf4j.Logger;
@@ -38,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 轻量 AI 口碑语义精炼器（#5）。
@@ -65,6 +72,12 @@ public class ReviewInsightLlmRefiner {
     private final HomeChatModelResolver homeChatModelResolver;
     private final ReviewInsightProperties properties;
     private final ObjectMapper objectMapper;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
 
     @Autowired
     public ReviewInsightLlmRefiner(
@@ -110,6 +123,22 @@ public class ReviewInsightLlmRefiner {
             return Optional.empty();
         }
 
+        String roleCode = "PLATFORM".equalsIgnoreCase(targetType) ? "ADMIN" : "SCHOOL";
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.REVIEW_INSIGHT,
+                    roleCode,
+                    null,
+                    null,
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                return Optional.empty();
+            }
+        }
+
         Duration timeout = Duration.ofMillis(properties.boundedLlmTimeoutMs());
         ResolvedClient client = resolveClient(targetType, timeout);
         if (client == null) {
@@ -118,7 +147,7 @@ public class ReviewInsightLlmRefiner {
 
         List<Message> messages = buildMessages(targetType, baseline, snippets);
         try {
-            String raw = callModelWithFallbackOptions(client, messages);
+            String raw = callModelWithFallbackOptions(roleCode, client, messages);
             return parseRefinedOutput(raw, baseline, client.config().modelName());
         } catch (RuntimeException ex) {
             log.warn("review_insight_llm_refine_failed targetType={} errorType={}",
@@ -131,11 +160,14 @@ public class ReviewInsightLlmRefiner {
         String roleCode = "PLATFORM".equalsIgnoreCase(targetType) ? "ADMIN" : "SCHOOL";
         if (agentModelResolver != null && clientCache != null) {
             try {
-                ResolvedAgentModelConfig config = agentModelResolver.resolve(roleCode);
-                if (config != null) {
-                    ChatModel chatModel = clientCache.getOrCreate(config, timeout);
+                ResolvedAgentModelConfig baseConfig = agentModelResolver.resolve(roleCode);
+                if (baseConfig != null) {
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.REVIEW_INSIGHT)
+                            : baseConfig;
+                    ChatModel chatModel = clientCache.getOrCreate(routed, timeout);
                     if (chatModel != null) {
-                        return new ResolvedClient(config, chatModel);
+                        return new ResolvedClient(routed, baseConfig, chatModel);
                     }
                 }
             } catch (RuntimeException ex) {
@@ -148,7 +180,15 @@ public class ReviewInsightLlmRefiner {
                 HomeChatModelResolver.ResolvedHomeChatClient fallback =
                         homeChatModelResolver.resolveChatModel(timeout);
                 if (fallback != null && fallback.chatModel() != null && fallback.config() != null) {
-                    return new ResolvedClient(fallback.config(), fallback.chatModel());
+                    ResolvedAgentModelConfig baseConfig = fallback.config();
+                    ResolvedAgentModelConfig routed = finopsModelTierRouter != null
+                            ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.REVIEW_INSIGHT)
+                            : baseConfig;
+                    boolean changed = !Objects.equals(routed.modelName(), baseConfig.modelName());
+                    ChatModel chatModel = (changed && clientCache != null)
+                            ? clientCache.getOrCreate(routed, timeout)
+                            : fallback.chatModel();
+                    return new ResolvedClient(routed, baseConfig, chatModel);
                 }
             } catch (RuntimeException ex) {
                 log.warn("review_insight_home_model_fallback_failed errorType={}", ex.getClass().getSimpleName());
@@ -157,23 +197,45 @@ public class ReviewInsightLlmRefiner {
         return null;
     }
 
-    private String callModelWithFallbackOptions(ResolvedClient client, List<Message> messages) {
+    private String callModelWithFallbackOptions(String roleCode, ResolvedClient client, List<Message> messages) {
         ResolvedAgentModelConfig cfg = client.config();
         boolean dashScopeCompat = cfg.provider() == AgentModelProvider.OPENAI_COMPATIBLE
                 && cfg.baseUrl() != null
                 && cfg.baseUrl().toLowerCase(Locale.ROOT).contains("dashscope.aliyuncs.com");
         ChatOptions structuredOpts = FactGroundedAuthorOptions.buildStructuredOptions(
                 cfg.provider(), cfg.modelName(), dashScopeCompat);
+        Prompt activePrompt = new Prompt(messages, structuredOpts);
+        long startedAt = System.nanoTime();
+        ChatResponse response;
         try {
-            return extractText(client.chatModel().call(new Prompt(messages, structuredOpts)));
+            response = client.chatModel().call(activePrompt);
         } catch (RuntimeException ex) {
             if (FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(ex)) {
                 ChatOptions plainOpts = FactGroundedAuthorOptions.buildPlainFallbackOptions(
                         cfg.provider(), cfg.modelName());
-                return extractText(client.chatModel().call(new Prompt(messages, plainOpts)));
+                activePrompt = new Prompt(messages, plainOpts);
+                response = client.chatModel().call(activePrompt);
+            } else {
+                throw ex;
             }
-            throw ex;
         }
+        if (finopsUsageService != null) {
+            long durationMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
+            finopsUsageService.recordChatCall(
+                    roleCode,
+                    null,
+                    null,
+                    FinopsFeatureCode.REVIEW_INSIGHT,
+                    null,
+                    cfg,
+                    client.baseConfig(),
+                    FinopsTierLevel.STANDARD.name(),
+                    activePrompt,
+                    response,
+                    null,
+                    durationMs);
+        }
+        return extractText(response);
     }
 
     private String extractText(ChatResponse response) {
@@ -376,7 +438,10 @@ public class ReviewInsightLlmRefiner {
                 .trim();
     }
 
-    private record ResolvedClient(ResolvedAgentModelConfig config, ChatModel chatModel) {
+    private record ResolvedClient(
+            ResolvedAgentModelConfig config,
+            ResolvedAgentModelConfig baseConfig,
+            ChatModel chatModel) {
     }
 
     public record RefinedResult(

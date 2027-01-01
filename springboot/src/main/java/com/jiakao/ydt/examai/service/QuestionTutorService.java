@@ -2,6 +2,7 @@ package com.jiakao.ydt.examai.service;
 
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import com.jiakao.ydt.agent.graph.l2.grounded.FactGroundedAuthorOptions;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.facts.ChapterNameNormalizer;
@@ -15,6 +16,12 @@ import com.jiakao.ydt.examai.config.ExamAiProperties;
 import com.jiakao.ydt.examai.dto.QuestionTutorMetaVO;
 import com.jiakao.ydt.examai.dto.QuestionTutorRequest;
 import com.jiakao.ydt.examai.dto.SimilarQuestionPreviewVO;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.rag.model.RagSearchHit;
 import com.jiakao.ydt.rag.service.DocumentVectorStore;
 import com.jiakao.ydt.rag.service.EmbeddingClient;
@@ -28,6 +35,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -100,6 +109,14 @@ public class QuestionTutorService {
     private final DocumentVectorStore documentVectorStore;
     private final ExecutorService metaExecutor;
     private final ExecutorService metaDocExecutor;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public QuestionTutorService(
@@ -255,7 +272,10 @@ public class QuestionTutorService {
                 isCorrect,
                 isFollowUp,
                 remainingFollowUps,
-                publicEndpoint);
+                publicEndpoint,
+                user == null ? null : user.getId(),
+                user == null ? (publicEndpoint ? "GUEST" : "STUDENT") : user.getRoleCode(),
+                user == null ? null : user.getSchoolId());
     }
 
     /**
@@ -324,6 +344,23 @@ public class QuestionTutorService {
             return;
         }
 
+        if (finopsBudgetGuard != null) {
+            String roleCode = ctx.roleCode() != null ? ctx.roleCode() : (ctx.publicEndpoint() ? "GUEST" : "STUDENT");
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.EXAM_TUTOR,
+                    roleCode,
+                    ctx.userId(),
+                    ctx.schoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "default",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                emitFallback(ctx, metaLookup.ragEvidence(), sink, cancelled);
+                return;
+            }
+        }
+
         HomeChatModelResolver.ResolvedHomeChatClient client;
         try {
             client = homeChatModelResolver.resolveChatModel(CANONICAL_STREAM_TIMEOUT);
@@ -334,16 +371,28 @@ public class QuestionTutorService {
             return;
         }
 
+        ResolvedAgentModelConfig baseConfig = client.config();
+        ResolvedAgentModelConfig effectiveConfig = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.EXAM_TUTOR)
+                : baseConfig;
+        boolean routedByTiering = effectiveConfig != null && baseConfig != null
+                && !Objects.equals(effectiveConfig.modelName(), baseConfig.modelName());
+        ChatModel effectiveChatModel = (routedByTiering && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(effectiveConfig, CANONICAL_STREAM_TIMEOUT)
+                : client.chatModel();
+
         List<Message> messages = ctx.isFollowUp()
                 ? buildFollowUpMessages(ctx, req)
                 : buildFirstRoundMessages(ctx, metaLookup.ragEvidence());
 
-        long deadlineNanos = System.nanoTime()
+        long streamStartNanos = System.nanoTime();
+        long deadlineNanos = streamStartNanos
                 + TimeUnit.MILLISECONDS.toNanos(examAiProperties.boundedStreamTimeoutMs());
-        ChatOptions primaryOptions = buildStreamOptions(client.config(), false);
+        ChatOptions primaryOptions = buildStreamOptions(effectiveConfig, false);
+        Prompt activePrompt = new Prompt(messages, primaryOptions);
 
         StreamAttemptResult attempt = consumeStreamOnce(
-                client.chatModel(), new Prompt(messages, primaryOptions), deadlineNanos, sink, cancelled);
+                effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled);
 
         // Retry once with plain options if provider returned HTTP 400 before emitting any delta
         if (!isCancelled(cancelled)
@@ -352,10 +401,11 @@ public class QuestionTutorService {
                 && FactGroundedAuthorOptions.isUnsupportedOptionsBadRequest(attempt.error())
                 && System.nanoTime() < deadlineNanos) {
             log.warn("exam_tutor_http400_retry_plain model={} errorType={}",
-                    client.config().modelName(), attempt.error().getClass().getSimpleName());
-            ChatOptions plainOptions = buildStreamOptions(client.config(), true);
+                    effectiveConfig.modelName(), attempt.error().getClass().getSimpleName());
+            ChatOptions plainOptions = buildStreamOptions(effectiveConfig, true);
+            activePrompt = new Prompt(messages, plainOptions);
             attempt = consumeStreamOnce(
-                    client.chatModel(), new Prompt(messages, plainOptions), deadlineNanos, sink, cancelled);
+                    effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled);
         }
 
         if (isCancelled(cancelled)) {
@@ -363,6 +413,23 @@ public class QuestionTutorService {
         }
 
         String emitted = attempt.emittedText().trim();
+        if (finopsUsageService != null && (!emitted.isEmpty() || attempt.usage() != null)) {
+            String roleCode = ctx.roleCode() != null ? ctx.roleCode() : (ctx.publicEndpoint() ? "GUEST" : "STUDENT");
+            long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - streamStartNanos));
+            finopsUsageService.recordStreamCall(
+                    roleCode,
+                    ctx.userId(),
+                    ctx.schoolId(),
+                    FinopsFeatureCode.EXAM_TUTOR,
+                    null,
+                    effectiveConfig,
+                    baseConfig,
+                    FinopsTierLevel.STANDARD.name(),
+                    activePrompt,
+                    attempt.usage(),
+                    emitted,
+                    durationMs);
+        }
         if (emitted.isEmpty()) {
             if (attempt.error() != null || attempt.timedOut()) {
                 log.warn("exam_tutor_stream_fallback questionId={} timedOut={} errorType={}",
@@ -396,6 +463,7 @@ public class QuestionTutorService {
         StreamingThinkTagFilter thinkFilter = new StreamingThinkTagFilter();
         StringBuilder emitted = new StringBuilder();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        AtomicReference<Usage> lastUsageRef = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
         Object lock = new Object();
         AtomicBoolean closed = new AtomicBoolean(false);
@@ -404,10 +472,10 @@ public class QuestionTutorService {
         try {
             flux = chatModel.stream(prompt);
         } catch (RuntimeException ex) {
-            return new StreamAttemptResult("", ex, false);
+            return new StreamAttemptResult("", ex, false, null);
         }
         if (flux == null) {
-            return new StreamAttemptResult("", new IllegalStateException("empty stream"), false);
+            return new StreamAttemptResult("", new IllegalStateException("empty stream"), false, null);
         }
 
         AtomicReference<Disposable> subRef = new AtomicReference<>();
@@ -420,6 +488,16 @@ public class QuestionTutorService {
                         }
                         latch.countDown();
                         return;
+                    }
+                    if (chunk != null && chunk.getMetadata() != null) {
+                        Usage u = chunk.getMetadata().getUsage();
+                        if (u != null && !(u instanceof EmptyUsage)) {
+                            Integer p = u.getPromptTokens();
+                            Integer c = u.getCompletionTokens();
+                            if ((p != null && p > 0) || (c != null && c > 0)) {
+                                lastUsageRef.set(u);
+                            }
+                        }
                     }
                     String text = extractChunkText(chunk);
                     if (text == null || text.isEmpty()) {
@@ -474,7 +552,7 @@ public class QuestionTutorService {
             }
         }
 
-        return new StreamAttemptResult(emitted.toString(), errorRef.get(), timedOut);
+        return new StreamAttemptResult(emitted.toString(), errorRef.get(), timedOut, lastUsageRef.get());
     }
 
     private MetaLookupResult buildMetaEvidence(BizQuestion question, boolean allowVector) {
@@ -895,8 +973,22 @@ public class QuestionTutorService {
             boolean isCorrect,
             boolean isFollowUp,
             int remainingFollowUps,
-            boolean publicEndpoint
+            boolean publicEndpoint,
+            @Nullable Long userId,
+            @Nullable String roleCode,
+            @Nullable Long schoolId
     ) {
+        public PreparedTutorContext(
+                BizQuestion question,
+                String normalizedUserAnswer,
+                String normalizedCorrectAnswer,
+                boolean isCorrect,
+                boolean isFollowUp,
+                int remainingFollowUps,
+                boolean publicEndpoint) {
+            this(question, normalizedUserAnswer, normalizedCorrectAnswer, isCorrect,
+                    isFollowUp, remainingFollowUps, publicEndpoint, null, null, null);
+        }
     }
 
     private record MetaLookupResult(
@@ -908,7 +1000,8 @@ public class QuestionTutorService {
     private record StreamAttemptResult(
             String emittedText,
             Throwable error,
-            boolean timedOut
+            boolean timedOut,
+            @Nullable Usage usage
     ) {
     }
 }

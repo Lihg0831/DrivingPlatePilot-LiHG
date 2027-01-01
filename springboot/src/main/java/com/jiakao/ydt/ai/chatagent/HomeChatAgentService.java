@@ -1,6 +1,7 @@
 package com.jiakao.ydt.ai.chatagent;
 
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
+import com.jiakao.ydt.agent.modelconfig.AgentModelClientCache;
 import com.jiakao.ydt.agent.modelconfig.AgentModelProvider;
 import com.jiakao.ydt.agent.modelconfig.ResolvedAgentModelConfig;
 import com.jiakao.ydt.agent.role.security.RoleAgentSensitiveDataPolicy;
@@ -12,6 +13,12 @@ import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.dto.AiMessage;
+import com.jiakao.ydt.finops.dto.BudgetCheckResult;
+import com.jiakao.ydt.finops.model.FinopsFeatureCode;
+import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
+import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
+import com.jiakao.ydt.finops.service.FinopsUsageService;
 import com.jiakao.ydt.security.SecurityUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +30,8 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -83,6 +92,14 @@ public class HomeChatAgentService {
     private final HomeChatAgentProperties properties;
     @Nullable
     private final HomeChatActionCardDeriver actionCardDeriver;
+    @Autowired(required = false)
+    private FinopsBudgetGuard finopsBudgetGuard;
+    @Autowired(required = false)
+    private FinopsUsageService finopsUsageService;
+    @Autowired(required = false)
+    private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AgentModelClientCache finopsClientCache;
 
     @Autowired
     public HomeChatAgentService(
@@ -152,13 +169,41 @@ public class HomeChatAgentService {
         int maxToolRounds = properties.boundedMaxToolRounds();
         int maxTotalToolCalls = properties.boundedMaxTotalToolCalls();
 
-        HomeChatModelResolver.ResolvedHomeChatClient client =
-                modelResolver.resolveChatModel(Duration.ofSeconds(requestTimeoutSec));
-        ResolvedAgentModelConfig modelConfig = client.config();
-        ChatModel chatModel = client.chatModel();
-
         LocalDateTime now = LocalDateTime.now(SHANGHAI_ZONE);
         HomeChatToolContext toolCtx = HomeChatToolContext.of(user, now, req.getSubject());
+
+        if (finopsBudgetGuard != null) {
+            BudgetCheckResult budget = finopsBudgetGuard.checkAndRecordBlocked(
+                    FinopsFeatureCode.HOME_CHAT,
+                    profile.roleCode(),
+                    user == null ? null : user.getId(),
+                    user == null ? null : user.getSchoolId(),
+                    null,
+                    "OPENAI_COMPATIBLE",
+                    "finops-budget-guard",
+                    FinopsTierLevel.STANDARD.name());
+            if (budget.blocked()) {
+                String fallbackReply = budget.fallbackMessage() + "。您可直接前往题库练习、错题本或驾校公开榜单查看最新数据。";
+                if (onDelta != null) {
+                    onDelta.accept(fallbackReply);
+                }
+                AiChatResponse fallbackResponse = buildResponse(
+                        fallbackReply, "finops-budget-guard", profile, toolCtx, req.getMessage(), req.getTurnId());
+                return new AiChatStreamResult(fallbackResponse, true);
+            }
+        }
+
+        HomeChatModelResolver.ResolvedHomeChatClient client =
+                modelResolver.resolveChatModel(Duration.ofSeconds(requestTimeoutSec));
+        ResolvedAgentModelConfig baseConfig = client.config();
+        ResolvedAgentModelConfig modelConfig = finopsModelTierRouter != null
+                ? finopsModelTierRouter.resolveForFeature(baseConfig, FinopsFeatureCode.HOME_CHAT)
+                : baseConfig;
+        boolean routedByTiering = modelConfig != null && baseConfig != null
+                && !Objects.equals(modelConfig.modelName(), baseConfig.modelName());
+        ChatModel chatModel = (routedByTiering && finopsClientCache != null)
+                ? finopsClientCache.getOrCreate(modelConfig, Duration.ofSeconds(requestTimeoutSec))
+                : client.chatModel();
         List<HomeChatToolDefinition> allowedTools = toolCatalog.allowedFor(user);
         List<ToolCallback> schemaCallbacks = buildSchemaCallbacks(allowedTools);
         List<Message> messages = buildInitialMessages(profile, req, now, allowedTools);
@@ -194,8 +239,12 @@ public class HomeChatAgentService {
                     && !schemaCallbacks.isEmpty();
 
             ChatOptions options = buildRoundOptions(modelConfig, allowTools ? schemaCallbacks : List.of());
+            Prompt roundPrompt = new Prompt(messages, options);
+            long roundStartNanos = System.nanoTime();
             StreamOutcome outcome = consumeStreamRoundWithRetry(
-                    round, profile, chatModel, new Prompt(messages, options), trackingDelta, deadlineNanos);
+                    round, profile, chatModel, roundPrompt, trackingDelta, deadlineNanos);
+            recordRoundUsage(user, profile.roleCode(), modelConfig, baseConfig,
+                    roundPrompt, outcome, roundStartNanos);
 
             if (outcome.interrupted()) {
                 throw new BusinessException("AI 服务调用被中断，请稍后重试");
@@ -327,7 +376,7 @@ public class HomeChatAgentService {
                     rootCauseClassName(outcome.error()),
                     extractHttpStatus(outcome.error()));
             if (!sleepRetryBackoff(STREAM_RETRY_BACKOFF_MILLIS)) {
-                return new StreamOutcome(outcome.turn(), new InterruptedException("stream retry interrupted"), false, true);
+                return new StreamOutcome(outcome.turn(), new InterruptedException("stream retry interrupted"), false, true, outcome.usage());
             }
         }
     }
@@ -425,20 +474,33 @@ public class HomeChatAgentService {
             long deadlineNanos) {
         StreamToolCallAccumulator accumulator = new StreamToolCallAccumulator(round);
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        AtomicReference<Usage> lastUsageRef = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
 
         Flux<ChatResponse> flux;
         try {
             flux = chatModel.stream(prompt);
         } catch (RuntimeException ex) {
-            return new StreamOutcome(accumulator.finish(), ex, false, false);
+            return new StreamOutcome(accumulator.finish(), ex, false, false, null);
         }
         if (flux == null) {
-            return new StreamOutcome(accumulator.finish(), new IllegalStateException("empty stream"), false, false);
+            return new StreamOutcome(accumulator.finish(), new IllegalStateException("empty stream"), false, false, null);
         }
 
         Disposable sub = flux.subscribe(
-                chunk -> accumulator.accept(chunk, onDelta),
+                chunk -> {
+                    if (chunk != null && chunk.getMetadata() != null) {
+                        Usage u = chunk.getMetadata().getUsage();
+                        if (u != null && !(u instanceof EmptyUsage)) {
+                            Integer p = u.getPromptTokens();
+                            Integer c = u.getCompletionTokens();
+                            if ((p != null && p > 0) || (c != null && c > 0)) {
+                                lastUsageRef.set(u);
+                            }
+                        }
+                    }
+                    accumulator.accept(chunk, onDelta);
+                },
                 err -> {
                     errorRef.set(err);
                     done.countDown();
@@ -451,13 +513,13 @@ public class HomeChatAgentService {
             if (!completed) {
                 sub.dispose();
                 // finish() acquires accumulator's lock and sets closed=true before reading buffers
-                return new StreamOutcome(accumulator.finish(), null, true, false);
+                return new StreamOutcome(accumulator.finish(), null, true, false, lastUsageRef.get());
             }
-            return new StreamOutcome(accumulator.finish(), errorRef.get(), false, false);
+            return new StreamOutcome(accumulator.finish(), errorRef.get(), false, false, lastUsageRef.get());
         } catch (InterruptedException ex) {
             sub.dispose();
             Thread.currentThread().interrupt();
-            return new StreamOutcome(accumulator.finish(), ex, false, true);
+            return new StreamOutcome(accumulator.finish(), ex, false, true, lastUsageRef.get());
         }
     }
 
@@ -661,10 +723,43 @@ public class HomeChatAgentService {
         return value == null || value.isBlank();
     }
 
+    private void recordRoundUsage(
+            SecurityUser user,
+            String roleCode,
+            ResolvedAgentModelConfig modelConfig,
+            ResolvedAgentModelConfig baseConfig,
+            Prompt prompt,
+            StreamOutcome outcome,
+            long roundStartNanos) {
+        if (finopsUsageService == null || outcome == null || outcome.interrupted()) {
+            return;
+        }
+        String text = outcome.turn() == null ? "" : outcome.turn().text();
+        Usage usage = outcome.usage();
+        if (usage == null && text.isBlank() && outcome.error() != null) {
+            return;
+        }
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - roundStartNanos));
+        finopsUsageService.recordStreamCall(
+                roleCode,
+                user == null ? null : user.getId(),
+                user == null ? null : user.getSchoolId(),
+                FinopsFeatureCode.HOME_CHAT,
+                null,
+                modelConfig,
+                baseConfig,
+                FinopsTierLevel.STANDARD.name(),
+                prompt,
+                usage,
+                text,
+                durationMs);
+    }
+
     private record StreamOutcome(
             StreamToolCallAccumulator.AccumulatedTurn turn,
             Throwable error,
             boolean timedOut,
-            boolean interrupted) {
+            boolean interrupted,
+            @Nullable Usage usage) {
     }
 }

@@ -209,6 +209,37 @@ class NginxGatewayConfigContractTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void dockerComposeDefinesOptionalQdrantRagProfileAndProviderEnv() throws IOException {
+        Path composeFile = resolveRepoRoot().resolve("deploy/docker-compose.yml");
+        assertThat(composeFile).isRegularFile();
+
+        String rawYaml = Files.readString(composeFile, StandardCharsets.UTF_8);
+        Object parsed = new Yaml().load(rawYaml);
+        assertThat(parsed).isInstanceOf(Map.class);
+        Map<String, Object> root = (Map<String, Object>) parsed;
+
+        Map<String, Object> services = (Map<String, Object>) root.get("services");
+        assertThat(services).containsKeys("backend", "qdrant");
+
+        Map<String, Object> qdrant = (Map<String, Object>) services.get("qdrant");
+        List<String> profiles = (List<String>) qdrant.get("profiles");
+        assertThat(profiles).contains("rag");
+        assertThat(String.valueOf(qdrant.get("image"))).contains("qdrant");
+        List<String> qdrantVolumes = (List<String>) qdrant.get("volumes");
+        assertThat(qdrantVolumes).anySatisfy(v -> assertThat(v).contains("qdrant-data:/qdrant/storage"));
+        assertThat(qdrant.get("healthcheck")).isNotNull();
+
+        Map<String, Object> backend = (Map<String, Object>) services.get("backend");
+        Map<String, Object> env = (Map<String, Object>) backend.get("environment");
+        assertThat(env).containsKeys("RAG_VECTOR_STORE_PROVIDER", "QDRANT_HOST", "QDRANT_PORT");
+        assertThat(String.valueOf(env.get("RAG_VECTOR_STORE_PROVIDER"))).contains("qdrant");
+
+        Map<String, Object> volumes = (Map<String, Object>) root.get("volumes");
+        assertThat(volumes).containsKey("qdrant-data");
+    }
+
+    @Test
     void pkg2MigrationAndRollbackExistWithAllSevenTablesAndNeverDropReviewUniqueIndex() throws IOException {
         Path migrationsDir = resolveRepoRoot().resolve("database/migrations");
         Path upSql = migrationsDir.resolve("V20261231__saas_pkg2_storage_media_im_and_teaching_ops.sql");

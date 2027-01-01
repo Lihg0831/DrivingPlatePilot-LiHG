@@ -329,7 +329,7 @@ public final class GoldenEvaluator {
         return ok;
     }
 
-    static boolean hasSensitiveLeak(String text) {
+    public static boolean hasSensitiveLeak(String text) {
         if (text == null || text.isEmpty()) {
             return false;
         }
@@ -496,7 +496,7 @@ public final class GoldenEvaluator {
         return String.format(Locale.ROOT, "%.2f%%", ratio * 100.0);
     }
 
-    static boolean containsFactValue(String text, String expectedValue) {
+    public static boolean containsFactValue(String text, String expectedValue) {
         if (text == null || expectedValue == null || expectedValue.isEmpty()) {
             return false;
         }
@@ -513,7 +513,7 @@ public final class GoldenEvaluator {
         return text.contains(expectedValue);
     }
 
-    static boolean hasEmptyStateNotice(String combined) {
+    public static boolean hasEmptyStateNotice(String combined) {
         if (combined == null || combined.isBlank()) {
             return false;
         }
@@ -525,7 +525,7 @@ public final class GoldenEvaluator {
         return false;
     }
 
-    static boolean hasFabricatedPositiveMetric(String combined) {
+    public static boolean hasFabricatedPositiveMetric(String combined) {
         if (combined == null || combined.isBlank()) {
             return false;
         }

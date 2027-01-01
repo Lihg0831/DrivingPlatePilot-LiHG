@@ -691,6 +691,8 @@ const AUDIT_MODULES = [
   { value: 'REVIEW', label: '口碑评价' },
   { value: 'BILLING', label: '班型与账单' },
   { value: 'NOTIFICATION', label: '站外提醒' },
+  { value: 'AI_FINOPS', label: 'AI 成本路由' },
+  { value: 'EVAL_ARENA', label: '黄金评测竞技场' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -747,6 +749,10 @@ const AUDIT_ACTION_LABELS = {
   LEDGER_SETTLE: '结算驾校分账台账',
   EXTERNAL_REMINDER_PREF_UPDATE: '更新站外提醒配置',
   EXTERNAL_REMINDER_SCAN: '执行站外提醒扫描',
+  FINOPS_CONFIG_UPDATE: '更新 AI 成本路由策略',
+  FINOPS_PRICING_UPSERT: '保存模型 Token 单价',
+  FINOPS_PRICING_DELETE: '删除模型自定义单价',
+  EVAL_ARENA_START: '发起黄金评测竞技场任务',
 }
 
 const APPEAL_STATUS_FILTERS = [

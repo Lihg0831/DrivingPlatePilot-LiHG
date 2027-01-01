@@ -175,4 +175,75 @@ describe('AuditAndModeration governance console (AC-S1-09 / AC-S1-10)', () => {
     expect(wrapper.text()).not.toContain('通过并屏蔽')
     expect(wrapper.text()).not.toContain('驳回举报')
   })
+
+  it('displays Chinese labels for Pkg 5 AI_FINOPS and EVAL_ARENA audit modules & actions', async () => {
+    api.fetchAuditLogs.mockResolvedValueOnce({
+      records: [
+        {
+          id: 201,
+          operatorUsername: 'admin',
+          operatorRole: 'ADMIN',
+          module: 'AI_FINOPS',
+          action: 'FINOPS_CONFIG_UPDATE',
+          resourceType: 'FINOPS_CONFIG',
+          resourceId: 'GLOBAL',
+          summary: '开启自动分级路由',
+          result: 'SUCCESS',
+          clientIp: '127.0.0.1',
+          createTime: '2027-01-01 10:00:00',
+        },
+        {
+          id: 202,
+          operatorUsername: 'admin',
+          operatorRole: 'ADMIN',
+          module: 'AI_FINOPS',
+          action: 'FINOPS_PRICING_UPSERT',
+          resourceType: 'MODEL_PRICING',
+          resourceId: 'gemini-2.5-flash',
+          summary: '保存模型单价',
+          result: 'SUCCESS',
+          clientIp: '127.0.0.1',
+          createTime: '2027-01-01 10:01:00',
+        },
+        {
+          id: 203,
+          operatorUsername: 'admin',
+          operatorRole: 'ADMIN',
+          module: 'AI_FINOPS',
+          action: 'FINOPS_PRICING_DELETE',
+          resourceType: 'MODEL_PRICING',
+          resourceId: '9',
+          summary: '删除自定义单价',
+          result: 'SUCCESS',
+          clientIp: '127.0.0.1',
+          createTime: '2027-01-01 10:02:00',
+        },
+        {
+          id: 204,
+          operatorUsername: 'admin',
+          operatorRole: 'ADMIN',
+          module: 'EVAL_ARENA',
+          action: 'EVAL_ARENA_START',
+          resourceType: 'EVAL_RUN',
+          resourceId: '18',
+          summary: '发起全量评测',
+          result: 'SUCCESS',
+          clientIp: '127.0.0.1',
+          createTime: '2027-01-01 10:03:00',
+        },
+      ],
+      total: 4,
+    })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('AI 成本路由')
+    expect(text).toContain('黄金评测竞技场')
+    expect(text).toContain('更新 AI 成本路由策略')
+    expect(text).toContain('保存模型 Token 单价')
+    expect(text).toContain('删除模型自定义单价')
+    expect(text).toContain('发起黄金评测竞技场任务')
+  })
 })

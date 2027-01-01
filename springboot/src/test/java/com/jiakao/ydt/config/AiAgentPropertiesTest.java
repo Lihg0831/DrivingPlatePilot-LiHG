@@ -111,7 +111,7 @@ class AiAgentPropertiesTest {
                     assertThat(graph.isStreamProgressEnabled()).isTrue();
                     assertThat(graph.isStructuredAuthorEnabled()).isTrue();
                     assertThat(graph.isToolDistillationEnabled()).isTrue();
-                    assertThat(graph.getModelTiering().isEnabled()).isFalse();
+                    assertThat(graph.getModelTiering().isEnabled()).isTrue();
                     assertThat(graph.getModelTiering().routerModelFor("STUDENT")).isNull();
 
                     AgentModelConfigProperties modelProps = context.getBean(AgentModelConfigProperties.class);
@@ -123,13 +123,15 @@ class AiAgentPropertiesTest {
                 .withUserConfiguration(BindConfig.class)
                 .withPropertyValues(
                         "AI_AGENT_DETERMINISTIC_FACTS_ENABLED=false",
-                        "AI_AGENT_MODEL_CONFIG_ENABLED=false")
+                        "AI_AGENT_MODEL_CONFIG_ENABLED=false",
+                        "AI_AGENT_MODEL_TIERING_ENABLED=false")
                 .withInitializer(ctx -> sources.forEach(s -> ctx.getEnvironment().getPropertySources().addLast(s)))
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     AiAgentProperties props = context.getBean(AiAgentProperties.class);
                     AgentModelConfigProperties modelProps = context.getBean(AgentModelConfigProperties.class);
                     assertThat(props.getGraph().isDeterministicFactsEnabled()).isFalse();
+                    assertThat(props.getGraph().getModelTiering().isEnabled()).isFalse();
                     assertThat(modelProps.isConfigEnabled()).isFalse();
                 });
     }
