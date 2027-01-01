@@ -29,6 +29,12 @@ public class BizQuestion {
     private String analysis;
     private String imageUrl;
     private String chapter;
+    /** 适用准驾车型逗号分隔(C1,C2,A,B,D,E,F)；NULL视为通用C1,C2 */
+    private String licenseTypes;
+    /** 适用地区编码(如HB/BJ/SH/GD)；NULL表示全国通用 */
+    private String regionCode;
+    /** 专项标识：TRAFFIC_SIGN交通标志/POLICE_GESTURE交警手势 */
+    private String specialTopic;
     private LocalDateTime createTime;
 
     @JsonProperty("qType")

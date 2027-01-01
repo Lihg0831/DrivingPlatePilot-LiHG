@@ -1,0 +1,26 @@
+{
+  "name": "驾考直通车",
+  "short_name": "驾考直通车",
+  "description": "驾校招生、练车预约、科目刷题、科二点位模拟与考试协同移动应用",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#2563eb",
+  "background_color": "#f7f8fa",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/app-icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

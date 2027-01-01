@@ -12,6 +12,9 @@
       :guest="guest"
       :chapters="chapters"
       :chapter="setupConfig.chapter"
+      :license-type="setupConfig.licenseType"
+      :region-code="setupConfig.regionCode"
+      :special-topic="setupConfig.specialTopic"
       :action-label="setupActionLabel"
       :loading="starting"
       :error="state.error"
@@ -53,6 +56,7 @@
 <script setup>
 import { computed, ref, toRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { mockPublicStart, mockStart } from '@/api/biz'
 import { isHandledApiError } from '@/api/request'
 import ExamResult from './mock/ExamResult.vue'
 import ExamWorkspace from './mock/ExamWorkspace.vue'
@@ -82,7 +86,30 @@ async function onSimulationFail({ progress }) {
     return 'terminate'
   }
 }
-const session = useMockExamSession({ guest: toRef(props, 'guest'), identityKey: toRef(props, 'identityKey'), subject: toRef(props, 'subject'), onSimulationFail })
+const pendingStartFilters = ref({
+  licenseType: '',
+  regionCode: '',
+  specialTopic: '',
+})
+const session = useMockExamSession({
+  guest: toRef(props, 'guest'),
+  identityKey: toRef(props, 'identityKey'),
+  subject: toRef(props, 'subject'),
+  onSimulationFail,
+  api: {
+    start: (basePayload, reqConfig) => {
+      const filters = pendingStartFilters.value || {}
+      const merged = {
+        ...basePayload,
+        ...(filters.licenseType ? { licenseType: filters.licenseType } : {}),
+        ...(filters.regionCode ? { regionCode: filters.regionCode } : {}),
+        ...(filters.specialTopic ? { specialTopic: filters.specialTopic } : {}),
+      }
+      const fn = props.guest ? mockPublicStart : mockStart
+      return fn(merged, reqConfig)
+    },
+  },
+})
 const { state } = session
 watch(
   () => state.phase,
@@ -101,6 +128,9 @@ const setupConfig = computed(() => ({
   wrongBook: props.startConfig?.wrongBook ?? state.wrongBook,
   wrongCount: props.startConfig?.wrongCount ?? state.wrongCount,
   chapter: props.startConfig?.chapter ?? state.chapter ?? '',
+  licenseType: props.startConfig?.licenseType ?? '',
+  regionCode: props.startConfig?.regionCode ?? '',
+  specialTopic: props.startConfig?.specialTopic ?? '',
 }))
 const defaultQuestionCount = computed(() => {
   const mode = setupConfig.value.mode
@@ -138,6 +168,11 @@ async function handleStart(payload) {
       context.boundaryMode = setupConfig.value.boundaryMode
     }
     const startPayload = { ...payload, ...context }
+    pendingStartFilters.value = {
+      licenseType: payload.licenseType && payload.licenseType !== 'ALL' ? payload.licenseType : '',
+      regionCode: payload.regionCode && payload.regionCode !== 'ALL' ? payload.regionCode : '',
+      specialTopic: payload.specialTopic && payload.specialTopic !== 'ALL' ? payload.specialTopic : '',
+    }
     const response = await session.start(startPayload)
     if (state.error) {
       if (!state.errorHandled) ElMessage.error(state.error)

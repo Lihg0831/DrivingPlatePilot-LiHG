@@ -27,6 +27,38 @@
         </SheetDescription>
       </SheetHeader>
 
+      <!-- Top drawer view switcher -->
+      <div class="px-5 py-2 border-b border-[var(--ws-border)] bg-[var(--ws-surface-muted)]/35 flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          data-testid="alert-drawer-tab-inbox"
+          class="rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer"
+          :class="drawerTab === 'inbox'
+            ? 'bg-[var(--ws-primary)] text-white'
+            : 'text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)]'"
+          @click="drawerTab = 'inbox'"
+        >
+          站内预警与提醒
+        </button>
+        <button
+          type="button"
+          data-testid="alert-drawer-tab-external"
+          class="rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer"
+          :class="drawerTab === 'external'
+            ? 'bg-[var(--ws-primary)] text-white'
+            : 'text-[var(--ws-ink-secondary)] hover:bg-[var(--ws-surface-muted)]'"
+          @click="drawerTab = 'external'"
+        >
+          站外邮件 / Webhook
+        </button>
+      </div>
+
+      <!-- External Reminder Settings Panel -->
+      <div v-if="drawerTab === 'external'" class="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+        <ExternalReminderCard />
+      </div>
+
+      <template v-else>
       <!-- Scheme A preference bar for SCHOOL / COACH -->
       <div
         v-if="canConfigurePreferences"
@@ -188,6 +220,7 @@
           </div>
         </article>
       </div>
+      </template>
     </SheetContent>
   </Sheet>
 
@@ -200,7 +233,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -215,6 +248,8 @@ import RemindDialog from '@/components/workspace/RemindDialog.vue'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
 import { useUserStore } from '@/stores/user'
 import { formatAlertType } from '@/utils/labelMaps'
+
+const ExternalReminderCard = defineAsyncComponent(() => import('@/components/exam/ExternalReminderCard.vue'))
 
 const TYPE_FILTERS = [
   { value: 'ALL', label: '全部类型' },
@@ -251,6 +286,7 @@ const {
 } = useAlertCenter()
 
 const remindOpen = ref(false)
+const drawerTab = ref('inbox')
 const activeRemindTarget = ref(null)
 const activeSourceAlertId = ref(null)
 

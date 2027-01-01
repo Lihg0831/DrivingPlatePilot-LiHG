@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="16" fill="#eff6ff"/>
+  <rect x="44" y="16" width="32" height="8" rx="3" fill="#1e3a8a"/>
+  <rect x="40" y="23" width="40" height="4" rx="2" fill="#facc15"/>
+  <circle cx="60" cy="34" r="10" fill="#fde68a" stroke="#1e3a8a" stroke-width="2"/>
+  <rect x="48" y="46" width="24" height="32" rx="6" fill="#1d4ed8"/>
+  <path d="M51 78v28M69 78v28" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
+  <!-- Left arm diagonally down left, swinging up-down -->
+  <path d="M48 54L22 72" stroke="#1d4ed8" stroke-width="8" stroke-linecap="round"/>
+  <path d="M72 54L80 78" stroke="#1d4ed8" stroke-width="8" stroke-linecap="round"/>
+  <path d="M20 58v26" fill="none" stroke="#d97706" stroke-width="2.5" stroke-dasharray="3 3"/>
+  <polygon points="20,54 16,62 24,62" fill="#d97706"/>
+  <polygon points="20,88 16,80 24,80" fill="#d97706"/>
+  <text x="60" y="114" text-anchor="middle" font-family="'Microsoft YaHei', sans-serif" font-size="11" font-weight="700" fill="#1e3a8a">左转弯待转</text>
+</svg>

@@ -69,9 +69,71 @@
           @click="openLightingSimulator"
         >🔊 开始模拟灯光盲测</button>
       </aside>
+
+      <div data-testid="exam-hub-plus-entries" class="plus-entries-grid">
+        <button
+          type="button"
+          data-testid="exam-hub-study-plus"
+          class="plus-entry-card"
+          @click="openStudyPlusEntry"
+        >
+          <span class="plus-entry-badge">R1 · 多车型/地区</span>
+          <strong>多车型与专项刷题</strong>
+          <small>支持 C1/C2/A/B/D/E/F、地方题与标志手势专项</small>
+        </button>
+
+        <button
+          type="button"
+          data-testid="exam-hub-audio-entry"
+          class="plus-entry-card"
+          @click="openAudioEntry"
+        >
+          <span class="plus-entry-badge">R2 · 通勤听题</span>
+          <strong>通勤语音听题</strong>
+          <small>读题+口诀连播，静音自动切换随行文字</small>
+        </button>
+
+        <button
+          type="button"
+          data-testid="exam-hub-subject2-sim"
+          class="plus-entry-card"
+          @click="openSubject2Simulator"
+        >
+          <span class="plus-entry-badge">R3 · 纯 SVG 模拟</span>
+          <strong>科二点位模拟</strong>
+          <small>倒库/侧方/直角/S弯 2D 点位操控与压线判定</small>
+        </button>
+      </div>
     </div>
 
     <Subject3LightingSimulatorDialog ref="lightingSimRef" v-model:open="lightingSimOpen" />
+
+    <Teleport v-if="audioDialogOpen && canTeleport" to="body">
+      <div class="focused-exam" role="dialog" aria-modal="true" aria-label="通勤语音听题">
+        <div class="focused-exam-backdrop" aria-hidden="true" @click="audioDialogOpen = false" />
+        <div class="focused-exam-panel focused-exam-panel--setup" @click.stop>
+          <header class="focused-exam-header">
+            <div>
+              <p class="eyebrow">R2 · Web Speech 语音听题</p>
+              <h2>通勤语音听题 · 口诀连播</h2>
+            </div>
+            <button
+              type="button"
+              class="close-button"
+              data-testid="close-home-audio-dialog"
+              aria-label="关闭通勤语音听题"
+              @click="audioDialogOpen = false"
+            >×</button>
+          </header>
+          <div v-if="audioLoading" class="py-8 text-center text-xs text-slate-500">正在加载听题题库…</div>
+          <CommuterAudioPlayer
+            v-else
+            :questions="audioQuestions"
+            v-model:current-index="audioIndex"
+          />
+        </div>
+      </div>
+    </Teleport>
 
     <Teleport v-if="focusedExam && canTeleport" to="body">
       <div ref="dialogRef" tabindex="-1" class="focused-exam" role="dialog" aria-modal="true" :aria-labelledby="dialogTitleId" :aria-label="dialogTitle" @keydown="handleDialogKeydown">
@@ -105,7 +167,10 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { fetchStudyQuestions } from '@/api/studyPlus'
 import MockExamPanel from '@/components/MockExamPanel.vue'
+import CommuterAudioPlayer from '@/components/exam/CommuterAudioPlayer.vue'
 import Subject3LightingSimulatorDialog from '@/components/exam/Subject3LightingSimulatorDialog.vue'
 
 const props = defineProps({
@@ -120,6 +185,16 @@ const exams = [
 const focusedExam = ref(null)
 const lightingSimOpen = ref(false)
 const lightingSimRef = ref(null)
+const audioDialogOpen = ref(false)
+const audioLoading = ref(false)
+const audioQuestions = ref([])
+const audioIndex = ref(0)
+let router = null
+try {
+  router = useRouter()
+} catch {
+  router = null
+}
 const sectionRef = ref(null)
 const examContentRef = ref(null)
 const dialogRef = ref(null)
@@ -236,6 +311,67 @@ function closeLightingSimulatorSilently() {
 function openLightingSimulator() {
   if (focusedExam.value) return
   lightingSimOpen.value = true
+}
+
+function navigateSafely(path) {
+  if (router?.push) {
+    void router.push(path)
+  } else if (typeof window !== 'undefined') {
+    window.location.assign(path)
+  }
+}
+
+function openStudyPlusEntry() {
+  if (!guest.value) {
+    navigateSafely('/app/mock-exam?tab=recite')
+    return
+  }
+  void openPractice(1, { mode: 'SEQUENTIAL' })
+}
+
+async function openAudioEntry() {
+  if (!guest.value) {
+    navigateSafely('/app/mock-exam?tab=audio')
+    return
+  }
+  audioDialogOpen.value = true
+  if (audioQuestions.value.length > 0 || typeof fetchStudyQuestions !== 'function') return
+  audioLoading.value = true
+  try {
+    const res = await fetchStudyQuestions({ subject: 1, mode: 'AUDIO', limit: 20 })
+    const items = Array.isArray(res?.items) ? res.items : []
+    audioQuestions.value = items.length ? items : [
+      {
+        id: 1,
+        title: '机动车在道路上发生故障，难以移动的，首先应当持续开启什么灯？',
+        optionA: '危险报警闪光灯',
+        optionB: '远光灯',
+        optionC: '示廓灯',
+        optionD: '转向灯',
+        answer: 'A',
+        mnemonicHint: '车坏难移动，双闪先开启，车后设警告',
+      },
+    ]
+  } catch {
+    audioQuestions.value = [
+      {
+        id: 1,
+        title: '机动车在道路上发生故障，难以移动的，首先应当持续开启什么灯？',
+        optionA: '危险报警闪光灯',
+        optionB: '远光灯',
+        optionC: '示廓灯',
+        optionD: '转向灯',
+        answer: 'A',
+        mnemonicHint: '车坏难移动，双闪先开启，车后设警告',
+      },
+    ]
+  } finally {
+    audioLoading.value = false
+  }
+}
+
+function openSubject2Simulator() {
+  navigateSafely(guest.value ? '/subject2-sim' : '/app/subject2-sim')
 }
 
 function openPractice(subject, options = {}) {
@@ -754,6 +890,54 @@ button:focus-visible {
   color: #ffffff;
 }
 
+.plus-entries-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-block-start: 14px;
+}
+
+.plus-entry-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-inline-size: 0;
+  min-block-size: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--hp-border, #e5e7eb);
+  border-radius: 12px;
+  background: var(--hp-surface-soft, #f8fafc);
+  text-align: left;
+}
+
+.plus-entry-card:hover {
+  border-color: var(--hp-primary-line, #bfdbfe);
+  background: var(--hp-primary-tint, #eff6ff);
+}
+
+.plus-entry-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hp-primary-tint, #eff6ff);
+  color: var(--hp-primary, #2563eb);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.plus-entry-card strong {
+  color: var(--hp-ink, #0f172a);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.plus-entry-card small {
+  color: var(--hp-ink-muted, #64748b);
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+
 .focused-exam {
   position: fixed;
   z-index: 1000;
@@ -867,11 +1051,12 @@ button:focus-visible {
 
 @media (max-width: 640px) {
   .home-section {
-    padding: 20px 16px;
+    padding: 16px 14px;
     border-radius: 16px;
   }
 
-  .exam-grid {
+  .exam-grid,
+  .plus-entries-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
   }
@@ -881,8 +1066,14 @@ button:focus-visible {
     grid-template-rows: auto auto auto;
   }
 
+  .focused-exam {
+    padding: 8px;
+  }
+
   .focused-exam-panel {
-    padding: 18px;
+    inline-size: calc(100vw - 16px);
+    max-block-size: calc(100dvh - 16px);
+    padding: 14px;
     border-radius: 16px;
   }
 }

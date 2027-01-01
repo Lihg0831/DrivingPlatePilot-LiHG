@@ -924,6 +924,8 @@ class GoldenSetEvaluationIT {
                         "spring.ai.dashscope.api-key=" + apiKey,
                         "jwt.secret=golden-eval-live-only-ephemeral-secret-minimum-32-bytes",
                         "app.cors.allowed-origins=http://localhost:5173",
+                        "app.questions.builtin-seed-enabled=false",
+                        "app.external-reminder.enabled=false",
                         "ai.rate-limit.enabled=false",
                         "ai.rag.enabled=false",
                         "ai.agent.enabled=true",

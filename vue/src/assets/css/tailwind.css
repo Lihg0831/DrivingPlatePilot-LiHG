@@ -463,3 +463,26 @@ thead .ws-sticky-action {
     page-break-inside: avoid;
   }
 }
+
+/* Mobile H5 (375px-430px) global overflow & touch-target guards */
+@media (max-width: 768px) {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .ws-main-region,
+  .ws-session-boundary {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .el-dialog {
+    max-width: calc(100vw - 20px) !important;
+  }
+
+  .el-message {
+    max-width: calc(100vw - 24px);
+  }
+}

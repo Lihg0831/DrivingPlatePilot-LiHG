@@ -123,4 +123,33 @@ describe('Router 404 fallback & menu group contract (AC-S1-01)', () => {
     expect(userStore.loadProfile).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('AuditAndModeration')
   }, 30000)
+
+  it('registers /app/subject2-sim in 考试与题库 and public /subject2-sim before NotFound', async () => {
+    const simRoute = appChildRoutes.find((r) => r.path === 'subject2-sim')
+    expect(simRoute).toMatchObject({
+      path: 'subject2-sim',
+      name: 'Subject2Sim',
+      meta: {
+        title: '科二点位模拟',
+        roles: ['STUDENT', 'COACH', 'SCHOOL', 'ADMIN'],
+        group: '考试与题库',
+        icon: 'Compass',
+      },
+    })
+
+    const publicSimIdx = routes.findIndex((r) => r.path === '/subject2-sim')
+    const notFoundIdx = routes.findIndex((r) => r.name === 'NotFound')
+    expect(publicSimIdx).toBeGreaterThanOrEqual(0)
+    expect(publicSimIdx).toBeLessThan(notFoundIdx)
+    expect(routes[publicSimIdx]).toMatchObject({
+      path: '/subject2-sim',
+      name: 'PublicSubject2Sim',
+      meta: { public: true },
+    })
+
+    userStore.token = ''
+    userStore.user = null
+    await router.push('/subject2-sim')
+    expect(router.currentRoute.value.name).toBe('PublicSubject2Sim')
+  }, 30000)
 })

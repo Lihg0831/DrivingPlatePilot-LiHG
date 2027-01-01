@@ -370,13 +370,34 @@
         </template>
       </div>
     </div>
+
+    <div class="border-t border-border/70 pt-3 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs text-muted-foreground">
+          支持开启考前 24 小时与约车前 2 小时站外邮件 / Webhook 自动提醒
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="workbench-ext-reminder-toggle"
+          :aria-expanded="String(showExternalReminder)"
+          @click="showExternalReminder = !showExternalReminder"
+        >
+          <BellRing class="size-3.5" aria-hidden="true" />
+          <span>{{ showExternalReminder ? '收起站外提醒设置' : '站外邮件/Webhook提醒' }}</span>
+        </Button>
+      </div>
+      <ExternalReminderCard v-if="showExternalReminder" />
+    </div>
   </section>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
 import {
   AlertTriangle,
+  BellRing,
   BookOpenCheck,
   Check,
   CheckCircle2,
@@ -391,6 +412,8 @@ import {
 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { formatSubject } from '@/utils/labelMaps'
+
+const ExternalReminderCard = defineAsyncComponent(() => import('@/components/exam/ExternalReminderCard.vue'))
 
 const SUBJECT_OPTIONS = [
   { value: 'SUBJECT1', label: '科目一' },
@@ -426,6 +449,7 @@ const emit = defineEmits([
 ])
 
 const showChecklist = ref(false)
+const showExternalReminder = ref(false)
 const copyState = ref('idle')
 const copyMessage = ref('')
 let copyTimer = null

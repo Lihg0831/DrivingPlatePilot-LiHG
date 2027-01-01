@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ydt-app-bg" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </linearGradient>
+    <linearGradient id="ydt-shield" x1="120" y1="84" x2="392" y2="428" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ydt-app-bg)" />
+  <path
+    d="M112 126C112 102.8 130.8 84 154 84H358C381.2 84 400 102.8 400 126V268C400 356 332 414 266.8 441.2C259.9 444.1 252.1 444.1 245.2 441.2C180 414 112 356 112 268V126Z"
+    fill="url(#ydt-shield)"
+    stroke="#ffffff"
+    stroke-opacity="0.28"
+    stroke-width="10"
+  />
+  <path d="M168 364L224 216H246L208 364H168Z" fill="#ffffff" />
+  <path d="M344 364L288 216H266L304 364H344Z" fill="#ffffff" />
+  <rect x="246" y="296" width="20" height="58" rx="10" fill="#fbbf24" />
+  <rect x="248" y="232" width="16" height="40" rx="8" fill="#fbbf24" />
+  <path d="M188 192L256 124L324 192L298 216L256 172L214 216L188 192Z" fill="#fbbf24" />
+</svg>

@@ -177,6 +177,9 @@ public class MockExamService {
     public MockStartResponse start(Long userId, MockStartRequest req) {
         validateStartRequest(req);
         String mode = normalizeMode(req.getMode());
+        String normLicense = QuestionQueryService.normalizeLicenseTypeFilter(req.getLicenseType());
+        String normRegion = QuestionQueryService.normalizeRegionCodeFilter(req.getRegionCode());
+        String normTopic = QuestionQueryService.normalizeSpecialTopicFilter(req.getSpecialTopic());
         if (req.isWrongBook() && "SIMULATION".equals(mode)) {
             throw new BusinessException(400, MODE_INVALID_PREFIX + "错题本练习不支持实战模拟");
         }
@@ -187,7 +190,7 @@ public class MockExamService {
                 && (req.getSeedQuestionIds() == null || req.getSeedQuestionIds().isEmpty())) {
             throw new BusinessException(400, FORBIDDEN_PREFIX + "游客模式仅支持基于本场错题的变体巩固");
         }
-        List<BizQuestion> list = questionsForStart(userId, req);
+        List<BizQuestion> list = questionsForStart(userId, req, mode, normLicense, normRegion, normTopic);
         if (list.isEmpty()) {
             if (req.isWrongBook()) {
                 throw new BusinessException(400, WRONG_BOOK_EMPTY_MESSAGE);
@@ -290,7 +293,13 @@ public class MockExamService {
         return new MockStartResponse(rawToken, expiresAt, examVos, actions, drillPlan);
     }
 
-    private List<BizQuestion> questionsForStart(Long userId, MockStartRequest req) {
+    private List<BizQuestion> questionsForStart(
+            Long userId,
+            MockStartRequest req,
+            String mode,
+            String normLicense,
+            String normRegion,
+            String normTopic) {
         List<BizQuestion> listedQuestions;
         try {
             listedQuestions = questionQueryService.listBySubject(req.getSubject());
@@ -305,8 +314,32 @@ public class MockExamService {
                 .filter(Objects::nonNull)
                 .filter(question -> Objects.equals(question.getSubject(), req.getSubject()))
                 .collect(Collectors.toCollection(ArrayList::new));
+        List<BizQuestion> filtered = new ArrayList<>(QuestionQueryService.filterInMemory(
+                subjectQuestions, normLicense, normRegion, normTopic));
         if (!req.isWrongBook()) {
-            return subjectQuestions;
+            if ("SIMULATION".equals(mode)
+                    && ("A".equals(normLicense) || "B".equals(normLicense)
+                    || "D".equals(normLicense) || "E".equals(normLicense) || "F".equals(normLicense))) {
+                int required = requiredSimulationCount(req.getSubject());
+                if (filtered.size() < required) {
+                    Set<Long> selectedIds = filtered.stream()
+                            .map(BizQuestion::getId)
+                            .filter(Objects::nonNull)
+                            .collect(Collectors.toSet());
+                    List<BizQuestion> backfillPool = subjectQuestions.stream()
+                            .filter(q -> q.getId() != null && !selectedIds.contains(q.getId()))
+                            .filter(QuestionQueryService::isGenericC1C2)
+                            .filter(q -> QuestionQueryService.matchesRegionCode(q, normRegion))
+                            .filter(q -> QuestionQueryService.matchesSpecialTopic(q, normTopic))
+                            .collect(Collectors.toCollection(ArrayList::new));
+                    Collections.shuffle(backfillPool);
+                    int needed = required - filtered.size();
+                    for (int i = 0; i < Math.min(needed, backfillPool.size()); i++) {
+                        filtered.add(backfillPool.get(i));
+                    }
+                }
+            }
+            return filtered;
         }
         if (userId == null) {
             throw new BusinessException(400, FORBIDDEN_PREFIX + "错题本练习需要登录");
@@ -324,7 +357,7 @@ public class MockExamService {
                 .map(BizWrongBook::getQuestionId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        return subjectQuestions.stream()
+        return filtered.stream()
                 .filter(question -> Objects.equals(question.getSubject(), req.getSubject()))
                 .filter(question -> question.getId() != null && wrongIds.contains(question.getId()))
                 .collect(Collectors.toCollection(ArrayList::new));

@@ -94,6 +94,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/mock-exams/public/start", "/mock-exams/public/check", "/mock-exams/public/submit",
                                 "/mock-exams/public/progress", "/ai/chat", "/ai/chat/stream",
                                 "/ai/exam-tutor/public/stream", "/ai/exam-review/public").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/study-plus/catalog", "/study-plus/questions", "/study-plus/offline-pack").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/study-plus/mnemonic").permitAll()
                         // Multi-role IM: WS handshake enforces one-time ticket; guest-capable REST endpoints enforce JWT or X-Guest-Token inside ChatIdentityResolver
                         .requestMatchers("/ws/chat").permitAll()
                         .requestMatchers(HttpMethod.POST, "/chat/guest/session", "/chat/ws-ticket",

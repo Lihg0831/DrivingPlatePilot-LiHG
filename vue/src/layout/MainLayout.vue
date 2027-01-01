@@ -439,6 +439,12 @@
         </div>
       </div>
     </TooltipProvider>
+    <MobileBottomTabBar
+      in-workspace
+      @open-profile="openProfileDialog"
+      @open-workspace-menu="openNav"
+      @logout="logout"
+    />
     <UserProfileDialog v-model:open="profileDialogOpen" />
     <AlertCenterDrawer v-model:open="alertDrawerOpen" />
   </div>
@@ -463,6 +469,7 @@ export const KEEP_ALIVE_VIEWS = [
   'WsMockExam',
   'WsMockRecords',
   'WsWrongBook',
+  'WsSubject2Simulator',
   'WsRoleAgentWorkspace',
   'WsMessages',
   'WsAgentModelSettings',
@@ -486,6 +493,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  Compass,
   Database,
   FileCheck2,
   FileSpreadsheet,
@@ -527,6 +535,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import AlertCenterDrawer from '@/components/workspace/AlertCenterDrawer.vue'
+import MobileBottomTabBar from '@/components/mobile/MobileBottomTabBar.vue'
 import UserProfileDialog from '@/components/workspace/UserProfileDialog.vue'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
 import { useGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
@@ -555,6 +564,7 @@ const ICON_COMPONENTS = {
   MapPinned,
   FileCheck2,
   GraduationCap,
+  Compass,
   History,
   BookX,
   Building2,
@@ -1069,6 +1079,33 @@ async function logout() {
   .ws-header-sep,
   .nick {
     display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .ws-inset-shell {
+    padding: 4px;
+  }
+
+  .ws-header {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+
+  .ws-header-title {
+    font-size: 14px;
+  }
+
+  .ws-main {
+    padding: 12px 10px;
+    min-width: 0;
+  }
+
+  #workspace-main {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
   }
 }
 

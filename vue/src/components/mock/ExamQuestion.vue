@@ -32,7 +32,16 @@
       </div>
     </header>
     <div v-if="question?.imageUrl" class="question-image">
-      <img :src="question.imageUrl" :alt="`${question.title || '题目'}配图`" />
+      <TrafficSignVisual
+        v-if="isSignOrGestureImage"
+        :image-url="question.imageUrl"
+        :alt="`${question.title || '题目'}配图`"
+        :show-meta="Boolean(feedback)"
+        :show-name="Boolean(feedback)"
+        :show-tip="Boolean(feedback)"
+        compact
+      />
+      <img v-else :src="question.imageUrl" :alt="`${question.title || '题目'}配图`" />
     </div>
     <div v-else-if="missingImageNotice" class="question-image-missing" role="note" data-testid="question-image-missing-notice">
       <span class="missing-image-tag">配图暂缺</span>
@@ -62,6 +71,8 @@
 
 <script setup>
 import { computed } from 'vue'
+import TrafficSignVisual from '@/components/exam/TrafficSignVisual.vue'
+import { findSignOrGestureByImageUrl } from '@/features/exam/signAndGestureCatalog'
 import ExamFeedback from './ExamFeedback.vue'
 
 const props = defineProps({
@@ -84,6 +95,11 @@ const resolvedQType = computed(() => Number(props.question?.qType ?? props.quest
 const missingImageNotice = computed(() => {
   if (props.question?.imageUrl) return false
   return IMAGE_DEPENDENT_STEM_RE.test(String(props.question?.title || ''))
+})
+const isSignOrGestureImage = computed(() => {
+  const url = String(props.question?.imageUrl || '').trim()
+  if (!url) return false
+  return url.startsWith('/signs/') || Boolean(findSignOrGestureByImageUrl(url))
 })
 const options = computed(() => ['A', 'B', 'C', 'D'].flatMap((value) => props.question?.[`option${value}`] ? [{ value, label: props.question[`option${value}`] }] : []))
 const booleanOptions = computed(() => resolvedQType.value === 2 ? [{ value: 'A', label: '正确' }, { value: 'B', label: '错误' }] : options.value)

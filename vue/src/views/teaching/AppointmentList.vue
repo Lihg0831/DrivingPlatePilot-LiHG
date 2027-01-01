@@ -147,6 +147,19 @@
         <TableCell class="text-right ws-sticky-action whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
+              v-if="canExportIcs(row)"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+              :data-testid="`appt-ics-btn-${row.id}`"
+              :disabled="icsDownloadingIds.has(row.id)"
+              @click="exportIcs(row)"
+            >
+              <Calendar class="size-3.5" aria-hidden="true" />
+              <span>导出日历</span>
+            </Button>
+            <Button
               v-if="canContactRow(row)"
               type="button"
               variant="ghost"
@@ -450,8 +463,9 @@
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertCircle, CalendarPlus, Download, Loader2, MessageCircle } from 'lucide-vue-next'
+import { AlertCircle, Calendar, CalendarPlus, Download, Loader2, MessageCircle } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
+import { downloadAppointmentIcs } from '@/api/externalNotify'
 import {
   appointmentCreate,
   appointmentsPage,
@@ -544,6 +558,7 @@ function disablePastDates(date) {
 const store = useUserStore()
 const router = useRouter()
 const contactingIds = reactive(new Set())
+const icsDownloadingIds = reactive(new Set())
 const isCompactViewport = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
 function syncViewport() {
   if (typeof window !== 'undefined') {
@@ -832,6 +847,28 @@ async function chg(row, status) {
 
 function canChangeStatus(row, target) {
   return ALLOWED_TRANSITIONS[String(row?.status || '').toUpperCase()]?.includes(target) || false
+}
+
+function canExportIcs(row) {
+  const status = String(row?.status || '').toUpperCase()
+  return Boolean(row?.id) && (status === 'BOOKED' || status === 'CHECKED_IN' || status === 'COMPLETED')
+}
+
+async function exportIcs(row) {
+  if (!row?.id || icsDownloadingIds.has(row.id)) return
+  icsDownloadingIds.add(row.id)
+  try {
+    const blob = await downloadAppointmentIcs(row.id)
+    if (disposed) return
+    downloadBlob(blob, `appointment-${row.id}.ics`)
+    ElMessage.success('已导出练车日历日程（.ics）')
+  } catch (err) {
+    if (!disposed && !isHandledApiError(err)) {
+      ElMessage.error(err?.message || '导出日历失败，请稍后重试')
+    }
+  } finally {
+    icsDownloadingIds.delete(row.id)
+  }
 }
 
 function canContactRow(row) {

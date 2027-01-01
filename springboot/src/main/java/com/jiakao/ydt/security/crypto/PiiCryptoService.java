@@ -35,6 +35,7 @@ public class PiiCryptoService {
 
     public static final String AAD_STUDENT = "sys_student:id_card";
     public static final String AAD_ENROLLMENT = "biz_enrollment:id_card";
+    public static final String AAD_EXTERNAL_WEBHOOK_SECRET = "external_webhook_secret";
 
     private static final String CIPHER_PREFIX = "ENC:v1:";
     private static final String AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding";
@@ -120,15 +121,43 @@ public class PiiCryptoService {
     }
 
     public String decryptIdCard(String cipherText, String aadContext) {
+        return decryptInternal(cipherText, aadContext, "PII 主密钥未配置，无法解密身份证密文", "身份证密文");
+    }
+
+    /**
+     * 对高敏感密钥（如站外 Webhook 签名密钥）执行大小写敏感的 AES-256-GCM + AAD 加密。
+     * 主密钥未配置时明确抛出 400 BusinessException，绝不静默丢弃或明文落库。
+     */
+    public String encryptSecret(String rawSecret, String aadContext) {
+        if (rawSecret == null || rawSecret.isBlank()) {
+            return null;
+        }
         if (activeKey == null) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "PII 主密钥未配置，无法解密身份证密文");
+            throw new BusinessException(ResultCode.BAD_REQUEST.getCode(), "系统加密主密钥未配置，无法安全保存 Webhook 密钥");
+        }
+        return encryptInternal(rawSecret, aadContext);
+    }
+
+    /**
+     * 解密由 {@link #encryptSecret(String, String)} 加密的大小写敏感密钥。
+     */
+    public String decryptSecret(String cipherText, String aadContext) {
+        if (cipherText == null || cipherText.isBlank()) {
+            return null;
+        }
+        return decryptInternal(cipherText, aadContext, "系统加密主密钥未配置，无法解密敏感密钥", "密钥密文");
+    }
+
+    private String decryptInternal(String cipherText, String aadContext, String noKeyMsg, String label) {
+        if (activeKey == null) {
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), noKeyMsg);
         }
         if (cipherText == null || !cipherText.startsWith(CIPHER_PREFIX)) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "身份证密文格式无效");
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), label + "格式无效");
         }
         String[] parts = cipherText.trim().split(":");
         if (parts.length != 4) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "身份证密文格式无效");
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), label + "格式无效");
         }
         byte[] iv;
         byte[] encryptedBytes;
@@ -136,10 +165,10 @@ public class PiiCryptoService {
             iv = Base64.getDecoder().decode(parts[2]);
             encryptedBytes = Base64.getDecoder().decode(parts[3]);
         } catch (IllegalArgumentException ex) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "身份证密文解码失败");
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), label + "解码失败");
         }
         if (iv.length != GCM_IV_BYTES || encryptedBytes.length == 0) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "身份证密文参数无效");
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), label + "参数无效");
         }
         try {
             Cipher cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION);
@@ -148,7 +177,7 @@ public class PiiCryptoService {
             byte[] plain = cipher.doFinal(encryptedBytes);
             return new String(plain, StandardCharsets.UTF_8);
         } catch (GeneralSecurityException ex) {
-            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), "身份证密文解密校验失败");
+            throw new BusinessException(ResultCode.SERVER_ERROR.getCode(), label + "解密校验失败");
         }
     }
 

@@ -41,7 +41,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         classes = {YdtApplication.class, MybatisPlusTransactionalRollbackIT.TxProbeConfig.class},
         properties = {
                 "spring.cache.type=simple",
-                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789",
+                "app.questions.builtin-seed-enabled=false",
+                "app.external-reminder.enabled=false"
         }
 )
 class MybatisPlusTransactionalRollbackIT {

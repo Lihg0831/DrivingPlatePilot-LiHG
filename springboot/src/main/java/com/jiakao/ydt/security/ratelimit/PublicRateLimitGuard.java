@@ -238,6 +238,41 @@ public class PublicRateLimitGuard {
                 "班型查询过于频繁，请稍后再试");
     }
 
+    public void checkStudyPlusPublic(HttpServletRequest request) {
+        checkStudyPlusPublicByIp(resolveClientIp(request));
+    }
+
+    public void checkStudyPlusPublicByIp(String clientIp) {
+        checkCustom(
+                "study-plus-public",
+                "ip:" + normalizeKey(clientIp),
+                properties.getStudyPlusPublicPerMinute(),
+                ONE_MINUTE,
+                "题库与离线包查询过于频繁，请稍后再试");
+    }
+
+    public void checkStudyPlusMnemonic(Long userId, HttpServletRequest request) {
+        String subject = userId != null
+                ? "user:" + userId
+                : "ip:" + resolveClientIp(request);
+        checkCustom(
+                "study-plus-mnemonic",
+                subject,
+                properties.getStudyPlusMnemonicPerMinute(),
+                ONE_MINUTE,
+                "口诀生成过于频繁，请稍后再试");
+    }
+
+    public void checkExternalReminderTest(Long userId) {
+        String subject = userId == null ? "user:anonymous" : "user:" + userId;
+        checkCustom(
+                "ext-reminder-test",
+                subject,
+                properties.getExternalReminderTestPerTenMinutes(),
+                TEN_MINUTES,
+                "站外提醒测试发送过于频繁，请稍后再试");
+    }
+
     public void checkCustom(
             String scope,
             String subjectKey,

@@ -123,6 +123,9 @@ app:
       mock-cashier-per-minute: ${APP_RATE_LIMIT_MOCK_CASHIER_PER_MINUTE:30}
       billing-order-create-per-ten-minutes: ${APP_RATE_LIMIT_BILLING_ORDER_CREATE_PER_TEN_MINUTES:15}
       public-packages-per-minute: ${APP_RATE_LIMIT_PUBLIC_PACKAGES_PER_MINUTE:60}
+      study-plus-public-per-minute: ${APP_RATE_LIMIT_STUDY_PLUS_PUBLIC_PER_MINUTE:60}
+      study-plus-mnemonic-per-minute: ${APP_RATE_LIMIT_STUDY_PLUS_MNEMONIC_PER_MINUTE:30}
+      external-reminder-test-per-ten-minutes: ${APP_RATE_LIMIT_EXTERNAL_REMINDER_TEST_PER_TEN_MINUTES:10}
   storage:
     provider: ${APP_STORAGE_PROVIDER:local}
     local-root: ${APP_STORAGE_LOCAL_ROOT:./data/uploads}
@@ -169,6 +172,13 @@ app:
       gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
       notify-url: ${ALIPAY_NOTIFY_URL:http://127.0.0.1:8080/api/payments/alipay/notify}
       return-url: ${ALIPAY_RETURN_URL:http://127.0.0.1:5173/app/billing}
+  questions:
+    builtin-seed-enabled: ${APP_QUESTIONS_BUILTIN_SEED_ENABLED:true}
+  external-reminder:
+    enabled: ${APP_EXTERNAL_REMINDER_ENABLED:true}
+    scan-interval-ms: ${APP_EXTERNAL_REMINDER_SCAN_INTERVAL_MS:300000}
+    scan-initial-delay-ms: ${APP_EXTERNAL_REMINDER_SCAN_INITIAL_DELAY_MS:60000}
+    allow-dev-fallback: ${APP_EXTERNAL_REMINDER_ALLOW_DEV_FALLBACK:true}
 
 management:
   health:

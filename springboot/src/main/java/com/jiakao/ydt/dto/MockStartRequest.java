@@ -31,4 +31,13 @@ public class MockStartRequest {
 
     /** SMART_DRILL 可选种子题 ID 列表（最多 20 题） */
     private List<Long> seedQuestionIds;
+
+    /** 可选准驾车型过滤：C1/C2/A/B/D/E/F/ALL */
+    private String licenseType;
+
+    /** 可选地区编码过滤：HB/BJ/SH/GD/ALL */
+    private String regionCode;
+
+    /** 可选专项过滤：TRAFFIC_SIGN/POLICE_GESTURE/ALL */
+    private String specialTopic;
 }
