@@ -81,7 +81,7 @@ jobs:
           echo "OK: Verified ${v_count} V*.sql migrations and 0 R*.sql files in ${jar_file}."
 
       - name: Upload packaged backend JAR
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-jar
           path: |
