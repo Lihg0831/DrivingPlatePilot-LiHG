@@ -119,7 +119,7 @@
     <WsDataTable
       data-testid="enrollment-table"
       aria-label="招生线索列表"
-      min-width="820px"
+      min-width="640px"
       :loading="loading && table.records.length === 0"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无招生线索"
@@ -127,13 +127,13 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-14">#</TableHead>
-          <TableHead class="min-w-28">姓名</TableHead>
-          <TableHead class="w-36">手机</TableHead>
-          <TableHead class="min-w-28">来源</TableHead>
-          <TableHead class="w-28">状态</TableHead>
-          <TableHead class="w-44">创建时间</TableHead>
-          <TableHead v-if="store.isAdmin || store.isSchool" class="w-36 text-right">操作</TableHead>
+          <TableHead class="w-10">#</TableHead>
+          <TableHead class="min-w-20">姓名</TableHead>
+          <TableHead class="w-28">手机</TableHead>
+          <TableHead class="min-w-20">来源</TableHead>
+          <TableHead class="w-20">状态</TableHead>
+          <TableHead class="min-w-32">创建时间</TableHead>
+          <TableHead v-if="store.isAdmin || store.isSchool" class="w-28 text-right">操作</TableHead>
         </TableRow>
       </template>
 

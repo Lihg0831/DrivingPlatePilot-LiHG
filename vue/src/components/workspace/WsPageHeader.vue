@@ -15,10 +15,10 @@ const props = defineProps({
     data-slot="ws-page-header"
     :class="cn('flex flex-col gap-3 border-b border-border pb-4', props.class)"
   >
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div class="min-w-0 space-y-1">
+    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+      <div class="min-w-[200px] flex-1 space-y-1">
         <div class="flex flex-wrap items-center gap-2.5">
-          <h1 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          <h1 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl whitespace-nowrap">
             {{ props.title }}
           </h1>
           <slot name="badge">
@@ -26,7 +26,7 @@ const props = defineProps({
               v-if="props.badge"
               variant="secondary"
               data-slot="ws-page-header-badge"
-              class="font-medium"
+              class="font-medium shrink-0"
             >
               {{ props.badge }}
             </Badge>
@@ -40,7 +40,7 @@ const props = defineProps({
       <div
         v-if="$slots.actions"
         data-slot="ws-page-header-actions"
-        class="flex flex-wrap items-center gap-2 shrink-0"
+        class="flex flex-wrap items-center gap-2 min-w-0"
       >
         <slot name="actions" />
       </div>

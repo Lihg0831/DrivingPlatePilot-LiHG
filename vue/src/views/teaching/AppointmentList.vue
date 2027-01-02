@@ -92,7 +92,7 @@
     <WsDataTable
       data-testid="appointment-table"
       aria-label="练车预约列表"
-      min-width="680px"
+      min-width="640px"
       :loading="loading"
       :empty="!loading && table.records.length === 0"
       empty-title="暂无练车预约"
@@ -100,14 +100,14 @@
     >
       <template #header>
         <TableRow>
-          <TableHead class="w-10">#</TableHead>
-          <TableHead class="min-w-24">学员</TableHead>
-          <TableHead class="min-w-24">教练</TableHead>
-          <TableHead class="w-20">科目</TableHead>
-          <TableHead class="min-w-36">预约时间与备注</TableHead>
-          <TableHead class="min-w-24">教练车</TableHead>
+          <TableHead class="w-9">#</TableHead>
+          <TableHead class="min-w-20">学员</TableHead>
+          <TableHead class="min-w-20">教练</TableHead>
+          <TableHead class="w-16">科目</TableHead>
+          <TableHead class="min-w-32">预约时间与备注</TableHead>
+          <TableHead class="min-w-20">教练车</TableHead>
           <TableHead class="w-20">状态</TableHead>
-          <TableHead class="w-48 text-right ws-sticky-action">操作</TableHead>
+          <TableHead class="w-auto min-w-36 text-right">操作</TableHead>
         </TableRow>
       </template>
 
@@ -125,16 +125,16 @@
           <WsStatusBadge :value="row.subjectType" kind="subject" />
         </TableCell>
         <TableCell class="text-xs text-muted-foreground tabular-nums">
-          <div class="flex flex-wrap items-center gap-1.5 font-medium text-foreground/90 whitespace-nowrap">
+          <div class="flex flex-wrap items-center gap-1 font-medium text-foreground/90 whitespace-nowrap">
             <span>{{ row.appointmentTime || '—' }}</span>
             <span
               v-if="row.durationMinutes"
-              class="rounded bg-muted px-1.5 py-0.5 text-[10.5px] font-normal text-muted-foreground"
+              class="rounded bg-muted px-1 py-0.5 text-[10.5px] font-normal text-muted-foreground"
             >
               {{ row.durationMinutes }}分钟
             </span>
           </div>
-          <div v-if="row.remark" class="mt-0.5 max-w-44 truncate text-[11px] text-muted-foreground" :title="row.remark">
+          <div v-if="row.remark" class="mt-0.5 max-w-36 truncate text-[11px] text-muted-foreground" :title="row.remark">
             备注：{{ row.remark }}
           </div>
         </TableCell>
@@ -144,7 +144,7 @@
         <TableCell class="whitespace-nowrap">
           <WsStatusBadge :value="row.status" kind="status" />
         </TableCell>
-        <TableCell class="text-right ws-sticky-action whitespace-nowrap">
+        <TableCell class="text-right whitespace-nowrap">
           <div class="inline-flex items-center justify-end gap-1">
             <Button
               v-if="canExportIcs(row)"

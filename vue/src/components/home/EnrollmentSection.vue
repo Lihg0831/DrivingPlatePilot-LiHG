@@ -44,7 +44,7 @@
                   data-testid="open-paid-checkout"
                   @click="emit('open-paid-checkout', { schoolId: initialSchoolId || null })"
                 >
-                  付费选班下单
+                  {{ (!persona || String(persona.kind || 'GUEST').toUpperCase() === 'GUEST') ? '登录后选班下单' : '付费选班下单' }}
                 </button>
               </div>
             </div>

@@ -381,7 +381,9 @@
           :loading="vehicleLoading"
           :empty="!vehicleLoading && vehicles.length === 0"
           empty-title="暂无教练车资产"
-          empty-description="点击右上角「新增教练车」录入本校教练车与年检保险日期。"
+          :empty-description="canManageFleet
+            ? '点击右上角「新增教练车」录入本校教练车与年检保险日期。'
+            : '当前本校暂未录入教练车档案，请联系驾校管理员统一维护。'"
         >
           <template #header>
             <TableRow>

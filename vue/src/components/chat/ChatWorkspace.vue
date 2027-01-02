@@ -276,7 +276,11 @@ const isGuestMode = computed(() => props.mode === 'GUEST' || !userStore.token)
 const currentRole = computed(() => (isGuestMode.value ? 'GUEST' : String(userStore.user?.roleCode || '').toUpperCase()))
 const isAdmin = computed(() => currentRole.value === 'ADMIN')
 
-const viewMode = ref(props.initialTab === 'feedback' && !isGuestMode.value ? 'feedback' : 'chat')
+const viewMode = ref(
+  !isGuestMode.value && (props.initialTab === 'feedback' || (isAdmin.value && !props.initialConvId && props.initialTab !== 'chat'))
+    ? 'feedback'
+    : 'chat',
+)
 const streamRef = ref(null)
 const composerRef = ref(null)
 const sending = ref(false)
@@ -381,6 +385,7 @@ onMounted(async () => {
       }
     }
     if (props.initialConvId) {
+      viewMode.value = 'chat'
       await chatStore.selectConversation(props.initialConvId).catch(() => {})
     } else if (viewMode.value === 'chat' && !chatStore.activeConversationId && chatStore.conversations.length) {
       await chatStore.selectConversation(chatStore.conversations[0].id).catch(() => {})

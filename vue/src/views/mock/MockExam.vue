@@ -215,8 +215,9 @@
             </div>
 
             <div class="text-xs text-muted-foreground tabular-nums">
-              第 {{ studyState.items.length ? studyState.index + 1 : 0 }} / {{ studyState.total }} 题
-              <span v-if="studyState.cursorSaved" class="ml-1.5 text-emerald-600 dark:text-emerald-400">· 已自动保存断点</span>
+              <span v-if="studyState.items.length">第 {{ studyState.index + 1 }} / {{ studyState.total }} 题</span>
+              <span v-else>{{ studyState.loading ? '正在加载题目…' : '暂无匹配题目' }}</span>
+              <span v-if="studyState.cursorSaved && studyState.items.length" class="ml-1.5 text-emerald-600 dark:text-emerald-400">· 已自动保存断点</span>
             </div>
           </div>
 

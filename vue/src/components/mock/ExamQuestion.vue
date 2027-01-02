@@ -5,7 +5,14 @@
       <span v-if="question?.drillReason" class="drill-tag-reason">{{ question.drillReason }}</span>
     </div>
     <header class="question-header">
-      <h2 :id="questionTitleId">{{ question?.title || '暂无题目' }}</h2>
+      <h2 :id="questionTitleId">
+        <span
+          class="qtype-pill"
+          :class="`qtype-pill--${resolvedQType}`"
+          data-testid="question-type-badge"
+        >{{ qTypeLabel }}</span>
+        {{ question?.title || '暂无题目' }}
+      </h2>
       <div class="question-actions">
         <button
           type="button"
@@ -52,7 +59,7 @@
         <el-checkbox v-for="option in options" :key="option.value" :value="option.value" :data-answer="option.value">{{ option.value }}. {{ option.label }}</el-checkbox>
       </el-checkbox-group>
       <el-radio-group v-else :model-value="singleValue" :disabled="optionsDisabled" @update:model-value="updateAnswer">
-        <el-radio v-for="option in booleanOptions" :key="option.value" :value="option.value" :data-answer="option.value">{{ resolvedQType === 2 ? option.label : `${option.value}. ${option.label}` }}</el-radio>
+        <el-radio v-for="option in booleanOptions" :key="option.value" :value="option.value" :data-answer="option.value">{{ `${option.value}. ${option.label}` }}</el-radio>
       </el-radio-group>
     </div>
     <ExamFeedback
@@ -89,9 +96,14 @@ const props = defineProps({
   identityKey: { type: [String, Number], default: '' },
 })
 const emit = defineEmits(['update-answer', 'retry', 'toggle-favorite', 'toggle-marked'])
-const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线)|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警手势|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
+const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线|山区)|遇到这样|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警(?:手势|发出)|交通警察.*发出|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
 const questionTitleId = computed(() => `exam-question-${props.question?.id ?? 'current'}`)
 const resolvedQType = computed(() => Number(props.question?.qType ?? props.question?.qtype ?? 1))
+const qTypeLabel = computed(() => {
+  if (resolvedQType.value === 2) return '判断题'
+  if (resolvedQType.value === 3) return '多选题'
+  return '单选题'
+})
 const missingImageNotice = computed(() => {
   if (props.question?.imageUrl) return false
   return IMAGE_DEPENDENT_STEM_RE.test(String(props.question?.title || ''))
@@ -159,6 +171,33 @@ h2 {
   font-size: 17px;
   font-weight: 600;
   line-height: 1.65;
+}
+
+.qtype-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 1px;
+  background: var(--exam-primary-soft, #eff6ff);
+  color: var(--exam-primary, #2563eb);
+  border: 1px solid var(--exam-primary-border, #bfdbfe);
+}
+
+.qtype-pill--3 {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+
+.qtype-pill--2 {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #bbf7d0;
 }
 
 .question-actions {

@@ -709,7 +709,7 @@
     <!-- 驾校教练邀请码管理抽屉 -->
     <Sheet v-model:open="inviteDrawerOpen">
       <SheetContent side="right" class="w-full sm:max-w-lg flex flex-col bg-[var(--ws-surface)] text-[var(--ws-ink)]">
-        <SheetHeader>
+        <SheetHeader class="pr-10">
           <SheetTitle>驾校教练邀请码管理</SheetTitle>
           <SheetDescription>
             生成邀请码发给本校在职教练，注册时填写有效邀请码即可免审直接激活并加入本校教练协同群。
