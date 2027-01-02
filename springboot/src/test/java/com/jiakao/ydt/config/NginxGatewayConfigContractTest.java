@@ -135,9 +135,9 @@ class NginxGatewayConfigContractTest {
                 .contains("V*.sql")
                 .contains("R*.sql");
 
-        // Job 2: Node 20 + npm ci / test / build
+        // Job 2: Node 22 + npm ci / test / build
         assertThat(yaml)
-                .contains("node-version: '20'")
+                .contains("node-version: '22'")
                 .contains("npm ci")
                 .contains("npm test")
                 .contains("npm run build");
