@@ -5,7 +5,8 @@ import com.jiakao.ydt.realtime.ScalingProperties;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
@@ -21,14 +22,14 @@ import java.util.Objects;
 /**
  * 跨节点 {@link AgentModelClientCache} Redis Pub/Sub 失效广播器。
  *
- * <p>仅在 {@code app.scaling.redis-enabled=true} 且 {@link StringRedisTemplate} 存在时激活；
+ * <p>仅在 {@code app.scaling.redis-enabled=true} 时激活（通过 {@link ObjectProvider} 延迟解析
+ * {@link StringRedisTemplate}，避免早于 {@code RedisAutoConfiguration} 评估）；
  * 任一节点提交模型修订或密钥轮换后广播至 {@value #CHANNEL_MODEL_CACHE_EVICT}，
  * 其余节点收到消息后主动驱逐本地 {@code ChatModel} 客户端缓存。</p>
  */
 @Slf4j
 @Component
 @ConditionalOnProperty(prefix = "app.scaling", name = "redis-enabled", havingValue = "true")
-@ConditionalOnBean(StringRedisTemplate.class)
 public class AgentModelCacheInvalidator implements MessageListener {
 
     public static final String CHANNEL_MODEL_CACHE_EVICT = "ydt:agent:model-cache:evict";
@@ -46,19 +47,48 @@ public class AgentModelCacheInvalidator implements MessageListener {
     private volatile boolean redisTemporarilyUnavailable = false;
     private volatile long lastRedisFailureAt = 0L;
 
+    @Autowired
+    public AgentModelCacheInvalidator(
+            AgentModelClientCache clientCache,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties) {
+        this(
+                clientCache,
+                redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable(),
+                objectMapper,
+                scalingProperties,
+                true);
+    }
+
     public AgentModelCacheInvalidator(
             AgentModelClientCache clientCache,
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             ScalingProperties scalingProperties) {
+        this(clientCache, Objects.requireNonNull(redisTemplate, "redisTemplate"), objectMapper, scalingProperties, false);
+    }
+
+    private AgentModelCacheInvalidator(
+            AgentModelClientCache clientCache,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties,
+            boolean allowNullRedisTemplate) {
         this.clientCache = Objects.requireNonNull(clientCache, "clientCache");
-        this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate");
+        this.redisTemplate = allowNullRedisTemplate
+                ? redisTemplate
+                : Objects.requireNonNull(redisTemplate, "redisTemplate");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper").copy().findAndRegisterModules();
         this.localNodeId = Objects.requireNonNull(scalingProperties, "scalingProperties").effectiveNodeId();
     }
 
     @PostConstruct
     public void startListener() {
+        if (redisTemplate == null) {
+            log.warn("agent_model_cache_invalidator_skipped reason=no_redis_template");
+            return;
+        }
         RedisConnectionFactory connectionFactory = redisTemplate.getConnectionFactory();
         if (connectionFactory == null) {
             log.warn("agent_model_cache_invalidator_skipped reason=no_connection_factory");
@@ -128,7 +158,7 @@ public class AgentModelCacheInvalidator implements MessageListener {
     }
 
     private void publish(InvalidationPayload payload) {
-        if (!canTryRedis()) {
+        if (redisTemplate == null || !canTryRedis()) {
             return;
         }
         try {

@@ -6,7 +6,8 @@ import com.jiakao.ydt.chat.model.ChatWsFrame;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.connection.Message;
@@ -23,17 +24,17 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 基于 Redis Pub/Sub 的跨实例实时扇出实现（仅在 {@code app.scaling.redis-enabled=true} 且
- * {@link StringRedisTemplate} 存在时激活）。
+ * 基于 Redis Pub/Sub 的跨实例实时扇出实现（仅在 {@code app.scaling.redis-enabled=true} 时激活；
+ * 通过 {@link ObjectProvider} 延迟解析 {@link StringRedisTemplate}，避免 {@code @Component} 上使用
+ * {@code @ConditionalOnBean} 早于 {@code RedisAutoConfiguration} 执行导致静默跳过）。
  *
  * <p>策略：发布端先立即投递本地会话，再异步/尽力广播至 Redis 频道（带 {@code originNodeId}）；
- * 接收端忽略本节点自发消息，将其余节点事件分发至本地会话；Redis 故障时进入 30s 冷却降级进程内直推。</p>
+ * 接收端忽略本节点自发消息，将其余节点事件分发至本地会话；Redis 缺失或故障时进入 30s 冷却降级进程内直推。</p>
  */
 @Slf4j
 @Primary
 @Component
 @ConditionalOnProperty(prefix = "app.scaling", name = "redis-enabled", havingValue = "true")
-@ConditionalOnBean(StringRedisTemplate.class)
 public class RedisPubSubRealtimeFanout implements RealtimeFanout, MessageListener {
 
     public static final String CHANNEL_CHAT_FRAME = "ydt:rt:chat:frame";
@@ -53,13 +54,38 @@ public class RedisPubSubRealtimeFanout implements RealtimeFanout, MessageListene
     private volatile boolean redisTemporarilyUnavailable = false;
     private volatile long lastRedisFailureAt = 0L;
 
+    @Autowired
+    public RedisPubSubRealtimeFanout(
+            InProcessRealtimeFanout localFanout,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties) {
+        this(
+                localFanout,
+                redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable(),
+                objectMapper,
+                scalingProperties,
+                true);
+    }
+
     public RedisPubSubRealtimeFanout(
             InProcessRealtimeFanout localFanout,
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             ScalingProperties scalingProperties) {
+        this(localFanout, Objects.requireNonNull(redisTemplate, "redisTemplate"), objectMapper, scalingProperties, false);
+    }
+
+    private RedisPubSubRealtimeFanout(
+            InProcessRealtimeFanout localFanout,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties,
+            boolean allowNullRedisTemplate) {
         this.localFanout = Objects.requireNonNull(localFanout, "localFanout");
-        this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate");
+        this.redisTemplate = allowNullRedisTemplate
+                ? redisTemplate
+                : Objects.requireNonNull(redisTemplate, "redisTemplate");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper").copy().findAndRegisterModules();
         this.scalingProperties = Objects.requireNonNull(scalingProperties, "scalingProperties");
         this.localNodeId = this.scalingProperties.effectiveNodeId();
@@ -67,6 +93,10 @@ public class RedisPubSubRealtimeFanout implements RealtimeFanout, MessageListene
 
     @PostConstruct
     public void startListener() {
+        if (redisTemplate == null) {
+            log.warn("realtime_redis_fanout_listener_skipped reason=no_redis_template");
+            return;
+        }
         RedisConnectionFactory connectionFactory = redisTemplate.getConnectionFactory();
         if (connectionFactory == null) {
             log.warn("realtime_redis_fanout_listener_skipped reason=no_connection_factory");
@@ -189,7 +219,7 @@ public class RedisPubSubRealtimeFanout implements RealtimeFanout, MessageListene
     }
 
     private void publishIfRedisAvailable(String channel, Object payload) {
-        if (!canTryRedis()) {
+        if (redisTemplate == null || !canTryRedis()) {
             return;
         }
         try {

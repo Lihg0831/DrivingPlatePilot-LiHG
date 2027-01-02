@@ -1,7 +1,8 @@
 package com.jiakao.ydt.agent.graph.async;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -15,15 +16,15 @@ import java.util.Objects;
 
 /**
  * 基于 Redis ZSet + Lua 的分布式 Agent 全局并发槽位协调器（仅在
- * {@code app.scaling.redis-enabled=true} 且 {@link StringRedisTemplate} 存在时激活）。
+ * {@code app.scaling.redis-enabled=true} 时激活；通过 {@link ObjectProvider} 延迟解析
+ * {@link StringRedisTemplate}，避免早于 {@code RedisAutoConfiguration} 评估）。
  *
- * <p>Redis 不可用时自动进入 30s 冷却并降级 {@link LocalAgentAsyncQueueCoordinator}。</p>
+ * <p>Redis 缺失或不可用时自动进入 30s 冷却并降级 {@link LocalAgentAsyncQueueCoordinator}。</p>
  */
 @Slf4j
 @Primary
 @Component
 @ConditionalOnProperty(prefix = "app.scaling", name = "redis-enabled", havingValue = "true")
-@ConditionalOnBean(StringRedisTemplate.class)
 public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinator {
 
     public static final String SLOTS_KEY = "ydt:agent:slots";
@@ -37,6 +38,14 @@ public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinat
 
     private volatile boolean redisTemporarilyUnavailable = false;
     private volatile long lastRedisFailureAt = 0L;
+
+    @Autowired
+    public RedisAgentAsyncQueueCoordinator(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            LocalAgentAsyncQueueCoordinator localCoordinator) {
+        this.redisTemplate = redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable();
+        this.localCoordinator = Objects.requireNonNull(localCoordinator, "localCoordinator");
+    }
 
     public RedisAgentAsyncQueueCoordinator(
             StringRedisTemplate redisTemplate,
@@ -52,7 +61,7 @@ public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinat
         }
         long nowMs = System.currentTimeMillis();
         long expiresAtMs = nowMs + effectiveTtlMillis(leaseTtl);
-        if (canTryRedis()) {
+        if (redisTemplate != null && canTryRedis()) {
             try {
                 Long acquired = redisTemplate.execute(
                         ACQUIRE_SLOT_SCRIPT,
@@ -74,7 +83,7 @@ public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinat
 
     @Override
     public void renewGlobalSlot(String tokenId, Duration leaseTtl) {
-        if (tokenId == null || tokenId.isBlank() || !canTryRedis()) {
+        if (tokenId == null || tokenId.isBlank() || redisTemplate == null || !canTryRedis()) {
             return;
         }
         long expiresAtMs = System.currentTimeMillis() + effectiveTtlMillis(leaseTtl);
@@ -91,7 +100,7 @@ public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinat
 
     @Override
     public void releaseGlobalSlot(String tokenId) {
-        if (tokenId == null || tokenId.isBlank() || !canTryRedis()) {
+        if (tokenId == null || tokenId.isBlank() || redisTemplate == null || !canTryRedis()) {
             return;
         }
         try {

@@ -145,9 +145,18 @@ class AgentModelCacheInvalidatorTest {
     }
 
     @Test
-    void invalidatorIsGuardedByRedisEnabledAndStringRedisTemplateConditions() {
+    void invalidatorIsGuardedByRedisEnabledAndDegradesSafelyWithoutRedisTemplate() {
         assertThat(AgentModelCacheInvalidator.class.getAnnotation(ConditionalOnProperty.class)).isNotNull();
-        assertThat(AgentModelCacheInvalidator.class.getAnnotation(ConditionalOnBean.class).value())
-                .containsExactly(StringRedisTemplate.class);
+        assertThat(AgentModelCacheInvalidator.class.getAnnotation(ConditionalOnBean.class)).isNull();
+
+        AgentModelClientCache cache = new AgentModelClientCache((cfg, t) -> mock(ChatModel.class));
+        ScalingProperties props = new ScalingProperties();
+        props.setNodeId("node-no-redis");
+        AgentModelCacheInvalidator noRedisInvalidator = new AgentModelCacheInvalidator(
+                cache, (org.springframework.beans.factory.ObjectProvider<StringRedisTemplate>) null,
+                new ObjectMapper(), props);
+        noRedisInvalidator.startListener();
+        noRedisInvalidator.publishEvictAll();
+        assertThat(cache.evictionCount()).isEqualTo(1);
     }
 }

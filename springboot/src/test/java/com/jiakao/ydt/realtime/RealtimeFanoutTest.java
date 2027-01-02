@@ -121,7 +121,7 @@ class RealtimeFanoutTest {
     }
 
     @Test
-    void redisFanoutBeanIsDisabledByDefaultAndRequiresExplicitFlagAndRedisTemplate() {
+    void redisFanoutBeanIsDisabledByDefaultAndAvoidsComponentConditionalOnBeanBug() {
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
             ctx.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
             ctx.registerBean(ChatWsSessionRegistry.class, () -> mock(ChatWsSessionRegistry.class));
@@ -134,8 +134,21 @@ class RealtimeFanoutTest {
         }
 
         assertThat(RedisPubSubRealtimeFanout.class.getAnnotation(ConditionalOnProperty.class)).isNotNull();
-        assertThat(RedisPubSubRealtimeFanout.class.getAnnotation(ConditionalOnBean.class).value())
-                .containsExactly(StringRedisTemplate.class);
+        // Must NOT use @ConditionalOnBean on @Component (evaluated before RedisAutoConfiguration)
+        assertThat(RedisPubSubRealtimeFanout.class.getAnnotation(ConditionalOnBean.class)).isNull();
+
+        // Missing StringRedisTemplate degrades cleanly to local delivery
+        ChatWsSessionRegistry registry = mock(ChatWsSessionRegistry.class);
+        AlertSseHub sseHub = mock(AlertSseHub.class);
+        InProcessRealtimeFanout local = new InProcessRealtimeFanout(registry, sseHub);
+        ScalingProperties props = new ScalingProperties();
+        props.setNodeId("node-no-redis");
+        RedisPubSubRealtimeFanout noRedisFanout = new RedisPubSubRealtimeFanout(
+                local, (org.springframework.beans.factory.ObjectProvider<StringRedisTemplate>) null,
+                new ObjectMapper(), props);
+        noRedisFanout.startListener();
+        noRedisFanout.publishAlertUnread(9L, 2L, 1L);
+        verify(sseHub).publishUnreadCount(9L, 2L, 1L);
     }
 
     @Configuration

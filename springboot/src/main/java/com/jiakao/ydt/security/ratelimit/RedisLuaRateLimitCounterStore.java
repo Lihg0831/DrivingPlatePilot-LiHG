@@ -1,8 +1,8 @@
 package com.jiakao.ydt.security.ratelimit;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -14,16 +14,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 基于 Redis + Lua 脚本的分布式原子固定窗口限流实现（仅在 {@code app.scaling.redis-enabled=true}
- * 且 {@link StringRedisTemplate} 存在时激活）。
+ * 基于 Redis + Lua 脚本的分布式原子固定窗口限流实现（仅在 {@code app.scaling.redis-enabled=true} 时激活；
+ * 通过 {@link ObjectProvider} 延迟解析 {@link StringRedisTemplate}，避免早于 {@code RedisAutoConfiguration} 评估）。
  *
- * <p>Redis 不可用或异常时自动进入 30s 冷却并无感回落 {@link InMemoryRateLimitCounterStore}。</p>
+ * <p>Redis 缺失、不可用或异常时自动进入 30s 冷却并无感回落 {@link InMemoryRateLimitCounterStore}。</p>
  */
 @Slf4j
 @Primary
 @Component
 @ConditionalOnProperty(prefix = "app.scaling", name = "redis-enabled", havingValue = "true")
-@ConditionalOnBean(StringRedisTemplate.class)
 public class RedisLuaRateLimitCounterStore implements RateLimitCounterStore {
 
     private static final long REDIS_RETRY_COOLDOWN_MS = 30_000L;
@@ -37,6 +36,13 @@ public class RedisLuaRateLimitCounterStore implements RateLimitCounterStore {
     private volatile long lastRedisFailureAt = 0L;
 
     @Autowired
+    public RedisLuaRateLimitCounterStore(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            InMemoryRateLimitCounterStore fallbackStore) {
+        this.redisTemplate = redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable();
+        this.fallbackStore = Objects.requireNonNull(fallbackStore, "fallbackStore");
+    }
+
     public RedisLuaRateLimitCounterStore(
             StringRedisTemplate redisTemplate,
             InMemoryRateLimitCounterStore fallbackStore) {
@@ -58,7 +64,7 @@ public class RedisLuaRateLimitCounterStore implements RateLimitCounterStore {
                 : window;
         long windowMs = effectiveWindow.toMillis();
 
-        if (canTryRedis()) {
+        if (redisTemplate != null && canTryRedis()) {
             try {
                 Long count = redisTemplate.execute(
                         FIXED_WINDOW_SCRIPT,

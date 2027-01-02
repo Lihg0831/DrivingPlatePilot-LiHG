@@ -79,7 +79,7 @@ class RedisLuaRateLimitCounterStoreTest {
     }
 
     @Test
-    void doesNotActivateWhenRedisFlagDisabledOrTemplateMissing() {
+    void doesNotActivateWhenRedisFlagDisabledAndDegradesSafelyWithoutRedisTemplate() {
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
             ctx.register(InMemoryRateLimitCounterStore.class, RedisLuaRateLimitCounterStore.class);
             ctx.refresh();
@@ -89,7 +89,12 @@ class RedisLuaRateLimitCounterStoreTest {
         }
 
         assertThat(RedisLuaRateLimitCounterStore.class.getAnnotation(ConditionalOnProperty.class)).isNotNull();
-        assertThat(RedisLuaRateLimitCounterStore.class.getAnnotation(ConditionalOnBean.class).value())
-                .containsExactly(StringRedisTemplate.class);
+        assertThat(RedisLuaRateLimitCounterStore.class.getAnnotation(ConditionalOnBean.class)).isNull();
+
+        InMemoryRateLimitCounterStore fallback = new InMemoryRateLimitCounterStore();
+        RedisLuaRateLimitCounterStore noRedisStore = new RedisLuaRateLimitCounterStore(
+                (org.springframework.beans.factory.ObjectProvider<StringRedisTemplate>) null, fallback);
+        assertThat(noRedisStore.tryAcquire("rl:no-redis:1", 1, Duration.ofSeconds(10))).isTrue();
+        assertThat(noRedisStore.tryAcquire("rl:no-redis:1", 1, Duration.ofSeconds(10))).isFalse();
     }
 }

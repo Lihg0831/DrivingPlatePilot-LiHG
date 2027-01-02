@@ -234,6 +234,12 @@ class NginxGatewayConfigContractTest {
         Map<String, Object> env = (Map<String, Object>) backend.get("environment");
         assertThat(env).containsKeys("RAG_VECTOR_STORE_PROVIDER", "QDRANT_HOST", "QDRANT_PORT");
         assertThat(String.valueOf(env.get("RAG_VECTOR_STORE_PROVIDER"))).contains("qdrant");
+        assertThat(env).containsKeys(
+                "MAIL_HOST", "MAIL_PORT", "MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_FROM",
+                "MAIL_SSL_ENABLED", "APP_MAIL_ALLOW_DEV_FALLBACK",
+                "APP_PAYMENT_PROVIDER", "APP_PAYMENT_MOCK_ENABLED",
+                "ALIPAY_APP_ID", "ALIPAY_PRIVATE_KEY", "ALIPAY_PUBLIC_KEY",
+                "ALIPAY_GATEWAY_URL", "ALIPAY_NOTIFY_URL", "ALIPAY_RETURN_URL");
 
         Map<String, Object> volumes = (Map<String, Object>) root.get("volumes");
         assertThat(volumes).containsKey("qdrant-data");
