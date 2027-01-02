@@ -1,6 +1,7 @@
 package com.jiakao.ydt.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -22,6 +23,12 @@ public class BizEnrollment {
     @JsonIgnore
     private String idCardHash;
     private String idCardMasked;
+    @TableField(select = false)
+    private Long idCardFileId;
+    @TableField(select = false)
+    private Long medicalCertFileId;
+    @TableField(select = false)
+    private Long ocrTaskId;
     private String source;
     private String status;
     private String remark;

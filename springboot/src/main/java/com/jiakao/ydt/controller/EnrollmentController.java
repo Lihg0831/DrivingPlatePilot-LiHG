@@ -7,6 +7,7 @@ import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.BizEnrollment;
 import com.jiakao.ydt.mapper.BizEnrollmentMapper;
+import com.jiakao.ydt.ocr.service.OcrService;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.security.crypto.PiiCryptoService;
@@ -16,8 +17,10 @@ import lombok.Data;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
@@ -29,22 +32,33 @@ public class EnrollmentController {
 
     private final BizEnrollmentMapper enrollmentMapper;
     private final PiiCryptoService piiCryptoService;
+    private final OcrService ocrService;
 
     @Autowired
     public EnrollmentController(
             BizEnrollmentMapper enrollmentMapper,
-            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider) {
+            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
+            ObjectProvider<OcrService> ocrServiceProvider) {
         this(enrollmentMapper,
-                piiCryptoServiceProvider != null ? piiCryptoServiceProvider.getIfAvailable() : null);
+                piiCryptoServiceProvider != null ? piiCryptoServiceProvider.getIfAvailable() : null,
+                ocrServiceProvider != null ? ocrServiceProvider.getIfAvailable() : null);
     }
 
     public EnrollmentController(BizEnrollmentMapper enrollmentMapper) {
-        this(enrollmentMapper, (PiiCryptoService) null);
+        this(enrollmentMapper, (PiiCryptoService) null, (OcrService) null);
     }
 
     public EnrollmentController(BizEnrollmentMapper enrollmentMapper, PiiCryptoService piiCryptoService) {
+        this(enrollmentMapper, piiCryptoService, null);
+    }
+
+    public EnrollmentController(
+            BizEnrollmentMapper enrollmentMapper,
+            PiiCryptoService piiCryptoService,
+            OcrService ocrService) {
         this.enrollmentMapper = enrollmentMapper;
         this.piiCryptoService = piiCryptoService;
+        this.ocrService = ocrService;
     }
 
     private static final Set<String> ENROLL_STATUS_SET = Set.of("PENDING", "APPROVED", "REJECTED");
@@ -80,6 +94,7 @@ public class EnrollmentController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','SCHOOL')")
+    @Transactional(rollbackFor = Exception.class)
     public R<Void> create(@Valid @RequestBody EnrollBody body) {
         SecurityUser u = SecurityUtils.requireUser();
         Long schoolId = Roles.ADMIN.equals(u.getRoleCode()) ? body.getSchoolId() : u.getSchoolId();
@@ -89,6 +104,21 @@ public class EnrollmentController {
         if (Roles.SCHOOL.equals(u.getRoleCode()) && u.getSchoolId() != null && !u.getSchoolId().equals(schoolId)) {
             throw new BusinessException("无权限");
         }
+        Set<Long> submittedMediaFileIds = new LinkedHashSet<>();
+        if (body.getIdCardFileId() != null) {
+            submittedMediaFileIds.add(body.getIdCardFileId());
+        }
+        if (body.getMedicalCertFileId() != null) {
+            submittedMediaFileIds.add(body.getMedicalCertFileId());
+        }
+        if (body.getOcrTaskId() != null) {
+            if (ocrService == null) {
+                throw new BusinessException(503, "OCR 服务暂不可用");
+            }
+            ocrService.validateSubmissionOcrTask(
+                    u, body.getOcrTaskId(), "ID_CARD_FRONT", body.getIdCardFileId(), submittedMediaFileIds);
+        }
+
         BizEnrollment e = new BizEnrollment();
         e.setSchoolId(schoolId);
         e.setApplicantName(body.getApplicantName());
@@ -101,10 +131,33 @@ public class EnrollmentController {
             e.setIdCardCipher(protectedId.cipher());
             e.setIdCardHash(protectedId.hash());
         }
+        if (body.getIdCardFileId() != null) {
+            e.setIdCardFileId(body.getIdCardFileId());
+        }
+        if (body.getMedicalCertFileId() != null) {
+            e.setMedicalCertFileId(body.getMedicalCertFileId());
+        }
+        if (body.getOcrTaskId() != null) {
+            e.setOcrTaskId(body.getOcrTaskId());
+        }
         e.setSource(body.getSource());
         e.setStatus("PENDING");
         e.setRemark(body.getRemark());
         enrollmentMapper.insert(e);
+        if (ocrService != null) {
+            if (body.getIdCardFileId() != null || body.getMedicalCertFileId() != null) {
+                ocrService.bindEnrollmentDocuments(u, e.getId(), body.getIdCardFileId(), body.getMedicalCertFileId());
+            }
+            if (body.getOcrTaskId() != null) {
+                java.util.Map<String, String> submitted = new java.util.LinkedHashMap<>();
+                submitted.put("name", body.getApplicantName());
+                if (body.getIdCard() != null && !body.getIdCard().isBlank()) {
+                    submitted.put("idCardNo", body.getIdCard());
+                }
+                ocrService.recordSubmissionDiff(
+                        u, body.getOcrTaskId(), "ID_CARD_FRONT", body.getIdCardFileId(), submittedMediaFileIds, submitted);
+            }
+        }
         return R.ok();
     }
 
@@ -166,5 +219,8 @@ public class EnrollmentController {
         private String idCard;
         private String source;
         private String remark;
+        private Long idCardFileId;
+        private Long medicalCertFileId;
+        private Long ocrTaskId;
     }
 }

@@ -15,10 +15,12 @@ import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import com.jiakao.ydt.security.state.SecurityStateStore;
 import com.jiakao.ydt.security.verify.VerificationChannelRouter;
 import com.jiakao.ydt.security.verify.VerificationMessage;
+import com.jiakao.ydt.sms.service.SmsOtpService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +56,8 @@ public class PasswordResetService {
     private final VerificationChannelRouter channelRouter;
     private final RefreshTokenService refreshTokenService;
     private final ChatSessionEvictor chatSessionEvictor;
+    @Nullable
+    private final SmsOtpService smsOtpService;
     private final int resetCodeTtlSeconds;
     private final int resetCodeMaxAttempts;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -68,11 +72,13 @@ public class PasswordResetService {
             VerificationChannelRouter channelRouter,
             RefreshTokenService refreshTokenService,
             ObjectProvider<ChatSessionEvictor> chatSessionEvictorProvider,
+            ObjectProvider<SmsOtpService> smsOtpServiceProvider,
             @Value("${app.security.reset-code-ttl-seconds:300}") int resetCodeTtlSeconds,
             @Value("${app.security.reset-code-max-attempts:5}") int resetCodeMaxAttempts) {
         this(userMapper, passwordEncoder, stateStore, captchaService, rateLimitGuard, channelRouter,
                 refreshTokenService,
                 chatSessionEvictorProvider == null ? null : chatSessionEvictorProvider.getIfAvailable(),
+                smsOtpServiceProvider == null ? null : smsOtpServiceProvider.getIfAvailable(),
                 resetCodeTtlSeconds, resetCodeMaxAttempts);
     }
 
@@ -87,6 +93,22 @@ public class PasswordResetService {
             ChatSessionEvictor chatSessionEvictor,
             int resetCodeTtlSeconds,
             int resetCodeMaxAttempts) {
+        this(userMapper, passwordEncoder, stateStore, captchaService, rateLimitGuard, channelRouter,
+                refreshTokenService, chatSessionEvictor, null, resetCodeTtlSeconds, resetCodeMaxAttempts);
+    }
+
+    public PasswordResetService(
+            SysUserMapper userMapper,
+            PasswordEncoder passwordEncoder,
+            SecurityStateStore stateStore,
+            SvgCaptchaService captchaService,
+            PublicRateLimitGuard rateLimitGuard,
+            VerificationChannelRouter channelRouter,
+            RefreshTokenService refreshTokenService,
+            ChatSessionEvictor chatSessionEvictor,
+            @Nullable SmsOtpService smsOtpService,
+            int resetCodeTtlSeconds,
+            int resetCodeMaxAttempts) {
         this.userMapper = Objects.requireNonNull(userMapper, "userMapper");
         this.passwordEncoder = Objects.requireNonNull(passwordEncoder, "passwordEncoder");
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
@@ -95,6 +117,7 @@ public class PasswordResetService {
         this.channelRouter = Objects.requireNonNull(channelRouter, "channelRouter");
         this.refreshTokenService = refreshTokenService;
         this.chatSessionEvictor = chatSessionEvictor;
+        this.smsOtpService = smsOtpService;
         this.resetCodeTtlSeconds = Math.max(60, resetCodeTtlSeconds);
         this.resetCodeMaxAttempts = Math.max(1, resetCodeMaxAttempts);
     }
@@ -103,8 +126,16 @@ public class PasswordResetService {
         if (req == null) {
             throw new BusinessException(400, "请求参数不能为空");
         }
+        String channel = normalizeChannel(req.getChannel());
         String username = normalizeUsername(req.getUsername());
+        if ("SMS".equals(channel)) {
+            sendSmsResetCode(username, req, clientIp);
+            return;
+        }
         String email = normalizeEmail(req.getEmail());
+        if (email.isEmpty()) {
+            throw new BusinessException(400, "绑定邮箱不能为空");
+        }
         // 先做 IP 级基础频控防图形码爆破，但必须先通过 SVG 验证码再扣减目标邮箱的 60 秒冷却配额，
         // 避免输错一次图形码误触发 60 秒锁定或遭跨 IP 恶意占满受害者邮箱冷却（#26 P1）
         if (rateLimitGuard != null) {
@@ -143,12 +174,32 @@ public class PasswordResetService {
         }
     }
 
+    private void sendSmsResetCode(String username, PasswordResetCodeRequest req, String clientIp) {
+        if (smsOtpService == null) {
+            throw new BusinessException(500, "短信验证码服务暂不可用");
+        }
+        String phone = SmsOtpService.normalizePhone(req.getPhone());
+        if (rateLimitGuard != null) {
+            rateLimitGuard.checkCaptchaByIp(clientIp);
+        }
+        if (!captchaService.verifyAndConsume(req.getCaptchaId(), req.getCaptchaCode())) {
+            throw new BusinessException(ResultCode.CAPTCHA_REQUIRED.getCode(), "图形验证码错误或已过期，请重新输入");
+        }
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, username));
+        String userPhone = normalizeUserPhoneOrNull(user == null ? null : user.getPhone());
+        if (user == null || !Objects.equals(user.getStatus(), 1) || !phone.equals(userPhone)) {
+            throw new BusinessException(400, "账号或绑定手机号不匹配，请核对后重试");
+        }
+        smsOtpService.issueAndSendOtpAfterCaptcha("PASSWORD_RESET", phone, clientIp);
+    }
+
     @AuditLog(
             module = "AUTH",
             action = "PASSWORD_RESET",
             resourceType = "USER",
             resourceIdSpel = "#req?.username",
-            summarySpel = "'邮箱验证码重置密码: ' + (#req?.username ?: '')")
+            summarySpel = "'验证码重置密码: ' + (#req?.username ?: '') + ' (' + (#req?.channel ?: 'EMAIL') + ')'")
     @Transactional(rollbackFor = Exception.class)
     public void resetPassword(PasswordResetRequest req, String clientIp) {
         if (req == null) {
@@ -159,8 +210,17 @@ public class PasswordResetService {
         }
         validateStrongPassword(req.getNewPassword());
 
+        String channel = normalizeChannel(req.getChannel());
         String username = normalizeUsername(req.getUsername());
+        if ("SMS".equals(channel)) {
+            resetPasswordBySms(username, req);
+            return;
+        }
+
         String email = normalizeEmail(req.getEmail());
+        if (email.isEmpty()) {
+            throw new BusinessException(400, "绑定邮箱不能为空");
+        }
         String cKey = codeKey(username, email);
         String aKey = attemptsKey(username, email);
 
@@ -196,7 +256,28 @@ public class PasswordResetService {
             throw new BusinessException(400, "账号或绑定邮箱不匹配，请核对后重试");
         }
 
-        user.setPassword(passwordEncoder.encode(req.getNewPassword()));
+        applyNewPasswordAndRevokeSessions(user, req.getNewPassword());
+    }
+
+    private void resetPasswordBySms(String username, PasswordResetRequest req) {
+        if (smsOtpService == null) {
+            throw new BusinessException(500, "短信验证码服务暂不可用");
+        }
+        String phone = SmsOtpService.normalizePhone(req.getPhone());
+        smsOtpService.verifyAndConsumeOtp("PASSWORD_RESET", phone, req.getCode());
+
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, username));
+        String userPhone = normalizeUserPhoneOrNull(user == null ? null : user.getPhone());
+        if (user == null || !Objects.equals(user.getStatus(), 1) || !phone.equals(userPhone)) {
+            throw new BusinessException(400, "账号或绑定手机号不匹配，请核对后重试");
+        }
+
+        applyNewPasswordAndRevokeSessions(user, req.getNewPassword());
+    }
+
+    private void applyNewPasswordAndRevokeSessions(SysUser user, String newPassword) {
+        user.setPassword(passwordEncoder.encode(newPassword));
         int nextVersion = (user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1;
         user.setTokenVersion(nextVersion);
         userMapper.updateById(user);
@@ -211,6 +292,28 @@ public class PasswordResetService {
                 log.warn("password_reset_evict_ws_failed userId={} errorType={}",
                         user.getId(), ex.getClass().getSimpleName());
             }
+        }
+    }
+
+    private static String normalizeChannel(String rawChannel) {
+        if (rawChannel == null || rawChannel.isBlank()) {
+            return "EMAIL";
+        }
+        String upper = rawChannel.trim().toUpperCase(Locale.ROOT);
+        if (!"EMAIL".equals(upper) && !"SMS".equals(upper)) {
+            throw new BusinessException(400, "仅支持 EMAIL 或 SMS 验证通道");
+        }
+        return upper;
+    }
+
+    private static String normalizeUserPhoneOrNull(String rawPhone) {
+        if (rawPhone == null || rawPhone.isBlank()) {
+            return null;
+        }
+        try {
+            return SmsOtpService.normalizePhone(rawPhone);
+        } catch (BusinessException ex) {
+            return rawPhone.trim();
         }
     }
 

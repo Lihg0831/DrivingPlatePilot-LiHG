@@ -11,6 +11,7 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.SysMediaFile;
 import com.jiakao.ydt.mapper.SysMediaFileMapper;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.security.audit.AuditLog;
 import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,6 +44,14 @@ public class MediaStorageService {
     public static final String REF_CHAT_MESSAGE = "CHAT_MESSAGE";
     public static final String REF_REVIEW_APPEAL = "REVIEW_APPEAL";
     public static final String SCOPE_AGREEMENT_DOC = "AGREEMENT_DOC";
+    public static final String SCOPE_COMPLIANCE_EXPORT = "COMPLIANCE_EXPORT";
+
+    public record PrivateFilePayload(
+            StoredObjectData data,
+            String originalFilename,
+            boolean attachment
+    ) {
+    }
 
     private static final DateTimeFormatter PATH_DATE_FMT = DateTimeFormatter.ofPattern("yyyy/MM/dd");
 
@@ -350,6 +359,50 @@ public class MediaStorageService {
         throw new BusinessException(400, "媒体文件已被其他消息使用或已过期");
     }
 
+    /**
+     * 仅限内部后端（PIPL 个人数据脱敏导出）调用：直接写入私有 ZIP 导出文件并绑定至归属用户。
+     * 用户上传端点 {@link MediaFileValidator} 依然严格拒绝 ZIP 压缩包。
+     */
+    public SysMediaFile storeComplianceExport(Long userId, byte[] zipBytes, String filename, long ttlSeconds) {
+        if (userId == null) {
+            throw new BusinessException(400, "导出用户标识不能为空");
+        }
+        if (zipBytes == null || zipBytes.length == 0) {
+            throw new BusinessException(400, "导出数据包内容为空");
+        }
+        String safeName = sanitizeExportFilename(filename);
+        LocalDateTime now = nowSec();
+        long effectiveTtl = ttlSeconds > 0 ? ttlSeconds : 86400L;
+        String objectKey = generateObjectKey(SCOPE_COMPLIANCE_EXPORT, "zip", now.toLocalDate());
+        objectStorageService.putObject(objectKey, zipBytes, "application/zip");
+
+        SysMediaFile entity = new SysMediaFile();
+        entity.setObjectKey(objectKey);
+        entity.setStorageProvider(objectStorageService.providerName());
+        entity.setBucket(ObjectStorageService.PROVIDER_S3.equals(objectStorageService.providerName())
+                ? storageProperties.getS3().getBucket() : null);
+        entity.setBizScope(SCOPE_COMPLIANCE_EXPORT);
+        entity.setVisibility(MediaFileValidator.VISIBILITY_PRIVATE);
+        entity.setOriginalFilename(safeName);
+        entity.setMimeType("application/zip");
+        entity.setSizeBytes((long) zipBytes.length);
+        entity.setSha256(AwsSigV4Signer.sha256Hex(zipBytes));
+        entity.setUploaderUserId(userId);
+        entity.setBindStatus(BIND_BOUND);
+        entity.setOwnerRefType(SCOPE_COMPLIANCE_EXPORT);
+        entity.setOwnerRefId(userId);
+        entity.setExpiresAt(now.plusSeconds(effectiveTtl));
+        entity.setDeleted(0);
+        entity.setCreateTime(now);
+
+        persistWithStorageCleanup(entity, objectKey);
+        return entity;
+    }
+
+    public String buildSignedComplianceExportUrl(Long fileId, long ttlSeconds) {
+        return urlSigner.signPrivateUrl(fileId, null, ttlSeconds > 0 ? ttlSeconds : 86400L);
+    }
+
     public String buildPublicUrl(Long fileId) {
         return urlSigner.buildPublicUrl(fileId);
     }
@@ -395,6 +448,18 @@ public class MediaStorageService {
         boolean isAdmin = Roles.ADMIN.equals(actor.getRoleCode());
         boolean isUploader = Objects.equals(actor.getId(), file.getUploaderUserId());
 
+        if (SCOPE_COMPLIANCE_EXPORT.equalsIgnoreCase(file.getBizScope())) {
+            if (!isUploader) {
+                throw new BusinessException(403, "仅数据导出本人可获取下载链接");
+            }
+            if (file.getExpiresAt() != null && !file.getExpiresAt().isAfter(nowSec())) {
+                throw new BusinessException(403, "导出数据包已过期，请重新生成");
+            }
+            long remainingSeconds = file.getExpiresAt() != null
+                    ? Math.max(60L, ChronoUnit.SECONDS.between(nowSec(), file.getExpiresAt()))
+                    : 86400L;
+            return urlSigner.signPrivateUrl(fileId, null, Math.min(86400L, remainingSeconds));
+        }
         if (MediaFileValidator.SCOPE_APPEAL_EVIDENCE.equals(file.getBizScope())) {
             boolean sameSchool = Roles.SCHOOL.equals(actor.getRoleCode())
                     && actor.getSchoolId() != null
@@ -458,6 +523,11 @@ public class MediaStorageService {
     }
 
     public StoredObjectData loadPrivateContent(Long fileId, Long msgId, long exp, String sig) {
+        PrivateFilePayload payload = loadPrivateFile(fileId, msgId, exp, sig);
+        return payload == null ? null : payload.data();
+    }
+
+    public PrivateFilePayload loadPrivateFile(Long fileId, Long msgId, long exp, String sig) {
         if (!urlSigner.verifyPrivateSignature(fileId, msgId, exp, sig)) {
             throw new BusinessException(403, "文件签名无效或已过期");
         }
@@ -467,6 +537,16 @@ public class MediaStorageService {
         }
         if (SCOPE_AGREEMENT_DOC.equalsIgnoreCase(file.getBizScope())) {
             throw new BusinessException(403, "电子培训协议不允许通过通用私密链接访问");
+        }
+        boolean isComplianceExport = SCOPE_COMPLIANCE_EXPORT.equalsIgnoreCase(file.getBizScope());
+        if (isComplianceExport) {
+            SecurityUser currentUser = SecurityUtils.requireUser();
+            if (!Objects.equals(currentUser.getId(), file.getUploaderUserId())) {
+                throw new BusinessException(403, "无权下载他人个人数据导出包");
+            }
+            if (file.getExpiresAt() != null && !file.getExpiresAt().isAfter(nowSec())) {
+                throw new BusinessException(403, "个人数据导出包已过期，请重新导出");
+            }
         }
         if (MediaFileValidator.SCOPE_CHAT_MEDIA.equals(file.getBizScope())) {
             Long targetMsgId = msgId != null
@@ -483,7 +563,11 @@ public class MediaStorageService {
         if (raw == null) {
             return null;
         }
-        return new StoredObjectData(raw.content(), file.getMimeType(), raw.contentLength());
+        return new PrivateFilePayload(
+                new StoredObjectData(raw.content(), file.getMimeType(), raw.contentLength()),
+                file.getOriginalFilename(),
+                isComplianceExport
+        );
     }
 
     @AuditLog(
@@ -566,6 +650,25 @@ public class MediaStorageService {
         String dateDir = PATH_DATE_FMT.format(date);
         String uuid = UUID.randomUUID().toString().replace("-", "");
         return scopeDir + "/" + dateDir + "/" + uuid + "." + ext.toLowerCase(Locale.ROOT);
+    }
+
+    private static String sanitizeExportFilename(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return "personal-data-export.zip";
+        }
+        String base = filename.replace('\\', '/');
+        int slash = base.lastIndexOf('/');
+        if (slash >= 0) {
+            base = base.substring(slash + 1);
+        }
+        String cleaned = base.replaceAll("[\\p{Cntrl}<>:\"|?*]", "").trim();
+        if (cleaned.isEmpty()) {
+            return "personal-data-export.zip";
+        }
+        if (!cleaned.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            cleaned = cleaned + ".zip";
+        }
+        return cleaned.length() <= 180 ? cleaned : cleaned.substring(0, 176) + ".zip";
     }
 
     private LocalDateTime nowSec() {

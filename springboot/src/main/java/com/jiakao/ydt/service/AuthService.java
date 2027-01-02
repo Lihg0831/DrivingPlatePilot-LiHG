@@ -23,6 +23,7 @@ import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.ocr.service.OcrService;
 import com.jiakao.ydt.security.JwtUtils;
 import com.jiakao.ydt.security.audit.AuditLogService;
 import com.jiakao.ydt.security.auth.LoginProtectionService;
@@ -65,6 +66,8 @@ public class AuthService {
     private CacheManager cacheManager;
     @Autowired(required = false)
     private MediaStorageService mediaStorageService;
+    @Autowired(required = false)
+    private OcrService ocrService;
 
     @Autowired
     public AuthService(
@@ -322,6 +325,8 @@ public class AuthService {
         } else {
             approvedImmediately = !onboardingAuditEnabled;
         }
+        validateOnboardingOcrTaskIfPresent(
+                req.getOcrTaskId(), "COACH_LICENSE", req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken());
 
         SysUser u = new SysUser();
         u.setUsername(req.getUsername().trim());
@@ -345,9 +350,23 @@ public class AuthService {
         if (req.getLicenseAttachmentFileId() != null) {
             c.setLicenseAttachmentFileId(req.getLicenseAttachmentFileId());
         }
+        if (req.getOcrTaskId() != null) {
+            c.setOcrTaskId(req.getOcrTaskId());
+        }
         coachMapper.insert(c);
         bindQualificationAttachmentIfPresent(
                 req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken(), "COACH", c.getId());
+        if (ocrService != null && req.getOcrTaskId() != null) {
+            java.util.Map<String, String> submitted = new java.util.LinkedHashMap<>();
+            submitted.put("licenseNo", trimToNull(req.getLicenseNo()));
+            ocrService.recordSubmissionDiff(
+                    null,
+                    req.getOcrTaskId(),
+                    "COACH_LICENSE",
+                    req.getLicenseAttachmentFileId(),
+                    java.util.Set.of(req.getLicenseAttachmentFileId()),
+                    submitted);
+        }
 
         // Review Focus #2: 仅免审/有效邀请码激活时发布 coachCreated 并驱逐驾校详情缓存，待审教练严禁进教练群
         if (approvedImmediately) {
@@ -391,6 +410,8 @@ public class AuthService {
         if (contactName == null) {
             contactName = req.getShortName().trim();
         }
+        validateOnboardingOcrTaskIfPresent(
+                req.getOcrTaskId(), "BUSINESS_LICENSE", req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken());
 
         SysUser u = new SysUser();
         u.setUsername(req.getUsername().trim());
@@ -419,9 +440,24 @@ public class AuthService {
         if (req.getLicenseAttachmentFileId() != null) {
             s.setLicenseAttachmentFileId(req.getLicenseAttachmentFileId());
         }
+        if (req.getOcrTaskId() != null) {
+            s.setOcrTaskId(req.getOcrTaskId());
+        }
         schoolMapper.insert(s);
         bindQualificationAttachmentIfPresent(
                 req.getLicenseAttachmentFileId(), req.getLicenseAttachmentBindToken(), "SCHOOL", s.getId());
+        if (ocrService != null && req.getOcrTaskId() != null) {
+            java.util.Map<String, String> submitted = new java.util.LinkedHashMap<>();
+            submitted.put("companyName", trimToNull(req.getName()));
+            submitted.put("creditCode", trimToNull(req.getLicenseNo()));
+            ocrService.recordSubmissionDiff(
+                    null,
+                    req.getOcrTaskId(),
+                    "BUSINESS_LICENSE",
+                    req.getLicenseAttachmentFileId(),
+                    java.util.Set.of(req.getLicenseAttachmentFileId()),
+                    submitted);
+        }
 
         u.setSchoolId(s.getId());
         userMapper.updateById(u);
@@ -433,6 +469,25 @@ public class AuthService {
             return new RegisterResultVO(false, "驾校注册成功");
         }
         return new RegisterResultVO(true, "驾校入驻申请已提交，请等待平台管理员审核通过后登录");
+    }
+
+    private void validateOnboardingOcrTaskIfPresent(
+            Long ocrTaskId, String expectedDocType, Long attachmentFileId, String attachmentBindToken) {
+        if (ocrTaskId == null) {
+            return;
+        }
+        if (ocrService == null) {
+            throw new BusinessException(503, "OCR 服务暂不可用");
+        }
+        if (attachmentFileId == null || trimToNull(attachmentBindToken) == null) {
+            throw new BusinessException(403, "入驻申请关联 OCR 识别记录时必须附带资质证件及绑定凭证");
+        }
+        ocrService.validateSubmissionOcrTask(
+                null,
+                ocrTaskId,
+                expectedDocType,
+                attachmentFileId,
+                java.util.Set.of(attachmentFileId));
     }
 
     private void bindQualificationAttachmentIfPresent(

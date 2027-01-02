@@ -12,10 +12,13 @@ const STRICTLY_PUBLIC_PREFIXES = [
   '/coaches/public/',
   '/reviews/public/',
   '/auth/login',
+  '/auth/sms/send',
   '/auth/register',
   '/auth/captcha',
   '/auth/refresh',
   '/auth/password/',
+  '/compliance/documents/current',
+  '/compliance/site-info',
   '/ai/exam-tutor/public/',
   '/ai/exam-review/public',
 ]
@@ -229,6 +232,15 @@ request.interceptors.response.use(
       const silent = Boolean(res.config?.silentError)
       const message = body.message || '请求失败'
       const error = envelopeError(body.code, message, res.status)
+      if (body.code === 40301 && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('ydt:compliance-consent-required', {
+            detail: { code: body.code, message },
+          }))
+        } catch {
+          // ignore CustomEvent errors in constrained test environments
+        }
+      }
       // 4011（需图形验证码）与 423（临时锁定）按普通业务错透传，绝不触发 401 登出跳转
       const isUnauthorized = body.code === 401
       if (!silent) {

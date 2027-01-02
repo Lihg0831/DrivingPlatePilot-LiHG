@@ -111,20 +111,21 @@
           </el-input>
         </el-form-item>
       </div>
-      <el-form-item label="营业执照 / 办学许可证照片（可选，加速人工核验）">
-        <MediaUploadField
+      <el-form-item label="营业执照 / 办学许可证照片（可选，支持智能识别自动填表）">
+        <OcrRecognizeAction
+          doc-type="BUSINESS_LICENSE"
           onboarding
-          value-mode="fileId"
-          :model-value="qualificationUpload.fileId ?? ''"
+          :file-id="qualificationUpload.fileId"
+          :bind-token="qualificationUpload.bindToken"
           :preview-url="qualificationUpload.previewUrl"
-          accept="image/jpeg,image/png,image/webp"
-          :max-size-mb="5"
-          compact
-          label="上传营业执照照片"
+          upload-label="上传营业执照照片"
+          label="智能识别自动填表"
           hint="支持 JPG/PNG/WEBP，不超过 5 MB，仅用于平台入驻审核"
-          test-id-prefix="school-license-upload"
+          test-id-prefix="school-license"
+          upload-test-id-prefix="school-license-upload"
           @uploaded="handleQualificationUploaded"
           @cleared="clearQualificationUpload"
+          @recognized="handleQualificationRecognized"
         />
       </el-form-item>
       <el-form-item class="submit-item">
@@ -155,7 +156,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import AuthSplitLayout from '@/components/auth/AuthSplitLayout.vue'
-import MediaUploadField from '@/components/common/MediaUploadField.vue'
+import OcrRecognizeAction from '@/components/common/OcrRecognizeAction.vue'
 import { login, registerSchool } from '@/api/auth'
 import { isHandledApiError } from '@/api/request'
 import { useUserStore } from '@/stores/user'
@@ -171,18 +172,37 @@ const qualificationUpload = reactive({
   fileId: null,
   bindToken: '',
   previewUrl: '',
+  ocrTaskId: null,
 })
 
 function handleQualificationUploaded(vo) {
   qualificationUpload.fileId = vo?.fileId ?? null
   qualificationUpload.bindToken = vo?.bindToken || ''
   qualificationUpload.previewUrl = vo?.previewUrl || vo?.url || ''
+  qualificationUpload.ocrTaskId = null
 }
 
 function clearQualificationUpload() {
   qualificationUpload.fileId = null
   qualificationUpload.bindToken = ''
   qualificationUpload.previewUrl = ''
+  qualificationUpload.ocrTaskId = null
+}
+
+function handleQualificationRecognized(ocrRes) {
+  qualificationUpload.ocrTaskId = ocrRes?.taskId ?? null
+  const fields = ocrRes?.fields || {}
+  if (fields.companyName?.value) {
+    form.name = fields.companyName.value
+  }
+  if (fields.creditCode?.value) {
+    form.licenseNo = fields.creditCode.value
+  }
+  if (ocrRes?.hasLowConfidence) {
+    ElMessage.warning('识别完成，部分标黄字段置信度较低，请人工核对后再提交')
+  } else {
+    ElMessage.success('已智能识别营业执照并回填，请核对后提交')
+  }
 }
 
 const form = reactive({
@@ -242,6 +262,9 @@ async function submit() {
     if (qualificationUpload.fileId && qualificationUpload.bindToken) {
       payload.licenseAttachmentFileId = qualificationUpload.fileId
       payload.licenseAttachmentBindToken = qualificationUpload.bindToken
+    }
+    if (qualificationUpload.ocrTaskId) {
+      payload.ocrTaskId = qualificationUpload.ocrTaskId
     }
 
     const regRes = await registerSchool(payload)

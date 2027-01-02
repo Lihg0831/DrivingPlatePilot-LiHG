@@ -520,6 +520,12 @@
       </CardContent>
     </Card>
 
+    <PassRateGaugeCard
+      v-if="!loading && !loadError && info?.enrolled"
+      :subject="defaultPredictionSubject"
+      data-testid="student-driving-pass-rate"
+    />
+
     <!--
       学生 Agent 主展示区：始终独立挂载在报名加载门控之外，占据页面核心视区。
     -->
@@ -545,6 +551,7 @@ import {
 } from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import DrivingAgentPanel from '@/components/DrivingAgentPanel.vue'
+import PassRateGaugeCard from '@/components/exam/PassRateGaugeCard.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -595,6 +602,14 @@ const currentStage = computed(() => {
   const num = Number(store.user?.learningStage)
   if (!Number.isInteger(num) || num < 1) return 1
   return Math.min(5, num)
+})
+
+const defaultPredictionSubject = computed(() => {
+  const stage = currentStage.value
+  if (stage === 1) return 'SUBJECT1'
+  if (stage === 2) return 'SUBJECT2'
+  if (stage === 3) return 'SUBJECT3'
+  return 'SUBJECT4'
 })
 
 const hasEligibleStageToSubmit = computed(() =>

@@ -86,7 +86,8 @@ public class SecurityConfig {
                                 "/auth/register/student", "/auth/register/coach", "/auth/register/school").permitAll()
                         .requestMatchers(HttpMethod.GET, "/auth/captcha").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/refresh",
-                                "/auth/password/reset-code", "/auth/password/reset").permitAll()
+                                "/auth/password/reset-code", "/auth/password/reset",
+                                "/auth/sms/send", "/auth/login/sms").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/prometheus")
                             .access((authentication, context) -> isPrometheusPublic()
@@ -105,6 +106,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/payments/mock-cashier/confirm").permitAll()
                         .requestMatchers(HttpMethod.GET, "/files/public/**", "/files/private/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/files/upload", "/files/upload/onboarding").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/ocr/recognize").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/compliance/documents/current", "/compliance/site-info").permitAll()
+                        .requestMatchers("/compliance/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/ai/chat/suggestions/initial").permitAll()
                         .requestMatchers(HttpMethod.POST, "/mock-exams/public/start", "/mock-exams/public/check", "/mock-exams/public/submit",
                                 "/mock-exams/public/progress", "/ai/chat", "/ai/chat/stream",

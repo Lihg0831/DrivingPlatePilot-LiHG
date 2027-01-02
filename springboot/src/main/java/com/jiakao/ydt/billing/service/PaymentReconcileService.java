@@ -12,8 +12,12 @@ import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.audit.AuditLog;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -30,6 +34,8 @@ import java.util.Objects;
 @Service
 public class PaymentReconcileService {
 
+    public static final String METRIC_RECONCILE_FAILURES = "ydt.payment.reconcile.failures";
+
     private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
     private static final int BATCH_LIMIT = 50;
 
@@ -38,14 +44,27 @@ public class PaymentReconcileService {
     private final PaymentGatewayRouter paymentGatewayRouter;
     private final PaymentSettlementService settlementService;
     private final Clock clock;
+    @Nullable
+    private final MeterRegistry meterRegistry;
 
     @Autowired
     public PaymentReconcileService(
             BizPaymentTransactionMapper txMapper,
             BizTuitionOrderMapper orderMapper,
             PaymentGatewayRouter paymentGatewayRouter,
+            PaymentSettlementService settlementService,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        this(txMapper, orderMapper, paymentGatewayRouter, settlementService,
+                Clock.system(SHANGHAI_ZONE),
+                meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable());
+    }
+
+    public PaymentReconcileService(
+            BizPaymentTransactionMapper txMapper,
+            BizTuitionOrderMapper orderMapper,
+            PaymentGatewayRouter paymentGatewayRouter,
             PaymentSettlementService settlementService) {
-        this(txMapper, orderMapper, paymentGatewayRouter, settlementService, Clock.system(SHANGHAI_ZONE));
+        this(txMapper, orderMapper, paymentGatewayRouter, settlementService, Clock.system(SHANGHAI_ZONE), null);
     }
 
     public PaymentReconcileService(
@@ -54,11 +73,32 @@ public class PaymentReconcileService {
             PaymentGatewayRouter paymentGatewayRouter,
             PaymentSettlementService settlementService,
             Clock clock) {
+        this(txMapper, orderMapper, paymentGatewayRouter, settlementService, clock, null);
+    }
+
+    public PaymentReconcileService(
+            BizPaymentTransactionMapper txMapper,
+            BizTuitionOrderMapper orderMapper,
+            PaymentGatewayRouter paymentGatewayRouter,
+            PaymentSettlementService settlementService,
+            Clock clock,
+            @Nullable MeterRegistry meterRegistry) {
         this.txMapper = Objects.requireNonNull(txMapper, "txMapper");
         this.orderMapper = Objects.requireNonNull(orderMapper, "orderMapper");
         this.paymentGatewayRouter = Objects.requireNonNull(paymentGatewayRouter, "paymentGatewayRouter");
         this.settlementService = Objects.requireNonNull(settlementService, "settlementService");
         this.clock = clock == null ? Clock.system(SHANGHAI_ZONE) : clock;
+        this.meterRegistry = meterRegistry;
+        if (this.meterRegistry != null) {
+            Counter.builder(METRIC_RECONCILE_FAILURES)
+                    .description("Payment reconciliation mismatches and failures")
+                    .tag("reason", "MISMATCH")
+                    .register(this.meterRegistry);
+            Counter.builder(METRIC_RECONCILE_FAILURES)
+                    .description("Payment reconciliation mismatches and failures")
+                    .tag("reason", "TX_ERROR")
+                    .register(this.meterRegistry);
+        }
     }
 
     @AuditLog(
@@ -106,6 +146,7 @@ public class PaymentReconcileService {
                                     "COMPENSATED");
                             if ("MISMATCH".equals(settled.getReconcileStatus())) {
                                 mismatchCount++;
+                                recordReconcileFailure("MISMATCH");
                             } else {
                                 compensatedCount++;
                             }
@@ -120,6 +161,7 @@ public class PaymentReconcileService {
                     tx.setUpdateTime(now);
                     txMapper.updateById(tx);
                 } catch (Throwable ex) {
+                    recordReconcileFailure("TX_ERROR");
                     log.warn("reconcile_tx_error outTradeNo={} errorType={}",
                             tx.getOutTradeNo(), ex.getClass().getSimpleName());
                 }
@@ -138,6 +180,7 @@ public class PaymentReconcileService {
                         expiredOrdersClosedCount++;
                     }
                 } catch (Throwable ex) {
+                    recordReconcileFailure("ORDER_CLOSE_ERROR");
                     log.warn("reconcile_close_order_error orderId={} errorType={}",
                             order.getId(), ex.getClass().getSimpleName());
                 }
@@ -151,5 +194,19 @@ public class PaymentReconcileService {
                 mismatchCount,
                 expiredOrdersClosedCount,
                 now);
+    }
+
+    private void recordReconcileFailure(String reason) {
+        if (meterRegistry == null) {
+            return;
+        }
+        try {
+            Counter.builder(METRIC_RECONCILE_FAILURES)
+                    .description("Payment reconciliation mismatches and failures")
+                    .tag("reason", reason)
+                    .register(meterRegistry)
+                    .increment();
+        } catch (RuntimeException ignored) {
+        }
     }
 }

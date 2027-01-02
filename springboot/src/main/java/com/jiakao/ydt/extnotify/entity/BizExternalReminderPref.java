@@ -37,6 +37,9 @@ public class BizExternalReminderPref {
     @JsonIgnore
     private String webhookSecretCipher;
 
+    /** 是否开启短信提醒：0 否 1 是（V20261236） */
+    private Integer smsEnabled;
+
     /** 考前 24h 提醒：0 否 1 是 */
     @TableField("remind_exam_24h")
     private Integer remindExam24h;

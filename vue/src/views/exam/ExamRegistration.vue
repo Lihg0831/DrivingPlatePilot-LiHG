@@ -89,6 +89,21 @@
       @open-official-portal="openOfficial"
     />
 
+    <div v-if="store.isStudent" class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <div class="xl:col-span-7">
+        <PassRateGaugeCard
+          :subject="readinessSubject"
+          @loaded="onPredictionLoaded"
+        />
+      </div>
+      <div class="xl:col-span-5">
+        <ExamInsuranceCard
+          :subject="readinessSubject"
+          :predicted-pass-rate="latestPredictedPassRate"
+        />
+      </div>
+    </div>
+
     <WsFilterBar v-if="!store.isStudent">
       <div class="flex flex-wrap items-center gap-2">
         <span
@@ -479,12 +494,15 @@ export { resetOfficialInfoCache }
 </script>
 
 <script setup>
+import { ref } from 'vue'
 import { Calendar, Download, FilePlus2, Loader2, RefreshCw, Search } from 'lucide-vue-next'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import ExamInsuranceCard from '@/components/billing/ExamInsuranceCard.vue'
 import ExamCreateDialog from '@/components/exam/ExamCreateDialog.vue'
 import ExamOfficialInfoCard from '@/components/exam/ExamOfficialInfoCard.vue'
 import ExamOfficialSyncDialog from '@/components/exam/ExamOfficialSyncDialog.vue'
 import ExamReadinessCard from '@/components/exam/ExamReadinessCard.vue'
+import PassRateGaugeCard from '@/components/exam/PassRateGaugeCard.vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -587,6 +605,12 @@ const {
   setS,
   exportExamRegs,
 } = useExamRegistrations()
+
+const latestPredictedPassRate = ref(null)
+
+function onPredictionLoaded(prediction) {
+  latestPredictedPassRate.value = prediction?.coldStart ? null : (prediction?.predictedPassRate ?? null)
+}
 
 defineExpose({
   load,

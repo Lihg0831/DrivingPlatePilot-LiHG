@@ -162,6 +162,16 @@
               type="button"
               variant="ghost"
               size="sm"
+              class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              :data-testid="`enrollment-ocr-compare-${row.id ?? index}`"
+              @click="openCompareDialog(row)"
+            >
+              证件核验
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               class="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
               :data-testid="`enrollment-approve-${row.id ?? index}`"
               :data-loading="String(isStatusLoading(row.id, 'APPROVED'))"
@@ -463,6 +473,38 @@
                 placeholder="可选，记录意向车型或沟通情况"
               />
             </div>
+
+            <div class="space-y-2 sm:col-span-2 rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] p-3">
+              <div class="text-xs font-semibold text-foreground">证件上传与智能识别回填（可选）</div>
+              <div class="space-y-2">
+                <OcrRecognizeAction
+                  doc-type="ID_CARD_FRONT"
+                  :file-id="ocrUploadState.idCardFileId"
+                  :preview-url="ocrUploadState.idCardPreviewUrl"
+                  upload-label="上传身份证正面"
+                  label="智能识别自动填表"
+                  hint="识别姓名与身份证号，提交后自动加密脱敏落库"
+                  test-id-prefix="enrollment-idcard"
+                  upload-test-id-prefix="enrollment-idcard-upload"
+                  @uploaded="handleIdCardUploaded"
+                  @cleared="clearIdCardUpload"
+                  @recognized="handleIdCardRecognized"
+                />
+                <OcrRecognizeAction
+                  doc-type="MEDICAL_CERT"
+                  :file-id="ocrUploadState.medicalCertFileId"
+                  :preview-url="ocrUploadState.medicalCertPreviewUrl"
+                  upload-label="上传体检证明"
+                  label="识别体检表"
+                  hint="识别体检机构与合格结论，仅用于审核归档"
+                  test-id-prefix="enrollment-medical"
+                  upload-test-id-prefix="enrollment-medical-upload"
+                  @uploaded="handleMedicalUploaded"
+                  @cleared="clearMedicalUpload"
+                  @recognized="handleMedicalRecognized"
+                />
+              </div>
+            </div>
           </div>
 
           <DialogFooter>
@@ -482,6 +524,32 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <Dialog v-model:open="compareDlg">
+      <DialogContent class="max-w-[94vw] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>招生证件审核与 OCR 对比</DialogTitle>
+          <DialogDescription>
+            核对学员证件原图、OCR 识别提取值与报名提交值是否一致。
+          </DialogDescription>
+        </DialogHeader>
+        <div v-if="compareTarget" class="space-y-3">
+          <div class="rounded-lg border border-border/80 bg-[var(--ws-surface-muted,#f8fafc)] px-3 py-2 text-xs flex flex-wrap gap-4">
+            <span>姓名：<strong>{{ compareTarget.applicantName || '—' }}</strong></span>
+            <span>手机：<strong>{{ compareTarget.phone || '—' }}</strong></span>
+            <span>证件号：<strong>{{ compareTarget.idCardMasked || compareTarget.idCard || '—' }}</strong></span>
+          </div>
+          <OcrAuditComparePanel
+            target-type="ENROLLMENT"
+            :target-id="compareTarget.id"
+            :active="compareDlg"
+          />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="compareDlg = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
@@ -493,6 +561,8 @@ import { enrollmentCreate, enrollmentStatus, enrollmentsPage, reportExportEnroll
 import { fetchStudentTransfers, handleStudentTransfer } from '@/api/reviewOps'
 import { isHandledApiError } from '@/api/request'
 import RoleAgentShortcut from '@/components/ai/RoleAgentShortcut.vue'
+import OcrAuditComparePanel from '@/components/common/OcrAuditComparePanel.vue'
+import OcrRecognizeAction from '@/components/common/OcrRecognizeAction.vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -580,6 +650,15 @@ const query = reactive({ current: 1, size: 10, status: '' })
 const table = reactive({ records: [], total: 0 })
 const dlg = ref(false)
 const form = reactive(createEmptyForm())
+const ocrUploadState = reactive({
+  idCardFileId: null,
+  idCardPreviewUrl: '',
+  medicalCertFileId: null,
+  medicalCertPreviewUrl: '',
+  ocrTaskId: null,
+})
+const compareDlg = ref(false)
+const compareTarget = ref(null)
 
 const activeTab = ref('enrollments')
 const transferLoading = ref(false)
@@ -720,6 +799,60 @@ async function submitTransferHandle() {
 
 function reset() {
   Object.assign(form, createEmptyForm())
+  Object.assign(ocrUploadState, {
+    idCardFileId: null,
+    idCardPreviewUrl: '',
+    medicalCertFileId: null,
+    medicalCertPreviewUrl: '',
+    ocrTaskId: null,
+  })
+}
+
+function handleIdCardUploaded(vo) {
+  ocrUploadState.idCardFileId = vo?.fileId ?? null
+  ocrUploadState.idCardPreviewUrl = vo?.previewUrl || vo?.url || ''
+}
+
+function clearIdCardUpload() {
+  ocrUploadState.idCardFileId = null
+  ocrUploadState.idCardPreviewUrl = ''
+}
+
+function handleIdCardRecognized(ocrRes) {
+  ocrUploadState.ocrTaskId = ocrRes?.taskId ?? null
+  const fields = ocrRes?.fields || {}
+  if (fields.name?.value) form.applicantName = fields.name.value
+  if (fields.idCardNo?.value) form.idCard = fields.idCardNo.value
+  if (ocrRes?.hasLowConfidence) {
+    ElMessage.warning('身份证部分字段置信度低于 85%，请人工核对后再保存')
+  } else {
+    ElMessage.success('已自动回填身份信息，请核对后保存')
+  }
+}
+
+function handleMedicalUploaded(vo) {
+  ocrUploadState.medicalCertFileId = vo?.fileId ?? null
+  ocrUploadState.medicalCertPreviewUrl = vo?.previewUrl || vo?.url || ''
+}
+
+function clearMedicalUpload() {
+  ocrUploadState.medicalCertFileId = null
+  ocrUploadState.medicalCertPreviewUrl = ''
+}
+
+function handleMedicalRecognized(ocrRes) {
+  const conclusion = ocrRes?.fields?.conclusion?.value
+  const hospital = ocrRes?.fields?.hospitalName?.value
+  if (conclusion) {
+    const note = hospital ? `体检：${hospital}（${conclusion}）` : `体检：${conclusion}`
+    form.remark = form.remark ? `${form.remark}；${note}` : note
+  }
+}
+
+function openCompareDialog(row) {
+  if (!row?.id) return
+  compareTarget.value = row
+  compareDlg.value = true
 }
 
 function openAdd() {
@@ -743,12 +876,17 @@ async function save() {
   }
   saveLoading.value = true
   try {
-    await enrollmentCreate({
+    const payload = {
       ...form,
       applicantName: String(form.applicantName).trim(),
       phone: String(form.phone).trim(),
       schoolId: parseOptionalNumber(form.schoolId),
-    })
+    }
+    if (ocrUploadState.idCardFileId) payload.idCardFileId = ocrUploadState.idCardFileId
+    if (ocrUploadState.medicalCertFileId) payload.medicalCertFileId = ocrUploadState.medicalCertFileId
+    if (ocrUploadState.ocrTaskId) payload.ocrTaskId = ocrUploadState.ocrTaskId
+
+    await enrollmentCreate(payload)
     if (disposed) return
     ElMessage.success('已保存')
     dlg.value = false
@@ -818,6 +956,7 @@ onActivated(() => {
 
 onDeactivated(() => {
   dlg.value = false
+  compareDlg.value = false
   transferHandleDlg.value = false
 })
 

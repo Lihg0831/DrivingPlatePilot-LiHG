@@ -1,0 +1,150 @@
+{
+  "id": null,
+  "uid": "ydt-sre-overview",
+  "title": "驾考一点通 · SRE 全链路可观测看板",
+  "tags": ["drivingtest", "ydt", "sre", "ai-finops"],
+  "timezone": "Asia/Shanghai",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API 请求吞吐量 (QPS) & 5xx 速率",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(ydt_api_responses_total[1m]))",
+          "legendFormat": "总 QPS"
+        },
+        {
+          "expr": "sum(rate(ydt_api_responses_total{outcome=\"SERVER_ERROR\"}[1m]))",
+          "legendFormat": "5xx QPS"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API P95 延迟 (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(ydt_api_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P95 延迟"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "Agent 降级率",
+      "gridPos": { "h": 7, "w": 6, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.1 },
+              { "color": "red", "value": 0.15 }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "ydt_agent_degraded_ratio",
+          "legendFormat": "降级率"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "gauge",
+      "title": "AI 日预算消耗比",
+      "gridPos": { "h": 7, "w": 6, "x": 6, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.8 },
+              { "color": "red", "value": 1.0 }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "ydt_finops_daily_budget_ratio",
+          "legendFormat": "日预算使用率"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "LLM Token 消耗速率 (tokens/s) & TTFT P95",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (token_type) (rate(ydt_llm_tokens_total[5m]))",
+          "legendFormat": "{{token_type}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(ydt_llm_ttft_seconds_bucket[5m])) by (le))",
+          "legendFormat": "TTFT P95 (s)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "MySQL HikariCP 连接池水位",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
+      "targets": [
+        {
+          "expr": "hikaricp_connections_active",
+          "legendFormat": "活跃连接"
+        },
+        {
+          "expr": "hikaricp_connections_max",
+          "legendFormat": "最大连接"
+        },
+        {
+          "expr": "hikaricp_connections_pending",
+          "legendFormat": "等待线程"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "JVM 堆内存 & 支付对账失败增量",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
+      "targets": [
+        {
+          "expr": "sum(jvm_memory_used_bytes{area=\"heap\"}) / 1048576",
+          "legendFormat": "Heap Used (MB)"
+        },
+        {
+          "expr": "sum(increase(ydt_payment_reconcile_failures_total[15m]))",
+          "legendFormat": "15m 对账异常次数"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+# 驾考一点通 — 生产级覆盖编排（OPT-04）
+# 使用方式：docker compose --env-file deploy/.env.deploy -f deploy/docker-compose.yml -f deploy/docker-compose.prod.yml up -d
+# 1) 复用基础服务 redis 作为缓存层（128mb + allkeys-lru + 关闭 AOF）；
+# 2) 新增 redis-state 作为状态层（192mb + noeviction + AOF）；
+# 3) backend 启用 G1GC（1024m 内存配额）、强制 S3 对象存储及 PII 主密钥校验。
+
+services:
+  redis:
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    mem_limit: 192m
+
+  redis-state:
+    image: docker.m.daocloud.io/library/redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redis-state-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+  backend:
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_STATE_HOST: redis-state
+      REDIS_STATE_PORT: "6379"
+      REDIS_STATE_DATABASE: "0"
+      REDIS_STATE_PASSWORD: ${REDIS_PASSWORD}
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=65"
+      OBJECT_STORAGE_PROVIDER: ${OBJECT_STORAGE_PROVIDER:-s3}
+      APP_STORAGE_PROVIDER: ${OBJECT_STORAGE_PROVIDER:-s3}
+      APP_SECURITY_PII_REQUIRE_MASTER_KEY: "true"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redis-state:
+        condition: service_healthy
+    mem_limit: 1024m
+
+volumes:
+  redis-state-data:

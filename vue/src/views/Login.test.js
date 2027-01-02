@@ -12,6 +12,8 @@ const loginApi = vi.hoisted(() => vi.fn())
 const fetchCaptchaApi = vi.hoisted(() => vi.fn())
 const sendPasswordResetCodeApi = vi.hoisted(() => vi.fn())
 const resetPasswordByEmailApi = vi.hoisted(() => vi.fn())
+const sendSmsCodeApi = vi.hoisted(() => vi.fn())
+const loginBySmsApi = vi.hoisted(() => vi.fn())
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
@@ -23,6 +25,11 @@ vi.mock('@/api/auth', () => ({
   fetchCaptcha: fetchCaptchaApi,
   sendPasswordResetCode: sendPasswordResetCodeApi,
   resetPasswordByEmail: resetPasswordByEmailApi,
+}))
+
+vi.mock('@/api/sms', () => ({
+  sendSmsCode: sendSmsCodeApi,
+  loginBySms: loginBySmsApi,
 }))
 
 vi.mock('@/api/request', () => ({
@@ -243,5 +250,89 @@ describe('Login page architectural light split-screen redesign', () => {
       newPassword: 'Abcd1234',
     })
     expect(wrapper.find('[data-testid="password-reset-dialog"]').exists()).toBe(false)
+  })
+
+  it('supports SMS OTP tab login with SVG captcha, 60s countdown, and SMS password reset', async () => {
+    fetchCaptchaApi.mockResolvedValue({
+      captchaId: 'cap-sms-1',
+      svgDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      expireSeconds: 180,
+    })
+    sendSmsCodeApi.mockResolvedValueOnce({ maskedPhone: '138****5678', cooldownSeconds: 60 })
+    loginBySmsApi.mockResolvedValueOnce({
+      token: 'jwt-sms-1',
+      refreshToken: 'rt-sms-1',
+      user: { id: 9, username: 'stu_5678', roleCode: 'STUDENT' },
+    })
+
+    const wrapper = mountLogin()
+    await wrapper.get('[data-testid="login-tab-sms"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchCaptchaApi).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="sms-login-form"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="sms-phone-input"]').setValue('13812345678')
+    await wrapper.get('[data-testid="sms-captcha-input"]').setValue('14')
+    await wrapper.get('[data-testid="sms-send-code-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(sendSmsCodeApi).toHaveBeenCalledWith({
+      phone: '13812345678',
+      bizType: 'LOGIN',
+      captchaId: 'cap-sms-1',
+      captchaCode: '14',
+    })
+    expect(wrapper.get('[data-testid="sms-send-code-btn"]').text()).toContain('60s')
+
+    await wrapper.get('[data-testid="sms-code-input"]').setValue('654321')
+    await wrapper.get('[data-testid="sms-auto-register-checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="sms-login-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(loginBySmsApi).toHaveBeenCalledWith({
+      phone: '13812345678',
+      code: '654321',
+      autoRegisterStudent: true,
+    })
+    expect(useUserStore().token).toBe('jwt-sms-1')
+    expect(routerPush).toHaveBeenCalledWith('/app/student-driving')
+
+    // SMS password reset channel
+    sendPasswordResetCodeApi.mockResolvedValueOnce(null)
+    resetPasswordByEmailApi.mockResolvedValueOnce(null)
+
+    await wrapper.get('[data-testid="login-tab-password"]').trigger('click')
+    await wrapper.get('[data-testid="forgot-password-btn"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="reset-channel-sms"]').trigger('click')
+    await wrapper.get('[data-testid="reset-username"]').setValue('stu_sms')
+    await wrapper.get('[data-testid="reset-phone"]').setValue('13911112222')
+    await wrapper.get('[data-testid="reset-captcha-input"]').setValue('9')
+    await wrapper.get('[data-testid="reset-send-code-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(sendPasswordResetCodeApi).toHaveBeenCalledWith({
+      channel: 'SMS',
+      username: 'stu_sms',
+      phone: '13911112222',
+      captchaId: 'cap-sms-1',
+      captchaCode: '9',
+    })
+
+    await wrapper.get('[data-testid="reset-email-code"]').setValue('778899')
+    await wrapper.get('[data-testid="reset-new-password"]').setValue('StrongPass99')
+    await wrapper.get('[data-testid="reset-confirm-password"]').setValue('StrongPass99')
+    await wrapper.get('[data-testid="password-reset-dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(resetPasswordByEmailApi).toHaveBeenCalledWith({
+      channel: 'SMS',
+      username: 'stu_sms',
+      phone: '13911112222',
+      code: '778899',
+      newPassword: 'StrongPass99',
+    })
   })
 })

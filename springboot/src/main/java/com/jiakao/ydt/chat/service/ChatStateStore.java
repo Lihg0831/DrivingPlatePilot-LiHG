@@ -1,5 +1,6 @@
 package com.jiakao.ydt.chat.service;
 
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,12 @@ public class ChatStateStore {
     private static final long REDIS_RETRY_COOLDOWN_MS = 30_000L;
 
     @Autowired
+    public ChatStateStore(
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
+        this.redisTemplate = StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider);
+    }
+
     public ChatStateStore(ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
         this.redisTemplate = redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable();
     }

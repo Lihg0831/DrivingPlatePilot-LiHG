@@ -475,4 +475,16 @@ describe('api/request hardening', () => {
     )
     expect(routerMock.push).not.toHaveBeenCalled()
   })
+
+  it('treats /auth/sms/send as strictly public while injecting Authorization on /files/private/', () => {
+    storeMock.token = 'valid-jwt'
+    storeMock.refreshToken = 'rt-1'
+
+    const smsCfg = requestInterceptor()({ url: '/auth/sms/send', headers: {} })
+    expect(smsCfg.headers.Authorization).toBeUndefined()
+    expect(axiosBridge.instance.post).not.toHaveBeenCalled()
+
+    const fileCfg = requestInterceptor()({ url: '/files/private/9001?exp=1&sig=s', headers: {} })
+    expect(fileCfg.headers.Authorization).toBe('Bearer valid-jwt')
+  })
 })

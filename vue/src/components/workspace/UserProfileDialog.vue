@@ -36,9 +36,10 @@
       </div>
 
       <Tabs v-model="activeTab" class="mt-1">
-        <TabsList class="grid w-full grid-cols-2">
+        <TabsList class="grid w-full grid-cols-3">
           <TabsTrigger value="profile" data-testid="profile-tab-basic">基本资料</TabsTrigger>
           <TabsTrigger value="password" data-testid="profile-tab-password">修改密码</TabsTrigger>
+          <TabsTrigger value="compliance" data-testid="profile-tab-compliance">隐私与合规</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile" class="mt-3 space-y-4">
@@ -67,7 +68,17 @@
                   />
                 </div>
                 <div class="space-y-1.5">
-                  <Label for="ws-profile-phone">手机号</Label>
+                  <div class="flex items-center justify-between gap-2">
+                    <Label for="ws-profile-phone">手机号</Label>
+                    <button
+                      type="button"
+                      data-testid="profile-phone-bind-open-btn"
+                      class="text-[11.5px] font-medium text-[var(--ws-primary)] hover:underline cursor-pointer"
+                      @click="togglePhoneBindPanel"
+                    >
+                      {{ phoneBindOpen ? '收起验证' : (profile?.phone ? '短信换绑' : '短信验证绑定') }}
+                    </button>
+                  </div>
                   <Input
                     id="ws-profile-phone"
                     v-model="form.phone"
@@ -106,6 +117,106 @@
                     test-id-prefix="profile-avatar-upload"
                     @update:model-value="(url) => (form.avatar = url)"
                   />
+                </div>
+              </div>
+
+              <!-- 按需展开的短信验证绑定/换绑面板（FEAT-01） -->
+              <div
+                v-if="phoneBindOpen"
+                data-testid="profile-phone-bind-panel"
+                class="mt-2 space-y-3 rounded-lg border border-dashed border-[var(--ws-primary)]/45 bg-[var(--ws-surface-muted)]/45 p-3"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-[12.5px] font-semibold text-[var(--ws-ink)]">
+                    {{ profile?.phone ? '通过短信验证更换绑定手机号' : '通过短信验证绑定手机号' }}
+                  </span>
+                  <span class="text-[11px] text-[var(--ws-ink-muted)]">唯一性校验 · 实时生效</span>
+                </div>
+
+                <div v-if="bindError" data-testid="bind-phone-error" class="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[12px] text-red-700">
+                  {{ bindError }}
+                </div>
+
+                <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div class="space-y-1">
+                    <Label for="ws-bind-new-phone">新手机号 <span class="text-red-500">*</span></Label>
+                    <Input
+                      id="ws-bind-new-phone"
+                      v-model="bindForm.newPhone"
+                      data-testid="bind-phone-input"
+                      maxlength="11"
+                      placeholder="请输入 11 位中国大陆手机号"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <Label for="ws-bind-cur-pwd">当前登录密码 <span class="text-red-500">*</span></Label>
+                    <Input
+                      id="ws-bind-cur-pwd"
+                      v-model="bindForm.currentPassword"
+                      data-testid="bind-current-password-input"
+                      type="password"
+                      autocomplete="current-password"
+                      placeholder="用于身份复核"
+                    />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div class="space-y-1">
+                    <Label for="ws-bind-captcha">图形验证码 <span class="text-red-500">*</span></Label>
+                    <div class="flex items-center gap-2">
+                      <Input
+                        id="ws-bind-captcha"
+                        v-model="bindForm.captchaCode"
+                        data-testid="bind-captcha-input"
+                        placeholder="请输入计算结果"
+                      />
+                      <button
+                        type="button"
+                        data-testid="bind-captcha-refresh"
+                        class="h-9 w-28 shrink-0 overflow-hidden rounded-md border border-[var(--ws-border)] bg-white text-[11px] text-[var(--ws-ink-muted)] cursor-pointer"
+                        @click="refreshBindCaptcha"
+                      >
+                        <img v-if="bindCaptchaSvgUri" :src="bindCaptchaSvgUri" alt="图形验证码" class="h-full w-full object-contain" />
+                        <span v-else>{{ bindCaptchaLoading ? '加载中…' : '获取验证码' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="space-y-1">
+                    <Label for="ws-bind-sms-code">新手机验证码 <span class="text-red-500">*</span></Label>
+                    <div class="flex items-center gap-2">
+                      <Input
+                        id="ws-bind-sms-code"
+                        v-model="bindForm.newPhoneCode"
+                        data-testid="bind-sms-code-input"
+                        maxlength="6"
+                        placeholder="6 位数字验证码"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="bind-send-code-btn"
+                        :disabled="sendingBindSms || bindCooldown > 0"
+                        @click="handleSendBindSms"
+                      >
+                        {{ sendingBindSms ? '发送中…' : (bindCooldown > 0 ? `${bindCooldown}s` : '获取验证码') }}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex justify-end gap-2">
+                  <Button type="button" variant="outline" size="sm" @click="phoneBindOpen = false">取消</Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="bind-phone-submit-btn"
+                    :disabled="bindingPhone"
+                    @click="submitPhoneBind"
+                  >
+                    {{ bindingPhone ? '验证绑定中…' : '确认绑定手机号' }}
+                  </Button>
                 </div>
               </div>
             </fieldset>
@@ -321,6 +432,10 @@
             </DialogFooter>
           </form>
         </TabsContent>
+
+        <TabsContent value="compliance" class="mt-3">
+          <ComplianceProfileTab v-if="activeTab === 'compliance'" />
+        </TabsContent>
       </Tabs>
       </div>
     </DialogContent>
@@ -328,8 +443,9 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { changeMyPassword, fetchMe, updateMyProfile } from '@/api/auth'
+import { bindPhone, fetchSmsCaptcha, sendSmsCode } from '@/api/sms'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -347,6 +463,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUserStore } from '@/stores/user'
 import { formatRole } from '@/utils/labelMaps'
 import MediaUploadField from '@/components/common/MediaUploadField.vue'
+
+const ComplianceProfileTab = defineAsyncComponent(() => import('@/components/compliance/ComplianceProfileTab.vue'))
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -392,6 +510,23 @@ const pwdForm = reactive({
   currentPassword: '',
   newPassword: '',
   confirmPassword: '',
+})
+
+const phoneBindOpen = ref(false)
+const bindCaptchaId = ref('')
+const bindCaptchaSvgUri = ref('')
+const bindCaptchaLoading = ref(false)
+const sendingBindSms = ref(false)
+const bindingPhone = ref(false)
+const bindCooldown = ref(0)
+const bindError = ref('')
+let bindTimerId = null
+
+const bindForm = reactive({
+  newPhone: '',
+  captchaCode: '',
+  newPhoneCode: '',
+  currentPassword: '',
 })
 
 const roleCode = computed(() => String(profile.value?.roleCode || store.user?.roleCode || '').toUpperCase())
@@ -455,6 +590,128 @@ function resetPwdForm() {
   showPasswords.value = false
 }
 
+function stopBindCooldown() {
+  if (bindTimerId !== null) {
+    globalThis.clearInterval(bindTimerId)
+    bindTimerId = null
+  }
+  bindCooldown.value = 0
+}
+
+function startBindCooldown(seconds = 60) {
+  stopBindCooldown()
+  bindCooldown.value = seconds
+  bindTimerId = globalThis.setInterval(() => {
+    if (bindCooldown.value <= 1) {
+      stopBindCooldown()
+    } else {
+      bindCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+async function refreshBindCaptcha() {
+  if (bindCaptchaLoading.value || typeof fetchSmsCaptcha !== 'function') return
+  bindCaptchaLoading.value = true
+  try {
+    const res = await fetchSmsCaptcha({ silentError: true })
+    bindCaptchaId.value = res?.captchaId || ''
+    bindCaptchaSvgUri.value = res?.svgDataUri || ''
+  } catch {
+    bindCaptchaId.value = ''
+    bindCaptchaSvgUri.value = ''
+  } finally {
+    bindCaptchaLoading.value = false
+  }
+}
+
+function togglePhoneBindPanel() {
+  phoneBindOpen.value = !phoneBindOpen.value
+  if (phoneBindOpen.value) {
+    bindError.value = ''
+    bindForm.newPhone = ''
+    bindForm.captchaCode = ''
+    bindForm.newPhoneCode = ''
+    bindForm.currentPassword = ''
+    void refreshBindCaptcha()
+  }
+}
+
+async function handleSendBindSms() {
+  if (sendingBindSms.value || bindCooldown.value > 0) return
+  bindError.value = ''
+  const phone = bindForm.newPhone.trim()
+  if (!/^1[3-9]\d{9}$/.test(phone)) {
+    bindError.value = '请输入正确的 11 位中国大陆手机号'
+    return
+  }
+  if (!bindForm.captchaCode.trim() || !bindCaptchaId.value) {
+    bindError.value = '请先输入图形验证码'
+    if (!bindCaptchaId.value) void refreshBindCaptcha()
+    return
+  }
+  sendingBindSms.value = true
+  try {
+    await sendSmsCode({
+      phone,
+      bizType: 'BIND_PHONE',
+      captchaId: bindCaptchaId.value,
+      captchaCode: bindForm.captchaCode.trim(),
+    })
+    startBindCooldown(60)
+  } catch (err) {
+    bindError.value = err?.message || '发送短信验证码失败'
+    bindForm.captchaCode = ''
+    void refreshBindCaptcha()
+  } finally {
+    sendingBindSms.value = false
+  }
+}
+
+async function submitPhoneBind() {
+  if (bindingPhone.value) return
+  bindError.value = ''
+  const newPhone = bindForm.newPhone.trim()
+  if (!/^1[3-9]\d{9}$/.test(newPhone)) {
+    bindError.value = '请输入正确的 11 位中国大陆手机号'
+    return
+  }
+  if (!bindForm.currentPassword) {
+    bindError.value = '请输入当前登录密码进行身份复核'
+    return
+  }
+  if (!/^\d{6}$/.test(bindForm.newPhoneCode.trim())) {
+    bindError.value = '请输入 6 位数字短信验证码'
+    return
+  }
+  bindingPhone.value = true
+  try {
+    const updated = await bindPhone({
+      newPhone,
+      newPhoneCode: bindForm.newPhoneCode.trim(),
+      currentPassword: bindForm.currentPassword,
+    })
+    if (updated) {
+      hydrateForm(updated)
+      if (typeof store.setUser === 'function') {
+        store.setUser(updated)
+      } else {
+        store.user = updated
+      }
+      emit('updated', updated)
+    } else {
+      form.phone = newPhone
+    }
+    phoneBindOpen.value = false
+    stopBindCooldown()
+    profileSuccess.value = '手机号验证绑定成功并已同步'
+  } catch (err) {
+    bindError.value = err?.message || '手机号绑定失败，请核对验证码或密码'
+  } finally {
+    bindingPhone.value = false
+  }
+}
+
 async function loadLatestProfile() {
   loadingProfile.value = true
   resetMessages()
@@ -481,11 +738,16 @@ watch(
   (isOpen) => {
     if (isOpen) {
       activeTab.value = 'profile'
+      phoneBindOpen.value = false
       resetPwdForm()
       loadLatestProfile()
     }
   },
 )
+
+onBeforeUnmount(() => {
+  stopBindCooldown()
+})
 
 function handleOpenChange(nextOpen) {
   emit('update:open', Boolean(nextOpen))

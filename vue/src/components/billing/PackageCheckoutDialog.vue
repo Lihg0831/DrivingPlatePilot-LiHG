@@ -314,6 +314,21 @@
             </div>
           </div>
 
+          <label
+            v-if="selectedPackage.insuranceOptional !== 0"
+            class="flex items-start gap-2 rounded-lg border border-blue-200/80 bg-blue-50/40 px-3 py-2 text-xs cursor-pointer dark:border-blue-900/60 dark:bg-blue-950/25"
+          >
+            <input
+              v-model="form.insuranceSelected"
+              type="checkbox"
+              data-testid="checkout-insurance-checkbox"
+              class="mt-0.5 size-4 accent-blue-600"
+            />
+            <span class="leading-relaxed text-foreground">
+              自愿加购「不过包赔」考试险（+¥{{ formatMoney(insurancePremiumYuan) }}，挂科最高赔付 ¥{{ formatMoney(insuranceCoverageYuan) }}；首期账单一并收取，绝不默认勾选）
+            </span>
+          </label>
+
           <label class="flex items-start gap-2 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs cursor-pointer">
             <input
               v-model="form.agreedToTerms"
@@ -342,7 +357,7 @@
               @click="submitOrder"
             >
               <Loader2 v-if="submitting" class="size-3.5 animate-spin" aria-hidden="true" />
-              <span>{{ submitting ? '生成订单与协议中...' : `确认下单（¥${formatMoney(selectedPackage.price)}）` }}</span>
+              <span>{{ submitting ? '生成订单与协议中...' : `确认下单（¥${formatMoney(checkoutTotalAmount)}）` }}</span>
             </Button>
           </DialogFooter>
         </div>
@@ -417,6 +432,7 @@ const form = reactive({
   email: '',
   idCardNo: '',
   agreedToTerms: false,
+  insuranceSelected: false,
   remark: '',
 })
 
@@ -437,19 +453,41 @@ const schoolOptions = computed(() => {
   return Array.from(map.values())
 })
 
+const insurancePremiumYuan = computed(() => {
+  const pkg = selectedPackage.value
+  if (!pkg || pkg.insuranceOptional === 0) return 0
+  const cents = pkg.insurancePremiumCents != null ? Number(pkg.insurancePremiumCents) : 9900
+  return Number.isFinite(cents) && cents > 0 ? cents / 100 : 0
+})
+
+const insuranceCoverageYuan = computed(() => {
+  const pkg = selectedPackage.value
+  if (!pkg) return 500
+  const cents = pkg.insuranceCoverageCents != null ? Number(pkg.insuranceCoverageCents) : 50000
+  return Number.isFinite(cents) && cents > 0 ? cents / 100 : 500
+})
+
+const checkoutTotalAmount = computed(() => {
+  const base = Number(selectedPackage.value?.price || 0)
+  const ins = form.insuranceSelected ? insurancePremiumYuan.value : 0
+  return base + ins
+})
+
 const installmentPreview = computed(() => {
   const pkg = selectedPackage.value
   if (!pkg || pkg.allowInstallment !== 1 || !Array.isArray(pkg.installmentPlan) || pkg.installmentPlan.length < 2) {
     return []
   }
   const totalCents = Math.round(Number(pkg.price || 0) * 100)
+  const insCents = form.insuranceSelected ? Math.round(insurancePremiumYuan.value * 100) : 0
   let sumCents = 0
   return pkg.installmentPlan.map((phase, idx) => {
     const isLast = idx === pkg.installmentPlan.length - 1
-    const cents = isLast
+    let cents = isLast
       ? Math.max(0, totalCents - sumCents)
       : Math.floor((totalCents * Math.round(Number(phase.ratio || 0) * 10000)) / 10000)
     if (!isLast) sumCents += cents
+    if (idx === 0 && insCents > 0) cents += insCents
     return {
       phaseNo: phase.phaseNo || idx + 1,
       title: phase.title || `第${idx + 1}期`,
@@ -494,6 +532,7 @@ async function selectPackage(pkg) {
   selectedPackage.value = pkg
   form.paymentMode = 'FULL'
   form.coachId = ''
+  form.insuranceSelected = false
   formError.value = ''
   if (!pkg?.schoolId) {
     coaches.value = []
@@ -542,6 +581,7 @@ watch(
     createdOrder.value = null
     formError.value = ''
     form.agreedToTerms = false
+    form.insuranceSelected = false
     const sid = Number(props.schoolId)
     filterSchoolId.value = Number.isFinite(sid) && sid > 0 ? String(sid) : ''
     prefillFromUser()
@@ -578,6 +618,7 @@ async function submitOrder() {
       idCardNo: form.idCardNo.trim() || null,
       paymentMode: form.paymentMode,
       agreedToTerms: true,
+      insuranceSelected: Boolean(form.insuranceSelected),
       remark: form.remark.trim() || null,
     })
     createdOrder.value = order

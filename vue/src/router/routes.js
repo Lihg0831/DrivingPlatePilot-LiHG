@@ -53,6 +53,8 @@ export const routes = [
   },
   { path: '/mock-cashier', name: 'MockCashier', component: () => import('@/views/billing/MockCashier.vue'), meta: { public: true } },
   { path: '/subject2-sim', name: 'PublicSubject2Sim', component: () => import('@/views/exam/Subject2SimulatorPage.vue'), meta: { public: true } },
+  { path: '/legal/privacy', name: 'LegalPrivacy', component: () => import('@/views/legal/LegalDocumentPage.vue'), meta: { public: true } },
+  { path: '/legal/terms', name: 'LegalTerms', component: () => import('@/views/legal/LegalDocumentPage.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
 ]
 

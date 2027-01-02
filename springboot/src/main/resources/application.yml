@@ -34,6 +34,12 @@ spring:
       database: ${REDIS_DATABASE:0}
       password: ${REDIS_PASSWORD:}
       timeout: 3000ms
+      state:
+        host: ${REDIS_STATE_HOST:}
+        port: ${REDIS_STATE_PORT:6379}
+        database: ${REDIS_STATE_DATABASE:0}
+        password: ${REDIS_STATE_PASSWORD:${REDIS_PASSWORD:}}
+        timeout: 3000ms
   cache:
     # 本地默认不依赖 Redis，避免 Redis 未启动时核心页面每次请求都等待连接失败；
     # 生产 Compose 通过 SPRING_CACHE_TYPE=redis 显式启用共享缓存。
@@ -127,7 +133,7 @@ app:
       study-plus-mnemonic-per-minute: ${APP_RATE_LIMIT_STUDY_PLUS_MNEMONIC_PER_MINUTE:30}
       external-reminder-test-per-ten-minutes: ${APP_RATE_LIMIT_EXTERNAL_REMINDER_TEST_PER_TEN_MINUTES:10}
   storage:
-    provider: ${APP_STORAGE_PROVIDER:local}
+    provider: ${OBJECT_STORAGE_PROVIDER:${APP_STORAGE_PROVIDER:local}}
     local-root: ${APP_STORAGE_LOCAL_ROOT:./data/uploads}
     signed-url-ttl-seconds: ${APP_STORAGE_SIGNED_URL_TTL_SECONDS:900}
     onboarding-bind-ttl-seconds: ${APP_STORAGE_ONBOARDING_BIND_TTL_SECONDS:7200}
@@ -202,6 +208,29 @@ app:
     alert-read-retention-days: ${APP_LIFECYCLE_ALERT_READ_DAYS:30}
     refresh-token-retention-days: ${APP_LIFECYCLE_REFRESH_TOKEN_DAYS:7}
     chat-message-retention-days: ${APP_LIFECYCLE_CHAT_MSG_DAYS:180}
+  ocr:
+    provider: ${OCR_PROVIDER:local}
+    timeout-seconds: ${APP_OCR_TIMEOUT_SECONDS:10}
+    rate-limit-per-minute: ${APP_OCR_RATE_LIMIT_PER_MINUTE:6}
+    aliyun:
+      access-key-id: ${ALIYUN_OCR_ACCESS_KEY_ID:}
+      access-key-secret: ${ALIYUN_OCR_ACCESS_KEY_SECRET:}
+      endpoint: ${ALIYUN_OCR_ENDPOINT:ocr-api.cn-hangzhou.aliyuncs.com}
+      region-id: ${ALIYUN_OCR_REGION:cn-hangzhou}
+    baidu:
+      api-key: ${BAIDU_OCR_API_KEY:}
+      secret-key: ${BAIDU_OCR_SECRET_KEY:}
+      token-url: ${BAIDU_OCR_TOKEN_URL:https://aip.baidubce.com/oauth/2.0/token}
+      base-url: ${BAIDU_OCR_BASE_URL:https://aip.baidubce.com/rest/2.0/ocr/v1}
+  compliance:
+    enforce-consent-gate: ${APP_COMPLIANCE_ENFORCE_CONSENT_GATE:true}
+    require-when-seeded-only: ${APP_COMPLIANCE_REQUIRE_WHEN_SEEDED_ONLY:true}
+    deletion-cooldown-days: ${APP_COMPLIANCE_DELETION_COOLDOWN_DAYS:7}
+    export-ttl-seconds: ${APP_COMPLIANCE_EXPORT_TTL_SECONDS:86400}
+    deletion-code-ttl-seconds: ${APP_COMPLIANCE_DELETION_CODE_TTL_SECONDS:300}
+    deletion-code-max-attempts: ${APP_COMPLIANCE_DELETION_CODE_MAX_ATTEMPTS:5}
+    icp-beian-no: ${ICP_BEIAN_NO:}
+    public-security-beian-no: ${PUBLIC_SECURITY_BEIAN_NO:}
 
 management:
   health:

@@ -34,6 +34,8 @@ public class SysSchool {
     private LocalDateTime auditedAt;
     @JsonIgnore
     private Long licenseAttachmentFileId;
+    @TableField(select = false)
+    private Long ocrTaskId;
     @TableField(exist = false)
     private String licenseAttachmentUrl;
     private BigDecimal minHoursSubject2;

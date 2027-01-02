@@ -1,6 +1,7 @@
 package com.jiakao.ydt.agent.modelconfig;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import com.jiakao.ydt.realtime.ScalingProperties;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -48,6 +49,20 @@ public class AgentModelCacheInvalidator implements MessageListener {
     private volatile long lastRedisFailureAt = 0L;
 
     @Autowired
+    public AgentModelCacheInvalidator(
+            AgentModelClientCache clientCache,
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties) {
+        this(
+                clientCache,
+                StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider),
+                objectMapper,
+                scalingProperties,
+                true);
+    }
+
     public AgentModelCacheInvalidator(
             AgentModelClientCache clientCache,
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,

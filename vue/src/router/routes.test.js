@@ -152,4 +152,21 @@ describe('Router 404 fallback & menu group contract (AC-S1-01)', () => {
     await router.push('/subject2-sim')
     expect(router.currentRoute.value.name).toBe('PublicSubject2Sim')
   }, 30000)
+
+  it('registers public /legal/privacy and /legal/terms before NotFound', async () => {
+    const notFoundIdx = routes.findIndex((r) => r.name === 'NotFound')
+    const privacyIdx = routes.findIndex((r) => r.path === '/legal/privacy')
+    const termsIdx = routes.findIndex((r) => r.path === '/legal/terms')
+    expect(privacyIdx).toBeGreaterThanOrEqual(0)
+    expect(termsIdx).toBeGreaterThanOrEqual(0)
+    expect(privacyIdx).toBeLessThan(notFoundIdx)
+    expect(termsIdx).toBeLessThan(notFoundIdx)
+
+    userStore.token = ''
+    userStore.user = null
+    await router.push('/legal/privacy')
+    expect(router.currentRoute.value.name).toBe('LegalPrivacy')
+    await router.push('/legal/terms')
+    expect(router.currentRoute.value.name).toBe('LegalTerms')
+  }, 30000)
 })

@@ -418,6 +418,46 @@
               :data-route-transition="routeTransitionName"
             >
               <div
+                v-if="deletionCooldown && !deletionBannerDismissed"
+                data-testid="workspace-deletion-cooldown-banner"
+                role="alert"
+                class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-700/80 dark:bg-amber-950/50 dark:text-amber-100"
+              >
+                <div class="space-y-0.5">
+                  <div class="font-semibold">您的账号正处于注销 7 天冷静期</div>
+                  <div class="text-amber-800 dark:text-amber-200/90">
+                    冷静期截止时间：{{ deletionCooldown.cooldownUntil || '7 天后' }}，到期后将不可逆匿名化个人数据；在此之前您可随时撤销注销。
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="workspace-deletion-cancel-btn"
+                    :disabled="cancellingDeletionBanner"
+                    class="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
+                    @click="handleCancelDeletionFromBanner"
+                  >
+                    {{ cancellingDeletionBanner ? '撤销中…' : '一键撤销注销' }}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="workspace-deletion-profile-btn"
+                    class="rounded-lg border border-amber-400/70 bg-white/80 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-white dark:bg-amber-900/40 dark:text-amber-100 cursor-pointer"
+                    @click="openProfileDialog"
+                  >
+                    隐私与合规设置
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="暂时收起注销冷静期提醒"
+                    class="rounded-md px-2 py-1 text-xs text-amber-700 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/40 cursor-pointer"
+                    @click="deletionBannerDismissed = true"
+                  >
+                    收起
+                  </button>
+                </div>
+              </div>
+              <div
                 :key="userSessionKey"
                 :data-session-key="userSessionKey"
                 class="ws-session-boundary"
@@ -445,7 +485,10 @@
       @open-workspace-menu="openNav"
       @logout="logout"
     />
-    <UserProfileDialog v-model:open="profileDialogOpen" />
+    <UserProfileDialog
+      v-model:open="profileDialogOpen"
+      @update:open="(val) => { if (!val) void loadDeletionCooldownStatus() }"
+    />
     <AlertCenterDrawer v-model:open="alertDrawerOpen" />
   </div>
 </template>
@@ -539,6 +582,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import AlertCenterDrawer from '@/components/workspace/AlertCenterDrawer.vue'
 import MobileBottomTabBar from '@/components/mobile/MobileBottomTabBar.vue'
 import UserProfileDialog from '@/components/workspace/UserProfileDialog.vue'
+import { cancelAccountDeletion, getDeletionStatus } from '@/api/compliance'
 import { useAlertCenter } from '@/features/alerts/useAlertCenter'
 import { useGlobalAgentRunTracker } from '@/features/agent/useGlobalAgentRunTracker'
 import { useWorkspacePortal } from '@/features/portal/useWorkspacePortal'
@@ -644,6 +688,42 @@ const sidebarCollapsed = ref(readCollapsedPreference())
 const portalRevealing = ref(consumeRevealFlag())
 const isNavigating = ref(false)
 const routeTransitionName = ref('ws-route-forward')
+const deletionCooldown = ref(null)
+const deletionBannerDismissed = ref(false)
+const cancellingDeletionBanner = ref(false)
+
+async function loadDeletionCooldownStatus() {
+  if (!store.token || !store.user?.id || typeof getDeletionStatus !== 'function') {
+    deletionCooldown.value = null
+    return
+  }
+  try {
+    const res = await getDeletionStatus()
+    if (res?.status === 'PENDING_COOLDOWN') {
+      deletionCooldown.value = res
+      deletionBannerDismissed.value = false
+    } else {
+      deletionCooldown.value = null
+    }
+  } catch {
+    deletionCooldown.value = null
+  }
+}
+
+async function handleCancelDeletionFromBanner() {
+  if (cancellingDeletionBanner.value || typeof cancelAccountDeletion !== 'function') return
+  cancellingDeletionBanner.value = true
+  try {
+    await cancelAccountDeletion()
+    deletionCooldown.value = null
+    deletionBannerDismissed.value = false
+    ElMessage.success('已撤销账号注销申请，账号恢复正常使用')
+  } catch {
+    // fallback handled by request interceptor or ignored
+  } finally {
+    cancellingDeletionBanner.value = false
+  }
+}
 
 const mobileQuery =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -797,6 +877,7 @@ onMounted(() => {
     void chatStore.refreshFeedbackUnread().catch(() => {})
     void chatStore.connect().catch(() => {})
   }
+  void loadDeletionCooldownStatus()
 
   if (portalRevealing.value) {
     revealTimerId = globalThis.setTimeout(() => {
@@ -875,6 +956,7 @@ watch(
     if (store.token && store.user?.id) {
       startAlertConnection()
     }
+    void loadDeletionCooldownStatus()
     if (chatStore) {
       chatStore.resetAll()
       if (store.token && store.user?.id) {

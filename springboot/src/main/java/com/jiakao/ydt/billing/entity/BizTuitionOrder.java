@@ -33,6 +33,8 @@ public class BizTuitionOrder {
     private String status;
     private Long agreementId;
     private Integer autoEnrolled;
+    private Integer insuranceSelected;
+    private Long insurancePolicyId;
     private String remark;
     private LocalDateTime expireTime;
     private LocalDateTime paidAt;

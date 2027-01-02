@@ -137,6 +137,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ai.agent.role-agents.school-enabled=true",
                 "ai.agent.role-agents.admin-enabled=true",
                 "ai.rate-limit.admin-model-test-requests-per-window=30",
+                "ai.finops.tiering.enabled=false",
                 "dashscope.chat.api-key=sk-public-chat-env-secret",
                 "dashscope.chat.chat-model=qwen-public-fixed",
                 "dashscope.chat.max-retries=0"

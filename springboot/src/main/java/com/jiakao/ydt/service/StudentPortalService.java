@@ -3,6 +3,7 @@ package com.jiakao.ydt.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.jiakao.ydt.alert.event.CoachReviewSubmittedEvent;
+import com.jiakao.ydt.alert.event.EnrollmentSucceededEvent;
 import com.jiakao.ydt.alert.event.StudentCoachAssignedEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -210,6 +211,9 @@ public class StudentPortalService {
         enrollmentMapper.insert(enrollment);
 
         if (eventPublisher != null) {
+            eventPublisher.publishEvent(new EnrollmentSucceededEvent(
+                    req.getSchoolId(), st.getId(), userId, enrollment.getId(),
+                    school != null ? school.getName() : null));
             eventPublisher.publishEvent(new StudentCoachAssignedEvent(
                     req.getSchoolId(), req.getCoachId(), st.getId()));
         }

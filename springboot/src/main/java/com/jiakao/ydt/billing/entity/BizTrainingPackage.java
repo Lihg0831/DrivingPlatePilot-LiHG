@@ -26,6 +26,9 @@ public class BizTrainingPackage {
     private String featuresJson;
     private String description;
     private Long agreementTemplateId;
+    private Integer insuranceOptional;
+    private Integer insurancePremiumCents;
+    private Integer insuranceCoverageCents;
     private Integer sortOrder;
     private String status;
     private Integer deleted;

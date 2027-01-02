@@ -23,6 +23,10 @@ public class ExternalReminderPrefVO {
 
     private boolean hasWebhookSecret;
 
+    private boolean smsEnabled;
+
+    private boolean smsReady;
+
     private boolean remindExam24h;
 
     private boolean remindAppt2h;

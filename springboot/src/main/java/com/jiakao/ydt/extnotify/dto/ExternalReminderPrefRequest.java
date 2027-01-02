@@ -22,6 +22,8 @@ public class ExternalReminderPrefRequest {
     /** 可选：设为 true 时清空已保存的 Webhook 签名密钥。 */
     private Boolean clearWebhookSecret;
 
+    private Boolean smsEnabled;
+
     private Boolean remindExam24h;
 
     private Boolean remindAppt2h;

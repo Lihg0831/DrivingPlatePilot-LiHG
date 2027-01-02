@@ -1,5 +1,6 @@
 package com.jiakao.ydt.agent.graph.async;
 
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +41,14 @@ public class RedisAgentAsyncQueueCoordinator implements AgentAsyncQueueCoordinat
     private volatile long lastRedisFailureAt = 0L;
 
     @Autowired
+    public RedisAgentAsyncQueueCoordinator(
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            LocalAgentAsyncQueueCoordinator localCoordinator) {
+        this.redisTemplate = StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider);
+        this.localCoordinator = Objects.requireNonNull(localCoordinator, "localCoordinator");
+    }
+
     public RedisAgentAsyncQueueCoordinator(
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
             LocalAgentAsyncQueueCoordinator localCoordinator) {

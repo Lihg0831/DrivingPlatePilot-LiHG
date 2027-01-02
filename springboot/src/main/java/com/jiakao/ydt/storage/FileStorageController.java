@@ -7,6 +7,7 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.security.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
 
@@ -74,10 +76,13 @@ public class FileStorageController {
             @RequestParam("sig") String sig,
             @RequestParam(value = "msgId", required = false) Long msgId,
             @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader) {
-        StoredObjectData data;
+        MediaStorageService.PrivateFilePayload payload;
         try {
-            data = mediaStorageService.loadPrivateContent(fileId, msgId, exp, sig);
+            payload = mediaStorageService.loadPrivateFile(fileId, msgId, exp, sig);
         } catch (BusinessException ex) {
+            if (ex.getCode() == 401) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
             if (ex.getCode() == 403) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             }
@@ -86,10 +91,11 @@ public class FileStorageController {
             }
             throw ex;
         }
-        if (data == null) {
+        if (payload == null || payload.data() == null) {
             return ResponseEntity.notFound().build();
         }
-        return buildBinaryResponse(data, CACHE_PRIVATE, rangeHeader);
+        return buildBinaryResponse(payload.data(), CACHE_PRIVATE, rangeHeader,
+                payload.attachment(), payload.originalFilename());
     }
 
     @PreAuthorize("isAuthenticated()")
@@ -107,6 +113,15 @@ public class FileStorageController {
     }
 
     private ResponseEntity<byte[]> buildBinaryResponse(StoredObjectData data, String cacheControl, String rangeHeader) {
+        return buildBinaryResponse(data, cacheControl, rangeHeader, false, null);
+    }
+
+    private ResponseEntity<byte[]> buildBinaryResponse(
+            StoredObjectData data,
+            String cacheControl,
+            String rangeHeader,
+            boolean attachment,
+            String attachmentFilename) {
         byte[] content = data.content() == null ? new byte[0] : data.content();
         int total = content.length;
         MediaType mediaType = parseMediaTypeSafe(data.contentType());
@@ -115,7 +130,16 @@ public class FileStorageController {
         headers.setContentType(mediaType);
         headers.set(HttpHeaders.CACHE_CONTROL, cacheControl);
         headers.set("X-Content-Type-Options", "nosniff");
-        headers.set(HttpHeaders.CONTENT_DISPOSITION, "inline");
+        if (attachment) {
+            String safeName = (attachmentFilename == null || attachmentFilename.isBlank())
+                    ? "personal-data-export.zip"
+                    : attachmentFilename;
+            headers.setContentDisposition(ContentDisposition.attachment()
+                    .filename(safeName, StandardCharsets.UTF_8)
+                    .build());
+        } else {
+            headers.set(HttpHeaders.CONTENT_DISPOSITION, "inline");
+        }
         headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
 
         if (rangeHeader == null || rangeHeader.isBlank() || !rangeHeader.startsWith("bytes=")) {

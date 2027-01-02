@@ -206,8 +206,32 @@
         <button type="button" class="footer-link" @click="openAi">AI 助手</button>
         <button type="button" class="footer-link" @click="goCoachRegister">教练注册</button>
         <button type="button" class="footer-link" @click="goSchoolRegister">驾校入驻</button>
+        <router-link to="/legal/privacy" class="footer-link" data-testid="footer-privacy-link">隐私政策</router-link>
+        <router-link to="/legal/terms" class="footer-link" data-testid="footer-terms-link">用户协议</router-link>
       </div>
-      <span class="footer-note">公开信息仅供选择参考，具体培训安排以驾校通知为准。</span>
+      <div class="footer-meta">
+        <span class="footer-note">公开信息仅供选择参考，具体培训安排以驾校通知为准。</span>
+        <span
+          v-if="siteInfo.icpBeianNo || siteInfo.publicSecurityBeianNo"
+          data-testid="home-beian-info"
+          class="footer-beian"
+        >
+          <a
+            v-if="siteInfo.icpBeianNo"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer-beian-link"
+          >{{ siteInfo.icpBeianNo }}</a>
+          <a
+            v-if="siteInfo.publicSecurityBeianNo"
+            href="https://beian.mps.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer-beian-link"
+          >{{ siteInfo.publicSecurityBeianNo }}</a>
+        </span>
+      </div>
     </footer>
 
     <GuestInquiryWidget
@@ -250,6 +274,7 @@ import HomeAiSection from '@/components/home/HomeAiSection.vue'
 import SchoolDiscoverySection from '@/components/home/SchoolDiscoverySection.vue'
 import EnrollmentSection from '@/components/home/EnrollmentSection.vue'
 import { chatOpenGuestInquiry } from '@/api/chat'
+import { getSiteInfo } from '@/api/compliance'
 import { useUserStore } from '@/stores/user'
 import {
   coachesPublicBySchool,
@@ -844,7 +869,23 @@ const stopIdentityWatch = watch(identitySignature, (signature) => {
   maybeAutoOpenCheckoutFromQuery()
 })
 
+const siteInfo = reactive({ icpBeianNo: '', publicSecurityBeianNo: '' })
+
+async function loadSiteInfoSafely() {
+  if (typeof getSiteInfo !== 'function') return
+  try {
+    const info = await getSiteInfo()
+    if (info && typeof info === 'object') {
+      siteInfo.icpBeianNo = typeof info.icpBeianNo === 'string' ? info.icpBeianNo : ''
+      siteInfo.publicSecurityBeianNo = typeof info.publicSecurityBeianNo === 'string' ? info.publicSecurityBeianNo : ''
+    }
+  } catch {
+    // ignore site-info unavailability in offline or mocked environments
+  }
+}
+
 onMounted(async () => {
+  void loadSiteInfoSafely()
   const publicLoad = Promise.all([loadSchools(), loadSchoolRank(), loadCoachRank(), loadReviews()])
   const restored = await restoreIdentity()
   identityReady = true
@@ -1255,6 +1296,30 @@ onBeforeUnmount(() => { mounted = false; identityEpoch += 1; stopIdentityWatch()
 
 .footer-note {
   color: var(--hp-ink-muted);
+}
+
+.footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.footer-beian {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.footer-beian-link {
+  color: var(--hp-ink-muted);
+  text-decoration: none;
+}
+
+.footer-beian-link:hover {
+  color: var(--hp-primary);
+  text-decoration: underline;
 }
 
 @media (max-width: 1020px) {

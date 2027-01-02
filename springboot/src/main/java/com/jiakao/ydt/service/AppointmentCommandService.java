@@ -1,6 +1,7 @@
 package com.jiakao.ydt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.jiakao.ydt.alert.event.AppointmentConfirmedEvent;
 import com.jiakao.ydt.chat.event.ChatRelationshipEvent;
 import com.jiakao.ydt.common.Roles;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -170,6 +171,9 @@ public class AppointmentCommandService {
             throw new BusinessException("预约创建失败，请稍后重试");
         }
         if (eventPublisher != null) {
+            eventPublisher.publishEvent(new AppointmentConfirmedEvent(
+                    a.getId(), a.getSchoolId(), st.getId(), body.getCoachId(),
+                    a.getSubjectType(), startTime));
             eventPublisher.publishEvent(ChatRelationshipEvent.appointmentChanged(st.getId(), body.getCoachId()));
         }
     }
