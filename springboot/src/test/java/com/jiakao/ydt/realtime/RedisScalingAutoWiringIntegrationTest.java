@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 "spring.flyway.enabled=false",
                 "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789",
+                "spring.ai.dashscope.api-key=test-only-dashscope-key",
                 "app.scaling.redis-enabled=true",
                 "spring.data.redis.host=127.0.0.1",
                 "spring.data.redis.port=1",
