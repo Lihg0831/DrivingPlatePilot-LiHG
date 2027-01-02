@@ -99,10 +99,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: vue/package-lock.json
 
@@ -362,7 +362,7 @@ jobs:
   playwright-smoke:
     name: Playwright Core Smoke
     needs: [backend-test, frontend-test-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       mysql:
@@ -387,10 +387,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: vue/package-lock.json
 
@@ -441,7 +441,7 @@ jobs:
           curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'
           curl -sf -X POST http://127.0.0.1:8080/api/sandbox/reset > /dev/null
           cd vue
-          npx playwright test e2e/smoke-core.spec.js
+          npx playwright test e2e/smoke-core.spec.js || { tail -n 120 /tmp/ydt-backend.log >&2 || true; exit 1; }
 
   security-scan:
     name: Dependency Security Scan (Trivy)
