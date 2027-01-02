@@ -26,7 +26,7 @@
         <spring-ai.version>1.1.2</spring-ai.version>
         <spring-ai-alibaba.version>1.1.2.4-security-fix</spring-ai-alibaba.version>
         <spring-ai-alibaba-extensions.version>1.1.2.4-security-fix</spring-ai-alibaba-extensions.version>
-        <milvus.version>2.6.10</milvus.version>
+        <milvus.version>3.0.15</milvus.version>
         <dashscope-sdk.version>2.17.0</dashscope-sdk.version>
     </properties>
 
