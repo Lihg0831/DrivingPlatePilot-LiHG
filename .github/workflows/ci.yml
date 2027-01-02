@@ -412,6 +412,7 @@ jobs:
           SPRING_PROFILES_ACTIVE: demo
           APP_SANDBOX_ENABLED: "true"
           APP_SECURITY_PII_REQUIRE_MASTER_KEY: "false"
+          MANAGEMENT_HEALTH_REDIS_ENABLED: "false"
           DASHSCOPE_API_KEY: test-only-ci-dummy-key
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/jiakao_yidiantong?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
           SPRING_DATASOURCE_USERNAME: root
@@ -438,8 +439,13 @@ jobs:
             sleep 2
           done
 
-          curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'
-          curl -sf -X POST http://127.0.0.1:8080/api/sandbox/reset > /dev/null
+          if ! curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'; then
+            echo "ERROR: Demo backend did not become UP within 90s" >&2
+            curl -sS -i http://127.0.0.1:8080/api/actuator/health >&2 || true
+            tail -n 150 /tmp/ydt-backend.log >&2 || true
+            exit 1
+          fi
+          curl -sf -X POST http://127.0.0.1:8080/api/sandbox/reset > /dev/null || { echo "ERROR: /api/sandbox/reset failed" >&2; tail -n 150 /tmp/ydt-backend.log >&2 || true; exit 1; }
           cd vue
           npx playwright test e2e/smoke-core.spec.js || { tail -n 120 /tmp/ydt-backend.log >&2 || true; exit 1; }
 
