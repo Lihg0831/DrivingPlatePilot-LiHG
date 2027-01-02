@@ -47,7 +47,7 @@
     </div>
 
     <Tabs v-model="activeTab" class="space-y-4">
-      <TabsList class="grid w-full max-w-xl grid-cols-3">
+      <TabsList :class="store.isAdmin ? 'grid w-full max-w-2xl grid-cols-4' : 'grid w-full max-w-xl grid-cols-3'">
         <TabsTrigger value="audit" data-testid="tab-audit-logs">
           {{ store.isAdmin ? '操作审计日志' : '操作审计日志（本校）' }}
         </TabsTrigger>
@@ -56,6 +56,9 @@
         </TabsTrigger>
         <TabsTrigger value="appeals" data-testid="tab-review-appeals">
           {{ store.isAdmin ? '评价申诉复核' : '本校评价申诉' }}
+        </TabsTrigger>
+        <TabsTrigger v-if="store.isAdmin" value="legal" data-testid="tab-legal-documents">
+          合规协议管理
         </TabsTrigger>
       </TabsList>
 
@@ -499,6 +502,11 @@
           </template>
         </WsDataTable>
       </TabsContent>
+
+      <!-- Tab 4: 合规协议版本管理（仅 ADMIN 懒加载） -->
+      <TabsContent v-if="store.isAdmin" value="legal" class="space-y-4">
+        <LegalDocumentsTab v-if="activeTab === 'legal'" ref="legalDocsTabRef" />
+      </TabsContent>
     </Tabs>
 
     <!-- 管理员裁决评价申诉弹窗 -->
@@ -627,7 +635,7 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { Loader2, LockKeyhole, RefreshCw } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import {
@@ -670,6 +678,8 @@ import {
 import { useUserStore } from '@/stores/user'
 import { formatRole } from '@/utils/labelMaps'
 
+const LegalDocumentsTab = defineAsyncComponent(() => import('@/components/compliance/LegalDocumentsTab.vue'))
+
 defineOptions({ name: 'WsAuditAndModeration' })
 
 const ALL_VALUE = '__ALL__'
@@ -694,6 +704,11 @@ const AUDIT_MODULES = [
   { value: 'AI_FINOPS', label: 'AI 成本路由' },
   { value: 'EVAL_ARENA', label: '黄金评测竞技场' },
   { value: 'LIFECYCLE', label: '数据生命周期' },
+  { value: 'SMS', label: '短信通道' },
+  { value: 'OCR', label: '证件识别' },
+  { value: 'INSURANCE', label: '考试保障险' },
+  { value: 'COMPLIANCE', label: '合规中心' },
+  { value: 'SANDBOX', label: '演示沙箱' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -755,6 +770,22 @@ const AUDIT_ACTION_LABELS = {
   FINOPS_PRICING_DELETE: '删除模型自定义单价',
   EVAL_ARENA_START: '发起黄金评测竞技场任务',
   TABLE_LIFECYCLE_RUN: '执行高频表归档清理',
+  SMS_OTP_SEND: '发送短信验证码',
+  SMS_LOGIN: '短信验证码登录',
+  PHONE_BIND: '短信验证绑定手机',
+  OCR_RECOGNIZE: '证件 OCR 智能识别',
+  OCR_AUDIT_COMPARE: '查看证件 OCR 审核比对',
+  POLICY_ISSUE: '签发考试险保单',
+  CLAIM_SUBMIT: '提交考试险理赔',
+  CLAIM_REVIEW: '审核考试险理赔',
+  LEGAL_DOC_PUBLISH: '发布合规协议新版本',
+  CONSENT_SUBMIT: '记录用户协议同意流水',
+  DATA_EXPORT_CREATE: '导出个人脱敏数据',
+  ACCOUNT_DELETION_REQUEST: '申请账号注销',
+  ACCOUNT_DELETION_CANCEL: '撤销账号注销申请',
+  ACCOUNT_DELETION_EXECUTE: '执行到期账号匿名化',
+  SANDBOX_RESET: '重置演示沙箱',
+  SANDBOX_SEED_DEMO: '初始化演示套餐与样本',
 }
 
 const APPEAL_STATUS_FILTERS = [
@@ -821,6 +852,7 @@ const appealHandleForm = reactive({ decision: 'UPHELD_HIDDEN', handleRemark: '' 
 const backfillConfirmOpen = ref(false)
 const backfilling = ref(false)
 const backfillSummary = ref('')
+const legalDocsTabRef = ref(null)
 
 let latestAuditLoadId = 0
 let latestReportLoadId = 0
@@ -976,6 +1008,8 @@ function refreshActiveTab() {
     void loadReports()
   } else if (activeTab.value === 'appeals') {
     void loadAppeals()
+  } else if (activeTab.value === 'legal') {
+    legalDocsTabRef.value?.loadDocuments?.()
   } else {
     void loadAuditLogs()
   }

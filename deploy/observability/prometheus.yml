@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: ydt-backend
+    metrics_path: /api/actuator/prometheus
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    # 若生产环境关闭了 APP_OBSERVABILITY_PROMETHEUS_PUBLIC，请使用反向代理注入 Bearer Token 或挂载凭据文件：
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: /etc/prometheus/actuator.token
+    static_configs:
+      - targets:
+          - backend:8080
+        labels:
+          service: jiakao-ydt-server

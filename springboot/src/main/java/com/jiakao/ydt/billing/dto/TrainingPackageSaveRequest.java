@@ -55,6 +55,15 @@ public class TrainingPackageSaveRequest {
 
     private Long agreementTemplateId;
 
+    /** 是否支持加购不过包赔考试险：0否 1是（默认1） */
+    private Integer insuranceOptional;
+
+    /** 考试险保费（分，默认9900） */
+    private Integer insurancePremiumCents;
+
+    /** 考试险保额（分，默认50000） */
+    private Integer insuranceCoverageCents;
+
     private Integer sortOrder;
 
     /** ACTIVE / INACTIVE */

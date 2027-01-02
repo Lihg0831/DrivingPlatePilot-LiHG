@@ -25,4 +25,6 @@ public class RegisterCoachRequest {
     private Long licenseAttachmentFileId;
     @Size(max = 256, message = "资质附件绑定凭证长度异常")
     private String licenseAttachmentBindToken;
+    /** 可选：教练证 OCR 识别任务 ID */
+    private Long ocrTaskId;
 }

@@ -26,6 +26,8 @@ public class SysCoach {
     private String invitedByCode;
     @JsonIgnore
     private Long licenseAttachmentFileId;
+    @TableField(select = false)
+    private Long ocrTaskId;
     @TableField(exist = false)
     private String licenseAttachmentUrl;
     private LocalDateTime createTime;

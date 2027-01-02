@@ -38,6 +38,9 @@ public class TuitionOrderCreateRequest {
     @NotNull(message = "请先阅读并同意电子培训协议")
     private Boolean agreedToTerms;
 
+    /** 是否加购「不过包赔」考试险（必须由用户显式勾选，严禁默认勾选） */
+    private Boolean insuranceSelected;
+
     @Size(max = 255, message = "订单备注长度不能超过255个字符")
     private String remark;
 }

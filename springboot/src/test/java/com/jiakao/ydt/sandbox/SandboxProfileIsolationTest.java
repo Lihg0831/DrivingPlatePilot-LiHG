@@ -9,6 +9,7 @@ import com.jiakao.ydt.sandbox.config.SandboxInfoContributor;
 import com.jiakao.ydt.sandbox.config.SandboxProperties;
 import com.jiakao.ydt.sandbox.controller.SandboxController;
 import com.jiakao.ydt.sandbox.dto.SandboxStatusVO;
+import com.jiakao.ydt.sandbox.service.SandboxDemoPackageSeeder;
 import com.jiakao.ydt.sandbox.service.SandboxResetService;
 import com.jiakao.ydt.sandbox.service.SandboxRoleService;
 import com.jiakao.ydt.security.JwtAuthFilter;
@@ -66,6 +67,7 @@ class SandboxProfileIsolationTest {
         List<Class<?>> sandboxBeans = List.of(
                 SandboxProperties.class,
                 SandboxInfoContributor.class,
+                SandboxDemoPackageSeeder.class,
                 SandboxResetService.class,
                 SandboxRoleService.class,
                 SandboxController.class

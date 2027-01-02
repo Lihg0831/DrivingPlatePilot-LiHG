@@ -28,6 +28,9 @@ public class TrainingPackageVO {
     private List<String> features;
     private String description;
     private Long agreementTemplateId;
+    private Integer insuranceOptional;
+    private Integer insurancePremiumCents;
+    private Integer insuranceCoverageCents;
     private Integer sortOrder;
     private String status;
     private LocalDateTime createTime;

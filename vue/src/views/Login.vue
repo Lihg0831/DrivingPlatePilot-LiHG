@@ -68,8 +68,33 @@
             <p class="sub">登录驾考直通车，同步对话历史、错题本与专属工作台</p>
           </div>
 
+          <div class="login-mode-tabs" role="tablist" aria-label="登录方式">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="loginMode === 'password'"
+              data-testid="login-tab-password"
+              class="login-mode-tab"
+              :class="{ 'is-active': loginMode === 'password' }"
+              @click="switchLoginMode('password')"
+            >
+              账号密码
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="loginMode === 'sms'"
+              data-testid="login-tab-sms"
+              class="login-mode-tab"
+              :class="{ 'is-active': loginMode === 'sms' }"
+              @click="switchLoginMode('sms')"
+            >
+              手机验证码
+            </button>
+          </div>
+
           <div
-            v-if="lockoutMessage"
+            v-if="lockoutMessage && loginMode === 'password'"
             data-testid="login-lockout-banner"
             role="alert"
             class="lockout-banner"
@@ -78,7 +103,15 @@
             <p>{{ lockoutMessage }}</p>
           </div>
 
-          <el-form :model="form" :rules="rules" ref="formRef" label-width="0" class="login-form" @submit.prevent="onSubmit">
+          <el-form
+            v-if="loginMode === 'password'"
+            :model="form"
+            :rules="rules"
+            ref="formRef"
+            label-width="0"
+            class="login-form"
+            @submit.prevent="onSubmit"
+          >
             <div class="field-group">
               <label class="field-label" for="login-username">用户名</label>
               <el-form-item prop="username">
@@ -171,6 +204,112 @@
             </el-form-item>
           </el-form>
 
+          <form
+            v-else
+            data-testid="sms-login-form"
+            class="login-form sms-login-form"
+            @submit.prevent="onSmsSubmit"
+          >
+            <div v-if="smsError" data-testid="sms-login-error" role="alert" class="reset-alert reset-alert--error">
+              {{ smsError }}
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="login-sms-phone">手机号</label>
+              <input
+                id="login-sms-phone"
+                v-model="smsForm.phone"
+                data-testid="sms-phone-input"
+                type="tel"
+                maxlength="11"
+                class="reset-input"
+                placeholder="请输入 11 位中国大陆手机号"
+                autocomplete="tel"
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="login-sms-captcha">图形验证码</label>
+              <div class="captcha-row">
+                <input
+                  id="login-sms-captcha"
+                  v-model="smsForm.captchaCode"
+                  data-testid="sms-captcha-input"
+                  type="text"
+                  class="reset-input"
+                  placeholder="请输入右侧图形验证码"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  data-testid="sms-captcha-refresh"
+                  class="captcha-img-btn"
+                  :disabled="smsCaptchaLoading"
+                  title="点击刷新图形验证码"
+                  aria-label="刷新短信登录图形验证码"
+                  @click="refreshSmsCaptcha"
+                >
+                  <img
+                    v-if="smsCaptchaSvgUri"
+                    :src="smsCaptchaSvgUri"
+                    alt="图形验证码，点击刷新"
+                    class="captcha-img"
+                  />
+                  <span v-else class="captcha-placeholder">{{ smsCaptchaLoading ? '加载中...' : '点击获取' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="login-sms-code">短信验证码</label>
+              <div class="email-code-row">
+                <input
+                  id="login-sms-code"
+                  v-model="smsForm.code"
+                  data-testid="sms-code-input"
+                  type="text"
+                  maxlength="6"
+                  class="reset-input"
+                  placeholder="请输入 6 位短信验证码"
+                  autocomplete="one-time-code"
+                />
+                <button
+                  type="button"
+                  data-testid="sms-send-code-btn"
+                  class="send-code-btn"
+                  :disabled="sendingSmsCode || smsCooldown > 0"
+                  @click="handleSendSmsLoginCode"
+                >
+                  {{
+                    sendingSmsCode
+                      ? '发送中...'
+                      : smsCooldown > 0
+                        ? `${smsCooldown}s 后重发`
+                        : '获取验证码'
+                  }}
+                </button>
+              </div>
+            </div>
+
+            <label class="sms-auto-reg-row">
+              <input
+                v-model="smsForm.autoRegisterStudent"
+                data-testid="sms-auto-register-checkbox"
+                type="checkbox"
+              />
+              <span>未注册手机号自动创建学员账号</span>
+            </label>
+
+            <button
+              type="submit"
+              data-testid="sms-login-submit"
+              class="reset-btn-primary sms-submit-btn"
+              :disabled="loading"
+            >
+              {{ loading ? '登录中...' : '短信验证码登录' }}
+            </button>
+          </form>
+
           <div class="auth-footer">
             <span class="footer-label">还没有账号？按身份快速加入</span>
             <nav class="links" aria-label="注册与返回入口">
@@ -187,7 +326,33 @@
       </section>
     </div>
 
-    <p class="login-page-foot">驾考直通车 · 科一至科四 AI 智能伴学与多端协同平台</p>
+    <p class="login-page-foot">
+      <span>驾考直通车 · 科一至科四 AI 智能伴学与多端协同平台</span>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <router-link to="/legal/privacy" class="foot-legal-link" data-testid="login-privacy-link">隐私政策</router-link>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <router-link to="/legal/terms" class="foot-legal-link" data-testid="login-terms-link">用户协议</router-link>
+      <template v-if="siteInfo.icpBeianNo">
+        <span class="foot-sep" aria-hidden="true">·</span>
+        <a
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="foot-legal-link"
+          data-testid="login-icp-beian"
+        >{{ siteInfo.icpBeianNo }}</a>
+      </template>
+      <template v-if="siteInfo.publicSecurityBeianNo">
+        <span class="foot-sep" aria-hidden="true">·</span>
+        <a
+          href="https://beian.mps.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="foot-legal-link"
+          data-testid="login-ps-beian"
+        >{{ siteInfo.publicSecurityBeianNo }}</a>
+      </template>
+    </p>
 
     <!-- 邮箱验证码找回密码弹窗 -->
     <div
@@ -202,8 +367,16 @@
       <div class="reset-modal-card">
         <div class="reset-modal-header">
           <div>
-            <h3 id="reset-dialog-title">通过绑定邮箱找回密码</h3>
-            <p>验证账号与绑定邮箱后，系统将发送 6 位邮箱验证码（5 分钟内有效）。</p>
+            <h3 id="reset-dialog-title">
+              {{ resetChannel === 'SMS' ? '通过绑定手机号找回密码' : '通过绑定邮箱找回密码' }}
+            </h3>
+            <p>
+              {{
+                resetChannel === 'SMS'
+                  ? '验证账号与绑定手机号后，系统将发送 6 位短信验证码（5 分钟内有效）。'
+                  : '验证账号与绑定邮箱后，系统将发送 6 位邮箱验证码（5 分钟内有效）。'
+              }}
+            </p>
           </div>
           <button
             type="button"
@@ -212,6 +385,31 @@
             @click="closeResetDialog"
           >
             ✕
+          </button>
+        </div>
+
+        <div class="login-mode-tabs reset-channel-tabs" role="tablist" aria-label="找回密码验证方式">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="resetChannel === 'EMAIL'"
+            data-testid="reset-channel-email"
+            class="login-mode-tab"
+            :class="{ 'is-active': resetChannel === 'EMAIL' }"
+            @click="resetChannel = 'EMAIL'"
+          >
+            邮箱验证码
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="resetChannel === 'SMS'"
+            data-testid="reset-channel-sms"
+            class="login-mode-tab"
+            :class="{ 'is-active': resetChannel === 'SMS' }"
+            @click="resetChannel = 'SMS'"
+          >
+            手机验证码
           </button>
         </div>
 
@@ -237,7 +435,7 @@
               />
             </div>
 
-            <div class="field-group">
+            <div v-if="resetChannel === 'EMAIL'" class="field-group">
               <label class="field-label" for="reset-email">绑定邮箱</label>
               <input
                 id="reset-email"
@@ -247,6 +445,20 @@
                 class="reset-input"
                 placeholder="例如：123456@qq.com"
                 autocomplete="email"
+              />
+            </div>
+
+            <div v-else class="field-group">
+              <label class="field-label" for="reset-phone">绑定手机号</label>
+              <input
+                id="reset-phone"
+                v-model="resetForm.phone"
+                data-testid="reset-phone"
+                type="tel"
+                maxlength="11"
+                class="reset-input"
+                placeholder="请输入 11 位绑定手机号"
+                autocomplete="tel"
               />
             </div>
           </div>
@@ -284,7 +496,9 @@
           </div>
 
           <div class="field-group">
-            <label class="field-label" for="reset-email-code">邮箱验证码</label>
+            <label class="field-label" for="reset-email-code">
+              {{ resetChannel === 'SMS' ? '短信验证码' : '邮箱验证码' }}
+            </label>
             <div class="email-code-row">
               <input
                 id="reset-email-code"
@@ -308,7 +522,7 @@
                     ? '发送中...'
                     : resetCooldown > 0
                       ? `${resetCooldown}s 后重发`
-                      : '获取邮箱验证码'
+                      : (resetChannel === 'SMS' ? '获取短信验证码' : '获取邮箱验证码')
                 }}
               </button>
             </div>
@@ -366,7 +580,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ClipboardCheck, Eye, EyeOff, Layers, MessageSquareText } from 'lucide-vue-next'
@@ -378,6 +592,8 @@ import {
   resetPasswordByEmail,
   sendPasswordResetCode,
 } from '@/api/auth'
+import { loginBySms, sendSmsCode } from '@/api/sms'
+import { getSiteInfo } from '@/api/compliance'
 import { chatClaimGuest } from '@/api/chat'
 import { isHandledApiError } from '@/api/request'
 import { clearGuestIdentity, loadGuestIdentity } from '@/features/chat/guestChatIdentity'
@@ -385,12 +601,14 @@ import { useUserStore } from '@/stores/user'
 import { defaultWorkspacePath } from '@/router'
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
+const PHONE_RE = /^1[3-9]\d{9}$/
 
 const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
 const formRef = ref()
 const loading = ref(false)
+const loginMode = ref('password')
 const passwordVisible = ref(false)
 const heroImageFailed = ref(false)
 
@@ -406,7 +624,23 @@ const form = reactive({
   captchaCode: '',
 })
 
+const smsCaptchaId = ref('')
+const smsCaptchaSvgUri = ref('')
+const smsCaptchaLoading = ref(false)
+const sendingSmsCode = ref(false)
+const smsCooldown = ref(0)
+const smsError = ref('')
+let smsTimerId = null
+
+const smsForm = reactive({
+  phone: '',
+  captchaCode: '',
+  code: '',
+  autoRegisterStudent: false,
+})
+
 const resetOpen = ref(false)
+const resetChannel = ref('EMAIL')
 const resetCaptchaId = ref('')
 const resetCaptchaSvgUri = ref('')
 const resetCaptchaLoading = ref(false)
@@ -420,6 +654,7 @@ let resetTimerId = null
 const resetForm = reactive({
   username: '',
   email: '',
+  phone: '',
   captchaCode: '',
   code: '',
   newPassword: '',
@@ -490,10 +725,136 @@ function startResetCooldown(seconds = 60) {
   }, 1000)
 }
 
+function stopSmsCooldown() {
+  if (smsTimerId !== null) {
+    globalThis.clearInterval(smsTimerId)
+    smsTimerId = null
+  }
+  smsCooldown.value = 0
+}
+
+function startSmsCooldown(seconds = 60) {
+  stopSmsCooldown()
+  smsCooldown.value = seconds
+  smsTimerId = globalThis.setInterval(() => {
+    if (smsCooldown.value <= 1) {
+      stopSmsCooldown()
+    } else {
+      smsCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+async function refreshSmsCaptcha() {
+  if (smsCaptchaLoading.value || typeof fetchCaptcha !== 'function') return
+  smsCaptchaLoading.value = true
+  try {
+    const res = await fetchCaptcha({ silentError: true })
+    smsCaptchaId.value = res?.captchaId || ''
+    smsCaptchaSvgUri.value = res?.svgDataUri || ''
+  } catch {
+    smsCaptchaId.value = ''
+    smsCaptchaSvgUri.value = ''
+  } finally {
+    smsCaptchaLoading.value = false
+  }
+}
+
+function switchLoginMode(mode) {
+  loginMode.value = mode
+  smsError.value = ''
+  if (mode === 'sms' && !smsCaptchaSvgUri.value) {
+    void refreshSmsCaptcha()
+  }
+}
+
+async function handleSendSmsLoginCode() {
+  if (sendingSmsCode.value || smsCooldown.value > 0) return
+  smsError.value = ''
+  const phone = smsForm.phone.trim()
+  if (!PHONE_RE.test(phone)) {
+    smsError.value = '请输入正确的 11 位中国大陆手机号'
+    return
+  }
+  if (!smsForm.captchaCode.trim() || !smsCaptchaId.value) {
+    smsError.value = '请先输入图形验证码'
+    if (!smsCaptchaId.value) void refreshSmsCaptcha()
+    return
+  }
+  sendingSmsCode.value = true
+  try {
+    await sendSmsCode({
+      phone,
+      bizType: 'LOGIN',
+      captchaId: smsCaptchaId.value,
+      captchaCode: smsForm.captchaCode.trim(),
+    })
+    ElMessage.success('短信验证码已发送')
+    startSmsCooldown(60)
+  } catch (err) {
+    smsError.value = err?.message || '短信验证码发送失败，请稍后重试'
+    smsForm.captchaCode = ''
+    void refreshSmsCaptcha()
+  } finally {
+    sendingSmsCode.value = false
+  }
+}
+
+async function onSmsSubmit() {
+  if (loading.value) return
+  smsError.value = ''
+  const phone = smsForm.phone.trim()
+  const code = smsForm.code.trim()
+  if (!PHONE_RE.test(phone)) {
+    smsError.value = '请输入正确的 11 位中国大陆手机号'
+    return
+  }
+  if (!/^\d{6}$/.test(code)) {
+    smsError.value = '请输入 6 位数字短信验证码'
+    return
+  }
+  loading.value = true
+  try {
+    const res = await loginBySms({
+      phone,
+      code,
+      autoRegisterStudent: Boolean(smsForm.autoRegisterStudent),
+    })
+    if (res.refreshToken !== undefined) {
+      store.setAuth(res.token, res.user, res.refreshToken)
+    } else {
+      store.setAuth(res.token, res.user)
+    }
+    if (res.user?.roleCode === 'STUDENT') {
+      const savedGuest = loadGuestIdentity()
+      if (savedGuest?.guestToken) {
+        clearGuestIdentity()
+        try {
+          await chatClaimGuest(savedGuest.guestToken)
+        } catch {
+          // ignore expired or already-claimed guest sessions silently
+        }
+      }
+    }
+    ElMessage.success('登录成功')
+    const redirect = route.query.redirect || defaultWorkspacePath(res.user?.roleCode)
+    router.push(redirect)
+  } catch (err) {
+    smsError.value = err?.message || '短信登录失败，请检查手机号与验证码'
+    if (!isHandledApiError(err)) {
+      ElMessage.error(smsError.value)
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
 function openResetDialog() {
   resetError.value = ''
   resetNotice.value = ''
+  resetChannel.value = 'EMAIL'
   resetForm.username = form.username.trim()
+  resetForm.phone = ''
   resetForm.captchaCode = ''
   resetForm.code = ''
   resetForm.newPassword = ''
@@ -514,12 +875,18 @@ async function handleSendResetCode() {
 
   const username = resetForm.username.trim()
   const email = resetForm.email.trim()
+  const phone = resetForm.phone.trim()
   const captchaCode = resetForm.captchaCode.trim()
   if (!username) {
     resetError.value = '请先输入登录账号'
     return
   }
-  if (!EMAIL_RE.test(email)) {
+  if (resetChannel.value === 'SMS') {
+    if (!PHONE_RE.test(phone)) {
+      resetError.value = '请输入正确的 11 位绑定手机号'
+      return
+    }
+  } else if (!EMAIL_RE.test(email)) {
     resetError.value = '请输入正确的绑定邮箱地址'
     return
   }
@@ -531,17 +898,29 @@ async function handleSendResetCode() {
 
   sendingResetCode.value = true
   try {
-    await sendPasswordResetCode({
-      username,
-      email,
-      captchaId: resetCaptchaId.value,
-      captchaCode,
-    })
-    resetNotice.value = '邮箱验证码已发送，请查收邮件并在 5 分钟内完成重置。'
-    ElMessage.success('验证码已发送至绑定邮箱')
+    if (resetChannel.value === 'SMS') {
+      await sendPasswordResetCode({
+        channel: 'SMS',
+        username,
+        phone,
+        captchaId: resetCaptchaId.value,
+        captchaCode,
+      })
+      resetNotice.value = '短信验证码已发送，请在 5 分钟内完成重置。'
+      ElMessage.success('验证码已发送至绑定手机')
+    } else {
+      await sendPasswordResetCode({
+        username,
+        email,
+        captchaId: resetCaptchaId.value,
+        captchaCode,
+      })
+      resetNotice.value = '邮箱验证码已发送，请查收邮件并在 5 分钟内完成重置。'
+      ElMessage.success('验证码已发送至绑定邮箱')
+    }
     startResetCooldown(60)
   } catch (err) {
-    resetError.value = err?.message || '发送邮箱验证码失败，请核对信息后重试'
+    resetError.value = err?.message || '发送验证码失败，请核对信息后重试'
     resetForm.captchaCode = ''
     void refreshResetCaptcha()
   } finally {
@@ -556,19 +935,31 @@ async function submitPasswordReset() {
 
   const username = resetForm.username.trim()
   const email = resetForm.email.trim()
+  const phone = resetForm.phone.trim()
   const code = resetForm.code.trim()
   const newPassword = resetForm.newPassword
   if (!username) {
     resetError.value = '请输入登录账号'
     return
   }
-  if (!EMAIL_RE.test(email)) {
-    resetError.value = '请输入正确的绑定邮箱地址'
-    return
-  }
-  if (!/^\d{6}$/.test(code)) {
-    resetError.value = '请输入 6 位数字邮箱验证码'
-    return
+  if (resetChannel.value === 'SMS') {
+    if (!PHONE_RE.test(phone)) {
+      resetError.value = '请输入正确的 11 位绑定手机号'
+      return
+    }
+    if (!/^\d{6}$/.test(code)) {
+      resetError.value = '请输入 6 位数字短信验证码'
+      return
+    }
+  } else {
+    if (!EMAIL_RE.test(email)) {
+      resetError.value = '请输入正确的绑定邮箱地址'
+      return
+    }
+    if (!/^\d{6}$/.test(code)) {
+      resetError.value = '请输入 6 位数字邮箱验证码'
+      return
+    }
   }
   if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
     resetError.value = '新密码至少 8 位，且需同时包含字母和数字'
@@ -581,12 +972,22 @@ async function submitPasswordReset() {
 
   resetSubmitting.value = true
   try {
-    await resetPasswordByEmail({
-      username,
-      email,
-      code,
-      newPassword,
-    })
+    if (resetChannel.value === 'SMS') {
+      await resetPasswordByEmail({
+        channel: 'SMS',
+        username,
+        phone,
+        code,
+        newPassword,
+      })
+    } else {
+      await resetPasswordByEmail({
+        username,
+        email,
+        code,
+        newPassword,
+      })
+    }
     ElMessage.success('密码重置成功，请使用新密码登录')
     form.username = username
     form.password = ''
@@ -672,8 +1073,24 @@ async function onSubmit() {
   }
 }
 
+const siteInfo = reactive({ icpBeianNo: '', publicSecurityBeianNo: '' })
+
+onMounted(async () => {
+  if (typeof getSiteInfo !== 'function') return
+  try {
+    const info = await getSiteInfo()
+    if (info && typeof info === 'object') {
+      siteInfo.icpBeianNo = typeof info.icpBeianNo === 'string' ? info.icpBeianNo : ''
+      siteInfo.publicSecurityBeianNo = typeof info.publicSecurityBeianNo === 'string' ? info.publicSecurityBeianNo : ''
+    }
+  } catch {
+    // ignore offline or mocked environments
+  }
+})
+
 onBeforeUnmount(() => {
   stopResetCooldown()
+  stopSmsCooldown()
 })
 </script>
 
@@ -747,12 +1164,31 @@ onBeforeUnmount(() => {
 .login-page-foot {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
   margin: 0;
   color: var(--lp-ink-muted);
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
   text-align: center;
+}
+
+.foot-sep {
+  color: var(--lp-border-strong);
+}
+
+.foot-legal-link {
+  color: var(--lp-ink-secondary);
+  text-decoration: none;
+}
+
+.foot-legal-link:hover {
+  color: var(--lp-primary);
+  text-decoration: underline;
 }
 
 .login-showcase {
@@ -999,7 +1435,61 @@ onBeforeUnmount(() => {
 }
 
 .auth-header {
-  margin-block-end: 22px;
+  margin-block-end: 16px;
+}
+
+.login-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  margin-block-end: 18px;
+  border: 1px solid var(--lp-border);
+  border-radius: 12px;
+  background: #f1f5f9;
+}
+
+.reset-channel-tabs {
+  margin-block-end: 14px;
+}
+
+.login-mode-tab {
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--lp-ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.login-mode-tab.is-active {
+  background: #ffffff;
+  color: var(--lp-primary);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.sms-login-form {
+  gap: 12px;
+}
+
+.sms-auto-reg-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lp-ink-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sms-submit-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 2px;
+  font-size: 14.5px;
 }
 
 h2 {

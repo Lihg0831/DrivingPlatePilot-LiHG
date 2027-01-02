@@ -11,6 +11,7 @@ import com.jiakao.ydt.billing.entity.BizRefundRequest;
 import com.jiakao.ydt.billing.entity.BizSchoolLedger;
 import com.jiakao.ydt.billing.entity.BizTuitionBill;
 import com.jiakao.ydt.billing.entity.BizTuitionOrder;
+import com.jiakao.ydt.billing.event.TuitionOrderRefundedEvent;
 import com.jiakao.ydt.billing.gateway.PaymentGateway;
 import com.jiakao.ydt.billing.gateway.PaymentGatewayRouter;
 import com.jiakao.ydt.billing.gateway.RefundExecCommand;
@@ -31,6 +32,7 @@ import com.jiakao.ydt.security.audit.AuditLog;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +73,7 @@ public class RefundService {
     private final SysSchoolMapper schoolMapper;
     private final SysUserMapper userMapper;
     private final AlertNotificationService alertNotificationService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     @Autowired
@@ -83,7 +86,8 @@ public class RefundService {
             PaymentGatewayRouter paymentGatewayRouter,
             SysSchoolMapper schoolMapper,
             SysUserMapper userMapper,
-            ObjectProvider<AlertNotificationService> alertNotificationServiceProvider) {
+            ObjectProvider<AlertNotificationService> alertNotificationServiceProvider,
+            ObjectProvider<ApplicationEventPublisher> eventPublisherProvider) {
         this(
                 refundMapper,
                 orderMapper,
@@ -94,6 +98,7 @@ public class RefundService {
                 schoolMapper,
                 userMapper,
                 alertNotificationServiceProvider != null ? alertNotificationServiceProvider.getIfAvailable() : null,
+                eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null,
                 Clock.system(SHANGHAI_ZONE));
     }
 
@@ -108,6 +113,22 @@ public class RefundService {
             SysUserMapper userMapper,
             AlertNotificationService alertNotificationService,
             Clock clock) {
+        this(refundMapper, orderMapper, billMapper, txMapper, ledgerMapper,
+                paymentGatewayRouter, schoolMapper, userMapper, alertNotificationService, null, clock);
+    }
+
+    public RefundService(
+            BizRefundRequestMapper refundMapper,
+            BizTuitionOrderMapper orderMapper,
+            BizTuitionBillMapper billMapper,
+            BizPaymentTransactionMapper txMapper,
+            BizSchoolLedgerMapper ledgerMapper,
+            PaymentGatewayRouter paymentGatewayRouter,
+            SysSchoolMapper schoolMapper,
+            SysUserMapper userMapper,
+            AlertNotificationService alertNotificationService,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock) {
         this.refundMapper = Objects.requireNonNull(refundMapper, "refundMapper");
         this.orderMapper = Objects.requireNonNull(orderMapper, "orderMapper");
         this.billMapper = Objects.requireNonNull(billMapper, "billMapper");
@@ -117,6 +138,7 @@ public class RefundService {
         this.schoolMapper = schoolMapper;
         this.userMapper = userMapper;
         this.alertNotificationService = alertNotificationService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock == null ? Clock.system(SHANGHAI_ZONE) : clock;
     }
 
@@ -440,6 +462,15 @@ public class RefundService {
                 orderMapper.updateById(order);
 
                 insertRefundDeductLedgerSafely(order, bill, tx, refund, now);
+
+                if ("REFUNDED".equals(order.getStatus()) && eventPublisher != null) {
+                    eventPublisher.publishEvent(new TuitionOrderRefundedEvent(
+                            order.getId(),
+                            order.getOrderNo(),
+                            order.getStudentUserId(),
+                            true,
+                            now));
+                }
             }
             notifyStudentRefundResult(refund, order, true);
         } else {
@@ -464,15 +495,18 @@ public class RefundService {
             LocalDateTime now) {
         BigDecimal grossRefund = refund.getRefundAmount().setScale(2, RoundingMode.HALF_UP);
         BigDecimal feeRate = order.getPlatformFeeRate() != null ? order.getPlatformFeeRate() : BigDecimal.ZERO;
-        BigDecimal proportionalFee = grossRefund.multiply(feeRate).setScale(2, RoundingMode.HALF_UP);
 
         BizSchoolLedger incomeEntry = ledgerMapper.selectIncomeByPaymentTxId(tx.getId());
+        BigDecimal grossCap = (incomeEntry != null && incomeEntry.getGrossAmount() != null)
+                ? incomeEntry.getGrossAmount().abs() : grossRefund;
+        BigDecimal effectiveGrossRefund = grossRefund.min(grossCap);
+        BigDecimal proportionalFee = effectiveGrossRefund.multiply(feeRate).setScale(2, RoundingMode.HALF_UP);
         BigDecimal origFee = (incomeEntry != null && incomeEntry.getPlatformFeeAmount() != null)
                 ? incomeEntry.getPlatformFeeAmount().abs() : BigDecimal.ZERO;
         BigDecimal alreadyRefundedFee = safeDecimal(ledgerMapper.sumRefundedFeeByBillId(bill.getId())).abs();
         BigDecimal remainingFeeCap = origFee.subtract(alreadyRefundedFee).max(BigDecimal.ZERO);
         BigDecimal deductFee = proportionalFee.min(remainingFeeCap);
-        BigDecimal netDeduct = grossRefund.subtract(deductFee);
+        BigDecimal netDeduct = effectiveGrossRefund.subtract(deductFee);
 
         BizSchoolLedger deduct = new BizSchoolLedger();
         deduct.setLedgerNo(generateNo("LGR", now));
@@ -481,7 +515,7 @@ public class RefundService {
         deduct.setBillId(bill.getId());
         deduct.setEntryType("REFUND_DEDUCT");
         deduct.setRefTxId(refund.getId());
-        deduct.setGrossAmount(grossRefund.negate());
+        deduct.setGrossAmount(effectiveGrossRefund.negate());
         deduct.setPlatformFeeRate(feeRate);
         deduct.setPlatformFeeAmount(deductFee.negate());
         deduct.setSchoolNetAmount(netDeduct.negate());

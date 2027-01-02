@@ -1,14 +1,19 @@
 package com.jiakao.ydt.security.state;
 
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,6 +31,12 @@ public class SecurityStateStore {
     private static final int DEFAULT_MAX_LOCAL_ENTRIES = 10_000;
     private static final long REDIS_RETRY_COOLDOWN_MS = 30_000L;
 
+    public enum CompareConsumeResult {
+        CONSUMED,
+        MISMATCH,
+        MISSING
+    }
+
     private record Entry(String value, long expiresAtMillis) {
         boolean isExpired(long nowMillis) {
             return nowMillis >= expiresAtMillis;
@@ -41,6 +52,13 @@ public class SecurityStateStore {
     private volatile long lastRedisFailureAtMillis = 0L;
 
     @Autowired
+    public SecurityStateStore(
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
+        this(StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider),
+                Clock.systemUTC(), DEFAULT_MAX_LOCAL_ENTRIES);
+    }
+
     public SecurityStateStore(ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
         this(redisTemplateProvider == null ? null : redisTemplateProvider.getIfAvailable(),
                 Clock.systemUTC(), DEFAULT_MAX_LOCAL_ENTRIES);
@@ -123,6 +141,57 @@ public class SecurityStateStore {
             return Optional.empty();
         }
         return Optional.ofNullable(removed.value());
+    }
+
+    /**
+     * 原子比对并消费状态值（用于 OTP 等防并发重放场景）：
+     * Redis 可用时执行单次 Lua {@link DefaultRedisScript}；内存兜底使用 {@link ConcurrentHashMap#compute} 原子核销。
+     */
+    public CompareConsumeResult compareAndConsume(
+            DefaultRedisScript<Long> compareDeleteScript,
+            String key,
+            String expectedValue) {
+        requireKey(key);
+        Objects.requireNonNull(compareDeleteScript, "compareDeleteScript");
+        Objects.requireNonNull(expectedValue, "expectedValue");
+        if (canTryRedis()) {
+            try {
+                Long res = redisTemplate.execute(compareDeleteScript, List.of(key), expectedValue);
+                if (res != null) {
+                    if (res == 1L) {
+                        localEntries.remove(key);
+                        return CompareConsumeResult.CONSUMED;
+                    }
+                    if (res == 0L) {
+                        return CompareConsumeResult.MISMATCH;
+                    }
+                    if (res < 0L && !localEntries.containsKey(key)) {
+                        return CompareConsumeResult.MISSING;
+                    }
+                }
+            } catch (RuntimeException ex) {
+                markRedisUnavailable(ex);
+            }
+        }
+        long now = clock.millis();
+        CompareConsumeResult[] outcome = {CompareConsumeResult.MISSING};
+        localEntries.compute(key, (ignored, current) -> {
+            if (current == null || current.isExpired(now)) {
+                outcome[0] = CompareConsumeResult.MISSING;
+                return null;
+            }
+            String stored = current.value();
+            boolean matched = stored != null && MessageDigest.isEqual(
+                    stored.getBytes(StandardCharsets.UTF_8),
+                    expectedValue.getBytes(StandardCharsets.UTF_8));
+            if (matched) {
+                outcome[0] = CompareConsumeResult.CONSUMED;
+                return null;
+            }
+            outcome[0] = CompareConsumeResult.MISMATCH;
+            return current;
+        });
+        return outcome[0];
     }
 
     public long incrementWithWindow(String key, Duration window) {

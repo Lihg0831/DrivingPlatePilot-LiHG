@@ -63,10 +63,15 @@ public class MediaUrlSigner {
     }
 
     public String signPrivateUrl(Long fileId, Long msgId) {
+        return signPrivateUrl(fileId, msgId, signedUrlTtlSeconds);
+    }
+
+    public String signPrivateUrl(Long fileId, Long msgId, long ttlSeconds) {
         if (fileId == null) {
             return null;
         }
-        long exp = clock.instant().getEpochSecond() + signedUrlTtlSeconds;
+        long effectiveTtl = ttlSeconds > 0 ? ttlSeconds : signedUrlTtlSeconds;
+        long exp = clock.instant().getEpochSecond() + effectiveTtl;
         String sig = hmacBase64Url(buildPrivatePayload(fileId, msgId, exp));
         if (msgId == null) {
             return "/api/files/private/" + fileId + "?exp=" + exp + "&sig=" + sig;

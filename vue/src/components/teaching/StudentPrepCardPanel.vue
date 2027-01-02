@@ -198,6 +198,13 @@
         </p>
       </div>
     </div>
+
+    <PassRateGaugeCard
+      :student-id="studentId"
+      :subject="prepPredictionSubject"
+      :auto-load="false"
+      :compact="true"
+    />
   </section>
 </template>
 
@@ -215,9 +222,10 @@ function pruneExpiredCooldowns(now = Date.now()) {
 </script>
 
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Copy, Loader2, RotateCw, Sparkles } from 'lucide-vue-next'
 import { coachStudentPrepCard } from '@/api/copilot'
+import PassRateGaugeCard from '@/components/exam/PassRateGaugeCard.vue'
 import { Button } from '@/components/ui/button'
 
 const props = defineProps({
@@ -233,6 +241,15 @@ const cooldownRemaining = ref(0)
 const stageStaleNotice = ref('')
 const copied = ref(false)
 const copyFallbackHint = ref('')
+
+const prepPredictionSubject = computed(() => {
+  const stage = Number(props.learningStage)
+  if (stage === 1) return 'SUBJECT1'
+  if (stage === 2) return 'SUBJECT2'
+  if (stage === 3) return 'SUBJECT3'
+  if (stage >= 4) return 'SUBJECT4'
+  return 'SUBJECT2'
+})
 
 let requestSeq = 0
 let cooldownTimer = null

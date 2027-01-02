@@ -11,8 +11,10 @@ import com.jiakao.ydt.billing.entity.BizPaymentTransaction;
 import com.jiakao.ydt.billing.entity.BizRefundRequest;
 import com.jiakao.ydt.billing.entity.BizSchoolLedger;
 import com.jiakao.ydt.billing.entity.BizTrainingAgreement;
+import com.jiakao.ydt.billing.entity.BizTrainingPackage;
 import com.jiakao.ydt.billing.entity.BizTuitionBill;
 import com.jiakao.ydt.billing.entity.BizTuitionOrder;
+import com.jiakao.ydt.billing.event.TuitionOrderPaidEvent;
 import com.jiakao.ydt.billing.gateway.PaymentCreateCommand;
 import com.jiakao.ydt.billing.gateway.PaymentGateway;
 import com.jiakao.ydt.billing.gateway.PaymentGatewayRouter;
@@ -21,6 +23,7 @@ import com.jiakao.ydt.billing.mapper.BizPaymentTransactionMapper;
 import com.jiakao.ydt.billing.mapper.BizRefundRequestMapper;
 import com.jiakao.ydt.billing.mapper.BizSchoolLedgerMapper;
 import com.jiakao.ydt.billing.mapper.BizTrainingAgreementMapper;
+import com.jiakao.ydt.billing.mapper.BizTrainingPackageMapper;
 import com.jiakao.ydt.billing.mapper.BizTuitionBillMapper;
 import com.jiakao.ydt.billing.mapper.BizTuitionOrderMapper;
 import com.jiakao.ydt.common.Roles;
@@ -91,6 +94,7 @@ public class PaymentSettlementService {
     private final ApplicationEventPublisher eventPublisher;
     private final AlertNotificationService alertNotificationService;
     private final StudentWithdrawalBillingHook withdrawalBillingHook;
+    private final BizTrainingPackageMapper packageMapper;
     private final Clock clock;
 
     @Autowired
@@ -112,7 +116,8 @@ public class PaymentSettlementService {
             ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
             ObjectProvider<ApplicationEventPublisher> eventPublisherProvider,
             ObjectProvider<AlertNotificationService> alertNotificationServiceProvider,
-            ObjectProvider<StudentWithdrawalBillingHook> withdrawalBillingHookProvider) {
+            ObjectProvider<StudentWithdrawalBillingHook> withdrawalBillingHookProvider,
+            ObjectProvider<BizTrainingPackageMapper> packageMapperProvider) {
         this(
                 orderMapper,
                 billMapper,
@@ -132,6 +137,7 @@ public class PaymentSettlementService {
                 eventPublisherProvider != null ? eventPublisherProvider.getIfAvailable() : null,
                 alertNotificationServiceProvider != null ? alertNotificationServiceProvider.getIfAvailable() : null,
                 withdrawalBillingHookProvider != null ? withdrawalBillingHookProvider.getIfAvailable() : null,
+                packageMapperProvider != null ? packageMapperProvider.getIfAvailable() : null,
                 Clock.system(SHANGHAI_ZONE));
     }
 
@@ -155,6 +161,33 @@ public class PaymentSettlementService {
             AlertNotificationService alertNotificationService,
             StudentWithdrawalBillingHook withdrawalBillingHook,
             Clock clock) {
+        this(orderMapper, billMapper, txMapper, refundMapper, ledgerMapper, agreementMapper,
+                studentMapper, userMapper, coachMapper, schoolMapper, enrollmentMapper,
+                paymentGatewayRouter, paymentProperties, publicRateLimitGuard, piiCryptoService,
+                eventPublisher, alertNotificationService, withdrawalBillingHook, null, clock);
+    }
+
+    public PaymentSettlementService(
+            BizTuitionOrderMapper orderMapper,
+            BizTuitionBillMapper billMapper,
+            BizPaymentTransactionMapper txMapper,
+            BizRefundRequestMapper refundMapper,
+            BizSchoolLedgerMapper ledgerMapper,
+            BizTrainingAgreementMapper agreementMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            SysCoachMapper coachMapper,
+            SysSchoolMapper schoolMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            PaymentGatewayRouter paymentGatewayRouter,
+            PaymentProperties paymentProperties,
+            PublicRateLimitGuard publicRateLimitGuard,
+            PiiCryptoService piiCryptoService,
+            ApplicationEventPublisher eventPublisher,
+            AlertNotificationService alertNotificationService,
+            StudentWithdrawalBillingHook withdrawalBillingHook,
+            BizTrainingPackageMapper packageMapper,
+            Clock clock) {
         this.orderMapper = Objects.requireNonNull(orderMapper, "orderMapper");
         this.billMapper = Objects.requireNonNull(billMapper, "billMapper");
         this.txMapper = Objects.requireNonNull(txMapper, "txMapper");
@@ -173,6 +206,7 @@ public class PaymentSettlementService {
         this.eventPublisher = eventPublisher;
         this.alertNotificationService = alertNotificationService;
         this.withdrawalBillingHook = withdrawalBillingHook;
+        this.packageMapper = packageMapper;
         this.clock = clock == null ? Clock.system(SHANGHAI_ZONE) : clock;
     }
 
@@ -484,8 +518,29 @@ public class PaymentSettlementService {
             performAutoEnroll(order, student, now);
         }
 
+        BigDecimal insurancePremiumForBill = resolveInsurancePremiumForBill(order, bill, expectedAmount);
+
         // Record TUITION_INCOME in school ledger (idempotent via select + uk_ledger_entry_ref)
-        insertIncomeLedgerSafely(order, bill, tx, expectedAmount, now);
+        insertIncomeLedgerSafely(order, bill, tx, expectedAmount, insurancePremiumForBill, now);
+
+        if (eventPublisher != null) {
+            BigDecimal totalOrderInsurance = Integer.valueOf(1).equals(order.getInsuranceSelected())
+                    ? resolveOrderInsurancePremiumYuan(order)
+                    : BigDecimal.ZERO;
+            eventPublisher.publishEvent(new TuitionOrderPaidEvent(
+                    order.getId(),
+                    order.getOrderNo(),
+                    order.getSchoolId(),
+                    order.getPackageId(),
+                    order.getStudentUserId(),
+                    order.getStudentId(),
+                    order.getLicenseType(),
+                    order.getInsuranceSelected(),
+                    totalOrderInsurance,
+                    order.getTotalAmount(),
+                    order.getPaidAmount(),
+                    effectivePaidAt));
+        }
 
         notifyNormalPayment(order, bill, expectedAmount);
         return tx;
@@ -735,19 +790,51 @@ public class PaymentSettlementService {
         return null;
     }
 
+    private BigDecimal resolveInsurancePremiumForBill(
+            BizTuitionOrder order,
+            BizTuitionBill bill,
+            BigDecimal billGrossAmount) {
+        if (!Integer.valueOf(1).equals(order.getInsuranceSelected())) {
+            return BigDecimal.ZERO;
+        }
+        int phaseNo = bill.getPhaseNo() == null ? 1 : bill.getPhaseNo();
+        if (phaseNo != 1) {
+            return BigDecimal.ZERO;
+        }
+        return resolveOrderInsurancePremiumYuan(order).min(billGrossAmount);
+    }
+
+    private BigDecimal resolveOrderInsurancePremiumYuan(BizTuitionOrder order) {
+        int cents = 9900;
+        if (packageMapper != null && order.getPackageId() != null) {
+            BizTrainingPackage pkg = packageMapper.selectById(order.getPackageId());
+            if (pkg != null && pkg.getInsurancePremiumCents() != null && pkg.getInsurancePremiumCents() >= 0) {
+                cents = pkg.getInsurancePremiumCents();
+            }
+        }
+        return BigDecimal.valueOf(cents).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+    }
+
     private void insertIncomeLedgerSafely(
             BizTuitionOrder order,
             BizTuitionBill bill,
             BizPaymentTransaction tx,
             BigDecimal grossAmount,
+            BigDecimal insuranceFeeForThisBill,
             LocalDateTime now) {
         if (ledgerMapper.selectIncomeByPaymentTxId(tx.getId()) != null) {
             return;
         }
+        BigDecimal insuranceDeduction = insuranceFeeForThisBill == null ? BigDecimal.ZERO : insuranceFeeForThisBill;
+        BigDecimal tuitionGross = grossAmount.subtract(insuranceDeduction).max(BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
+        if (tuitionGross.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
         BigDecimal feeRate = order.getPlatformFeeRate() != null
                 ? order.getPlatformFeeRate() : BigDecimal.ZERO;
-        BigDecimal feeAmount = grossAmount.multiply(feeRate).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal netAmount = grossAmount.subtract(feeAmount);
+        BigDecimal feeAmount = tuitionGross.multiply(feeRate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal netAmount = tuitionGross.subtract(feeAmount);
 
         BizSchoolLedger entry = new BizSchoolLedger();
         entry.setLedgerNo(generateNo("LGR", now));
@@ -756,7 +843,7 @@ public class PaymentSettlementService {
         entry.setBillId(bill.getId());
         entry.setEntryType("TUITION_INCOME");
         entry.setRefTxId(tx.getId());
-        entry.setGrossAmount(grossAmount);
+        entry.setGrossAmount(tuitionGross);
         entry.setPlatformFeeRate(feeRate);
         entry.setPlatformFeeAmount(feeAmount);
         entry.setSchoolNetAmount(netAmount);

@@ -21,6 +21,7 @@ import com.jiakao.ydt.extnotify.entity.BizExternalReminderPref;
 import com.jiakao.ydt.extnotify.mapper.BizExternalReminderLogMapper;
 import com.jiakao.ydt.extnotify.mapper.BizExternalReminderPrefMapper;
 import com.jiakao.ydt.extnotify.security.WebhookUrlValidator;
+import com.jiakao.ydt.extnotify.spi.ExternalNotifyChannel;
 import com.jiakao.ydt.extnotify.spi.ExternalNotifyMessage;
 import com.jiakao.ydt.extnotify.spi.ExternalNotifyResult;
 import com.jiakao.ydt.extnotify.spi.ExternalNotifyStatus;
@@ -32,6 +33,7 @@ import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.crypto.PiiCryptoService;
 import com.jiakao.ydt.security.ratelimit.PublicRateLimitGuard;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.lang.Nullable;
@@ -44,8 +46,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -61,6 +65,7 @@ public class ExternalReminderService {
     private static final DateTimeFormatter APPT_DEDUP_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
     private static final DateTimeFormatter DISPLAY_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+    private static final Pattern CN_MOBILE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
     private static final int MAX_EMAIL_LENGTH = 128;
     private static final int MAX_SECRET_LENGTH = 256;
 
@@ -73,6 +78,7 @@ public class ExternalReminderService {
     private final EmailExternalNotifyChannel emailChannel;
     private final WebhookExternalNotifyChannel webhookChannel;
     private final DevLogExternalNotifyChannel devLogChannel;
+    private final Map<String, ExternalNotifyChannel> channelRegistry;
     private final WebhookUrlValidator webhookUrlValidator;
     private final PiiCryptoService piiCryptoService;
     private final ExternalReminderProperties properties;
@@ -90,16 +96,20 @@ public class ExternalReminderService {
             EmailExternalNotifyChannel emailChannel,
             WebhookExternalNotifyChannel webhookChannel,
             DevLogExternalNotifyChannel devLogChannel,
+            ObjectProvider<List<ExternalNotifyChannel>> channelsProvider,
             WebhookUrlValidator webhookUrlValidator,
             PiiCryptoService piiCryptoService,
             ExternalReminderProperties properties,
             PublicRateLimitGuard publicRateLimitGuard) {
         this(
                 prefMapper, logMapper, registrationMapper, appointmentMapper, studentMapper, userMapper,
-                emailChannel, webhookChannel, devLogChannel, webhookUrlValidator, piiCryptoService,
+                emailChannel, webhookChannel, devLogChannel,
+                channelsProvider == null ? List.of() : channelsProvider.getIfAvailable(List::of),
+                webhookUrlValidator, piiCryptoService,
                 properties, publicRateLimitGuard, Clock.system(SHANGHAI_ZONE));
     }
 
+    /** Backwards-compatible 14-arg constructor for existing unit tests. */
     public ExternalReminderService(
             BizExternalReminderPrefMapper prefMapper,
             BizExternalReminderLogMapper logMapper,
@@ -115,6 +125,28 @@ public class ExternalReminderService {
             ExternalReminderProperties properties,
             PublicRateLimitGuard publicRateLimitGuard,
             @Nullable Clock clock) {
+        this(
+                prefMapper, logMapper, registrationMapper, appointmentMapper, studentMapper, userMapper,
+                emailChannel, webhookChannel, devLogChannel, List.of(),
+                webhookUrlValidator, piiCryptoService, properties, publicRateLimitGuard, clock);
+    }
+
+    public ExternalReminderService(
+            BizExternalReminderPrefMapper prefMapper,
+            BizExternalReminderLogMapper logMapper,
+            BizExamRegistrationMapper registrationMapper,
+            BizAppointmentMapper appointmentMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            EmailExternalNotifyChannel emailChannel,
+            WebhookExternalNotifyChannel webhookChannel,
+            DevLogExternalNotifyChannel devLogChannel,
+            @Nullable List<ExternalNotifyChannel> extraChannels,
+            WebhookUrlValidator webhookUrlValidator,
+            PiiCryptoService piiCryptoService,
+            ExternalReminderProperties properties,
+            PublicRateLimitGuard publicRateLimitGuard,
+            @Nullable Clock clock) {
         this.prefMapper = Objects.requireNonNull(prefMapper, "prefMapper");
         this.logMapper = Objects.requireNonNull(logMapper, "logMapper");
         this.registrationMapper = Objects.requireNonNull(registrationMapper, "registrationMapper");
@@ -124,6 +156,18 @@ public class ExternalReminderService {
         this.emailChannel = Objects.requireNonNull(emailChannel, "emailChannel");
         this.webhookChannel = Objects.requireNonNull(webhookChannel, "webhookChannel");
         this.devLogChannel = Objects.requireNonNull(devLogChannel, "devLogChannel");
+        Map<String, ExternalNotifyChannel> registry = new LinkedHashMap<>();
+        registry.put(EmailExternalNotifyChannel.CHANNEL_TYPE, emailChannel);
+        registry.put(WebhookExternalNotifyChannel.CHANNEL_TYPE, webhookChannel);
+        registry.put(DevLogExternalNotifyChannel.CHANNEL_TYPE, devLogChannel);
+        if (extraChannels != null) {
+            for (ExternalNotifyChannel ch : extraChannels) {
+                if (ch != null && ch.channelType() != null) {
+                    registry.putIfAbsent(ch.channelType().trim().toUpperCase(Locale.ROOT), ch);
+                }
+            }
+        }
+        this.channelRegistry = Map.copyOf(registry);
         this.webhookUrlValidator = Objects.requireNonNull(webhookUrlValidator, "webhookUrlValidator");
         this.piiCryptoService = Objects.requireNonNull(piiCryptoService, "piiCryptoService");
         this.properties = Objects.requireNonNull(properties, "properties");
@@ -152,12 +196,16 @@ public class ExternalReminderService {
             entity.setUserId(user.getId());
             entity.setEmailEnabled(1);
             entity.setWebhookEnabled(0);
+            entity.setSmsEnabled(0);
             entity.setRemindExam24h(1);
             entity.setRemindAppt2h(1);
         }
 
         if (req.getEmailEnabled() != null) {
             entity.setEmailEnabled(Boolean.TRUE.equals(req.getEmailEnabled()) ? 1 : 0);
+        }
+        if (req.getSmsEnabled() != null) {
+            entity.setSmsEnabled(Boolean.TRUE.equals(req.getSmsEnabled()) ? 1 : 0);
         }
         if (req.getRemindExam24h() != null) {
             entity.setRemindExam24h(Boolean.TRUE.equals(req.getRemindExam24h()) ? 1 : 0);
@@ -235,9 +283,12 @@ public class ExternalReminderService {
 
         boolean emailEnabled = isTrue(pref == null ? null : pref.getEmailEnabled(), true);
         boolean webhookEnabled = isTrue(pref == null ? null : pref.getWebhookEnabled(), false);
+        boolean smsEnabled = isTrue(pref == null ? null : pref.getSmsEnabled(), false);
         String effectiveEmail = resolveEffectiveEmail(pref, sysUser);
+        String effectivePhone = resolveEffectivePhone(sysUser);
         String webhookUrl = pref != null ? blankToNull(pref.getWebhookUrl()) : null;
         String webhookSecretCipher = pref != null ? blankToNull(pref.getWebhookSecretCipher()) : null;
+        ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
 
         LocalDateTime now = LocalDateTime.now(clock);
         String title = "站外日程提醒连通性测试";
@@ -262,6 +313,15 @@ public class ExternalReminderService {
             results.add(res);
         }
 
+        if (smsEnabled && effectivePhone != null && smsChannel != null
+                && (smsChannel.isReady() || properties.isAllowDevFallback())) {
+            attemptedReal = true;
+            ExternalNotifyResult res = smsChannel.send(new ExternalNotifyMessage(
+                    user.getId(), "TEST", 0L, effectivePhone, null, title, content, now, "/app/exam-reg"));
+            recordLog(user.getId(), "TEST", 0L, buildTestDedupKey(user.getId(), "SMS"), res, now);
+            results.add(res);
+        }
+
         if (!attemptedReal) {
             if (devLogChannel.isReady()) {
                 String fallbackTarget = effectiveEmail != null ? effectiveEmail : (webhookUrl != null ? webhookUrl : "dev-console");
@@ -278,6 +338,7 @@ public class ExternalReminderService {
         }
 
         long sentCount = results.stream().filter(r -> r.status() == ExternalNotifyStatus.SENT).count();
+        long degradedCount = results.stream().filter(r -> r.status() == ExternalNotifyStatus.DEGRADED_DEV_LOG).count();
         long failedCount = results.stream().filter(r -> r.status() == ExternalNotifyStatus.FAILED).count();
         String overallStatus;
         String overallMessage;
@@ -287,6 +348,9 @@ public class ExternalReminderService {
         } else if (sentCount > 0) {
             overallStatus = ExternalNotifyStatus.SENT.name();
             overallMessage = "部分站外提醒通道投递成功，部分通道失败，请查看明细";
+        } else if (degradedCount > 0 && failedCount == 0) {
+            overallStatus = ExternalNotifyStatus.DEGRADED_DEV_LOG.name();
+            overallMessage = "当前未配置真实短信/邮件密钥，已自动走开发日志降级模拟投递（零报错）";
         } else {
             overallStatus = ExternalNotifyStatus.FAILED.name();
             String firstErr = results.stream()
@@ -394,6 +458,26 @@ public class ExternalReminderService {
                             }
                         }
                     }
+
+                    if (targets.phone() != null) {
+                        ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
+                        if (smsChannel != null) {
+                            String dedupKey = "EXAM_24H:" + reg.getId() + ":" + reg.getExamDate() + ":SMS";
+                            if (dedupExists(dedupKey)) {
+                                skipped++;
+                            } else {
+                                ExternalNotifyResult res = smsChannel.send(new ExternalNotifyMessage(
+                                        user.getId(), "EXAM_24H", reg.getId(), targets.phone(), null,
+                                        title, content, examStart, "/app/exam-reg"));
+                                recordLog(user.getId(), "EXAM_24H", reg.getId(), dedupKey, res, now);
+                                if (res.status() == ExternalNotifyStatus.SENT || res.status() == ExternalNotifyStatus.DEGRADED_DEV_LOG) {
+                                    examSent++;
+                                } else {
+                                    failed++;
+                                }
+                            }
+                        }
+                    }
                 } catch (Throwable ex) {
                     failed++;
                     log.warn("external_reminder_exam_item_failed regId={} manual={} errorType={}",
@@ -481,6 +565,26 @@ public class ExternalReminderService {
                             }
                         }
                     }
+
+                    if (targets.phone() != null) {
+                        ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
+                        if (smsChannel != null) {
+                            String dedupKey = "APPT_2H:" + appt.getId() + ":" + apptTimeKey + ":SMS";
+                            if (dedupExists(dedupKey)) {
+                                skipped++;
+                            } else {
+                                ExternalNotifyResult res = smsChannel.send(new ExternalNotifyMessage(
+                                        user.getId(), "APPT_2H", appt.getId(), targets.phone(), null,
+                                        title, content, apptTime, "/app/appointments"));
+                                recordLog(user.getId(), "APPT_2H", appt.getId(), dedupKey, res, now);
+                                if (res.status() == ExternalNotifyStatus.SENT || res.status() == ExternalNotifyStatus.DEGRADED_DEV_LOG) {
+                                    apptSent++;
+                                } else {
+                                    failed++;
+                                }
+                            }
+                        }
+                    }
                 } catch (Throwable ex) {
                     failed++;
                     log.warn("external_reminder_appt_item_failed apptId={} manual={} errorType={}",
@@ -493,9 +597,70 @@ public class ExternalReminderService {
                 examCandidates, examSent, apptCandidates, apptSent, skipped, failed, now);
     }
 
+    /**
+     * 事件驱动实时站外通知（报名成功 / 预约确认等），按用户偏好与幂等键安全分发且失败不抛出异常。
+     */
+    public void dispatchEventNotification(
+            Long userId,
+            String reminderType,
+            Long targetId,
+            String dedupSuffix,
+            String title,
+            String content,
+            @Nullable LocalDateTime targetTime,
+            String actionPath) {
+        if (userId == null) {
+            return;
+        }
+        SysUser user = userMapper.selectById(userId);
+        if (isDisabledUser(user)) {
+            return;
+        }
+        BizExternalReminderPref pref = loadUserPref(userId);
+        DispatchTargets targets = resolveActiveDispatchTargets(pref, user);
+        if (targets.isEmpty()) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        long safeTargetId = targetId == null ? 0L : targetId;
+        String suffix = hasText(dedupSuffix) ? dedupSuffix.trim() : "1";
+
+        if (targets.phone() != null) {
+            ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
+            if (smsChannel != null) {
+                String dedupKey = reminderType + ":" + safeTargetId + ":" + suffix + ":SMS";
+                if (!dedupExists(dedupKey)) {
+                    ExternalNotifyResult res = smsChannel.send(new ExternalNotifyMessage(
+                            userId, reminderType, safeTargetId, targets.phone(), null,
+                            title, content, targetTime != null ? targetTime : now, actionPath));
+                    recordLog(userId, reminderType, safeTargetId, dedupKey, res, now);
+                }
+            }
+        }
+        if (targets.email() != null) {
+            String dedupKey = reminderType + ":" + safeTargetId + ":" + suffix + ":" + EmailExternalNotifyChannel.CHANNEL_TYPE;
+            if (!dedupExists(dedupKey)) {
+                ExternalNotifyResult res = emailChannel.send(new ExternalNotifyMessage(
+                        userId, reminderType, safeTargetId, targets.email(), null,
+                        title, content, targetTime != null ? targetTime : now, actionPath));
+                recordLog(userId, reminderType, safeTargetId, dedupKey, res, now);
+            }
+        }
+        if (targets.webhookUrl() != null) {
+            String dedupKey = reminderType + ":" + safeTargetId + ":" + suffix + ":" + WebhookExternalNotifyChannel.CHANNEL_TYPE;
+            if (!dedupExists(dedupKey)) {
+                ExternalNotifyResult res = webhookChannel.send(new ExternalNotifyMessage(
+                        userId, reminderType, safeTargetId, targets.webhookUrl(), targets.webhookSecretCipher(),
+                        title, content, targetTime != null ? targetTime : now, actionPath));
+                recordLog(userId, reminderType, safeTargetId, dedupKey, res, now);
+            }
+        }
+    }
+
     private DispatchTargets resolveActiveDispatchTargets(@Nullable BizExternalReminderPref pref, SysUser user) {
         boolean emailEnabled = isTrue(pref == null ? null : pref.getEmailEnabled(), true);
         boolean webhookEnabled = isTrue(pref == null ? null : pref.getWebhookEnabled(), false);
+        boolean smsEnabled = isTrue(pref == null ? null : pref.getSmsEnabled(), false);
 
         String effectiveEmail = null;
         if (emailEnabled && emailChannel.isReady()) {
@@ -508,7 +673,13 @@ public class ExternalReminderService {
             webhookUrl = pref.getWebhookUrl().trim();
             secretCipher = blankToNull(pref.getWebhookSecretCipher());
         }
-        return new DispatchTargets(effectiveEmail, webhookUrl, secretCipher);
+
+        String phone = null;
+        ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
+        if (smsEnabled && smsChannel != null && (smsChannel.isReady() || properties.isAllowDevFallback())) {
+            phone = resolveEffectivePhone(user);
+        }
+        return new DispatchTargets(effectiveEmail, webhookUrl, secretCipher, phone);
     }
 
     @Nullable
@@ -558,6 +729,9 @@ public class ExternalReminderService {
         vo.setHasWebhookUrl(rawWebhookUrl != null);
         vo.setWebhookUrl(rawWebhookUrl == null ? null : WebhookUrlValidator.maskUrl(rawWebhookUrl));
         vo.setHasWebhookSecret(pref != null && hasText(pref.getWebhookSecretCipher()));
+        vo.setSmsEnabled(isTrue(pref == null ? null : pref.getSmsEnabled(), false));
+        ExternalNotifyChannel smsChannel = channelRegistry.get("SMS");
+        vo.setSmsReady(smsChannel != null && smsChannel.isReady());
         vo.setRemindExam24h(isTrue(pref == null ? null : pref.getRemindExam24h(), true));
         vo.setRemindAppt2h(isTrue(pref == null ? null : pref.getRemindAppt2h(), true));
         vo.setSmtpReady(emailChannel.isReady());
@@ -657,9 +831,27 @@ public class ExternalReminderService {
         };
     }
 
-    private record DispatchTargets(@Nullable String email, @Nullable String webhookUrl, @Nullable String webhookSecretCipher) {
+    @Nullable
+    private static String resolveEffectivePhone(@Nullable SysUser user) {
+        if (user == null || user.getPhone() == null || user.getPhone().isBlank()) {
+            return null;
+        }
+        String cleaned = user.getPhone().trim().replaceAll("[\\s-]+", "");
+        if (cleaned.startsWith("+86")) {
+            cleaned = cleaned.substring(3);
+        } else if (cleaned.startsWith("86") && cleaned.length() == 13) {
+            cleaned = cleaned.substring(2);
+        }
+        return CN_MOBILE_PATTERN.matcher(cleaned).matches() ? cleaned : null;
+    }
+
+    private record DispatchTargets(
+            @Nullable String email,
+            @Nullable String webhookUrl,
+            @Nullable String webhookSecretCipher,
+            @Nullable String phone) {
         boolean isEmpty() {
-            return email == null && webhookUrl == null;
+            return email == null && webhookUrl == null && phone == null;
         }
     }
 }

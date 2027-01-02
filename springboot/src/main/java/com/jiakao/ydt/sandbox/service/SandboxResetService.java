@@ -105,6 +105,15 @@ public class SandboxResetService {
      * 按子表 -> 父表顺序清空的沙箱业务/身份表清单（不包含任何保留表）。
      */
     public static final List<String> TABLES_TO_CLEAR = List.of(
+            "biz_data_export_task",
+            "biz_account_deletion_request",
+            "sys_user_consent_log",
+            "sys_legal_document",
+            "biz_insurance_claim",
+            "biz_insurance_policy",
+            "biz_pass_rate_snapshot",
+            "biz_ocr_task_log",
+            "sys_sms_send_log",
             "biz_ai_eval_case_result",
             "biz_ai_eval_run",
             "biz_ai_usage_ledger",
@@ -197,8 +206,52 @@ public class SandboxResetService {
     private final ChatGroupSyncService chatGroupSyncService;
     private final ChatSessionEvictor chatSessionEvictor;
     private final CacheManager cacheManager;
+    private final SandboxDemoPackageSeeder demoPackageSeeder;
 
     private final AtomicBoolean resetting = new AtomicBoolean(false);
+
+    public SandboxResetService(
+            JdbcTemplate jdbcTemplate,
+            PlatformTransactionManager transactionManager,
+            PasswordEncoder passwordEncoder,
+            SandboxProperties sandboxProperties,
+            SysUserMapper userMapper,
+            SysSchoolMapper schoolMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysSchoolInviteCodeMapper inviteCodeMapper,
+            BizQuestionMapper questionMapper,
+            BizExamVenueMapper venueMapper,
+            BizExamRouteMapper routeMapper,
+            BizVehicleMapper vehicleMapper,
+            BizCoachScheduleMapper coachScheduleMapper,
+            BizTrainingPackageMapper packageMapper,
+            BizAgreementTemplateMapper agreementTemplateMapper,
+            BizEnrollmentMapper enrollmentMapper,
+            BizTuitionOrderMapper tuitionOrderMapper,
+            BizTuitionBillMapper tuitionBillMapper,
+            BizAppointmentMapper appointmentMapper,
+            BizTrainingMapper trainingMapper,
+            BizExamRegistrationMapper examRegistrationMapper,
+            BizMockExamMapper mockExamMapper,
+            BizWrongBookMapper wrongBookMapper,
+            BizReviewMapper reviewMapper,
+            BizPlatformFeedbackMapper feedbackMapper,
+            ObjectProvider<MultiLicenseQuestionSeedService> questionSeedServiceProvider,
+            ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
+            ObjectProvider<ChatGroupSyncService> chatGroupSyncServiceProvider,
+            ObjectProvider<ChatSessionEvictor> chatSessionEvictorProvider,
+            ObjectProvider<CacheManager> cacheManagerProvider) {
+        this(
+                jdbcTemplate, transactionManager, passwordEncoder, sandboxProperties,
+                userMapper, schoolMapper, coachMapper, studentMapper, inviteCodeMapper,
+                questionMapper, venueMapper, routeMapper, vehicleMapper, coachScheduleMapper,
+                packageMapper, agreementTemplateMapper, enrollmentMapper, tuitionOrderMapper,
+                tuitionBillMapper, appointmentMapper, trainingMapper, examRegistrationMapper,
+                mockExamMapper, wrongBookMapper, reviewMapper, feedbackMapper,
+                questionSeedServiceProvider, piiCryptoServiceProvider, chatGroupSyncServiceProvider,
+                chatSessionEvictorProvider, cacheManagerProvider, null);
+    }
 
     @Autowired
     public SandboxResetService(
@@ -232,7 +285,8 @@ public class SandboxResetService {
             ObjectProvider<PiiCryptoService> piiCryptoServiceProvider,
             ObjectProvider<ChatGroupSyncService> chatGroupSyncServiceProvider,
             ObjectProvider<ChatSessionEvictor> chatSessionEvictorProvider,
-            ObjectProvider<CacheManager> cacheManagerProvider) {
+            ObjectProvider<CacheManager> cacheManagerProvider,
+            ObjectProvider<SandboxDemoPackageSeeder> demoPackageSeederProvider) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate");
         this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.passwordEncoder = Objects.requireNonNull(passwordEncoder, "passwordEncoder");
@@ -265,6 +319,7 @@ public class SandboxResetService {
         this.chatGroupSyncService = chatGroupSyncServiceProvider == null ? null : chatGroupSyncServiceProvider.getIfAvailable();
         this.chatSessionEvictor = chatSessionEvictorProvider == null ? null : chatSessionEvictorProvider.getIfAvailable();
         this.cacheManager = cacheManagerProvider == null ? null : cacheManagerProvider.getIfAvailable();
+        this.demoPackageSeeder = demoPackageSeederProvider == null ? null : demoPackageSeederProvider.getIfAvailable();
     }
 
     public boolean isResetInProgress() {
@@ -903,6 +958,14 @@ public class SandboxResetService {
             fb.setCreateTime(now.minusHours(6));
             fb.setUpdateTime(now.minusHours(6));
             feedbackMapper.insert(fb);
+        }
+
+        if (demoPackageSeeder != null) {
+            demoPackageSeeder.seedDuringSandboxReset(
+                    List.of(school1.getId(), school2.getId()),
+                    adminUser.getId(),
+                    existingTables,
+                    now);
         }
 
         return new SeedCounts(

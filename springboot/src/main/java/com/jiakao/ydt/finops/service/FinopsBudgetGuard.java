@@ -9,6 +9,8 @@ import com.jiakao.ydt.finops.dto.BudgetCheckResult;
 import com.jiakao.ydt.finops.entity.SysAiFinopsConfig;
 import com.jiakao.ydt.finops.model.FinopsFeatureCode;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,7 @@ import java.util.Objects;
 @Service
 public class FinopsBudgetGuard {
 
+    public static final String METRIC_DAILY_BUDGET_RATIO = "ydt.finops.daily.budget.ratio";
     public static final String DEFAULT_BLOCKED_MESSAGE =
             "AI 平台预算已达当日/当月上限，已切换为确定性规则方案";
 
@@ -50,12 +53,14 @@ public class FinopsBudgetGuard {
             FinopsProperties finopsProperties,
             FinopsUsageService usageService,
             ObjectProvider<AlertNotificationService> alertServiceProvider,
-            ObjectProvider<SysUserMapper> userMapperProvider) {
+            ObjectProvider<SysUserMapper> userMapperProvider,
+            ObjectProvider<MeterRegistry> meterRegistryProvider) {
         this(
                 finopsProperties,
                 usageService,
                 alertServiceProvider == null ? null : alertServiceProvider.getIfAvailable(),
-                userMapperProvider == null ? null : userMapperProvider.getIfAvailable());
+                userMapperProvider == null ? null : userMapperProvider.getIfAvailable(),
+                meterRegistryProvider == null ? null : meterRegistryProvider.getIfAvailable());
     }
 
     public FinopsBudgetGuard(
@@ -63,10 +68,45 @@ public class FinopsBudgetGuard {
             FinopsUsageService usageService,
             @Nullable AlertNotificationService alertNotificationService,
             @Nullable SysUserMapper userMapper) {
+        this(finopsProperties, usageService, alertNotificationService, userMapper, null);
+    }
+
+    public FinopsBudgetGuard(
+            FinopsProperties finopsProperties,
+            FinopsUsageService usageService,
+            @Nullable AlertNotificationService alertNotificationService,
+            @Nullable SysUserMapper userMapper,
+            @Nullable MeterRegistry meterRegistry) {
         this.finopsProperties = Objects.requireNonNull(finopsProperties, "finopsProperties");
         this.usageService = Objects.requireNonNull(usageService, "usageService");
         this.alertNotificationService = alertNotificationService;
         this.userMapper = userMapper;
+        if (meterRegistry != null) {
+            Gauge.builder(METRIC_DAILY_BUDGET_RATIO, this, FinopsBudgetGuard::dailyBudgetRatio)
+                    .description("Ratio of daily AI spend to configured daily budget limit")
+                    .register(meterRegistry);
+        }
+    }
+
+    public double dailyBudgetRatio() {
+        if (!finopsProperties.isEnabled()) {
+            return 0.0d;
+        }
+        try {
+            SysAiFinopsConfig cfg = usageService.getActiveConfigEntity();
+            if (cfg == null) {
+                return 0.0d;
+            }
+            BigDecimal dailyLimit = nonNull(cfg.getDailyBudgetYuan());
+            if (dailyLimit.compareTo(BigDecimal.ZERO) <= 0) {
+                return 0.0d;
+            }
+            FinopsUsageService.SpentSnapshot spent = usageService.currentSpentSnapshot();
+            BigDecimal dailySpent = spent == null ? BigDecimal.ZERO : nonNull(spent.dailySpentYuan());
+            return Math.max(0.0d, dailySpent.divide(dailyLimit, 6, RoundingMode.HALF_UP).doubleValue());
+        } catch (RuntimeException ex) {
+            return 0.0d;
+        }
     }
 
     public BudgetCheckResult checkBudget(

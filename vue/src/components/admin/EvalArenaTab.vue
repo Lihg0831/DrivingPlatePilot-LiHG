@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { FlaskConical, Loader2, Play, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { FlaskConical, Loader2, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import {
   fetchEvalArenaMeta,
   fetchEvalArenaRunCases,
@@ -9,6 +9,7 @@ import {
   fetchEvalArenaRuns,
   startEvalArenaRun,
 } from '@/api/evalArena'
+import { seedDemoPackages } from '@/api/sandbox'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -37,6 +38,7 @@ const metaError = ref('')
 const meta = ref(null)
 
 const submitting = ref(false)
+const seedingDemo = ref(false)
 const loadingRuns = ref(false)
 const runsPage = ref(1)
 const runsSize = 6
@@ -312,6 +314,22 @@ function formatYuan(val) {
   return Number.isFinite(num) ? `¥${num.toFixed(6)}` : '—'
 }
 
+async function handleSeedDemoPackages() {
+  seedingDemo.value = true
+  try {
+    const res = await seedDemoPackages(true, { silentError: true })
+    ElMessage.success(res?.message || '已完成演示套餐与评测基线初始化')
+    await refreshRuns(1)
+    if (runHistory.value.length > 0 && !activeRun.value) {
+      await selectRun(runHistory.value[0].id)
+    }
+  } catch (err) {
+    ElMessage.warning(err?.displayMessage || err?.message || '仅 dev/demo 沙箱且开启演示模式时可执行初始化')
+  } finally {
+    seedingDemo.value = false
+  }
+}
+
 onMounted(() => {
   void loadInitial()
 })
@@ -345,6 +363,19 @@ onBeforeUnmount(() => {
             </CardDescription>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              class="h-7 text-xs"
+              data-testid="admin-seed-demo-packages-btn"
+              :disabled="seedingDemo"
+              @click="handleSeedDemoPackages"
+            >
+              <Loader2 v-if="seedingDemo" class="mr-1 size-3.5 animate-spin" aria-hidden="true" />
+              <Sparkles v-else class="mr-1 size-3.5 text-primary" aria-hidden="true" />
+              <span>{{ seedingDemo ? '初始化中...' : '一键初始化演示套餐' }}</span>
+            </Button>
             <Badge
               data-testid="gemini-availability-badge"
               variant="outline"

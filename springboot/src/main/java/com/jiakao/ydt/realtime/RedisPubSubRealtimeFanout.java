@@ -3,6 +3,7 @@ package com.jiakao.ydt.realtime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.alert.entity.BizAlertNotification;
 import com.jiakao.ydt.chat.model.ChatWsFrame;
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +56,20 @@ public class RedisPubSubRealtimeFanout implements RealtimeFanout, MessageListene
     private volatile long lastRedisFailureAt = 0L;
 
     @Autowired
+    public RedisPubSubRealtimeFanout(
+            InProcessRealtimeFanout localFanout,
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectMapper objectMapper,
+            ScalingProperties scalingProperties) {
+        this(
+                localFanout,
+                StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider),
+                objectMapper,
+                scalingProperties,
+                true);
+    }
+
     public RedisPubSubRealtimeFanout(
             InProcessRealtimeFanout localFanout,
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,

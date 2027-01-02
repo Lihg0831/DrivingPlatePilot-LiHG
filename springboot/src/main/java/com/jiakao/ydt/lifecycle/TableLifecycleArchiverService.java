@@ -2,6 +2,7 @@ package com.jiakao.ydt.lifecycle;
 
 import com.jiakao.ydt.alert.mapper.BizAlertNotificationMapper;
 import com.jiakao.ydt.chat.mapper.BizChatMessageMapper;
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import com.jiakao.ydt.mapper.BizAiAgentRunMapper;
 import com.jiakao.ydt.mapper.BizMockExamSessionMapper;
 import com.jiakao.ydt.mapper.SysRefreshTokenMapper;
@@ -54,6 +55,29 @@ public class TableLifecycleArchiverService {
     private final AtomicBoolean localRunning = new AtomicBoolean(false);
 
     @Autowired
+    public TableLifecycleArchiverService(
+            TableLifecycleProperties properties,
+            ObjectProvider<ScalingProperties> scalingPropertiesProvider,
+            BizAiAgentRunMapper agentRunMapper,
+            BizMockExamSessionMapper mockExamSessionMapper,
+            BizAlertNotificationMapper alertNotificationMapper,
+            SysRefreshTokenMapper refreshTokenMapper,
+            BizChatMessageMapper chatMessageMapper,
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider) {
+        this(
+                properties,
+                scalingPropertiesProvider == null ? null : scalingPropertiesProvider.getIfAvailable(),
+                agentRunMapper,
+                mockExamSessionMapper,
+                alertNotificationMapper,
+                refreshTokenMapper,
+                chatMessageMapper,
+                StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider),
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable());
+    }
+
     public TableLifecycleArchiverService(
             TableLifecycleProperties properties,
             ObjectProvider<ScalingProperties> scalingPropertiesProvider,

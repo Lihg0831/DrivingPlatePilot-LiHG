@@ -2,9 +2,11 @@ package com.jiakao.ydt.agent.graph.async;
 
 import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import com.jiakao.ydt.security.SecurityUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.lang.Nullable;
@@ -37,6 +39,12 @@ public class AgentAsyncSubmitDeduplicator {
     private final AtomicLong lastWarnNanos = new AtomicLong(0L);
 
     @Autowired
+    public AgentAsyncSubmitDeduplicator(
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider) {
+        this(StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider), DEFAULT_TTL);
+    }
+
     public AgentAsyncSubmitDeduplicator(@Nullable StringRedisTemplate redisTemplate) {
         this(redisTemplate, DEFAULT_TTL);
     }

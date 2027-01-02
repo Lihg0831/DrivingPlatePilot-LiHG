@@ -22,6 +22,7 @@ jobs:
   backend-test:
     name: Backend Test & Package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -79,9 +80,19 @@ jobs:
           v_count=$(printf '%s\n' "${bundled_v}" | wc -l | tr -d ' ')
           echo "OK: Verified ${v_count} V*.sql migrations and 0 R*.sql files in ${jar_file}."
 
+      - name: Upload packaged backend JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: |
+            springboot/target/*.jar
+            !springboot/target/*.jar.original
+          retention-days: 1
+
   frontend-test-build:
     name: Frontend Test & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -108,6 +119,7 @@ jobs:
   migration-hygiene:
     name: Migration & Gateway Hygiene
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -139,13 +151,12 @@ jobs:
           fi
           echo "OK: All ${#v_files[@]} V202612*.sql migrations have paired R*.sql rollback scripts."
 
-      - name: Validate Nginx gateway WS, SSE, caching, and security header rules
+      - name: Validate Nginx gateway WS, SSE, caching, TLS, rate-limit, and security header rules
         shell: bash
         run: |
           python3 - <<'PY'
           import pathlib
           import re
-          import sys
 
           REQUIRED_SSE_PATHS = [
               "/api/ai/chat/stream",
@@ -191,7 +202,7 @@ jobs:
                           return text[open_idx : i + 1]
               raise AssertionError(f"{filename}: unclosed block {marker}")
 
-          def verify_gateway(filename: str, check_static_and_headers: bool) -> None:
+          def verify_gateway(filename: str, check_static_and_headers: bool = True, check_security_headers: bool = True) -> None:
               text = pathlib.Path(filename).read_text(encoding="utf-8")
               check_balanced_braces(text, filename)
 
@@ -224,6 +235,11 @@ jobs:
               ):
                   assert directive in sse_block, f"{filename}: SSE block missing {directive}"
 
+              if check_security_headers:
+                  for header in REQUIRED_SECURITY_HEADERS:
+                      assert header in text, f"{filename}: missing security header {header}"
+                      assert header in sse_block, f"{filename}: SSE block missing security header {header}"
+
               if check_static_and_headers:
                   for directive in ("gzip on;", "gzip_min_length 1024;", "gzip_types"):
                       assert directive in text, f"{filename}: missing {directive}"
@@ -232,12 +248,223 @@ jobs:
                   index_block = extract_block(text, "location = /index.html", filename)
                   assert 'Cache-Control "no-cache"' in index_block, f"{filename}: /index.html missing no-cache"
                   for header in REQUIRED_SECURITY_HEADERS:
-                      assert header in text, f"{filename}: missing security header {header}"
-                      assert header in sse_block, f"{filename}: SSE block missing security header {header}"
                       assert header in assets_block, f"{filename}: /assets/ block missing security header {header}"
                       assert header in index_block, f"{filename}: /index.html block missing security header {header}"
 
-          verify_gateway("deploy/nginx.conf", check_static_and_headers=True)
-          verify_gateway("deploy/host-nginx.conf", check_static_and_headers=False)
-          print("OK: deploy/nginx.conf and deploy/host-nginx.conf passed gateway contract checks.")
+          def verify_tls_template(filename: str) -> None:
+              verify_gateway(filename, check_static_and_headers=True, check_security_headers=True)
+              text = pathlib.Path(filename).read_text(encoding="utf-8")
+              assert re.search(r"ssl_protocols\s+[^;]*TLSv1\.2\s+TLSv1\.3\s*;", text), f"{filename}: missing TLS 1.2/1.3"
+              assert "return 301 https://$host$request_uri;" in text, f"{filename}: missing HTTP->HTTPS 301 redirect"
+              assert 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;' in text, f"{filename}: missing HSTS"
+              assert "add_header Content-Security-Policy" in text, f"{filename}: missing CSP"
+              assert "amap.com" in text and "alipay.com" in text, f"{filename}: CSP missing AMap/Alipay allowances"
+              assert "limit_req_zone $binary_remote_addr zone=auth_strict:" in text, f"{filename}: missing auth_strict rate limit zone"
+              assert "limit_req_zone $binary_remote_addr zone=payment_notify:" in text, f"{filename}: missing payment_notify rate limit zone"
+              for loc in ("location = /api/auth/login", "location = /api/auth/sms/send", "location = /api/auth/captcha"):
+                  blk = extract_block(text, loc, filename)
+                  assert "limit_req zone=auth_strict" in blk, f"{filename}: {loc} missing auth_strict limit_req"
+              notify_blk = extract_block(text, "location = /api/payments/alipay/notify", filename)
+              assert "limit_req zone=payment_notify" in notify_blk, f"{filename}: alipay notify missing payment_notify limit_req"
+
+          verify_gateway("deploy/nginx.conf", check_static_and_headers=True, check_security_headers=True)
+          verify_gateway("deploy/host-nginx.conf", check_static_and_headers=False, check_security_headers=True)
+          verify_tls_template("deploy/nginx-tls.conf.template")
+          print("OK: deploy/nginx.conf, deploy/host-nginx.conf, and deploy/nginx-tls.conf.template passed gateway contract checks.")
           PY
+
+  mysql-flyway-it:
+    name: MySQL 8 Flyway & Rollback IT
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: ydt_flyway_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_unicode_ci
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install MySQL CLI client
+        run: sudo apt-get update && sudo apt-get install -y mysql-client
+
+      - name: Run full Flyway V*.sql + R20261239..R20261236 rollback & zero-drift check
+        shell: bash
+        run: |
+          set -euo pipefail
+          MYSQL_CMD="mysql -h 127.0.0.1 -u root -proot --default-character-set=utf8mb4"
+          $MYSQL_CMD -e "CREATE DATABASE IF NOT EXISTS ydt_flyway_replay CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+          mapfile -t v_files < <(find database/migrations -maxdepth 1 -type f -name 'V*.sql' | LC_ALL=C sort)
+          for f in "${v_files[@]}"; do
+            echo "Forward: ${f}"
+            $MYSQL_CMD ydt_flyway_ci < "${f}"
+            $MYSQL_CMD ydt_flyway_replay < "${f}"
+          done
+
+          for ver in 20261239 20261238 20261237 20261236; do
+            r_file=$(find database/migrations -maxdepth 1 -type f -name "R${ver}__*.sql" | head -n 1)
+            echo "Rollback: ${r_file}"
+            $MYSQL_CMD ydt_flyway_replay < "${r_file}"
+          done
+
+          for ver in 20261236 20261237 20261238 20261239; do
+            v_file=$(find database/migrations -maxdepth 1 -type f -name "V${ver}__*.sql" | head -n 1)
+            echo "Re-forward: ${v_file}"
+            $MYSQL_CMD ydt_flyway_replay < "${v_file}"
+          done
+
+          cols_fwd=$($MYSQL_CMD -N -B -e "SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE, DATA_TYPE, COLUMN_TYPE, COLLATION_NAME FROM information_schema.columns WHERE TABLE_SCHEMA='ydt_flyway_ci' ORDER BY TABLE_NAME, ORDINAL_POSITION;")
+          cols_rep=$($MYSQL_CMD -N -B -e "SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_DEFAULT, IS_NULLABLE, DATA_TYPE, COLUMN_TYPE, COLLATION_NAME FROM information_schema.columns WHERE TABLE_SCHEMA='ydt_flyway_replay' ORDER BY TABLE_NAME, ORDINAL_POSITION;")
+          diff -u <(printf '%s\n' "${cols_fwd}") <(printf '%s\n' "${cols_rep}")
+
+          idx_fwd=$($MYSQL_CMD -N -B -e "SELECT TABLE_NAME, NON_UNIQUE, INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, COLLATION FROM information_schema.statistics WHERE TABLE_SCHEMA='ydt_flyway_ci' ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX;")
+          idx_rep=$($MYSQL_CMD -N -B -e "SELECT TABLE_NAME, NON_UNIQUE, INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, COLLATION FROM information_schema.statistics WHERE TABLE_SCHEMA='ydt_flyway_replay' ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX;")
+          diff -u <(printf '%s\n' "${idx_fwd}") <(printf '%s\n' "${idx_rep}")
+
+          uk_count=$($MYSQL_CMD -N -B -e "SELECT COUNT(*) FROM information_schema.statistics WHERE TABLE_SCHEMA='ydt_flyway_ci' AND TABLE_NAME='biz_review' AND INDEX_NAME='uk_student_user';")
+          if [ "${uk_count}" -lt 1 ]; then
+            echo "ERROR: biz_review.uk_student_user missing" >&2
+            exit 1
+          fi
+          echo "OK: ${#v_files[@]} V*.sql + rollback/re-forward verified with ZERO schema drift."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: springboot/pom.xml
+
+      - name: Run MyBatis-Plus MySQL IT
+        working-directory: springboot
+        env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/ydt_flyway_ci?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+          SPRING_DATASOURCE_USERNAME: root
+          SPRING_DATASOURCE_PASSWORD: root
+          JWT_SECRET: ci-flyway-it-jwt-secret-must-be-at-least-32-bytes-long
+        run: mvn -B test -Dtest=MybatisPlusTransactionalRollbackIT
+
+  playwright-smoke:
+    name: Playwright Core Smoke
+    needs: [backend-test, frontend-test-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: jiakao_yidiantong
+        ports:
+          - 3306:3306
+        options: >-
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_unicode_ci
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: vue/package-lock.json
+
+      - name: Download packaged backend JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: springboot/target
+
+      - name: Install frontend dependencies & Playwright Chromium
+        working-directory: vue
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Start demo backend and run Playwright smoke-core.spec.js
+        shell: bash
+        env:
+          SPRING_PROFILES_ACTIVE: demo
+          APP_SANDBOX_ENABLED: "true"
+          APP_SECURITY_PII_REQUIRE_MASTER_KEY: "false"
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/jiakao_yidiantong?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+          SPRING_DATASOURCE_USERNAME: root
+          SPRING_DATASOURCE_PASSWORD: root
+          JWT_SECRET: ci-playwright-smoke-jwt-secret-at-least-32-bytes-long
+          E2E_LIVE: "true"
+        run: |
+          set -euo pipefail
+          jar_file=$(find springboot/target -maxdepth 1 -type f -name '*.jar' ! -name '*.jar.original' | head -n 1)
+          java -jar "${jar_file}" > /tmp/ydt-backend.log 2>&1 &
+          backend_pid=$!
+          trap 'kill ${backend_pid} 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "${backend_pid}" 2>/dev/null; then
+              echo "ERROR: Demo backend process exited unexpectedly" >&2
+              cat /tmp/ydt-backend.log >&2 || true
+              exit 1
+            fi
+            if curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'; then
+              echo "Backend is UP."
+              break
+            fi
+            sleep 2
+          done
+
+          curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'
+          cd vue
+          npx playwright test e2e/smoke-core.spec.js
+
+  security-scan:
+    name: Dependency Security Scan (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trivy filesystem scan (HIGH warning)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: '0'
+          severity: HIGH
+          ignore-unfixed: true
+
+      - name: Trivy filesystem scan (CRITICAL blocking gate)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: '1'
+          severity: CRITICAL
+          ignore-unfixed: true

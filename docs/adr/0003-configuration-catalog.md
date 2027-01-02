@@ -54,6 +54,10 @@
 | `REDIS_PORT` | `spring.data.redis.port` | Spring Boot `DataRedisProperties` | `6379` | `6379` | `6379` | `.env.example` |
 | `REDIS_DATABASE` | `spring.data.redis.database` | Spring Boot `DataRedisProperties` | `0` | `0` | `0` | `.env.example` |
 | `REDIS_PASSWORD` | `spring.data.redis.password` | Spring Boot `DataRedisProperties` / Redis 容器 | 空 | 空 | 秘密注入 | 全部（不写值） |
+| `REDIS_STATE_HOST` | `spring.data.redis.state.host` | `RedisDualProperties` / `DualRedisConfiguration`（状态层独立 `noeviction` Redis，留空回落主实例） | 空 | 空 | `redis-state`（`docker-compose.prod.yml`） | `deploy/.env.deploy.example` |
+| `REDIS_STATE_PORT` | `spring.data.redis.state.port` | `RedisDualProperties` / `DualRedisConfiguration` | `6379` | `6379` | `6379` | `deploy/.env.deploy.example` |
+| `REDIS_STATE_DATABASE` | `spring.data.redis.state.database` | `RedisDualProperties` / `DualRedisConfiguration` | `0` | `0` | `0` | `deploy/.env.deploy.example` |
+| `REDIS_STATE_PASSWORD` | `spring.data.redis.state.password` | `RedisDualProperties` / `DualRedisConfiguration` | 空 | 回落 `REDIS_PASSWORD` | `${REDIS_PASSWORD}` | `deploy/.env.deploy.example`（不写值） |
 | `SPRING_CACHE_TYPE` | `spring.cache.type` | Spring Boot `CacheProperties` / `RedisCacheConfig` | 自动检测 | `simple`（本地不强依赖 Redis） | `${SPRING_CACHE_TYPE:-redis}` | `.env.example` |
 
 ### 2.3 安全与日志
@@ -63,6 +67,8 @@
 | `JWT_SECRET` | `jwt.secret` | `com.jiakao.ydt.security.JwtUtils`（`@Value("${jwt.secret}")`，强制 ≥32 字节 fail-fast） | 无（必填） | 空（缺省或 <32 字节启动即拒绝） | 强随机密钥注入 | 全部（不写值） |
 | `JWT_EXPIRE_MINUTES` | `jwt.expire-minutes` | `com.jiakao.ydt.security.JwtUtils` | `120` | `120` | `${JWT_EXPIRE_MINUTES:-120}` | 全部 |
 | `APP_CORS_ALLOWED_ORIGINS` | `app.cors.allowed-origins` | `com.jiakao.ydt.config.SecurityConfig`（逗号分隔源白名单，空值拒绝跨域，禁用 `*`） | 空 | 空（`.env.example` 示例为本地 5173） | `${APP_CORS_ALLOWED_ORIGINS:-}` | 全部 |
+| `OBJECT_STORAGE_PROVIDER` / `APP_STORAGE_PROVIDER` | `app.storage.provider` | `StorageProperties` / `ObjectStorageConfiguration`（`OBJECT_STORAGE_PROVIDER` 优先，空白回落 `local`） | `local` | `local` | `s3`（`docker-compose.prod.yml`） | `deploy/.env.deploy.example` |
+| `APP_SECURITY_PII_REQUIRE_MASTER_KEY` | `app.security.pii-require-master-key` | `PiiCryptoProperties` / 启动防呆校验 | `false` | `false` | `true`（`docker-compose.prod.yml`） | `deploy/.env.deploy.example` |
 | `APP_LOG_LEVEL` | `logging.level.com.jiakao.ydt` | Spring Boot Logging | `INFO` | `info` | `${APP_LOG_LEVEL:-info}` | `.env.example` |
 | `MYBATIS_LOG_IMPL` | `mybatis-plus.configuration.log-impl` | MyBatis-Plus | — | `org.apache.ibatis.logging.nologging.NoLoggingImpl` | `${MYBATIS_LOG_IMPL:-org.apache.ibatis.logging.nologging.NoLoggingImpl}` | `.env.example` |
 

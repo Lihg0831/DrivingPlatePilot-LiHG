@@ -1,5 +1,6 @@
 package com.jiakao.ydt.security.ratelimit;
 
+import com.jiakao.ydt.config.StateRedisTemplateProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,14 @@ public class RedisLuaRateLimitCounterStore implements RateLimitCounterStore {
     private volatile long lastRedisFailureAt = 0L;
 
     @Autowired
+    public RedisLuaRateLimitCounterStore(
+            ObjectProvider<StateRedisTemplateProvider> stateRedisProvider,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            InMemoryRateLimitCounterStore fallbackStore) {
+        this.redisTemplate = StateRedisTemplateProvider.resolve(stateRedisProvider, redisTemplateProvider);
+        this.fallbackStore = Objects.requireNonNull(fallbackStore, "fallbackStore");
+    }
+
     public RedisLuaRateLimitCounterStore(
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
             InMemoryRateLimitCounterStore fallbackStore) {

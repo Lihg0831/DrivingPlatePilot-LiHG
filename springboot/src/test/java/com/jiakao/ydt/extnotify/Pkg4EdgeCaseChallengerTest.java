@@ -641,7 +641,7 @@ class Pkg4EdgeCaseChallengerTest {
         assertThat(prefInfo.getKeyColumn()).isEqualTo("id");
         assertThat(columnSet(prefInfo)).containsExactlyInAnyOrder(
                 "user_id", "email_enabled", "email_address", "webhook_enabled",
-                "webhook_url", "webhook_secret_cipher", "remind_exam_24h",
+                "webhook_url", "webhook_secret_cipher", "sms_enabled", "remind_exam_24h",
                 "remind_appt_2h", "create_time", "update_time");
 
         TableInfo logInfo = TableInfoHelper.initTableInfo(assistant, BizExternalReminderLog.class);

@@ -422,6 +422,18 @@ public class TrainingPackageService {
         pkg.setFeaturesJson(featuresJson);
         pkg.setDescription(req.getDescription() == null ? null : req.getDescription().trim());
         pkg.setAgreementTemplateId(req.getAgreementTemplateId());
+        int insuranceOptional = req.getInsuranceOptional() == null ? 1 : (Integer.valueOf(1).equals(req.getInsuranceOptional()) ? 1 : 0);
+        int insurancePremiumCents = req.getInsurancePremiumCents() == null ? 9900 : req.getInsurancePremiumCents();
+        int insuranceCoverageCents = req.getInsuranceCoverageCents() == null ? 50000 : req.getInsuranceCoverageCents();
+        if (insurancePremiumCents < 0 || insurancePremiumCents > 500000) {
+            throw new BusinessException(400, "考试险保费范围必须在 0 至 5000 元之间");
+        }
+        if (insuranceCoverageCents < 0 || insuranceCoverageCents > 5000000) {
+            throw new BusinessException(400, "考试险保额范围必须在 0 至 50000 元之间");
+        }
+        pkg.setInsuranceOptional(insuranceOptional);
+        pkg.setInsurancePremiumCents(insurancePremiumCents);
+        pkg.setInsuranceCoverageCents(insuranceCoverageCents);
         pkg.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
         pkg.setStatus(normalizeStatus(req.getStatus()));
     }
@@ -563,6 +575,9 @@ public class TrainingPackageService {
         vo.setFeatures(parseFeatures(pkg.getFeaturesJson()));
         vo.setDescription(pkg.getDescription());
         vo.setAgreementTemplateId(pkg.getAgreementTemplateId());
+        vo.setInsuranceOptional(pkg.getInsuranceOptional() == null ? 1 : pkg.getInsuranceOptional());
+        vo.setInsurancePremiumCents(pkg.getInsurancePremiumCents() == null ? 9900 : pkg.getInsurancePremiumCents());
+        vo.setInsuranceCoverageCents(pkg.getInsuranceCoverageCents() == null ? 50000 : pkg.getInsuranceCoverageCents());
         vo.setSortOrder(pkg.getSortOrder());
         vo.setStatus(pkg.getStatus());
         vo.setCreateTime(pkg.getCreateTime());

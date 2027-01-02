@@ -10,6 +10,10 @@ const evalArenaApi = vi.hoisted(() => ({
   fetchEvalArenaRunCases: vi.fn(),
 }))
 
+const sandboxApi = vi.hoisted(() => ({
+  seedDemoPackages: vi.fn(),
+}))
+
 const message = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
@@ -17,6 +21,7 @@ const message = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/evalArena', () => evalArenaApi)
+vi.mock('@/api/sandbox', () => sandboxApi)
 vi.mock('element-plus', async (importOriginal) => ({
   ...(await importOriginal()),
   ElMessage: message,
@@ -275,5 +280,24 @@ describe('EvalArenaTab (R2 Admin Eval Arena)', () => {
     wrapper.unmount()
     expect(clearSpy).toHaveBeenCalled()
     clearSpy.mockRestore()
+  })
+
+  it('triggers controlled sandbox demo seed only on click and refreshes run history', async () => {
+    sandboxApi.seedDemoPackages.mockResolvedValue({
+      schoolsScanned: 8,
+      schoolsSeeded: 6,
+      packagesCreated: 12,
+      message: '已初始化 6 所驾校演示套餐',
+    })
+
+    const wrapper = mount(EvalArenaTab)
+    await flushPromises()
+    expect(sandboxApi.seedDemoPackages).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="admin-seed-demo-packages-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(sandboxApi.seedDemoPackages).toHaveBeenCalledWith(true, { silentError: true })
+    expect(message.success).toHaveBeenCalledWith('已初始化 6 所驾校演示套餐')
   })
 })

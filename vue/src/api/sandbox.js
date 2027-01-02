@@ -15,3 +15,7 @@ export function switchSandboxRole(roleCode, config = {}) {
 export function resetSandboxData(config = {}) {
   return request.post('/sandbox/reset', {}, { skipAuth: true, ...config })
 }
+
+export function seedDemoPackages(includeBaselines = true, config = {}) {
+  return request.post(`/sandbox/seed-demo-packages?includeBaselines=${Boolean(includeBaselines)}`, {}, config)
+}

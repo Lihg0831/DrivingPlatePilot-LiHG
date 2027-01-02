@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as authApi from '@/api/auth'
+import * as smsApi from '@/api/sms'
 import UserProfileDialog from './UserProfileDialog.vue'
 
 const mockStore = reactive({
@@ -27,6 +28,12 @@ vi.mock('@/api/auth', () => ({
   fetchMe: vi.fn(),
   updateMyProfile: vi.fn(),
   changeMyPassword: vi.fn(),
+}))
+
+vi.mock('@/api/sms', () => ({
+  fetchSmsCaptcha: vi.fn(),
+  sendSmsCode: vi.fn(),
+  bindPhone: vi.fn(),
 }))
 
 const stubs = {
@@ -211,5 +218,82 @@ describe('UserProfileDialog.vue (AC-PF-01 / AC-PF-02)', () => {
     })
     expect(mockStore.setAuth).toHaveBeenCalledWith('fresh-jwt-v2', expect.objectContaining({ username: 'coach01' }))
     expect(wrapper.get('[data-testid="password-success"]').text()).toContain('密码已更新')
+  })
+
+  it('supports on-demand SMS verification phone bind without eager API calls', async () => {
+    authApi.fetchMe.mockResolvedValue({ ...mockStore.user })
+    smsApi.fetchSmsCaptcha.mockResolvedValue({
+      captchaId: 'cap-bind-1',
+      svgDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    })
+    smsApi.sendSmsCode.mockResolvedValue({ maskedPhone: '139****8888', cooldownSeconds: 60 })
+    smsApi.bindPhone.mockResolvedValue({
+      ...mockStore.user,
+      phone: '13977778888',
+    })
+
+    const wrapper = mount(UserProfileDialog, {
+      props: { open: true },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(smsApi.fetchSmsCaptcha).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="profile-phone-bind-panel"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="profile-phone-bind-open-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(smsApi.fetchSmsCaptcha).toHaveBeenCalledOnce()
+    expect(wrapper.findAll('[data-testid="profile-phone-bind-panel"]').length).toBe(1)
+
+    await wrapper.get('[data-testid="bind-phone-input"]').setValue('13977778888')
+    await wrapper.get('[data-testid="bind-current-password-input"]').setValue('Pass1234')
+    await wrapper.get('[data-testid="bind-captcha-input"]').setValue('11')
+    await wrapper.get('[data-testid="bind-send-code-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(smsApi.sendSmsCode).toHaveBeenCalledWith({
+      phone: '13977778888',
+      bizType: 'BIND_PHONE',
+      captchaId: 'cap-bind-1',
+      captchaCode: '11',
+    })
+
+    await wrapper.get('[data-testid="bind-sms-code-input"]').setValue('123456')
+    await wrapper.get('[data-testid="bind-phone-submit-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(smsApi.bindPhone).toHaveBeenCalledWith({
+      newPhone: '13977778888',
+      newPhoneCode: '123456',
+      currentPassword: 'Pass1234',
+    })
+    expect(mockStore.user.phone).toBe('13977778888')
+    expect(wrapper.find('[data-testid="profile-phone-bind-panel"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['STUDENT', { id: 301, username: 'stu301', nickname: '学员A', roleCode: 'STUDENT', learningStage: 1 }],
+    ['COACH', { id: 302, username: 'coach302', nickname: '教练B', roleCode: 'COACH', schoolName: '星辰驾校' }],
+    ['SCHOOL', { id: 303, username: 'sch303', nickname: '星辰驾校', roleCode: 'SCHOOL', schoolProfile: { shortName: '星辰' } }],
+  ])('renders exactly one phone bind panel when opened for %s role', async (_role, profilePayload) => {
+    mockStore.user = { ...profilePayload }
+    authApi.fetchMe.mockResolvedValue({ ...profilePayload })
+    smsApi.fetchSmsCaptcha.mockResolvedValue({
+      captchaId: 'cap-role-1',
+      svgDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    })
+
+    const wrapper = mount(UserProfileDialog, {
+      props: { open: true },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="profile-phone-bind-open-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="profile-phone-bind-panel"]').length).toBe(1)
   })
 })

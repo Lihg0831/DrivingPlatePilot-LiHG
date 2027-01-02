@@ -35,6 +35,8 @@ public class TuitionOrderVO {
     private Long agreementId;
     private String agreementNo;
     private Integer autoEnrolled;
+    private Integer insuranceSelected;
+    private Long insurancePolicyId;
     private String remark;
     private LocalDateTime expireTime;
     private LocalDateTime paidAt;

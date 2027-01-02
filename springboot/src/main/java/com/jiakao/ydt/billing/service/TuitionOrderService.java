@@ -199,17 +199,30 @@ public class TuitionOrderService {
         }
 
         String paymentMode = normalizePaymentMode(req.getPaymentMode());
+        BigDecimal tuitionPrice = pkg.getPrice().setScale(2, RoundingMode.HALF_UP);
         List<InstallmentPhaseConfig> phases = List.of();
         if (MODE_INSTALLMENT.equals(paymentMode)) {
             if (!Integer.valueOf(1).equals(pkg.getAllowInstallment())) {
                 throw new BusinessException(400, "该班型暂不支持分期付款");
             }
             phases = packageService.parseInstallmentPlan(pkg.getInstallmentPlanJson());
-            phases = packageService.validateInstallmentPlan(phases, pkg.getPrice());
+            phases = packageService.validateInstallmentPlan(phases, tuitionPrice);
+        }
+
+        boolean insuranceSelected = Boolean.TRUE.equals(req.getInsuranceSelected());
+        BigDecimal insurancePremiumYuan = BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY);
+        if (insuranceSelected) {
+            if (Integer.valueOf(0).equals(pkg.getInsuranceOptional())) {
+                throw new BusinessException(400, "该班型暂不支持加购不过包赔考试险");
+            }
+            int premiumCents = pkg.getInsurancePremiumCents() != null && pkg.getInsurancePremiumCents() >= 0
+                    ? pkg.getInsurancePremiumCents() : 9900;
+            insurancePremiumYuan = BigDecimal.valueOf(premiumCents)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         }
 
         LocalDateTime now = nowSec();
-        BigDecimal totalAmount = pkg.getPrice().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = tuitionPrice.add(insurancePremiumYuan).setScale(2, RoundingMode.HALF_UP);
         BigDecimal platformFeeRate = resolvePlatformFeeRate();
         int expireMinutes = Math.max(1, paymentProperties.getOrderExpireMinutes());
 
@@ -232,13 +245,16 @@ public class TuitionOrderService {
         order.setPlatformFeeRate(platformFeeRate);
         order.setStatus(ORDER_STATUS_PENDING_PAY);
         order.setAutoEnrolled(0);
+        order.setInsuranceSelected(insuranceSelected ? 1 : 0);
+        order.setInsurancePolicyId(null);
         order.setRemark(trimToNull(req.getRemark()));
         order.setExpireTime(now.plusMinutes(expireMinutes));
         order.setCreateTime(now);
         order.setUpdateTime(now);
         orderMapper.insert(order);
 
-        List<BizTuitionBill> bills = buildAndInsertBills(order, totalAmount, paymentMode, phases, now);
+        List<BizTuitionBill> bills = buildAndInsertBills(
+                order, tuitionPrice, insurancePremiumYuan, paymentMode, phases, now);
 
         BizTrainingAgreement agreement = agreementService.signAndArchiveAgreement(
                 order, school, pkg, student, req.getIdCardNo(), bills, clientIp);
@@ -384,12 +400,14 @@ public class TuitionOrderService {
 
     private List<BizTuitionBill> buildAndInsertBills(
             BizTuitionOrder order,
-            BigDecimal totalAmount,
+            BigDecimal tuitionPrice,
+            BigDecimal insurancePremiumYuan,
             String paymentMode,
             List<InstallmentPhaseConfig> phases,
             LocalDateTime now) {
         LocalDate baseDate = now.toLocalDate();
         List<BizTuitionBill> bills = new ArrayList<>();
+        BigDecimal extraInsurance = insurancePremiumYuan == null ? BigDecimal.ZERO : insurancePremiumYuan;
         if (MODE_FULL.equals(paymentMode)) {
             BizTuitionBill bill = new BizTuitionBill();
             bill.setBillNo(generateNo("BIL", now));
@@ -397,8 +415,8 @@ public class TuitionOrderService {
             bill.setSchoolId(order.getSchoolId());
             bill.setStudentUserId(order.getStudentUserId());
             bill.setPhaseNo(1);
-            bill.setPhaseTitle("全款学费");
-            bill.setAmount(totalAmount);
+            bill.setPhaseTitle(extraInsurance.compareTo(BigDecimal.ZERO) > 0 ? "全款学费（含考试险）" : "全款学费");
+            bill.setAmount(tuitionPrice.add(extraInsurance).setScale(2, RoundingMode.HALF_UP));
             bill.setPaidAmount(BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY));
             bill.setRefundedAmount(BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY));
             bill.setDueDate(baseDate);
@@ -410,7 +428,7 @@ public class TuitionOrderService {
             return bills;
         }
 
-        List<BigDecimal> amounts = packageService.computeInstallmentAmounts(totalAmount, phases);
+        List<BigDecimal> amounts = packageService.computeInstallmentAmounts(tuitionPrice, phases);
         for (int i = 0; i < phases.size(); i++) {
             InstallmentPhaseConfig phase = phases.get(i);
             BizTuitionBill bill = new BizTuitionBill();
@@ -419,8 +437,14 @@ public class TuitionOrderService {
             bill.setSchoolId(order.getSchoolId());
             bill.setStudentUserId(order.getStudentUserId());
             bill.setPhaseNo(phase.getPhaseNo());
-            bill.setPhaseTitle(phase.getTitle());
-            bill.setAmount(amounts.get(i));
+            bill.setPhaseTitle(i == 0 && extraInsurance.compareTo(BigDecimal.ZERO) > 0
+                    ? phase.getTitle() + "（含考试险）"
+                    : phase.getTitle());
+            BigDecimal phaseAmt = amounts.get(i);
+            if (i == 0 && extraInsurance.compareTo(BigDecimal.ZERO) > 0) {
+                phaseAmt = phaseAmt.add(extraInsurance).setScale(2, RoundingMode.HALF_UP);
+            }
+            bill.setAmount(phaseAmt);
             bill.setPaidAmount(BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY));
             bill.setRefundedAmount(BigDecimal.ZERO.setScale(2, RoundingMode.UNNECESSARY));
             bill.setDueDate(baseDate.plusDays(phase.getDueDays()));
@@ -632,6 +656,8 @@ public class TuitionOrderService {
         vo.setAgreementId(o.getAgreementId());
         vo.setAgreementNo(agreementNo);
         vo.setAutoEnrolled(o.getAutoEnrolled());
+        vo.setInsuranceSelected(o.getInsuranceSelected() == null ? 0 : o.getInsuranceSelected());
+        vo.setInsurancePolicyId(o.getInsurancePolicyId());
         vo.setRemark(o.getRemark());
         vo.setExpireTime(o.getExpireTime());
         vo.setPaidAt(o.getPaidAt());

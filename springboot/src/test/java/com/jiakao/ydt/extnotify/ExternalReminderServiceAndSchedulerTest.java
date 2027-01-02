@@ -390,6 +390,7 @@ class ExternalReminderServiceAndSchedulerTest {
                 "webhook_enabled",
                 "webhook_url",
                 "webhook_secret_cipher",
+                "sms_enabled",
                 "remind_exam_24h",
                 "remind_appt_2h",
                 "create_time",

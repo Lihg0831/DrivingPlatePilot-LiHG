@@ -105,6 +105,25 @@
       />
     </div>
 
+    <!-- SMS channel -->
+    <div class="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-2">
+      <label class="flex items-center justify-between gap-2 text-xs font-semibold text-foreground cursor-pointer">
+        <span class="flex items-center gap-1.5">
+          <MessageSquare class="size-3.5 text-primary" aria-hidden="true" />
+          <span>短信提醒通道（SMS）</span>
+        </span>
+        <input
+          v-model="form.smsEnabled"
+          type="checkbox"
+          data-testid="ext-sms-enabled"
+          class="size-4 accent-primary"
+        />
+      </label>
+      <p class="text-[11px] text-muted-foreground">
+        开启后将在报名成功、练车预约确认、考前 24h 与约车前 2h 通过账号绑定手机号发送短信（未配置外部密钥时安全降级为脱敏日志）。
+      </p>
+    </div>
+
     <!-- Webhook channel -->
     <div class="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -201,7 +220,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { BellRing, Mail, Save, Send, Webhook } from 'lucide-vue-next'
+import { BellRing, Mail, MessageSquare, Save, Send, Webhook } from 'lucide-vue-next'
 import {
   fetchExternalReminderLogs,
   fetchExternalReminderPrefs,
@@ -220,6 +239,7 @@ const logs = ref([])
 const form = reactive({
   emailEnabled: true,
   emailAddress: '',
+  smsEnabled: false,
   webhookEnabled: false,
   webhookUrl: '',
   webhookSecret: '',
@@ -231,6 +251,7 @@ function applyPrefData(data) {
   if (!data || typeof data !== 'object') return
   form.emailEnabled = data.emailEnabled !== false
   form.emailAddress = data.emailAddress || ''
+  form.smsEnabled = Boolean(data.smsEnabled)
   form.webhookEnabled = Boolean(data.webhookEnabled)
   form.webhookUrl = data.webhookUrl || ''
   form.remindExam24h = data.remindExam24h !== false
@@ -269,6 +290,7 @@ async function handleSave() {
     const payload = {
       emailEnabled: form.emailEnabled,
       emailAddress: form.emailAddress || null,
+      smsEnabled: form.smsEnabled,
       webhookEnabled: form.webhookEnabled,
       webhookUrl: form.webhookUrl || null,
       remindExam24h: form.remindExam24h,
@@ -310,6 +332,7 @@ async function handleTestSend() {
 function channelLabel(type) {
   const t = String(type || '').toUpperCase()
   if (t === 'EMAIL') return '邮件'
+  if (t === 'SMS') return '短信'
   if (t === 'WEBHOOK') return 'Webhook'
   if (t === 'DEV_LOG') return '开发日志降级'
   return t || '未知通道'
@@ -319,6 +342,8 @@ function reminderTypeLabel(type) {
   const t = String(type || '').toUpperCase()
   if (t === 'EXAM_24H') return '考前 24h'
   if (t === 'APPT_2H') return '约车前 2h'
+  if (t === 'ENROLLMENT_SUCCESS') return '报名成功'
+  if (t === 'APPOINTMENT_CONFIRMED') return '预约确认'
   if (t === 'TEST') return '测试提醒'
   return t || '提醒'
 }

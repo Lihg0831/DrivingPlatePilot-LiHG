@@ -1,0 +1,62 @@
+groups:
+  - name: ydt-sre-alerts
+    rules:
+      - alert: YdtApiHigh5xxRate
+        expr: sum(rate(ydt_api_responses_total{outcome="SERVER_ERROR"}[5m])) / clamp_min(sum(rate(ydt_api_responses_total[5m])), 1) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+          service: jiakao-ydt-server
+        annotations:
+          summary: "驾考一点通 API 5xx 错误率超过 1%"
+          description: "过去 5 分钟内服务端错误率超过 1%（当前值 {{ $value | humanizePercentage }}），请检查后端日志与 traceId。"
+
+      - alert: YdtAiHighDegradedRatio
+        expr: ydt_agent_degraded_ratio > 0.15
+        for: 3m
+        labels:
+          severity: warning
+          service: jiakao-ydt-server
+        annotations:
+          summary: "AI Agent 降级率超过 15%"
+          description: "Agent 运行降级比例持续高于 15%（当前值 {{ $value | humanizePercentage }}），请检查模型网关与 FinOps 熔断状态。"
+
+      - alert: YdtPaymentReconcileFailure
+        expr: sum(increase(ydt_payment_reconcile_failures_total[15m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: jiakao-ydt-server
+        annotations:
+          summary: "支付对账出现异常或金额不匹配"
+          description: "最近 15 分钟内检测到 {{ $value }} 次支付对账异常（MISMATCH 或网关异常），请立即核查订单与支付宝流水。"
+
+      - alert: YdtMysqlPoolSaturation
+        expr: (hikaricp_connections_active / clamp_min(hikaricp_connections_max, 1)) > 0.85 or hikaricp_connections_pending > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: jiakao-ydt-server
+        annotations:
+          summary: "MySQL HikariCP 连接池接近饱和"
+          description: "活跃连接占比超过 85% 或存在等待线程，请排查慢查询与长事务。"
+
+      - alert: YdtAiDailyBudgetWarning
+        expr: ydt_finops_daily_budget_ratio >= 0.8 and ydt_finops_daily_budget_ratio < 1.0
+        for: 1m
+        labels:
+          severity: warning
+          service: jiakao-ydt-server
+        annotations:
+          summary: "AI 平台日预算使用率达到 80%"
+          description: "当前日消费占预算比例已达 {{ $value | humanizePercentage }}，请注意分级路由与配额水位。"
+
+      - alert: YdtAiDailyBudgetExhausted
+        expr: ydt_finops_daily_budget_ratio >= 1.0
+        for: 0m
+        labels:
+          severity: critical
+          service: jiakao-ydt-server
+        annotations:
+          summary: "AI 平台日预算已耗尽（>= 100%）"
+          description: "当前日消费占预算比例已达 {{ $value | humanizePercentage }}，非向量化调用已触发硬熔断或预警。"
