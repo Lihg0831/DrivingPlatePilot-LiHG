@@ -80,6 +80,7 @@ class AgentGraphAsyncExecutorHandoffTest {
         CountDownLatch openParkingGate = new CountDownLatch(1);
         CountDownLatch rejectedOnce = new CountDownLatch(1);
         CountDownLatch allExecuted = new CountDownLatch(3);
+        CountDownLatch allSettled = new CountDownLatch(3);
 
         AgentGraphExecutionService.Prepared prepared = prepared("A");
         when(executionService.prepareAsync(any(), any(), any())).thenReturn(prepared);
@@ -108,6 +109,9 @@ class AgentGraphAsyncExecutorHandoffTest {
             @Override
             protected void afterExecute(Runnable task, Throwable failure) {
                 super.afterExecute(task, failure);
+                // afterExecute 发生在 AsyncTask.run() 的 finally { settle(); } 归还准入许可之后，
+                // 因此在这里计数能与主线程的 availableCapacity() 断言建立严格的 happens-before。
+                allSettled.countDown();
                 // 停在这里 = 许可已归还、队列仍满、worker 尚未取走下一个任务：
                 // 正是"许可与队列空位在不同时刻归还"的那个窗口。
                 workerParked.countDown();
@@ -151,6 +155,7 @@ class AgentGraphAsyncExecutorHandoffTest {
 
         assertThat(submission.status()).isEqualTo(AgentAsyncSubmission.STATUS_RUNNING);
         assertThat(allExecuted.await(10, TimeUnit.SECONDS)).as("A/B/C 都被真正执行").isTrue();
+        assertThat(allSettled.await(10, TimeUnit.SECONDS)).as("A/B/C 均已退出 run() 并归还准入许可").isTrue();
         assertThat(executor.availableCapacity()).isEqualTo(2);
         // 真实句柄被原样交接（不是 mock）：runId 与请求都是真值，因此本用例覆盖的正是它使用的句柄。
         assertThat(handedOver.getAllValues()).isNotEmpty();
