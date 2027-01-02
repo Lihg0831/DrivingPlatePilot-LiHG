@@ -240,10 +240,10 @@ ai:
     enabled: ${AI_FINOPS_ENABLED:true}
     tiering:
       enabled: ${AI_FINOPS_TIERING_ENABLED:true}
-      gemini-only-guard: ${AI_FINOPS_GEMINI_ONLY_GUARD:true}
-      light-model: ${AI_FINOPS_LIGHT_MODEL:gemini-2.5-flash-lite}
-      standard-model: ${AI_FINOPS_STANDARD_MODEL:gemini-2.5-flash}
-      flagship-model: ${AI_FINOPS_FLAGSHIP_MODEL:gemini-2.5-pro}
+      gemini-only-guard: ${AI_FINOPS_FAMILY_GUARD:${AI_FINOPS_GEMINI_ONLY_GUARD:true}}
+      light-model: ${AI_FINOPS_LIGHT_MODEL:qwen-turbo}
+      standard-model: ${AI_FINOPS_STANDARD_MODEL:qwen-plus}
+      flagship-model: ${AI_FINOPS_FLAGSHIP_MODEL:qwen-max}
   chat:
     # 首页只读数据库对话智能体总开关；设为 false 立即纯净回退旧 OpenAiChatService
     agent-enabled: ${AI_CHAT_AGENT_ENABLED:true}

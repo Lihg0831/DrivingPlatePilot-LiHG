@@ -16,9 +16,9 @@ import java.math.BigDecimal;
 @ConfigurationProperties(prefix = "ai.finops")
 public class FinopsProperties {
 
-    public static final String DEFAULT_LIGHT_MODEL = "gemini-2.5-flash-lite";
-    public static final String DEFAULT_STANDARD_MODEL = "gemini-2.5-flash";
-    public static final String DEFAULT_FLAGSHIP_MODEL = "gemini-2.5-pro";
+    public static final String DEFAULT_LIGHT_MODEL = "qwen-turbo";
+    public static final String DEFAULT_STANDARD_MODEL = "qwen-plus";
+    public static final String DEFAULT_FLAGSHIP_MODEL = "qwen-max";
 
     private boolean enabled = true;
     private Tiering tiering = new Tiering();

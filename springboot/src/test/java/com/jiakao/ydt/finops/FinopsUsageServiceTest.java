@@ -115,15 +115,18 @@ class FinopsUsageServiceTest {
     }
 
     @Test
-    void validatesGeminiGuardAndSoftWarnRatioOnConfigUpdate() {
+    void validatesSameFamilyGuardAndSoftWarnRatioOnConfigUpdate() {
         when(configMapper.selectOne(any())).thenReturn(null);
 
+        // Mixing gemini and qwen models while same-family guard is ON must be rejected
         FinopsConfigUpdateRequest badModelReq = new FinopsConfigUpdateRequest();
         badModelReq.setGeminiOnlyGuard(true);
         badModelReq.setLightModelName("qwen-turbo");
+        badModelReq.setStandardModelName("gemini-2.5-flash");
+        badModelReq.setFlagshipModelName("qwen-max");
         assertThatThrownBy(() -> service.updateConfig(1L, badModelReq))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("gemini");
+                .hasMessageContaining("同厂商模型族守卫");
 
         FinopsConfigUpdateRequest badRatioReq = new FinopsConfigUpdateRequest();
         badRatioReq.setSoftWarnRatio(new BigDecimal("0.05"));
@@ -133,9 +136,13 @@ class FinopsUsageServiceTest {
 
         FinopsConfigUpdateRequest validReq = new FinopsConfigUpdateRequest();
         validReq.setTieringEnabled(false);
+        validReq.setLightModelName("qwen-turbo");
+        validReq.setStandardModelName("qwen-plus");
+        validReq.setFlagshipModelName("qwen-max");
         validReq.setDailyBudgetYuan(new BigDecimal("88.50"));
         var vo = service.updateConfig(1L, validReq);
         assertThat(vo.tieringEnabled()).isFalse();
+        assertThat(vo.lightModelName()).isEqualTo("qwen-turbo");
         assertThat(vo.dailyBudgetYuan()).isEqualByComparingTo("88.5000");
         verify(configMapper).insert(any(SysAiFinopsConfig.class));
     }
@@ -225,7 +232,7 @@ class FinopsUsageServiceTest {
         FinopsUsageService.SpentSnapshot spent = service.currentSpentSnapshot();
         assertThat(spent.dailySpentYuan()).isEqualByComparingTo("0.000000");
         assertThat(spent.monthlySpentYuan()).isEqualByComparingTo("0.000000");
-        assertThat(service.getActiveConfigEntity().getLightModelName()).isEqualTo("gemini-2.5-flash-lite");
+        assertThat(service.getActiveConfigEntity().getLightModelName()).isEqualTo("qwen-turbo");
         assertThat(service.listEffectivePricing()).isNotEmpty();
     }
 

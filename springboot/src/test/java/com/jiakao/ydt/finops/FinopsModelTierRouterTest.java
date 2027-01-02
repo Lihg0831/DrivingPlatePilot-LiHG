@@ -61,7 +61,7 @@ class FinopsModelTierRouterTest {
 
         FinopsModelTierRouter router = new FinopsModelTierRouter(props, usageService);
 
-        // Non-Gemini DashScope config must NEVER receive gemini-* models
+        // DashScope Qwen tiers route cleanly within qwen family while blocking cross-vendor gemini-*
         ResolvedAgentModelConfig dashScope = new ResolvedAgentModelConfig(
                 AgentModelScope.ADMIN,
                 AgentModelProvider.DASHSCOPE_NATIVE,
@@ -74,18 +74,32 @@ class FinopsModelTierRouterTest {
                 4,
                 1,
                 AgentModelConfigSource.ROLE);
+        // Currently DB cfg has gemini-* targets -> DashScope MUST NEVER receive gemini-* models
         assertThat(router.resolveForL2(dashScope, "ADMIN")).isSameAs(dashScope);
         assertThat(router.resolveForTier(dashScope, FinopsTierLevel.LIGHT)).isSameAs(dashScope);
 
+        // When DB cfg uses Qwen tiers (default), DashScope routes LIGHT/STANDARD/FLAGSHIP cleanly
+        cfg.setLightModelName("qwen-turbo");
+        cfg.setStandardModelName("qwen-plus");
+        cfg.setFlagshipModelName("qwen-max");
+        assertThat(router.resolveForTier(dashScope, FinopsTierLevel.LIGHT).modelName()).isEqualTo("qwen-turbo");
+        assertThat(router.resolveForL2(dashScope, "STUDENT").modelName()).isEqualTo("qwen-plus");
+        assertThat(router.resolveForL2(dashScope, "ADMIN").modelName()).isEqualTo("qwen-max");
+        assertThat(router.resolveForFeature(dashScope, FinopsFeatureCode.HOME_SUGGESTION).modelName())
+                .isEqualTo("qwen-turbo");
+
+        // Gemini base must NEVER receive qwen-* targets when DB cfg is Qwen
+        ResolvedAgentModelConfig geminiBase = geminiConfig("gemini-2.5-flash");
+        assertThat(router.resolveForTier(geminiBase, FinopsTierLevel.FLAGSHIP)).isSameAs(geminiBase);
+
         // One-click rollback via DB tieringEnabled = 0
         cfg.setTieringEnabled(0);
-        ResolvedAgentModelConfig geminiBase = geminiConfig("gemini-2.5-flash");
-        assertThat(router.resolveForL2(geminiBase, "ADMIN")).isSameAs(geminiBase);
+        assertThat(router.resolveForL2(dashScope, "ADMIN")).isSameAs(dashScope);
 
-        // Gemini-only guard rejects non-Gemini target model name
+        // Same-family guard rejects cross-family target model name
         cfg.setTieringEnabled(1);
-        cfg.setFlagshipModelName("qwen-max");
-        assertThat(router.resolveForTier(geminiBase, FinopsTierLevel.FLAGSHIP)).isSameAs(geminiBase);
+        cfg.setFlagshipModelName("gemini-2.5-pro");
+        assertThat(router.resolveForTier(dashScope, FinopsTierLevel.FLAGSHIP)).isSameAs(dashScope);
     }
 
     private static SysAiFinopsConfig defaultDbConfig(int tieringEnabled, int geminiGuard) {

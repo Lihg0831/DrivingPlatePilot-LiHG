@@ -70,16 +70,26 @@ public class FinopsUsageService {
             FinopsTierLevel.CUSTOM.name());
 
     private static final List<BuiltinPricing> BUILTIN_PRICINGS = List.of(
-            new BuiltinPricing("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "LIGHT",
-                    new BigDecimal("0.7000"), new BigDecimal("2.8000"), new BigDecimal("0.1750"), "内置轻量分级默认单价"),
-            new BuiltinPricing("gemini-2.5-flash", "Gemini 2.5 Flash", "STANDARD",
-                    new BigDecimal("2.1000"), new BigDecimal("17.5000"), new BigDecimal("0.5250"), "内置标准分级默认单价"),
-            new BuiltinPricing("gemini-2.5-pro", "Gemini 2.5 Pro", "FLAGSHIP",
-                    new BigDecimal("8.7500"), new BigDecimal("70.0000"), new BigDecimal("2.1875"), "内置旗舰分级默认单价"),
-            new BuiltinPricing("gemini-2.0-flash", "Gemini 2.0 Flash", "LIGHT",
-                    new BigDecimal("0.7000"), new BigDecimal("2.8000"), new BigDecimal("0.1750"), "内置轻量兼容单价"),
+            new BuiltinPricing("qwen-turbo", "Qwen Turbo", "LIGHT",
+                    new BigDecimal("0.3000"), new BigDecimal("0.6000"), BigDecimal.ZERO, "通义千问轻量分级默认单价"),
             new BuiltinPricing("qwen-plus", "Qwen Plus", "STANDARD",
-                    new BigDecimal("0.8000"), new BigDecimal("2.0000"), BigDecimal.ZERO, "DashScope 兼容单价"),
+                    new BigDecimal("0.8000"), new BigDecimal("2.0000"), BigDecimal.ZERO, "通义千问标准分级默认单价"),
+            new BuiltinPricing("qwen-max", "Qwen Max", "FLAGSHIP",
+                    new BigDecimal("2.4000"), new BigDecimal("9.6000"), BigDecimal.ZERO, "通义千问旗舰分级默认单价"),
+            new BuiltinPricing("qwen-long", "Qwen Long", "LIGHT",
+                    new BigDecimal("0.5000"), new BigDecimal("2.0000"), BigDecimal.ZERO, "通义千问长文本兼容单价"),
+            new BuiltinPricing("deepseek-chat", "DeepSeek Chat", "STANDARD",
+                    new BigDecimal("2.0000"), new BigDecimal("8.0000"), new BigDecimal("0.5000"), "DeepSeek 标准兼容单价"),
+            new BuiltinPricing("deepseek-reasoner", "DeepSeek Reasoner", "FLAGSHIP",
+                    new BigDecimal("4.0000"), new BigDecimal("16.0000"), new BigDecimal("1.0000"), "DeepSeek 旗舰推理单价"),
+            new BuiltinPricing("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "LIGHT",
+                    new BigDecimal("0.7000"), new BigDecimal("2.8000"), new BigDecimal("0.1750"), "Gemini 轻量兼容单价"),
+            new BuiltinPricing("gemini-2.5-flash", "Gemini 2.5 Flash", "STANDARD",
+                    new BigDecimal("2.1000"), new BigDecimal("17.5000"), new BigDecimal("0.5250"), "Gemini 标准兼容单价"),
+            new BuiltinPricing("gemini-2.5-pro", "Gemini 2.5 Pro", "FLAGSHIP",
+                    new BigDecimal("8.7500"), new BigDecimal("70.0000"), new BigDecimal("2.1875"), "Gemini 旗舰兼容单价"),
+            new BuiltinPricing("gemini-2.0-flash", "Gemini 2.0 Flash", "LIGHT",
+                    new BigDecimal("0.7000"), new BigDecimal("2.8000"), new BigDecimal("0.1750"), "Gemini 轻量兼容单价"),
             new BuiltinPricing("text-embedding-v4", "Text Embedding v4", "EMBEDDING",
                     new BigDecimal("0.5000"), BigDecimal.ZERO, BigDecimal.ZERO, "向量化默认单价"),
             new BuiltinPricing("default", "通用兜底单价", "STANDARD",
@@ -448,9 +458,7 @@ public class FinopsUsageService {
         String flagshipModel = resolveModelInput(req.getFlagshipModelName(), target.getFlagshipModelName());
 
         if (geminiOnlyGuard) {
-            assertGeminiModel(lightModel, "轻量层");
-            assertGeminiModel(standardModel, "标准层");
-            assertGeminiModel(flagshipModel, "旗舰层");
+            assertSameFamilyModels(lightModel, standardModel, flagshipModel);
         }
 
         BigDecimal dailyBudget = req.getDailyBudgetYuan() != null
@@ -931,10 +939,14 @@ public class FinopsUsageService {
         return value;
     }
 
-    private static void assertGeminiModel(String modelName, String tierLabel) {
-        if (!modelName.toLowerCase(Locale.ROOT).contains("gemini")) {
+    private static void assertSameFamilyModels(String lightModel, String standardModel, String flagshipModel) {
+        String lightFamily = FinopsModelTierRouter.detectFamilyFromModelName(lightModel);
+        String standardFamily = FinopsModelTierRouter.detectFamilyFromModelName(standardModel);
+        String flagshipFamily = FinopsModelTierRouter.detectFamilyFromModelName(flagshipModel);
+        if (lightFamily == null || standardFamily == null || flagshipFamily == null
+                || !lightFamily.equals(standardFamily) || !lightFamily.equals(flagshipFamily)) {
             throw new BusinessException(400,
-                    "已开启仅限 Gemini 模型族守卫，" + tierLabel + "模型名必须包含 gemini");
+                    "已开启同厂商模型族守卫，轻量/标准/旗舰三档模型必须属于同一已识别模型族（如全部为 qwen-*、deepseek-* 或 gemini-*）");
         }
     }
 

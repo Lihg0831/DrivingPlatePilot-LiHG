@@ -170,7 +170,7 @@
         <div class="flex items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-semibold text-foreground">智能分级路由与预算策略</h3>
-            <p class="text-xs text-muted-foreground">默认仅路由 Gemini 模型族，支持一键回退</p>
+            <p class="text-xs text-muted-foreground">支持按同厂商模型族自动分级降本，支持一键回退</p>
           </div>
         </div>
 
@@ -198,8 +198,8 @@
 
           <div class="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2">
             <div>
-              <div class="text-xs font-medium text-foreground">仅限 Gemini 模型族守卫</div>
-              <div class="text-[11px] text-muted-foreground">拒绝自动切换为非 Gemini 模型</div>
+              <div class="text-xs font-medium text-foreground">同厂商模型族守卫</div>
+              <div class="text-[11px] text-muted-foreground">三档模型须同族，拒绝跨厂商误切模型</div>
             </div>
             <button
               type="button"
@@ -434,7 +434,7 @@
             <span class="font-medium">模型匹配模式 <span class="text-destructive">*</span></span>
             <Input
               v-model="pricingForm.modelPattern"
-              placeholder="如 gemini-2.5-flash 或 default"
+              placeholder="如 qwen-plus / gemini-2.5-flash 或 default"
               data-testid="finops-pricing-pattern-input"
             />
           </label>
@@ -543,9 +543,9 @@ const savingConfig = ref(false)
 const configForm = reactive({
   tieringEnabled: true,
   geminiOnlyGuard: true,
-  lightModelName: 'gemini-2.5-flash-lite',
-  standardModelName: 'gemini-2.5-flash',
-  flagshipModelName: 'gemini-2.5-pro',
+  lightModelName: 'qwen-turbo',
+  standardModelName: 'qwen-plus',
+  flagshipModelName: 'qwen-max',
   dailyBudgetYuan: 50,
   monthlyBudgetYuan: 1000,
   softWarnRatio: 0.8,
@@ -627,9 +627,9 @@ function syncConfigForm(cfg) {
   if (!cfg) return
   configForm.tieringEnabled = Boolean(cfg.tieringEnabled)
   configForm.geminiOnlyGuard = Boolean(cfg.geminiOnlyGuard)
-  configForm.lightModelName = cfg.lightModelName || 'gemini-2.5-flash-lite'
-  configForm.standardModelName = cfg.standardModelName || 'gemini-2.5-flash'
-  configForm.flagshipModelName = cfg.flagshipModelName || 'gemini-2.5-pro'
+  configForm.lightModelName = cfg.lightModelName || 'qwen-turbo'
+  configForm.standardModelName = cfg.standardModelName || 'qwen-plus'
+  configForm.flagshipModelName = cfg.flagshipModelName || 'qwen-max'
   configForm.dailyBudgetYuan = Number(cfg.dailyBudgetYuan ?? 50)
   configForm.monthlyBudgetYuan = Number(cfg.monthlyBudgetYuan ?? 1000)
   configForm.softWarnRatio = Number(cfg.softWarnRatio ?? 0.8)
