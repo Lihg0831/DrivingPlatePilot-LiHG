@@ -22,7 +22,7 @@
         <!-- 与 JDK 21/22/23 的 javac 兼容，避免 TypeTag :: UNKNOWN / ExceptionInInitializerError -->
         <lombok.version>1.18.36</lombok.version>
         <mybatis-plus.version>3.5.6</mybatis-plus.version>
-        <jjwt.version>0.12.5</jjwt.version>
+        <jjwt.version>0.13.0</jjwt.version>
         <spring-ai.version>1.1.2</spring-ai.version>
         <spring-ai-alibaba.version>1.1.2.4-security-fix</spring-ai-alibaba.version>
         <spring-ai-alibaba-extensions.version>1.1.2.4-security-fix</spring-ai-alibaba-extensions.version>
