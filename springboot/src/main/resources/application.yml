@@ -236,6 +236,10 @@ management:
   health:
     mail:
       enabled: ${MANAGEMENT_HEALTH_MAIL_ENABLED:false}
+    # 本地与 demo/CI 默认不强依赖 Redis（spring.cache.type=simple），避免未启动 Redis 时 /actuator/health 返回 503 DOWN；
+    # 生产环境按需通过 MANAGEMENT_HEALTH_REDIS_ENABLED=true 显式开启。
+    redis:
+      enabled: ${MANAGEMENT_HEALTH_REDIS_ENABLED:false}
   endpoints:
     web:
       exposure:
