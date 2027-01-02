@@ -1,5 +1,6 @@
 package com.jiakao.ydt.ai;
 
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,13 +46,15 @@ public class AiRequestContextFilter extends OncePerRequestFilter {
         MDC.put(REQUEST_ID_KEY, requestId);
         response.setHeader(REQUEST_ID_HEADER, requestId);
         String path = aiPath(request);
-        log.info("ai_request_start requestId={} method={} route={}", requestId, request.getMethod(), path);
+        String traceId = TraceMdcSupport.currentTraceId();
+        log.info("ai_request_start requestId={} traceId={} method={} route={}",
+                requestId, traceId == null ? "-" : traceId, request.getMethod(), path);
         try {
             filterChain.doFilter(request, response);
         } finally {
             long durationMillis = (System.nanoTime() - started) / 1_000_000L;
-            log.info("ai_request_end requestId={} route={} status={} durationMs={}",
-                    requestId, path, response.getStatus(), durationMillis);
+            log.info("ai_request_end requestId={} traceId={} route={} status={} durationMs={}",
+                    requestId, traceId == null ? "-" : traceId, path, response.getStatus(), durationMillis);
             if (previous == null) {
                 MDC.remove(REQUEST_ID_KEY);
             } else {

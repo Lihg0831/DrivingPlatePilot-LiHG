@@ -19,6 +19,7 @@ import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.AiObservabilityMetrics;
 import com.jiakao.ydt.security.SecurityUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +64,7 @@ import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -100,6 +102,8 @@ public class HomeChatAgentService {
     private FinopsModelTierRouter finopsModelTierRouter;
     @Autowired(required = false)
     private AgentModelClientCache finopsClientCache;
+    @Autowired(required = false)
+    private AiObservabilityMetrics observabilityMetrics;
 
     @Autowired
     public HomeChatAgentService(
@@ -211,6 +215,7 @@ public class HomeChatAgentService {
         int totalToolCalls = 0;
         final Object textLock = new Object();
         final StringBuilder emittedText = new StringBuilder();
+        final AtomicBoolean ttftRecorded = new AtomicBoolean(false);
         Consumer<String> trackingDelta = delta -> {
             if (delta == null || delta.isEmpty()) {
                 return;
@@ -218,6 +223,10 @@ public class HomeChatAgentService {
             String cleanDelta = sanitizeLiveChunk(delta);
             if (cleanDelta.isEmpty()) {
                 return;
+            }
+            if (observabilityMetrics != null && ttftRecorded.compareAndSet(false, true)) {
+                long ttftMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startNanos));
+                observabilityMetrics.recordLlmTtft("HOME_CHAT", modelConfig.modelName(), ttftMs);
             }
             synchronized (textLock) {
                 emittedText.append(cleanDelta);

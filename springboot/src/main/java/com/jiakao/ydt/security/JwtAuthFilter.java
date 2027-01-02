@@ -9,6 +9,7 @@ import com.jiakao.ydt.entity.SysSchool;
 import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysSchoolMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.observability.ApiEnvelopeMetricsFilter;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -59,16 +60,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 var auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
                 SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (ExpiredJwtException e) {
-                writeJson(response, ResultCode.UNAUTHORIZED.getCode(), "登录已过期，请重新登录");
+                writeJson(request, response, ResultCode.UNAUTHORIZED.getCode(), "登录已过期，请重新登录");
                 return;
             } catch (JwtException | IllegalArgumentException e) {
-                writeJson(response, ResultCode.UNAUTHORIZED.getCode(), "登录已失效，请重新登录");
+                writeJson(request, response, ResultCode.UNAUTHORIZED.getCode(), "登录已失效，请重新登录");
                 return;
             } catch (RuntimeException e) {
                 // A database outage must fail closed, but it must remain visible
                 // in logs instead of being silently treated as an anonymous call.
                 log.error("JWT 实时状态校验失败，拒绝放行", e);
-                writeJson(response, ResultCode.UNAUTHORIZED.getCode(), "登录状态校验失败，请稍后重试");
+                writeJson(request, response, ResultCode.UNAUTHORIZED.getCode(), "登录状态校验失败，请稍后重试");
                 return;
             }
         }
@@ -149,7 +150,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         throw new IllegalArgumentException("Invalid schoolId claim");
     }
 
-    private void writeJson(HttpServletResponse response, int code, String message) throws IOException {
+    private void writeJson(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            int code,
+            String message) throws IOException {
+        request.setAttribute(ApiEnvelopeMetricsFilter.ATTR_R_CODE, code);
         response.setStatus(HttpServletResponse.SC_OK);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

@@ -26,6 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -71,6 +73,7 @@ public class AgentModelConfigService {
     private final AiRagProperties aiRagProperties;
     private final String ragEmbeddingEnvApiKey;
     private final String ragEmbeddingEnvModel;
+    private final AgentModelCacheInvalidator cacheInvalidator;
 
     @Autowired
     public AgentModelConfigService(
@@ -86,7 +89,8 @@ public class AgentModelConfigService {
             ObjectProvider<HomeChatAgentProperties> homeChatAgentPropertiesProvider,
             ObjectProvider<AiRagProperties> aiRagPropertiesProvider,
             @Value("${dashscope.api.key:}") String ragEmbeddingEnvApiKey,
-            @Value("${dashscope.embedding.model:text-embedding-v4}") String ragEmbeddingEnvModel) {
+            @Value("${dashscope.embedding.model:text-embedding-v4}") String ragEmbeddingEnvModel,
+            ObjectProvider<AgentModelCacheInvalidator> cacheInvalidatorProvider) {
         this(
                 properties,
                 repository,
@@ -100,7 +104,8 @@ public class AgentModelConfigService {
                 homeChatAgentPropertiesProvider != null ? homeChatAgentPropertiesProvider.getIfAvailable() : null,
                 aiRagPropertiesProvider != null ? aiRagPropertiesProvider.getIfAvailable() : null,
                 ragEmbeddingEnvApiKey,
-                ragEmbeddingEnvModel);
+                ragEmbeddingEnvModel,
+                cacheInvalidatorProvider != null ? cacheInvalidatorProvider.getIfAvailable() : null);
     }
 
     public AgentModelConfigService(
@@ -113,7 +118,8 @@ public class AgentModelConfigService {
             AiRequestGuard requestGuard,
             SysUserMapper sysUserMapper) {
         this(properties, repository, crypto, validator, clientCache, connectionProbe,
-                requestGuard, sysUserMapper, null, null, null, "", RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL);
+                requestGuard, sysUserMapper, null, null, null, "",
+                RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL, (AgentModelCacheInvalidator) null);
     }
 
     public AgentModelConfigService(
@@ -129,7 +135,7 @@ public class AgentModelConfigService {
             HomeChatAgentProperties homeChatAgentProperties) {
         this(properties, repository, crypto, validator, clientCache, connectionProbe,
                 requestGuard, sysUserMapper, openAiProperties, homeChatAgentProperties,
-                null, "", RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL);
+                null, "", RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL, (AgentModelCacheInvalidator) null);
     }
 
     public AgentModelConfigService(
@@ -146,6 +152,26 @@ public class AgentModelConfigService {
             AiRagProperties aiRagProperties,
             String ragEmbeddingEnvApiKey,
             String ragEmbeddingEnvModel) {
+        this(properties, repository, crypto, validator, clientCache, connectionProbe,
+                requestGuard, sysUserMapper, openAiProperties, homeChatAgentProperties,
+                aiRagProperties, ragEmbeddingEnvApiKey, ragEmbeddingEnvModel, (AgentModelCacheInvalidator) null);
+    }
+
+    public AgentModelConfigService(
+            AgentModelConfigProperties properties,
+            AgentModelConfigRepository repository,
+            AgentModelConfigCrypto crypto,
+            AgentModelConfigValidator validator,
+            AgentModelClientCache clientCache,
+            AgentConnectionProbe connectionProbe,
+            AiRequestGuard requestGuard,
+            SysUserMapper sysUserMapper,
+            OpenAiProperties openAiProperties,
+            HomeChatAgentProperties homeChatAgentProperties,
+            AiRagProperties aiRagProperties,
+            String ragEmbeddingEnvApiKey,
+            String ragEmbeddingEnvModel,
+            AgentModelCacheInvalidator cacheInvalidator) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.crypto = Objects.requireNonNull(crypto, "crypto must not be null");
@@ -161,6 +187,7 @@ public class AgentModelConfigService {
         this.ragEmbeddingEnvModel = isBlank(ragEmbeddingEnvModel)
                 ? RagEmbeddingModelResolver.DEFAULT_EMBEDDING_MODEL
                 : ragEmbeddingEnvModel.trim();
+        this.cacheInvalidator = cacheInvalidator;
     }
 
     public AgentModelOverviewResponse overview() {
@@ -379,6 +406,20 @@ public class AgentModelConfigService {
         repository.insertRevision(row);
 
         clientCache.evictAll();
+        if (cacheInvalidator != null) {
+            Runnable broadcast = cacheInvalidator::publishEvictAll;
+            if (TransactionSynchronizationManager.isActualTransactionActive()
+                    && TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        broadcast.run();
+                    }
+                });
+            } else {
+                broadcast.run();
+            }
+        }
 
         return toScopeConfigView(row, true);
     }

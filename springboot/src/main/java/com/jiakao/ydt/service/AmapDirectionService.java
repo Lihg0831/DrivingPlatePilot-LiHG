@@ -1,9 +1,7 @@
 package com.jiakao.ydt.service;
 
-import cn.hutool.http.HttpUtil;
-import cn.hutool.json.JSONArray;
-import cn.hutool.json.JSONObject;
-import cn.hutool.json.JSONUtil;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.config.IntegrationProperties;
 import com.jiakao.ydt.config.RedisCacheConfig;
 import com.jiakao.ydt.dto.RoutePlanningResultDto;
@@ -13,9 +11,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +39,11 @@ public class AmapDirectionService {
     /** 驾车途经点过多时截断，避免超出平台限制 */
     private static final int MAX_ANCHOR_POINTS = 18;
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(AMAP_TIMEOUT_MILLIS))
+            .build();
+
     private final IntegrationProperties integrationProperties;
 
     @Cacheable(cacheNames = RedisCacheConfig.AMAP_DIRECTION, key = "T(com.jiakao.ydt.service.AmapDirectionService).hashKey(#routePathJson)", unless = "#result == null || #result.planMode == 'ERROR'")
@@ -51,15 +60,15 @@ public class AmapDirectionService {
         String destination = formatLngLat(anchors.get(anchors.size() - 1));
         String waypoints = buildWaypoints(anchors);
 
-        JSONObject driving = requestDriving(origin, destination, waypoints);
-        if (driving != null && "1".equals(driving.getStr("status"))) {
+        JsonNode driving = requestDriving(origin, destination, waypoints);
+        if (driving != null && "1".equals(textOrNull(driving, "status"))) {
             List<List<Double>> path = toDtoPath(extractPolyline(driving));
             if (path.size() >= 2) {
                 int[] distDur = extractDistanceDuration(driving);
-                return ok(path, "DRIVING", distDur[0], distDur[1], driving.getStr("info"));
+                return ok(path, "DRIVING", distDur[0], distDur[1], textOrNull(driving, "info"));
             }
         } else if (driving != null) {
-            log.debug("驾车路径规划未成功: {}", driving.getStr("info"));
+            log.debug("驾车路径规划未成功: {}", textOrNull(driving, "info"));
         }
 
         List<List<Double>> walkPath = toDtoPath(chainWalkingSegments(anchors));
@@ -69,7 +78,7 @@ public class AmapDirectionService {
 
         List<List<Double>> straight = toDtoPath(anchors);
         return ok(straight, "ANCHOR_STRAIGHT", -1, -1,
-                driving != null ? driving.getStr("info") : "路径规划不可用，已按锚点直连展示");
+                driving != null ? textOrNull(driving, "info") : "路径规划不可用，已按锚点直连展示");
     }
 
     private RoutePlanningResultDto ok(List<List<Double>> path, String mode, int distMeters, int durSeconds, String info) {
@@ -82,20 +91,22 @@ public class AmapDirectionService {
         return new RoutePlanningResultDto(List.of(), "ERROR", null, null, msg);
     }
 
-    private List<double[]> parseAnchors(String json) {
+    List<double[]> parseAnchors(String json) {
         if (json == null || json.isBlank()) {
             return List.of();
         }
         try {
-            JSONArray arr = JSONUtil.parseArray(json);
+            JsonNode arr = OBJECT_MAPPER.readTree(json);
+            if (!arr.isArray()) {
+                return List.of();
+            }
             List<double[]> out = new ArrayList<>();
-            for (int i = 0; i < arr.size(); i++) {
-                JSONArray pt = arr.getJSONArray(i);
-                if (pt == null || pt.size() < 2) {
+            for (JsonNode pt : arr) {
+                if (pt == null || !pt.isArray() || pt.size() < 2) {
                     continue;
                 }
-                double lng = pt.getDouble(0);
-                double lat = pt.getDouble(1);
+                double lng = pt.get(0).asDouble(Double.NaN);
+                double lat = pt.get(1).asDouble(Double.NaN);
                 if (Double.isFinite(lng) && Double.isFinite(lat)) {
                     out.add(new double[]{lng, lat});
                 }
@@ -141,7 +152,7 @@ public class AmapDirectionService {
         return sb.toString();
     }
 
-    private JSONObject requestDriving(String origin, String destination, String waypoints) {
+    private JsonNode requestDriving(String origin, String destination, String waypoints) {
         String key = integrationProperties.getAmapKey();
         if (key == null || key.isBlank()) {
             return null;
@@ -157,15 +168,14 @@ public class AmapDirectionService {
         AmapSigUtil.appendSig(param, integrationProperties.getAmapSecret());
         try {
             // 参数中包含 key、签名、起终点和途经点，必须随请求提交。
-            String body = HttpUtil.get(DRIVING_URL, param, AMAP_TIMEOUT_MILLIS);
-            return JSONUtil.parseObj(body);
+            return requestAmapJson(DRIVING_URL, param);
         } catch (Exception e) {
             log.warn("驾车路径请求异常: {}", e.getMessage());
             return null;
         }
     }
 
-    private JSONObject requestWalking(String origin, String destination) {
+    private JsonNode requestWalking(String origin, String destination) {
         String key = integrationProperties.getAmapKey();
         if (key == null || key.isBlank()) {
             return null;
@@ -177,32 +187,62 @@ public class AmapDirectionService {
         AmapSigUtil.appendSig(param, integrationProperties.getAmapSecret());
         try {
             // 步行降级同样需要提交签名和坐标参数，否则高德会按空请求处理。
-            String body = HttpUtil.get(WALKING_URL, param, AMAP_TIMEOUT_MILLIS);
-            return JSONUtil.parseObj(body);
+            return requestAmapJson(WALKING_URL, param);
         } catch (Exception e) {
             log.warn("步行路径请求异常: {}", e.getMessage());
             return null;
         }
     }
 
-    private List<double[]> extractPolyline(JSONObject root) {
-        JSONObject routeObj = root.getJSONObject("route");
-        if (routeObj == null) {
+    private JsonNode requestAmapJson(String baseUrl, Map<String, Object> param) throws Exception {
+        String url = buildUrlWithQuery(baseUrl, param);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofMillis(AMAP_TIMEOUT_MILLIS))
+                .GET()
+                .build();
+        HttpResponse<String> resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.body() == null || resp.body().isBlank()) {
+            return null;
+        }
+        return OBJECT_MAPPER.readTree(resp.body());
+    }
+
+    static String buildUrlWithQuery(String baseUrl, Map<String, Object> param) {
+        if (param == null || param.isEmpty()) {
+            return baseUrl;
+        }
+        StringBuilder sb = new StringBuilder(baseUrl);
+        boolean first = !baseUrl.contains("?");
+        for (Map.Entry<String, Object> entry : param.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
+            }
+            sb.append(first ? '?' : '&');
+            first = false;
+            sb.append(URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8));
+            sb.append('=');
+            sb.append(URLEncoder.encode(entry.getValue().toString(), StandardCharsets.UTF_8));
+        }
+        return sb.toString();
+    }
+
+    List<double[]> extractPolyline(JsonNode root) {
+        JsonNode routeObj = root.path("route");
+        if (routeObj.isMissingNode() || routeObj.isNull()) {
             return List.of();
         }
-        JSONArray paths = routeObj.getJSONArray("paths");
-        if (paths == null || paths.isEmpty()) {
+        JsonNode paths = routeObj.path("paths");
+        if (!paths.isArray() || paths.isEmpty()) {
             return List.of();
         }
-        JSONObject path0 = paths.getJSONObject(0);
-        JSONArray steps = path0.getJSONArray("steps");
-        if (steps == null) {
+        JsonNode path0 = paths.get(0);
+        JsonNode steps = path0.path("steps");
+        if (!steps.isArray()) {
             return List.of();
         }
         List<double[]> out = new ArrayList<>();
-        for (int i = 0; i < steps.size(); i++) {
-            JSONObject step = steps.getJSONObject(i);
-            String poly = step.getStr("polyline");
+        for (JsonNode step : steps) {
+            String poly = textOrNull(step, "polyline");
             if (poly == null || poly.isBlank()) {
                 continue;
             }
@@ -219,17 +259,17 @@ public class AmapDirectionService {
         return dedupeConsecutive(out);
     }
 
-    private int[] extractDistanceDuration(JSONObject root) {
+    int[] extractDistanceDuration(JsonNode root) {
         try {
-            JSONObject routeObj = root.getJSONObject("route");
-            if (routeObj == null) {
+            JsonNode routeObj = root.path("route");
+            if (routeObj.isMissingNode() || routeObj.isNull()) {
                 return new int[]{-1, -1};
             }
-            JSONArray paths = routeObj.getJSONArray("paths");
-            if (paths == null || paths.isEmpty()) {
+            JsonNode paths = routeObj.path("paths");
+            if (!paths.isArray() || paths.isEmpty()) {
                 return new int[]{-1, -1};
             }
-            JSONObject path0 = paths.getJSONObject(0);
+            JsonNode path0 = paths.get(0);
             int dist = parseIntSafe(path0.get("distance"));
             int dur = parseIntSafe(path0.get("duration"));
             return new int[]{dist, dur};
@@ -238,14 +278,14 @@ public class AmapDirectionService {
         }
     }
 
-    private static int parseIntSafe(Object o) {
-        if (o == null) {
+    private static int parseIntSafe(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
             return -1;
         }
-        if (o instanceof Number n) {
-            return n.intValue();
+        if (node.isNumber()) {
+            return node.asInt();
         }
-        String s = o.toString();
+        String s = node.asText("");
         if (s.isBlank()) {
             return -1;
         }
@@ -254,6 +294,14 @@ public class AmapDirectionService {
         } catch (NumberFormatException e) {
             return -1;
         }
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        JsonNode val = node.get(field);
+        return (val == null || val.isNull() || val.isMissingNode()) ? null : val.asText(null);
     }
 
     private static boolean nearSame(double[] a, double[] b) {
@@ -268,8 +316,8 @@ public class AmapDirectionService {
         for (int i = 0; i < anchors.size() - 1; i++) {
             String o = formatLngLat(anchors.get(i));
             String d = formatLngLat(anchors.get(i + 1));
-            JSONObject resp = requestWalking(o, d);
-            if (resp == null || !"1".equals(resp.getStr("status"))) {
+            JsonNode resp = requestWalking(o, d);
+            if (resp == null || !"1".equals(textOrNull(resp, "status"))) {
                 continue;
             }
             List<double[]> seg = extractPolyline(resp);

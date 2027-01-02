@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Bounded LRU cache for protocol-specific raw {@link ChatModel} clients (SPEC-01 §11 / §17.1).
@@ -29,6 +30,7 @@ public class AgentModelClientCache {
     private final AgentRawChatModelFactory factory;
     private final int maxCapacity;
     private final Map<CacheKey, ChatModel> entries;
+    private final AtomicLong evictionCount = new AtomicLong();
 
     @Autowired
     public AgentModelClientCache(AgentRawChatModelFactory factory) {
@@ -82,6 +84,7 @@ public class AgentModelClientCache {
         synchronized (entries) {
             entries.clear();
         }
+        evictionCount.incrementAndGet();
     }
 
     public void invalidateKeyVersion(int keyVersion) {
@@ -93,6 +96,11 @@ public class AgentModelClientCache {
                 }
             }
         }
+        evictionCount.incrementAndGet();
+    }
+
+    public long evictionCount() {
+        return evictionCount.get();
     }
 
     public int size() {

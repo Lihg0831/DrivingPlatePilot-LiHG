@@ -1,6 +1,7 @@
 package com.jiakao.ydt.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -70,6 +71,15 @@ public class BizAiAgentRun {
     /** 稳定降级原因码；未降级或历史行为 NULL。 */
     private String degradedReasonCode;
     private LocalDateTime expiresAt;
+    /** 分布式执行节点租约持有者标识（显式 SQL 读写，避免旧库缺列影响常规 SELECT）。 */
+    @TableField(select = false)
+    private String leaseOwner;
+    /** 分布式执行节点最近续约心跳时间（显式 SQL 读写）。 */
+    @TableField(select = false)
+    private LocalDateTime leaseHeartbeatAt;
+    /** 分布式执行节点租约到期时间（显式 SQL 读写）。 */
+    @TableField(select = false)
+    private LocalDateTime leaseExpiresAt;
     private LocalDateTime completedAt;
     private Long durationMs;
     private LocalDateTime createTime;

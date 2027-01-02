@@ -24,19 +24,6 @@ const message = vi.hoisted(() => ({
   error: vi.fn(),
 }))
 
-const echartsCore = vi.hoisted(() => ({
-  use: vi.fn(),
-  init: vi.fn(),
-}))
-
-const echartsParts = vi.hoisted(() => ({
-  BarChart: { name: 'BarChart' },
-  GridComponent: { name: 'GridComponent' },
-  TooltipComponent: { name: 'TooltipComponent' },
-  LegendComponent: { name: 'LegendComponent' },
-  CanvasRenderer: { name: 'CanvasRenderer' },
-}))
-
 const store = reactive({
   isAdmin: true,
   isSchool: false,
@@ -52,24 +39,6 @@ vi.mock('element-plus', async (importOriginal) => ({
 vi.mock('@/stores/user', () => ({
   useUserStore: () => store,
 }))
-vi.mock('echarts/core', () => echartsCore)
-vi.mock('echarts/charts', () => ({ BarChart: echartsParts.BarChart }))
-vi.mock('echarts/components', () => ({
-  GridComponent: echartsParts.GridComponent,
-  TooltipComponent: echartsParts.TooltipComponent,
-  LegendComponent: echartsParts.LegendComponent,
-}))
-vi.mock('echarts/renderers', () => ({ CanvasRenderer: echartsParts.CanvasRenderer }))
-
-let chartInstance
-
-function createChartInstance() {
-  return {
-    setOption: vi.fn(),
-    resize: vi.fn(),
-    dispose: vi.fn(),
-  }
-}
 
 function deferred() {
   let resolve
@@ -108,11 +77,6 @@ describe('Dashboard workspace (WsDashboard)', () => {
     store.isSchool = false
     store.user = { roleCode: 'ADMIN' }
 
-    chartInstance = createChartInstance()
-    echartsCore.use.mockReset()
-    echartsCore.init.mockReset()
-    echartsCore.init.mockReturnValue(chartInstance)
-
     api.reportDashboard.mockReset()
     api.reportExportEnrollments.mockReset()
     api.reportExportAppointments.mockReset()
@@ -144,7 +108,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     await nextTick()
 
     expect(wrapper.findAll('[data-slot="skeleton"]').length).toBeGreaterThanOrEqual(4)
-    expect(echartsCore.init).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(false)
 
     pending.resolve({
       studentTotal: 12,
@@ -157,7 +121,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     await nextTick()
 
     expect(wrapper.find('[data-slot="ws-stat-card"] [data-slot="skeleton"]').exists()).toBe(false)
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
   })
 
   it('renders 4 KPI stat cards with tabular-nums and role-scoped page header descriptions', async () => {
@@ -238,10 +202,10 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(api.reportDashboard).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('14')
     expect(wrapper.text()).toContain('89.5')
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
   })
 
-  it('uses tree-shaken echarts/core with separated Card header, legend top: 4, generous grid, and zero title collision', async () => {
+  it('renders pure SVG grouped status bar chart with legend, rounded top paths, and interactive hover/focus tooltip', async () => {
     api.reportDashboard.mockResolvedValue({
       studentTotal: 12,
       mockAvgScore: 91.5,
@@ -254,37 +218,36 @@ describe('Dashboard workspace (WsDashboard)', () => {
     await flushPromises()
     await nextTick()
 
-    expect(echartsCore.use).toHaveBeenCalledWith([
-      echartsParts.BarChart,
-      echartsParts.GridComponent,
-      echartsParts.TooltipComponent,
-      echartsParts.LegendComponent,
-      echartsParts.CanvasRenderer,
-    ])
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    const chart = wrapper.get('[data-testid="dashboard-chart"]')
+    expect(chart.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
+    expect(chart.get('[data-testid="status-bar-legend"]').text()).toContain('招生')
+    expect(chart.get('[data-testid="status-bar-legend"]').text()).toContain('预约')
+    expect(chart.get('[data-testid="status-bar-legend"]').text()).toContain('报考')
 
-    const option = chartInstance.setOption.mock.calls[0][0]
-    expect(option.title).toBeUndefined()
-    expect(option.legend).toMatchObject({
-      top: 4,
-      data: ['招生', '预约', '报考'],
-    })
-    expect(option.grid).toMatchObject({
-      top: 44,
-      left: 40,
-      right: 20,
-      bottom: 28,
-    })
-    expect(option.series).toHaveLength(3)
-    expect(option.series[0].itemStyle?.borderRadius).toEqual([6, 6, 0, 0])
+    const xLabels = chart.findAll('[data-testid="status-bar-x-label"]').map((el) => el.text())
+    expect(xLabels).toEqual(['已通过', '已完成', '考试通过'])
+
+    // Hover & keyboard focus interaction displays tooltip
+    expect(chart.find('[data-testid="status-bar-tooltip"]').exists()).toBe(false)
+    await chart.get('[data-testid="status-bar-group-0"]').trigger('mouseenter')
+    await nextTick()
+    expect(chart.get('[data-testid="status-bar-tooltip"]').text()).toContain('已通过')
+    expect(chart.get('[data-testid="status-bar-tooltip"]').text()).toContain('招生')
+    expect(chart.get('[data-testid="status-bar-tooltip"]').text()).toContain('3')
+
+    await chart.get('[data-testid="status-bar-svg"]').trigger('mouseleave')
+    await nextTick()
+    expect(chart.find('[data-testid="status-bar-tooltip"]').exists()).toBe(false)
+
+    await chart.get('[data-testid="status-bar-group-1"]').trigger('focus')
+    await nextTick()
+    expect(chart.get('[data-testid="status-bar-tooltip"]').text()).toContain('已完成')
+    expect(chart.get('[data-testid="status-bar-tooltip"]').text()).toContain('2')
 
     expect(wrapper.text()).toContain('招生 / 预约 / 报考状态分布')
-    expect(wrapper.text()).toContain('已通过')
-    expect(wrapper.text()).toContain('已完成')
-    expect(wrapper.text()).toContain('考试通过')
   })
 
-  it('reactively updates ECharts colors when workspace theme toggles between light and dark', async () => {
+  it('reactively updates pure SVG chart and tooltip palette when workspace theme toggles between light and dark', async () => {
     api.reportDashboard.mockResolvedValue({
       studentTotal: 12,
       mockAvgScore: 91.5,
@@ -293,96 +256,42 @@ describe('Dashboard workspace (WsDashboard)', () => {
       examRegByStatus: { PASSED: 1 },
     })
 
-    mountDashboard()
+    const wrapper = mountDashboard()
     await flushPromises()
     await nextTick()
 
-    const lightOption = chartInstance.setOption.mock.calls.at(-1)[0]
-    const callsBeforeToggle = chartInstance.setOption.mock.calls.length
+    const chart = wrapper.get('[data-testid="dashboard-chart"]')
+    await chart.get('[data-testid="status-bar-group-0"]').trigger('mouseenter')
+    await nextTick()
+
+    const lightBarFill = chart.get('[data-testid="status-bar-rect-0-0"]').attributes('fill')
+    const lightTooltipBg = chart.get('[data-testid="status-bar-tooltip"]').attributes('style')
+    expect(chart.attributes('data-theme')).toBe('light')
 
     useWorkspaceTheme().setTheme('dark')
     await nextTick()
 
-    expect(chartInstance.setOption.mock.calls.length).toBe(callsBeforeToggle + 1)
-    const darkOption = chartInstance.setOption.mock.calls.at(-1)[0]
-    expect(darkOption.xAxis.axisLabel.color).not.toBe(lightOption.xAxis.axisLabel.color)
-    expect(darkOption.tooltip.backgroundColor).not.toBe(lightOption.tooltip.backgroundColor)
-    expect(darkOption.color).not.toEqual(lightOption.color)
+    expect(chart.attributes('data-theme')).toBe('dark')
+    expect(chart.get('[data-testid="status-bar-rect-0-0"]').attributes('fill')).not.toBe(lightBarFill)
+    expect(chart.get('[data-testid="status-bar-tooltip"]').attributes('style')).not.toBe(lightTooltipBg)
   })
 
-  it('observes container resize via ResizeObserver and cleans up on unmount', async () => {
-    const observeSpy = vi.fn()
-    const disconnectSpy = vi.fn()
-    const OriginalResizeObserver = globalThis.ResizeObserver
-    globalThis.ResizeObserver = class MockResizeObserver {
-      constructor(cb) {
-        this.cb = cb
-      }
-      observe(el) {
-        observeSpy(el)
-      }
-      unobserve() {}
-      disconnect() {
-        disconnectSpy()
-      }
-    }
+  it('tilts X-axis labels cleanly when there are more than 6 status categories', async () => {
+    api.reportDashboard.mockResolvedValue({
+      studentTotal: 20,
+      mockAvgScore: 90,
+      enrollmentByStatus: { PENDING: 1, APPROVED: 2, REJECTED: 1, CANCELLED: 1 },
+      appointmentByStatus: { BOOKED: 2, COMPLETED: 3, NO_SHOW: 1 },
+      examRegByStatus: { SUBMITTED: 2, PASSED: 4 },
+    })
 
-    try {
-      api.reportDashboard.mockResolvedValue({
-        studentTotal: 12,
-        mockAvgScore: 91.5,
-        enrollmentByStatus: { APPROVED: 3 },
-        appointmentByStatus: {},
-        examRegByStatus: {},
-      })
+    const wrapper = mountDashboard()
+    await flushPromises()
+    await nextTick()
 
-      const wrapper = mountDashboard()
-      await flushPromises()
-      await nextTick()
-
-      expect(observeSpy).toHaveBeenCalledTimes(1)
-      wrapper.unmount()
-
-      expect(disconnectSpy).toHaveBeenCalledTimes(1)
-      expect(chartInstance.dispose).toHaveBeenCalledTimes(1)
-    } finally {
-      globalThis.ResizeObserver = OriginalResizeObserver
-    }
-  })
-
-  it('falls back to window resize listener when ResizeObserver is unavailable and cleans up on unmount', async () => {
-    const OriginalResizeObserver = globalThis.ResizeObserver
-    globalThis.ResizeObserver = undefined
-    const addSpy = vi.spyOn(window, 'addEventListener')
-    const removeSpy = vi.spyOn(window, 'removeEventListener')
-
-    try {
-      api.reportDashboard.mockResolvedValue({
-        studentTotal: 12,
-        mockAvgScore: 91.5,
-        enrollmentByStatus: { APPROVED: 3 },
-        appointmentByStatus: {},
-        examRegByStatus: {},
-      })
-
-      const wrapper = mountDashboard()
-      await flushPromises()
-      await nextTick()
-
-      const resizeCalls = addSpy.mock.calls.filter(([eventName]) => eventName === 'resize')
-      expect(resizeCalls).toHaveLength(1)
-      window.dispatchEvent(new Event('resize'))
-      expect(chartInstance.resize).toHaveBeenCalledTimes(1)
-
-      wrapper.unmount()
-      const removeResizeCalls = removeSpy.mock.calls.filter(([eventName]) => eventName === 'resize')
-      expect(removeResizeCalls).toHaveLength(1)
-      expect(chartInstance.dispose).toHaveBeenCalledTimes(1)
-    } finally {
-      globalThis.ResizeObserver = OriginalResizeObserver
-      addSpy.mockRestore()
-      removeSpy.mockRestore()
-    }
+    const labels = wrapper.findAll('[data-testid="status-bar-x-label"]')
+    expect(labels.length).toBeGreaterThan(6)
+    expect(labels[0].attributes('transform')).toContain('rotate(-24')
   })
 
   it('supports KeepAlive onActivated gentle background refresh without skeleton flicker', async () => {
@@ -437,14 +346,13 @@ describe('Dashboard workspace (WsDashboard)', () => {
     activeView.value = 'dashboard'
     await nextTick()
 
-    // Background refresh keeps existing values visible without flashing skeleton
     expect(hostWrapper.find('[data-slot="ws-stat-card"] [data-slot="skeleton"]').exists()).toBe(false)
     expect(hostWrapper.text()).toContain('12')
 
     await flushPromises()
     expect(api.reportDashboard).toHaveBeenCalledTimes(2)
     expect(hostWrapper.text()).toContain('15')
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(hostWrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
   })
 
   it('re-syncs theme colors immediately on KeepAlive reactivation when theme changed while inactive', async () => {
@@ -476,39 +384,33 @@ describe('Dashboard workspace (WsDashboard)', () => {
       },
     })
 
-    mount(Host, {
+    const hostWrapper = mount(Host, {
       attachTo: document.body,
       global: { stubs: { RoleAgentShortcut: true } },
     })
     await flushPromises()
     await nextTick()
 
-    const lightOption = chartInstance.setOption.mock.calls.at(-1)[0]
-    const callsBeforeDeactivate = chartInstance.setOption.mock.calls.length
+    const lightFill = hostWrapper.get('[data-testid="status-bar-rect-0-0"]').attributes('fill')
 
     activeView.value = 'other'
     await nextTick()
 
     useWorkspaceTheme().setTheme('dark')
     await nextTick()
-    expect(chartInstance.setOption.mock.calls.length).toBe(callsBeforeDeactivate)
 
     activeView.value = 'dashboard'
     await nextTick()
     await nextTick()
 
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
-    expect(chartInstance.setOption.mock.calls.length).toBeGreaterThan(callsBeforeDeactivate)
-    const syncedOption = chartInstance.setOption.mock.calls.at(-1)[0]
-    expect(syncedOption.xAxis.axisLabel.color).not.toBe(lightOption.xAxis.axisLabel.color)
-    expect(syncedOption.tooltip.backgroundColor).not.toBe(lightOption.tooltip.backgroundColor)
-    expect(chartInstance.resize).toHaveBeenCalled()
+    expect(hostWrapper.get('[data-testid="dashboard-chart"]').attributes('data-theme')).toBe('dark')
+    expect(hostWrapper.get('[data-testid="status-bar-rect-0-0"]').attributes('fill')).not.toBe(lightFill)
 
     refreshDeferred.reject(new Error('后台刷新失败'))
     await flushPromises()
   })
 
-  it('initializes deferred chart on KeepAlive reactivation when initial request resolved while inactive', async () => {
+  it('renders deferred chart on KeepAlive reactivation when initial request resolved while inactive', async () => {
     const initialDeferred = deferred()
     api.reportDashboard
       .mockReturnValueOnce(initialDeferred.promise)
@@ -537,7 +439,6 @@ describe('Dashboard workspace (WsDashboard)', () => {
     })
     await nextTick()
 
-    // User leaves before initial request finishes
     activeView.value = 'other'
     await nextTick()
 
@@ -549,15 +450,12 @@ describe('Dashboard workspace (WsDashboard)', () => {
       examRegByStatus: {},
     })
     await flushPromises()
-    expect(echartsCore.init).not.toHaveBeenCalled()
 
-    // User returns while background refresh fails; deferred chart still renders immediately
     activeView.value = 'dashboard'
     await nextTick()
     await flushPromises()
 
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
-    expect(chartInstance.setOption).toHaveBeenCalledTimes(1)
+    expect(hostWrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
     expect(hostWrapper.text()).toContain('19')
   })
 
@@ -567,7 +465,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
       .mockResolvedValueOnce({
         studentTotal: 8,
         mockAvgScore: 88,
-        enrollmentByStatus: {},
+        enrollmentByStatus: { APPROVED: 2 },
         appointmentByStatus: {},
         examRegByStatus: {},
       })
@@ -575,7 +473,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     const wrapper = mountDashboard()
     await flushPromises()
     expect(wrapper.text()).toContain('首次请求失败')
-    expect(echartsCore.init).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="dashboard-retry"]').trigger('click')
     await flushPromises()
@@ -583,10 +481,10 @@ describe('Dashboard workspace (WsDashboard)', () => {
 
     expect(wrapper.text()).not.toContain('首次请求失败')
     expect(wrapper.text()).toContain('8')
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
   })
 
-  it('does not initialize a chart if the request completes after unmount', async () => {
+  it('does not update state if the request completes after unmount', async () => {
     let resolveRequest
     api.reportDashboard.mockReturnValue(new Promise((resolve) => { resolveRequest = resolve }))
     const wrapper = mountDashboard()
@@ -601,7 +499,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     })
     await flushPromises()
 
-    expect(echartsCore.init).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-testid="status-bar-svg"]')).toBeNull()
   })
 
   it('keeps the workspace usable and offers retry when dashboard data fails', async () => {
@@ -612,7 +510,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(wrapper.text()).toContain('数据看板')
     expect(wrapper.text()).toContain('看板服务暂时不可用')
     expect(wrapper.get('[data-testid="dashboard-retry"]').exists()).toBe(true)
-    expect(echartsCore.init).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(false)
   })
 
   it('exports reports from the header DropdownMenu and suppresses duplicate interceptor error toasts', async () => {
@@ -661,7 +559,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(message.error).not.toHaveBeenCalled()
   })
 
-  it('renders pure-SVG student review trend card from reportDashboard payload without extra ECharts instances', async () => {
+  it('renders pure-SVG student review trend card from reportDashboard payload', async () => {
     api.reportDashboard.mockResolvedValue({
       studentTotal: 32,
       mockAvgScore: 90.25,
@@ -697,7 +595,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     await flushPromises()
     await nextTick()
 
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
     const trendCard = wrapper.get('[data-testid="dashboard-review-trend-card"]')
     expect(trendCard.text()).toContain('学员评价趋势')
     expect(trendCard.text()).toContain('16')
@@ -706,7 +604,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     expect(trendCard.find('[data-testid="ai-review-trend-chart"]').exists()).toBe(true)
   })
 
-  it('renders ReviewInsightCard below review trend card with school highlight/attention coaches and supports cooldown refresh without extra ECharts or WsStatCard', async () => {
+  it('renders ReviewInsightCard below review trend card with school highlight/attention coaches and supports cooldown refresh without extra WsStatCard', async () => {
     store.isAdmin = false
     store.isSchool = true
     store.user = { roleCode: 'SCHOOL' }
@@ -770,7 +668,7 @@ describe('Dashboard workspace (WsDashboard)', () => {
     await flushPromises()
     await nextTick()
 
-    expect(echartsCore.init).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="status-bar-svg"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-slot="ws-stat-card"]')).toHaveLength(4)
 
     const insightCard = wrapper.get('[data-testid="dashboard-review-insight-card"]')

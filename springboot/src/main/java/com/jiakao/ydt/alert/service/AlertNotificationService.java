@@ -21,9 +21,11 @@ import com.jiakao.ydt.entity.SysUser;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
 import com.jiakao.ydt.mapper.SysUserMapper;
+import com.jiakao.ydt.realtime.RealtimeFanout;
 import com.jiakao.ydt.security.SecurityUser;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +38,6 @@ import java.util.Objects;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AlertNotificationService {
 
     public static final String TYPE_MONITOR_ALERT = "MONITOR_ALERT";
@@ -58,6 +59,59 @@ public class AlertNotificationService {
     private final SysUserMapper userMapper;
     private final AlertSseHub sseHub;
     private final AlertProperties alertProperties;
+    private final RealtimeFanout realtimeFanout;
+
+    @Autowired
+    public AlertNotificationService(
+            BizAlertNotificationMapper notificationMapper,
+            SysAlertPreferenceMapper preferenceMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            AlertSseHub sseHub,
+            AlertProperties alertProperties,
+            ObjectProvider<RealtimeFanout> realtimeFanoutProvider) {
+        this(
+                notificationMapper,
+                preferenceMapper,
+                coachMapper,
+                studentMapper,
+                userMapper,
+                sseHub,
+                alertProperties,
+                realtimeFanoutProvider == null ? null : realtimeFanoutProvider.getIfAvailable());
+    }
+
+    public AlertNotificationService(
+            BizAlertNotificationMapper notificationMapper,
+            SysAlertPreferenceMapper preferenceMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            AlertSseHub sseHub,
+            AlertProperties alertProperties) {
+        this(notificationMapper, preferenceMapper, coachMapper, studentMapper, userMapper,
+                sseHub, alertProperties, (RealtimeFanout) null);
+    }
+
+    public AlertNotificationService(
+            BizAlertNotificationMapper notificationMapper,
+            SysAlertPreferenceMapper preferenceMapper,
+            SysCoachMapper coachMapper,
+            SysStudentMapper studentMapper,
+            SysUserMapper userMapper,
+            AlertSseHub sseHub,
+            AlertProperties alertProperties,
+            RealtimeFanout realtimeFanout) {
+        this.notificationMapper = Objects.requireNonNull(notificationMapper, "notificationMapper");
+        this.preferenceMapper = Objects.requireNonNull(preferenceMapper, "preferenceMapper");
+        this.coachMapper = Objects.requireNonNull(coachMapper, "coachMapper");
+        this.studentMapper = Objects.requireNonNull(studentMapper, "studentMapper");
+        this.userMapper = Objects.requireNonNull(userMapper, "userMapper");
+        this.sseHub = Objects.requireNonNull(sseHub, "sseHub");
+        this.alertProperties = Objects.requireNonNull(alertProperties, "alertProperties");
+        this.realtimeFanout = realtimeFanout;
+    }
 
     public record SystemAlertCommand(
             Long schoolId,
@@ -131,7 +185,7 @@ public class AlertNotificationService {
                 .eq(BizAlertNotification::getStatus, STATUS_UNREAD)
                 .set(BizAlertNotification::getStatus, STATUS_READ)
                 .set(BizAlertNotification::getReadTime, now));
-        sseHub.publishUnreadCount(su.getId(), 0L, 0L);
+        publishUnread(su.getId(), 0L, 0L);
     }
 
     public SysAlertPreference getPreferences(SecurityUser su) {
@@ -284,7 +338,7 @@ public class AlertNotificationService {
             }
         }
 
-        sseHub.publishAlert(recipientUserId, reminder);
+        publishAlert(recipientUserId, reminder);
         return reminder;
     }
 
@@ -329,7 +383,7 @@ public class AlertNotificationService {
         alert.setStatus(STATUS_UNREAD);
         alert.setCreateTime(now);
         notificationMapper.insert(alert);
-        sseHub.publishAlert(cmd.recipientUserId(), alert);
+        publishAlert(cmd.recipientUserId(), alert);
 
         if (autoForward
                 && SEVERITY_HIGH.equals(alert.getSeverity())
@@ -359,7 +413,7 @@ public class AlertNotificationService {
                 fwd.setStatus(STATUS_UNREAD);
                 fwd.setCreateTime(now);
                 notificationMapper.insert(fwd);
-                sseHub.publishAlert(cmd.autoForwardUserId(), fwd);
+                publishAlert(cmd.autoForwardUserId(), fwd);
             }
         }
         return true;
@@ -398,13 +452,29 @@ public class AlertNotificationService {
         n.setStatus(STATUS_UNREAD);
         n.setCreateTime(now);
         notificationMapper.insert(n);
-        sseHub.publishAlert(recipientUserId, n);
+        publishAlert(recipientUserId, n);
         return n;
     }
 
     private void pushUnreadRefresh(SecurityUser su) {
         AlertUnreadCountVO vo = unreadCount(su);
-        sseHub.publishUnreadCount(su.getId(), vo.unreadCount(), vo.highUnreadCount());
+        publishUnread(su.getId(), vo.unreadCount(), vo.highUnreadCount());
+    }
+
+    private void publishAlert(Long recipientUserId, BizAlertNotification notification) {
+        if (realtimeFanout != null) {
+            realtimeFanout.publishAlertNew(recipientUserId, notification);
+        } else {
+            sseHub.publishAlert(recipientUserId, notification);
+        }
+    }
+
+    private void publishUnread(Long recipientUserId, long unreadCount, long highUnreadCount) {
+        if (realtimeFanout != null) {
+            realtimeFanout.publishAlertUnread(recipientUserId, unreadCount, highUnreadCount);
+        } else {
+            sseHub.publishUnreadCount(recipientUserId, unreadCount, highUnreadCount);
+        }
     }
 
     private String resolveDisplayName(Long userId, String fallback) {

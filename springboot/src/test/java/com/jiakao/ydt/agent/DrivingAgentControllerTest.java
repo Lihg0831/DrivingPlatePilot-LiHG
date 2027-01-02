@@ -8,7 +8,6 @@ import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
-import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
 import com.jiakao.ydt.ai.AiRequestGuard;
 import com.jiakao.ydt.common.R;
@@ -26,15 +25,18 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.lang.reflect.Method;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class DrivingAgentControllerTest {
 
-    private static final String ADVICE_URI = "/ai/driving-agent/advice";
+    private static final String RETIRED_ADVICE_URI = "/ai/driving-agent/advice";
     private static final String ASYNC_URI = "/ai/driving-agent/advice/async";
 
     @AfterEach
@@ -52,71 +54,62 @@ class DrivingAgentControllerTest {
     }
 
     @Test
-    void endpointIsRestrictedToStudents() throws Exception {
-        Method method = DrivingAgentController.class.getMethod("advice", DrivingAgentRequest.class);
+    void asyncEndpointIsRestrictedToStudentsAndPassesSecurityUser() throws Exception {
+        Method method = DrivingAgentController.class.getMethod("adviceAsync", DrivingAgentRequest.class);
         PreAuthorize annotation = method.getAnnotation(PreAuthorize.class);
 
         assertThat(annotation).isNotNull();
         assertThat(annotation.value()).isEqualTo("hasRole('STUDENT')");
-    }
 
-    @Test
-    void passesTheSecurityContextUserToTheAdviceService() {
         DrivingAdviceAgentService service = mock(DrivingAdviceAgentService.class);
-        DrivingAgentController controller = new DrivingAgentController(service);
+        AiRequestGuard guard = mock(AiRequestGuard.class);
+        AgentGraphAsyncExecutor executor = mock(AgentGraphAsyncExecutor.class);
+        DrivingAgentController controller = new DrivingAgentController(service, guard, executor);
         SecurityUser user = new SecurityUser(501L, "student", "", "STUDENT", null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
         DrivingAgentRequest request = new DrivingAgentRequest(1, 30, "复习", 3);
-        DrivingAgentResponse response = new DrivingAgentResponse().attachRunId(91L);
-        when(service.advise(same(user), same(request))).thenReturn(response);
+        AgentGraphRequest graphRequest = new AgentGraphRequest(
+                AgentGraphExecutionService.STUDENT_GRAPH_ID, null,
+                AgentGraphExecutionService.STUDENT_GOAL, null, 1, 30, 3, "复习");
+        AgentAsyncSubmission submission = new AgentAsyncSubmission(
+                91L, AgentAsyncSubmission.STATUS_RUNNING, AgentGraphExecutionService.STUDENT_GRAPH_ID);
+        when(service.graphRequestFor(same(user), same(request))).thenReturn(graphRequest);
+        when(executor.submit(same(user), same(graphRequest))).thenReturn(submission);
 
-        R<DrivingAgentResponse> result = controller.advice(request);
+        R<AgentAsyncSubmission> result = controller.adviceAsync(request);
 
         assertThat(result.getCode()).isZero();
-        assertThat(result.getData()).isSameAs(response);
-        assertThat(result.getData().getRunId()).isEqualTo(91L);
-        verify(service).advise(same(user), same(request));
+        assertThat(result.getData()).isSameAs(submission);
+        assertThat(result.getData().runId()).isEqualTo(91L);
+        verify(guard).checkAgent(same(user), same(request));
+        verify(service).graphRequestFor(same(user), same(request));
+        verify(executor).submit(same(user), same(graphRequest));
         assertThat(SecurityUtils.requireUser()).isSameAs(user);
     }
 
-    // ------------------------------------------------------------------
-    // Task 16: the async entrance keeps the old URI untouched, answers the
-    // documented submission shape, and keeps every boundary error an error.
-    // ------------------------------------------------------------------
-
     @Test
-    void syncUriStaysUnchangedAndDegradedStillAnswersOk() throws Exception {
+    void retiredSyncAdviceEndpointIsRemovedAndNoLongerMapped() throws Exception {
+        assertThatThrownBy(() -> DrivingAgentController.class.getMethod("advice", DrivingAgentRequest.class))
+                .isInstanceOf(NoSuchMethodException.class);
+
         DrivingAdviceAgentService service = mock(DrivingAdviceAgentService.class);
-        DrivingAgentResponse degraded = new DrivingAgentResponse()
-                .attachRunId(77L)
-                .attachDelivery("降级交付物", "降级摘要", true)
-                .attachOrchestration(orchestration("student_driving_graph"));
-        when(service.advise(any(), any())).thenReturn(degraded);
         MockMvc mvc = MockMvcBuilders
                 .standaloneSetup(new DrivingAgentController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         SecurityUser user = student(501L);
 
-        mvc.perform(post(ADVICE_URI)
+        MvcResult result = mvc.perform(post(RETIRED_ADVICE_URI)
                         .principal(principal(user))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"subject\":1,\"windowDays\":30,\"goal\":\"复习\",\"topK\":3}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.runId").value(77))
-                .andExpect(jsonPath("$.data.degraded").value(true))
-                .andExpect(jsonPath("$.data.delivery").value("降级交付物"))
-                // 设计 §8.3：同步响应也带图编排摘要（运行记录里同一个 AgentOrchestration 的投影）。
-                .andExpect(jsonPath("$.data.orchestration.graphId").value("student_driving_graph"))
-                .andExpect(jsonPath("$.data.orchestration.turns").value(3))
-                .andExpect(jsonPath("$.data.orchestration.llmCallCount").value(6))
-                .andExpect(jsonPath("$.data.orchestration.finalAuthor").value("study_plan_author"))
-                .andExpect(jsonPath("$.data.orchestration.guardrailTripped").value(""))
-                .andExpect(jsonPath("$.data.orchestration.degraded").value(true));
+                .andReturn();
 
-        verify(service).advise(same(user), any());
+        int status = result.getResponse().getStatus();
+        String body = result.getResponse().getContentAsString();
+        assertThat(status != 200 || !body.contains("\"code\":0")).isTrue();
+        verify(service, never()).advise(any(), any());
     }
 
     @Test

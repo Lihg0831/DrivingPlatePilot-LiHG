@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   route: null,
   store: null,
-  runRoleAgentAnalysis: vi.fn(),
   roleAgentAnalysisAsync: vi.fn(),
   aiAgentRun: vi.fn(),
   aiAgentRuns: vi.fn(),
@@ -23,7 +22,6 @@ vi.mock('@/stores/user', () => ({
 // useAgentRunSession 在 setup 期就取用整个入口面（同步 + 异步 + 详情 + 恢复查询），
 // 因此这里必须把它的依赖面一起 mock 掉，否则组件在挂载阶段就会失败。
 vi.mock('@/api/ai', () => ({
-  runRoleAgentAnalysis: (...args) => mocks.runRoleAgentAnalysis(...args),
   roleAgentAnalysisAsync: (...args) => mocks.roleAgentAnalysisAsync(...args),
   aiAgentRun: (...args) => mocks.aiAgentRun(...args),
   aiAgentRuns: (...args) => mocks.aiAgentRuns(...args),
@@ -72,7 +70,6 @@ describe('RoleAgentWorkspacePage', () => {
       token: 'coach-token',
       user: { id: 8, nickname: '教练', roleCode: 'COACH' },
     })
-    mocks.runRoleAgentAnalysis.mockReset()
     mocks.roleAgentAnalysisAsync.mockReset()
     mocks.aiAgentRun.mockReset().mockResolvedValue({ id: 1, status: 'RUNNING' })
     mocks.aiAgentRuns.mockReset().mockResolvedValue({ items: [], total: 0 })

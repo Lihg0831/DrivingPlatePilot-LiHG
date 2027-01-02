@@ -21,6 +21,7 @@ import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.service.MockExamService;
 import com.jiakao.ydt.service.QuestionQueryService;
@@ -395,7 +396,7 @@ public class ExamResultReviewService {
         long startedAt = System.nanoTime();
         Future<ChatResponse> future = null;
         try {
-            future = reviewExecutor.submit(() -> chatModel.call(prompt));
+            future = reviewExecutor.submit(TraceMdcSupport.wrapCallable(() -> chatModel.call(prompt)));
             ChatResponse resp = future.get(timeoutMs, TimeUnit.MILLISECONDS);
             long durationMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startedAt));
             if (finopsUsageService != null) {

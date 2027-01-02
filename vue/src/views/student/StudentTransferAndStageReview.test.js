@@ -19,7 +19,6 @@ const reviewOpsApi = vi.hoisted(() => ({
 }))
 
 const agentApi = vi.hoisted(() => ({
-  drivingAgentAdvice: vi.fn(),
   drivingAgentAdviceAsync: vi.fn(),
   aiAgentRuns: vi.fn(),
   aiAgentRun: vi.fn(),

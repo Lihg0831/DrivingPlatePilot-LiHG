@@ -1,7 +1,10 @@
 package com.jiakao.ydt.ai;
 
+import com.jiakao.ydt.agent.graph.async.AgentGraphAsyncExecutor;
+import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
+import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
+import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
-import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.controller.AiChatController;
@@ -47,16 +50,22 @@ class AiControllerGuardTest {
     void agentControllerChecksTheRequestBeforeCallingTheAgentService() {
         DrivingAdviceAgentService service = mock(DrivingAdviceAgentService.class);
         AiRequestGuard guard = mock(AiRequestGuard.class);
-        DrivingAgentController controller = new DrivingAgentController(service, guard);
+        AgentGraphAsyncExecutor executor = mock(AgentGraphAsyncExecutor.class);
+        DrivingAgentController controller = new DrivingAgentController(service, guard, executor);
         SecurityUser user = authenticate();
         DrivingAgentRequest request = new DrivingAgentRequest(1, 30, "复习", 3);
-        DrivingAgentResponse response = new DrivingAgentResponse();
-        when(service.advise(same(user), same(request))).thenReturn(response);
+        AgentGraphRequest graphRequest = new AgentGraphRequest(
+                AgentGraphExecutionService.STUDENT_GRAPH_ID, null,
+                AgentGraphExecutionService.STUDENT_GOAL, null, 1, 30, 3, "复习");
+        when(service.graphRequestFor(same(user), same(request))).thenReturn(graphRequest);
+        when(executor.submit(same(user), same(graphRequest)))
+                .thenReturn(new AgentAsyncSubmission(1L, AgentGraphExecutionService.STUDENT_GRAPH_ID));
 
-        controller.advice(request);
+        controller.adviceAsync(request);
 
         verify(guard).checkAgent(same(user), same(request));
-        verify(service).advise(same(user), same(request));
+        verify(service).graphRequestFor(same(user), same(request));
+        verify(executor).submit(same(user), same(graphRequest));
     }
 
     @Test

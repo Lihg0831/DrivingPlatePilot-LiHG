@@ -1,8 +1,8 @@
 package com.jiakao.ydt.agent.tool;
 
-import cn.hutool.json.JSONArray;
-import cn.hutool.json.JSONObject;
-import cn.hutool.json.JSONUtil;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.entity.BizMockExam;
@@ -36,6 +36,7 @@ public class MockExamStatsTool implements DrivingAgentTool {
     private static final int DEFAULT_WINDOW_DAYS = 365;
     private static final int MAX_RECENT_SCORES = 10;
     private static final int MAX_WRONG_QUESTION_IDS = 20;
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final BizMockExamMapper mockExamMapper;
     private final QuestionQueryService questionQueryService;
@@ -213,29 +214,73 @@ public class MockExamStatsTool implements DrivingAgentTool {
             return List.of();
         }
         try {
-            JSONArray rows = JSONUtil.parseArray(detailJson);
+            JsonNode rows = OBJECT_MAPPER.readTree(detailJson);
+            if (!rows.isArray()) {
+                return List.of();
+            }
             List<Long> ids = new ArrayList<>();
-            for (Object value : rows) {
-                JSONObject row = JSONUtil.parseObj(value);
-                Boolean correct = row.getBool("correct");
+            for (JsonNode row : rows) {
+                if (row == null || !row.isObject()) {
+                    continue;
+                }
+                Boolean correct = parseBooleanNode(row.get("correct"));
                 if (correct == null) {
-                    correct = row.getBool("right");
+                    correct = parseBooleanNode(row.get("right"));
                 }
                 if (!Boolean.FALSE.equals(correct)) {
                     continue;
                 }
-                Long id = row.getLong("question_id");
+                Long id = parseLongNode(row.get("question_id"));
                 if (id == null) {
-                    id = row.getLong("questionId");
+                    id = parseLongNode(row.get("questionId"));
                 }
                 if (id != null) {
                     ids.add(id);
                 }
             }
             return ids;
-        } catch (RuntimeException ignored) {
+        } catch (JsonProcessingException | RuntimeException ignored) {
             return List.of();
         }
+    }
+
+    private static Boolean parseBooleanNode(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean();
+        }
+        if (node.isTextual()) {
+            String text = node.asText().trim();
+            if ("true".equalsIgnoreCase(text)) {
+                return Boolean.TRUE;
+            }
+            if ("false".equalsIgnoreCase(text)) {
+                return Boolean.FALSE;
+            }
+        }
+        return null;
+    }
+
+    private static Long parseLongNode(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.asLong();
+        }
+        if (node.isTextual()) {
+            String text = node.asText().trim();
+            if (!text.isEmpty()) {
+                try {
+                    return Long.parseLong(text);
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static double roundTwoDecimals(double value) {

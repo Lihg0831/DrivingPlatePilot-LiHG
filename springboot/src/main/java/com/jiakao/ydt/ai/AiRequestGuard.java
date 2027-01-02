@@ -9,6 +9,9 @@ import com.jiakao.ydt.config.AiRateLimitProperties;
 import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiMessage;
 import com.jiakao.ydt.security.SecurityUser;
+import com.jiakao.ydt.security.ratelimit.InMemoryRateLimitCounterStore;
+import com.jiakao.ydt.security.ratelimit.RateLimitCounterStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +19,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -29,17 +31,28 @@ import java.util.concurrent.ConcurrentMap;
 public class AiRequestGuard {
 
     private final AiRateLimitProperties properties;
-    private final Clock clock;
-    private final ConcurrentMap<BucketKey, WindowCounter> counters = new ConcurrentHashMap<>();
+    private final RateLimitCounterStore counterStore;
 
     @Autowired
+    public AiRequestGuard(
+            AiRateLimitProperties properties,
+            ObjectProvider<RateLimitCounterStore> counterStoreProvider) {
+        this(
+                properties,
+                counterStoreProvider == null ? (RateLimitCounterStore) null : counterStoreProvider.getIfAvailable());
+    }
+
     public AiRequestGuard(AiRateLimitProperties properties) {
-        this(properties, Clock.systemUTC());
+        this(properties, new InMemoryRateLimitCounterStore());
     }
 
     AiRequestGuard(AiRateLimitProperties properties, Clock clock) {
+        this(properties, clockedStore(Objects.requireNonNull(clock, "clock")));
+    }
+
+    public AiRequestGuard(AiRateLimitProperties properties, RateLimitCounterStore counterStore) {
         this.properties = Objects.requireNonNull(properties, "properties");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.counterStore = counterStore != null ? counterStore : new InMemoryRateLimitCounterStore();
     }
 
     public void checkChat(SecurityUser user, AiChatRequest request) {
@@ -260,32 +273,34 @@ public class AiRequestGuard {
             return;
         }
         int windowSeconds = Math.max(1, properties.getWindowSeconds());
-        Instant now = clock.instant();
-        BucketKey key = new BucketKey(operation, rateKey);
-        boolean[] rejected = {false};
-        counters.compute(key, (ignored, current) -> {
-            WindowCounter bucket = current;
-            if (bucket == null || Duration.between(bucket.startedAt(), now).getSeconds() >= windowSeconds) {
-                bucket = new WindowCounter(now, 0);
-            }
-            if (bucket.count() >= maxRequests) {
-                rejected[0] = true;
-                return bucket;
-            }
-            return new WindowCounter(bucket.startedAt(), bucket.count() + 1);
-        });
-        if (counters.size() > 10000) {
-            Instant cutoff = now.minusSeconds(windowSeconds);
-            counters.entrySet().removeIf(entry -> entry.getValue().startedAt().isBefore(cutoff));
-        }
-        if (rejected[0]) {
+        String compositeKey = "rl:ai:" + operation + ":" + rateKey;
+        if (!counterStore.tryAcquire(compositeKey, maxRequests, Duration.ofSeconds(windowSeconds))) {
             throw new BusinessException(429, rejectedMessage);
         }
     }
 
-    private record BucketKey(String operation, String rateKey) {
-    }
-
-    private record WindowCounter(Instant startedAt, int count) {
+    private static RateLimitCounterStore clockedStore(Clock clock) {
+        ConcurrentMap<String, long[]> buckets = new ConcurrentHashMap<>();
+        return (key, maxRequests, window) -> {
+            if (key == null || key.isBlank() || maxRequests <= 0) {
+                return true;
+            }
+            long windowMs = Math.max(1_000L, window == null ? 1_000L : window.toMillis());
+            long nowMs = Instant.now(clock).toEpochMilli();
+            boolean[] allowed = {false};
+            buckets.compute(key, (ignored, current) -> {
+                long[] b = current;
+                if (b == null || nowMs - b[0] >= windowMs) {
+                    b = new long[]{nowMs, 0L};
+                }
+                if (b[1] >= maxRequests) {
+                    allowed[0] = false;
+                    return b;
+                }
+                allowed[0] = true;
+                return new long[]{b[0], b[1] + 1L};
+            });
+            return allowed[0];
+        };
     }
 }

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,13 +61,15 @@ class FinalAuthorReserveRatioAndSyncDeprecationTest {
     }
 
     @Test
-    void syncAnalysisEndpointsAreMarkedDeprecated() throws NoSuchMethodException {
-        Method studentSync = DrivingAgentController.class.getMethod(
-                "advice", com.jiakao.ydt.agent.model.DrivingAgentRequest.class);
-        Method roleSync = RoleAgentController.class.getMethod(
-                "analyze", com.fasterxml.jackson.databind.JsonNode.class);
+    void syncAnalysisEndpointsAreRetiredAndReplacedByAsyncEndpoints() throws NoSuchMethodException {
+        List<String> studentMethods = Arrays.stream(DrivingAgentController.class.getMethods())
+                .map(Method::getName)
+                .toList();
+        List<String> roleMethods = Arrays.stream(RoleAgentController.class.getMethods())
+                .map(Method::getName)
+                .toList();
 
-        assertThat(studentSync.isAnnotationPresent(Deprecated.class)).isTrue();
-        assertThat(roleSync.isAnnotationPresent(Deprecated.class)).isTrue();
+        assertThat(studentMethods).doesNotContain("advice").contains("adviceAsync");
+        assertThat(roleMethods).doesNotContain("analyze").contains("analyzeAsync");
     }
 }

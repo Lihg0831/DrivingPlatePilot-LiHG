@@ -5,8 +5,10 @@ import com.jiakao.ydt.chat.model.ChatIdentity;
 import com.jiakao.ydt.chat.model.ChatWsFrame;
 import com.jiakao.ydt.chat.service.ChatPresenceLookup;
 import com.jiakao.ydt.chat.service.ChatSessionEvictor;
+import com.jiakao.ydt.realtime.RealtimeFanout;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -42,10 +44,16 @@ public class ChatWsSessionRegistry implements ChatSessionEvictor, ChatPresenceLo
     private final Map<String, Object> sessionSendLocks = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> pendingOfflineTasks = new ConcurrentHashMap<>();
     private final Set<String> onlineIdentities = ConcurrentHashMap.newKeySet();
+    private volatile ObjectProvider<RealtimeFanout> realtimeFanoutProvider;
 
     @Autowired
     public ChatWsSessionRegistry(ObjectMapper objectMapper) {
         this(objectMapper, DEFAULT_OFFLINE_GRACE_MS);
+    }
+
+    @Autowired(required = false)
+    void setRealtimeFanoutProvider(ObjectProvider<RealtimeFanout> realtimeFanoutProvider) {
+        this.realtimeFanoutProvider = realtimeFanoutProvider;
     }
 
     public ChatWsSessionRegistry(ObjectMapper objectMapper, long offlineGraceMs) {
@@ -125,6 +133,19 @@ public class ChatWsSessionRegistry implements ChatSessionEvictor, ChatPresenceLo
         if (identityKey == null) {
             return;
         }
+        ObjectProvider<RealtimeFanout> provider = this.realtimeFanoutProvider;
+        RealtimeFanout fanout = provider == null ? null : provider.getIfAvailable();
+        if (fanout != null) {
+            fanout.publishEvictIdentity(identityKey, reason);
+            return;
+        }
+        evictLocalIdentity(identityKey, reason);
+    }
+
+    public void evictLocalIdentity(String identityKey, String reason) {
+        if (identityKey == null) {
+            return;
+        }
         ScheduledFuture<?> pending = pendingOfflineTasks.remove(identityKey);
         if (pending != null) {
             pending.cancel(false);
@@ -197,7 +218,7 @@ public class ChatWsSessionRegistry implements ChatSessionEvictor, ChatPresenceLo
     public void shutdown() {
         scheduler.shutdownNow();
         for (String key : List.copyOf(sessionsByIdentity.keySet())) {
-            evictIdentity(key, "服务关闭");
+            evictLocalIdentity(key, "服务关闭");
         }
     }
 }

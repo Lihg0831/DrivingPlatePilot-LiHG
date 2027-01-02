@@ -8,8 +8,13 @@ import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.config.RedisCacheConfig;
 import com.jiakao.ydt.entity.BizQuestion;
 import com.jiakao.ydt.mapper.BizQuestionMapper;
-import cn.hutool.poi.excel.ExcelReader;
-import cn.hutool.poi.excel.ExcelUtil;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import com.jiakao.ydt.examai.service.QuestionTutorCache;
 import com.jiakao.ydt.rag.service.QuestionIndexMapStore;
 import com.jiakao.ydt.security.audit.AuditLog;
@@ -306,23 +311,7 @@ public class QuestionController {
         }
 
         try (InputStream in = file.getInputStream()) {
-            ExcelReader reader = ExcelUtil.getReader(in);
-            List<Map<String, Object>> rows = reader.readAll();
-            if (rows == null || rows.isEmpty()) {
-                throw new BusinessException("Excel 内容为空");
-            }
-
-            List<BizQuestion> questions = new java.util.ArrayList<>();
-            for (int i = 0; i < rows.size(); i++) {
-                Map<String, Object> row = rows.get(i);
-                if (row == null || row.isEmpty() || isBlankRow(row)) {
-                    continue;
-                }
-                BizQuestion q = parseQuestionRow(row, i + 2);
-                q.setCreateTime(LocalDateTime.now());
-                questions.add(q);
-            }
-
+            List<BizQuestion> questions = parseExcelQuestions(in);
             if (questions.isEmpty()) {
                 throw new BusinessException("未找到可导入的数据行");
             }
@@ -338,6 +327,79 @@ public class QuestionController {
         } catch (Exception e) {
             throw new BusinessException("导入失败: " + rootMessage(e));
         }
+    }
+
+    List<BizQuestion> parseExcelQuestions(InputStream in) throws Exception {
+        try (Workbook workbook = WorkbookFactory.create(in)) {
+            if (workbook.getNumberOfSheets() == 0) {
+                throw new BusinessException("Excel 内容为空");
+            }
+            Sheet sheet = workbook.getSheetAt(0);
+            int firstRowNum = sheet.getFirstRowNum();
+            int lastRowNum = sheet.getLastRowNum();
+            Row headerRow = sheet.getRow(firstRowNum);
+            if (headerRow == null || lastRowNum <= firstRowNum) {
+                throw new BusinessException("Excel 内容为空");
+            }
+
+            DataFormatter formatter = new DataFormatter(Locale.ROOT);
+            FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();
+            short lastCol = headerRow.getLastCellNum();
+            if (lastCol <= 0) {
+                throw new BusinessException("Excel 表头为空");
+            }
+            List<String> headers = new ArrayList<>(lastCol);
+            boolean hasAnyHeader = false;
+            for (int c = 0; c < lastCol; c++) {
+                String header = formatCell(headerRow.getCell(c), formatter, evaluator);
+                if (!header.isEmpty()) {
+                    hasAnyHeader = true;
+                }
+                headers.add(header);
+            }
+            if (!hasAnyHeader) {
+                throw new BusinessException("Excel 表头为空");
+            }
+
+            List<BizQuestion> questions = new ArrayList<>();
+            boolean hasDataRows = false;
+            for (int r = firstRowNum + 1; r <= lastRowNum; r++) {
+                Row row = sheet.getRow(r);
+                if (row == null) {
+                    continue;
+                }
+                Map<String, Object> rowMap = new HashMap<>();
+                for (int c = 0; c < headers.size(); c++) {
+                    String header = headers.get(c);
+                    if (header.isEmpty()) {
+                        continue;
+                    }
+                    String val = formatCell(row.getCell(c), formatter, evaluator);
+                    if (!val.isEmpty()) {
+                        rowMap.put(header, val);
+                    }
+                }
+                if (rowMap.isEmpty() || isBlankRow(rowMap)) {
+                    continue;
+                }
+                hasDataRows = true;
+                BizQuestion q = parseQuestionRow(rowMap, r + 1);
+                q.setCreateTime(LocalDateTime.now());
+                questions.add(q);
+            }
+            if (!hasDataRows) {
+                throw new BusinessException("Excel 内容为空");
+            }
+            return questions;
+        }
+    }
+
+    private static String formatCell(Cell cell, DataFormatter formatter, FormulaEvaluator evaluator) {
+        if (cell == null) {
+            return "";
+        }
+        String text = formatter.formatCellValue(cell, evaluator);
+        return text == null ? "" : text.trim();
     }
 
     @PostMapping("/batch-import")

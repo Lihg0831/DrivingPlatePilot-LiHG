@@ -14,6 +14,7 @@ import com.jiakao.ydt.dto.AiChatRequest;
 import com.jiakao.ydt.dto.AiChatResponse;
 import com.jiakao.ydt.dto.AiChatStreamResult;
 import com.jiakao.ydt.dto.AiSuggestionsResponse;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import com.jiakao.ydt.service.OpenAiChatService;
@@ -318,8 +319,8 @@ public class AiChatController {
                     STREAM_HEARTBEAT_INTERVAL_SECONDS,
                     TimeUnit.SECONDS);
             lifecycle.setHeartbeat(heartbeat);
-            Future<?> streamFuture = streamExecutor.submit(() -> runStreamTask(
-                    user, req, emitter, lifecycle, requestContext));
+            Future<?> streamFuture = streamExecutor.submit(TraceMdcSupport.wrap(() -> runStreamTask(
+                    user, req, emitter, lifecycle, requestContext)));
             lifecycle.setFuture(streamFuture);
         } catch (Throwable error) {
             logStreamFailure("ai_sse_stream_start_failed", error);

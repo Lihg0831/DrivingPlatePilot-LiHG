@@ -693,6 +693,7 @@ const AUDIT_MODULES = [
   { value: 'NOTIFICATION', label: '站外提醒' },
   { value: 'AI_FINOPS', label: 'AI 成本路由' },
   { value: 'EVAL_ARENA', label: '黄金评测竞技场' },
+  { value: 'LIFECYCLE', label: '数据生命周期' },
 ]
 
 const AUDIT_ACTION_LABELS = {
@@ -753,6 +754,7 @@ const AUDIT_ACTION_LABELS = {
   FINOPS_PRICING_UPSERT: '保存模型 Token 单价',
   FINOPS_PRICING_DELETE: '删除模型自定义单价',
   EVAL_ARENA_START: '发起黄金评测竞技场任务',
+  TABLE_LIFECYCLE_RUN: '执行高频表归档清理',
 }
 
 const APPEAL_STATUS_FILTERS = [

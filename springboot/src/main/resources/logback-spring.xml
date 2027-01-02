@@ -17,6 +17,10 @@
   ProviderFailureInterceptor 把异常重新抛出之前；provider 异常常把请求体（含模型输入）嵌在
   message 里。SensitiveDataLogbackFilter 判定该事件是否含敏感形态，含则整体拒写
   （见该类 javadoc：logback 过滤器只能拒绝，不能改写）。闸门只约束 com.alibaba.cloud.ai.graph。
+
+  包 6（R2）保留 base.xml + SensitiveDataLogbackFilter 契约，通过 logging.pattern.level 默认携带
+  traceId，并在 app.observability.json-logging-enabled=true 时由 StructuredJsonLoggingCustomizer
+  将 CONSOLE/FILE 编码器切换为零 Janino 的 StructuredJsonEncoder（保留脱敏闸门）。
 -->
 <configuration>
     <include resource="org/springframework/boot/logging/logback/base.xml"/>

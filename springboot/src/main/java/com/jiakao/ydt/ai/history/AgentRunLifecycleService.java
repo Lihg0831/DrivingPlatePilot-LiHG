@@ -331,7 +331,10 @@ public class AgentRunLifecycleService {
                 || patch.getOutputTokens() != null
                 || patch.getCachedTokens() != null
                 || patch.getUsageSource() != null
-                || patch.getDegradedReasonCode() != null;
+                || patch.getDegradedReasonCode() != null
+                || patch.getLeaseOwner() != null
+                || patch.getLeaseHeartbeatAt() != null
+                || patch.getLeaseExpiresAt() != null;
     }
 
     private static void clearMetrics(BizAiAgentRun patch) {
@@ -345,6 +348,9 @@ public class AgentRunLifecycleService {
         patch.setCachedTokens(null);
         patch.setUsageSource(null);
         patch.setDegradedReasonCode(null);
+        patch.setLeaseOwner(null);
+        patch.setLeaseHeartbeatAt(null);
+        patch.setLeaseExpiresAt(null);
     }
 
     private static BizAiAgentRun completionPatch(BizAiAgentRun running, LocalDateTime completedAt) {

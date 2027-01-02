@@ -44,11 +44,6 @@ const message = vi.hoisted(() => ({
   warning: vi.fn(),
 }))
 
-const echartsCore = vi.hoisted(() => ({
-  use: vi.fn(),
-  init: vi.fn(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() })),
-}))
-
 const store = reactive({
   isAdmin: true,
   isSchool: false,
@@ -61,10 +56,6 @@ vi.mock('@/api/reviewOps', () => reviewOpsApi)
 vi.mock('@/stores/user', () => ({ useUserStore: () => store }))
 vi.mock('@/utils/download', () => ({ downloadBlob: vi.fn() }))
 vi.mock('element-plus', async (importOriginal) => ({ ...(await importOriginal()), ElMessage: message }))
-vi.mock('echarts/core', () => echartsCore)
-vi.mock('echarts/charts', () => ({ BarChart: {} }))
-vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {}, LegendComponent: {} }))
-vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }))
 
 afterEach(() => {
   document.body.innerHTML = ''

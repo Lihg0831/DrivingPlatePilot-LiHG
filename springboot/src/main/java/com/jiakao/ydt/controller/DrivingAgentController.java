@@ -4,9 +4,7 @@ import com.jiakao.ydt.ai.AiRequestGuard;
 import com.jiakao.ydt.agent.graph.async.AgentGraphAsyncExecutor;
 import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
-import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.model.DrivingAgentRequest;
-import com.jiakao.ydt.agent.model.DrivingAgentResponse;
 import com.jiakao.ydt.agent.service.DrivingAdviceAgentService;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
@@ -68,28 +66,6 @@ public class DrivingAgentController {
      */
     public DrivingAgentController(DrivingAdviceAgentService drivingAdviceAgentService) {
         this(drivingAdviceAgentService, new AiRequestGuard(new AiRateLimitProperties()));
-    }
-
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DrivingAgentController.class);
-    private final java.util.concurrent.atomic.AtomicLong syncCallCount = new java.util.concurrent.atomic.AtomicLong();
-    private final java.util.concurrent.atomic.AtomicLong syncDegradedCount = new java.util.concurrent.atomic.AtomicLong();
-
-    /**
-     * 学生同步入口（SPEC-02A §8.3 标记废弃，计划下个发布周期退役；请改用 {@code /advice/async}）。
-     */
-    @Deprecated
-    @PostMapping("/advice")
-    @PreAuthorize("hasRole('STUDENT')")
-    public R<DrivingAgentResponse> advice(@RequestBody(required = false) DrivingAgentRequest request) {
-        var user = SecurityUtils.requireUser();
-        requestGuard.checkAgent(user, request);
-        DrivingAgentResponse response = drivingAdviceAgentService.advise(user, request);
-        long calls = syncCallCount.incrementAndGet();
-        long degraded = response != null && response.isDegraded()
-                ? syncDegradedCount.incrementAndGet() : syncDegradedCount.get();
-        log.info("deprecated_sync_endpoint endpoint=/ai/driving-agent/advice calls={} degraded={} degradedRate={}",
-                calls, degraded, calls == 0 ? 0.0 : (double) degraded / calls);
-        return R.ok(response);
     }
 
     /**

@@ -23,6 +23,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.ResultCode;
+import com.jiakao.ydt.observability.ApiEnvelopeMetricsFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -87,6 +88,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/auth/refresh",
                                 "/auth/password/reset-code", "/auth/password/reset").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus")
+                            .access((authentication, context) -> isPrometheusPublic()
+                                    ? new org.springframework.security.authorization.AuthorizationDecision(true)
+                                    : org.springframework.security.authorization.AuthorityAuthorizationManager.<org.springframework.security.web.access.intercept.RequestAuthorizationContext>hasRole("ADMIN").check(authentication, context))
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html")
+                            .access((authentication, context) -> isOpenApiPublic()
+                                    ? new org.springframework.security.authorization.AuthorizationDecision(true)
+                                    : org.springframework.security.authorization.AuthorityAuthorizationManager.<org.springframework.security.web.access.intercept.RequestAuthorizationContext>hasRole("ADMIN").check(authentication, context))
                         .requestMatchers(HttpMethod.GET, "/schools/public/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/coaches/public/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/packages/public", "/packages/public/**").permitAll()
@@ -123,11 +132,13 @@ public class SecurityConfig {
                 })
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> {
+                            req.setAttribute(ApiEnvelopeMetricsFilter.ATTR_R_CODE, ResultCode.UNAUTHORIZED.getCode());
                             res.setStatus(200);
                             res.setContentType("application/json;charset=UTF-8");
                             res.getWriter().write(objectMapper.writeValueAsString(R.fail(ResultCode.UNAUTHORIZED)));
                         })
                         .accessDeniedHandler((req, res, e) -> {
+                            req.setAttribute(ApiEnvelopeMetricsFilter.ATTR_R_CODE, ResultCode.FORBIDDEN.getCode());
                             res.setStatus(200);
                             res.setContentType("application/json;charset=UTF-8");
                             res.getWriter().write(objectMapper.writeValueAsString(R.fail(ResultCode.FORBIDDEN)));
@@ -147,7 +158,7 @@ public class SecurityConfig {
         cfg.setAllowedOrigins(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
-        cfg.setExposedHeaders(List.of("Authorization"));
+        cfg.setExposedHeaders(List.of("Authorization", "X-Trace-Id"));
         cfg.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cfg);
@@ -162,5 +173,21 @@ public class SecurityConfig {
         boolean sandboxEnabled = Boolean.TRUE.equals(
                 springEnvironment.getProperty("app.sandbox.enabled", Boolean.class, false));
         return profileActive && sandboxEnabled;
+    }
+
+    private boolean isPrometheusPublic() {
+        return springEnvironment != null && Boolean.TRUE.equals(
+                springEnvironment.getProperty("app.observability.prometheus-public", Boolean.class, false));
+    }
+
+    private boolean isOpenApiPublic() {
+        if (springEnvironment == null) {
+            return false;
+        }
+        boolean docsEnabled = Boolean.TRUE.equals(
+                springEnvironment.getProperty("springdoc.api-docs.enabled", Boolean.class, true));
+        boolean openapiPublic = Boolean.TRUE.equals(
+                springEnvironment.getProperty("app.observability.openapi-public", Boolean.class, false));
+        return docsEnabled && openapiPublic;
     }
 }

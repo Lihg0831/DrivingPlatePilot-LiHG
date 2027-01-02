@@ -1,6 +1,7 @@
 package com.jiakao.ydt.reviewinsight.event;
 
 import com.jiakao.ydt.alert.event.CoachReviewSubmittedEvent;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.reviewinsight.config.ReviewInsightProperties;
 import com.jiakao.ydt.reviewinsight.service.ReviewInsightService;
 import jakarta.annotation.PreDestroy;
@@ -74,14 +75,14 @@ public class ReviewInsightEventListener {
             return;
         }
         try {
-            executor.execute(() -> {
+            executor.execute(TraceMdcSupport.wrap(() -> {
                 try {
                     reviewInsightService.handleReviewSubmitted(event);
                 } catch (Throwable ex) {
                     log.warn("review_insight_event_failed reviewId={} errorType={}",
                             event.reviewId(), ex.getClass().getSimpleName());
                 }
-            });
+            }));
         } catch (Throwable ex) {
             log.warn("review_insight_event_submit_failed errorType={}", ex.getClass().getSimpleName());
         }
