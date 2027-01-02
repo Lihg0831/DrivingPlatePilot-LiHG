@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   route: null,
   store: null,
-  runRoleAgentAnalysis: vi.fn(),
   roleAgentAnalysisAsync: vi.fn(),
   aiAgentRun: vi.fn(),
   aiAgentRuns: vi.fn(),
@@ -36,7 +35,6 @@ vi.mock('@/stores/user', () => ({
 }))
 
 vi.mock('@/api/ai', () => ({
-  runRoleAgentAnalysis: (...args) => mocks.runRoleAgentAnalysis(...args),
   roleAgentAnalysisAsync: (...args) => mocks.roleAgentAnalysisAsync(...args),
   aiAgentRun: (...args) => mocks.aiAgentRun(...args),
   aiAgentRuns: (...args) => mocks.aiAgentRuns(...args),
@@ -140,7 +138,6 @@ describe('RoleAgentWorkspace', () => {
       token: 'coach-token',
       user: { id: 8, nickname: '教练', roleCode: 'COACH' },
     })
-    mocks.runRoleAgentAnalysis.mockReset()
     mocks.roleAgentAnalysisAsync.mockReset()
     mocks.aiAgentRun.mockReset().mockResolvedValue({ id: 1, status: 'RUNNING' })
     mocks.aiAgentRuns.mockReset().mockResolvedValue({ items: [], total: 0 })
@@ -339,7 +336,6 @@ describe('RoleAgentWorkspace graph entrances', () => {
       token: 'coach-token',
       user: { id: 8, nickname: '教练', roleCode: 'COACH' },
     })
-    mocks.runRoleAgentAnalysis.mockReset()
     mocks.roleAgentAnalysisAsync.mockReset()
     mocks.aiAgentRun.mockReset().mockResolvedValue({ id: 1, status: 'RUNNING' })
     mocks.aiAgentRuns.mockReset().mockResolvedValue({ items: [], total: 0 })
@@ -412,7 +408,6 @@ describe('RoleAgentWorkspace graph entrances', () => {
       pageSize: 1,
     })
     expect(mocks.aiAgentRun).toHaveBeenCalledWith(512)
-    expect(mocks.runRoleAgentAnalysis).not.toHaveBeenCalled()
     expect(mocks.roleAgentAnalysisAsync).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="run-role-analysis-async"]').attributes('disabled')).toBeDefined()
 

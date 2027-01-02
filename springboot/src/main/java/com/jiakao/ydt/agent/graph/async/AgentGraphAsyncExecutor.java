@@ -5,19 +5,28 @@ import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.sse.AgentRunEventHub;
 import com.jiakao.ydt.config.AiAgentProperties;
+import com.jiakao.ydt.observability.TraceMdcSupport;
+import com.jiakao.ydt.realtime.ScalingProperties;
 import com.jiakao.ydt.security.SecurityUser;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -104,6 +113,10 @@ public class AgentGraphAsyncExecutor {
     private final ThreadPoolExecutor workers;
     private final AgentAsyncSubmitDeduplicator deduplicator;
     private final AgentRunEventHub eventHub;
+    private final AgentAsyncQueueCoordinator coordinator;
+    private final ScalingProperties scalingProperties;
+    private final String nodeId;
+    private final ScheduledExecutorService heartbeatScheduler;
 
     /** 总容量 = 工作线程数 + 排队任务数；准入令牌是该界的唯一实现。 */
     private final Semaphore capacity;
@@ -120,19 +133,30 @@ public class AgentGraphAsyncExecutor {
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties,
                                    @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator,
+                                   @org.springframework.lang.Nullable AgentRunEventHub eventHub,
+                                   ObjectProvider<AgentAsyncQueueCoordinator> coordinatorProvider,
+                                   ObjectProvider<ScalingProperties> scalingPropertiesProvider) {
+        this(executionService, sizingOf(properties), null, deduplicator, eventHub,
+                coordinatorProvider == null ? null : coordinatorProvider.getIfAvailable(),
+                scalingPropertiesProvider == null ? null : scalingPropertiesProvider.getIfAvailable());
+    }
+
+    public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
+                                   AiAgentProperties properties,
+                                   @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator,
                                    @org.springframework.lang.Nullable AgentRunEventHub eventHub) {
-        this(executionService, sizingOf(properties), null, deduplicator, eventHub);
+        this(executionService, sizingOf(properties), null, deduplicator, eventHub, null, null);
     }
 
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties,
                                    @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator) {
-        this(executionService, sizingOf(properties), null, deduplicator, null);
+        this(executionService, sizingOf(properties), null, deduplicator, null, null, null);
     }
 
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                    AiAgentProperties properties) {
-        this(executionService, sizingOf(properties), null, null, null);
+        this(executionService, sizingOf(properties), null, null, null, null, null);
     }
 
     /**
@@ -152,16 +176,30 @@ public class AgentGraphAsyncExecutor {
     public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService, int workerCount,
                                    int queueCapacity, ThreadPoolExecutor workers) {
         this(executionService, new ExecutorSizing(workerCount, queueCapacity),
-                Objects.requireNonNull(workers, "workers"), null, null);
+                Objects.requireNonNull(workers, "workers"), null, null, null, null);
+    }
+
+    public AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
+                                   AiAgentProperties properties,
+                                   @org.springframework.lang.Nullable AgentAsyncSubmitDeduplicator deduplicator,
+                                   @org.springframework.lang.Nullable AgentRunEventHub eventHub,
+                                   @org.springframework.lang.Nullable AgentAsyncQueueCoordinator coordinator,
+                                   @org.springframework.lang.Nullable ScalingProperties scalingProperties) {
+        this(executionService, sizingOf(properties), null, deduplicator, eventHub, coordinator, scalingProperties);
     }
 
     private AgentGraphAsyncExecutor(AgentGraphExecutionService executionService,
                                     ExecutorSizing sizing, ThreadPoolExecutor pool,
                                     AgentAsyncSubmitDeduplicator deduplicator,
-                                    AgentRunEventHub eventHub) {
+                                    AgentRunEventHub eventHub,
+                                    AgentAsyncQueueCoordinator coordinator,
+                                    ScalingProperties scalingProperties) {
         this.executionService = Objects.requireNonNull(executionService, "executionService");
         this.deduplicator = deduplicator;
         this.eventHub = eventHub;
+        this.coordinator = coordinator != null ? coordinator : new LocalAgentAsyncQueueCoordinator();
+        this.scalingProperties = scalingProperties != null ? scalingProperties : new ScalingProperties();
+        this.nodeId = this.scalingProperties.effectiveNodeId();
         this.workerCount = sizing.workers();
         this.queueCapacity = sizing.queueCapacity();
         this.capacity = new Semaphore(sizing.totalCapacity());
@@ -173,6 +211,14 @@ public class AgentGraphAsyncExecutor {
                 new ArrayBlockingQueue<>(queueCapacity),
                 namedThreadFactory(),
                 new ThreadPoolExecutor.AbortPolicy());
+        long heartbeatSec = this.scalingProperties.effectiveHeartbeatIntervalSeconds();
+        this.heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "agent-lease-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+        this.heartbeatScheduler.scheduleAtFixedRate(
+                this::renewInFlightLeases, heartbeatSec, heartbeatSec, TimeUnit.SECONDS);
     }
 
     /**
@@ -227,8 +273,23 @@ public class AgentGraphAsyncExecutor {
                 return existing.get();
             }
         }
-        // 第 1 步：先占容量。拿不到就是队列满，此时还没有任何运行记录。
+        // 第 1 步：先占容量（先本地信号量，再全局协调槽位）。拿不到就是队列满，此时还没有任何运行记录。
         if (!capacity.tryAcquire()) {
+            throw new AgentQueueFullException();
+        }
+        String slotToken = nodeId + ":" + UUID.randomUUID();
+        Duration leaseTtl = Duration.ofSeconds(scalingProperties.effectiveLeaseTtlSeconds());
+        int globalMax = scalingProperties.getAgentGlobalMaxConcurrency() > 0
+                ? scalingProperties.getAgentGlobalMaxConcurrency()
+                : totalCapacity();
+        boolean globalAcquired;
+        try {
+            globalAcquired = coordinator.tryAcquireGlobalSlot(slotToken, globalMax, leaseTtl);
+        } catch (RuntimeException ex) {
+            globalAcquired = true;
+        }
+        if (!globalAcquired) {
+            capacity.release();
             throw new AgentQueueFullException();
         }
         // 准入租约：容量令牌的所有权凭证。它把"先占容量、后建行"变成类型约束
@@ -242,9 +303,11 @@ public class AgentGraphAsyncExecutor {
             prepared = executionService.prepareAsync(user, request, admission);
         }
         catch (Throwable notAccepted) {
+            releaseGlobalSlotQuietly(slotToken);
             capacity.release();
             throw notAccepted;
         }
+        claimLeaseQuietly(prepared.runId(), leaseTtl);
         if (eventHub != null) {
             eventHub.publishAccepted(
                     prepared.runId(),
@@ -253,7 +316,7 @@ public class AgentGraphAsyncExecutor {
         }
         // 第 3 步：交接（采样入队单调时间戳）。
         long enqueuedNanos = System.nanoTime();
-        AsyncTask task = new AsyncTask(prepared, admission, enqueuedNanos);
+        AsyncTask task = new AsyncTask(prepared, admission, slotToken, enqueuedNanos);
         inFlight.add(task);
         try {
             handOff(task);
@@ -366,6 +429,7 @@ public class AgentGraphAsyncExecutor {
             awaitWorkers();
             return;
         }
+        heartbeatScheduler.shutdownNow();
         List<Runnable> dropped = workers.shutdownNow();
         for (Runnable task : dropped) {
             if (task instanceof AsyncTask asyncTask) {
@@ -405,18 +469,27 @@ public class AgentGraphAsyncExecutor {
 
         private final AgentGraphExecutionService.Prepared prepared;
         private final Admission admission;
+        private final String slotToken;
         private final long enqueuedNanos;
+        private final Map<String, String> capturedMdc = MDC.getCopyOfContextMap();
         private final AtomicBoolean started = new AtomicBoolean();
 
-        private AsyncTask(AgentGraphExecutionService.Prepared prepared, Admission admission, long enqueuedNanos) {
+        private AsyncTask(
+                AgentGraphExecutionService.Prepared prepared,
+                Admission admission,
+                String slotToken,
+                long enqueuedNanos) {
             this.prepared = prepared;
             this.admission = admission;
+            this.slotToken = slotToken;
             this.enqueuedNanos = enqueuedNanos;
         }
 
         @Override
         public void run() {
             started.set(true);
+            Map<String, String> previousMdc = MDC.getCopyOfContextMap();
+            TraceMdcSupport.applyMdc(capturedMdc);
             try {
                 if (closing.get()) {
                     // 关闭之后才被 worker 取到：按"从未执行"收场，绝不在关闭过程中开跑。
@@ -457,7 +530,11 @@ public class AgentGraphAsyncExecutor {
                 }
             }
             finally {
-                settle();
+                try {
+                    settle();
+                } finally {
+                    TraceMdcSupport.applyMdc(previousMdc);
+                }
             }
         }
 
@@ -496,6 +573,7 @@ public class AgentGraphAsyncExecutor {
         private void settle() {
             if (admission.release()) {
                 inFlight.remove(this);
+                releaseGlobalSlotQuietly(slotToken);
                 capacity.release();
             }
         }
@@ -520,7 +598,44 @@ public class AgentGraphAsyncExecutor {
                     task.prepared.runId(), task.prepared.graphId(), failure.getClass().getSimpleName());
         }
         finally {
+            releaseGlobalSlotQuietly(task.slotToken);
             capacity.release();
+        }
+    }
+
+    void renewInFlightLeases() {
+        if (closing.get() || inFlight.isEmpty()) {
+            return;
+        }
+        Duration leaseTtl = Duration.ofSeconds(scalingProperties.effectiveLeaseTtlSeconds());
+        for (AsyncTask task : List.copyOf(inFlight)) {
+            if (closing.get()) {
+                return;
+            }
+            try {
+                coordinator.renewLease(task.prepared.runId(), nodeId, leaseTtl);
+                coordinator.renewGlobalSlot(task.slotToken, leaseTtl);
+            } catch (RuntimeException ex) {
+                log.debug("ai_agent_lease_renew_ignored runId={} errorType={}",
+                        task.prepared.runId(), ex.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void claimLeaseQuietly(long runId, Duration leaseTtl) {
+        try {
+            coordinator.claimLease(runId, nodeId, leaseTtl);
+        } catch (RuntimeException ex) {
+            log.debug("ai_agent_lease_claim_ignored runId={} errorType={}",
+                    runId, ex.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseGlobalSlotQuietly(String slotToken) {
+        try {
+            coordinator.releaseGlobalSlot(slotToken);
+        } catch (RuntimeException ex) {
+            log.debug("ai_agent_global_slot_release_ignored errorType={}", ex.getClass().getSimpleName());
         }
     }
 

@@ -166,12 +166,14 @@ public class AgentRunCreationService {
         try {
             inserted = mapper.insert(row);
         } catch (BadSqlGrammarException missingMetricColumn) {
-            if (queuedAt == null || !graphColumnsAbsent(missingMetricColumn)) {
+            boolean hasOptional = queuedAt != null || hasLeaseFields(row);
+            if (!hasOptional || !graphColumnsAbsent(missingMetricColumn)) {
                 throw missingMetricColumn;
             }
-            log.warn("ai_agent_run_start_metrics_fallback reason=metrics_columns_missing detail={}",
+            log.warn("ai_agent_run_start_metrics_fallback reason=metrics_or_lease_columns_missing detail={}",
                     missingMetricColumn.getMostSpecificCause().getMessage());
             row.setQueuedAt(null);
+            clearLeaseFields(row);
             inserted = mapper.insert(row);
         }
         if (inserted != 1 || row.getId() == null) {
@@ -250,6 +252,18 @@ public class AgentRunCreationService {
             return null;
         }
         return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+    }
+
+    private static boolean hasLeaseFields(BizAiAgentRun row) {
+        return row.getLeaseOwner() != null
+                || row.getLeaseHeartbeatAt() != null
+                || row.getLeaseExpiresAt() != null;
+    }
+
+    private static void clearLeaseFields(BizAiAgentRun row) {
+        row.setLeaseOwner(null);
+        row.setLeaseHeartbeatAt(null);
+        row.setLeaseExpiresAt(null);
     }
 
     record Owner(Long userId, String roleCode) {

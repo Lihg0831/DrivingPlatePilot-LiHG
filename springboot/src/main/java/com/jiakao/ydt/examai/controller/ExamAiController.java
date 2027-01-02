@@ -9,13 +9,13 @@ import com.jiakao.ydt.examai.dto.ExamReviewSummaryVO;
 import com.jiakao.ydt.examai.dto.QuestionTutorRequest;
 import com.jiakao.ydt.examai.service.ExamResultReviewService;
 import com.jiakao.ydt.examai.service.QuestionTutorService;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.security.SecurityUser;
 import com.jiakao.ydt.security.SecurityUtils;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -154,7 +154,6 @@ public class ExamAiController {
         emitter.onTimeout(lifecycle::onTerminated);
         emitter.onError(err -> lifecycle.onTerminated());
 
-        Map<String, String> mdcContext = MDC.getCopyOfContextMap();
         try {
             ScheduledFuture<?> heartbeat = heartbeatExecutor.scheduleAtFixedRate(
                     () -> lifecycle.sendHeartbeat(emitter),
@@ -163,12 +162,7 @@ public class ExamAiController {
                     TimeUnit.SECONDS);
             lifecycle.setHeartbeat(heartbeat);
 
-            Future<?> future = streamExecutor.submit(() -> {
-                if (mdcContext == null || mdcContext.isEmpty()) {
-                    MDC.clear();
-                } else {
-                    MDC.setContextMap(mdcContext);
-                }
+            Future<?> future = streamExecutor.submit(TraceMdcSupport.wrap(() -> {
                 try {
                     questionTutorService.streamPrepared(
                             prepared,
@@ -185,9 +179,8 @@ public class ExamAiController {
                             "message", "AI 讲题服务暂时不可用，请稍后重试"));
                 } finally {
                     lifecycle.complete(emitter);
-                    MDC.clear();
                 }
-            });
+            }));
             lifecycle.setFuture(future);
         } catch (Throwable submitErr) {
             log.warn("exam_tutor_sse_submit_failed errorType={}", submitErr.getClass().getSimpleName());

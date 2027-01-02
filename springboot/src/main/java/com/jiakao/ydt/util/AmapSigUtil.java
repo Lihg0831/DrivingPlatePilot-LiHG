@@ -1,9 +1,11 @@
 package com.jiakao.ydt.util;
 
-import cn.hutool.crypto.digest.DigestUtil;
-
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -49,6 +51,16 @@ public final class AmapSigUtil {
             }
             sb.append(name).append('=').append(s);
         }
-        return DigestUtil.md5Hex(sb + secret).toLowerCase();
+        return md5HexLower(sb + secret);
+    }
+
+    private static String md5HexLower(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("MD5 algorithm unavailable", e);
+        }
     }
 }

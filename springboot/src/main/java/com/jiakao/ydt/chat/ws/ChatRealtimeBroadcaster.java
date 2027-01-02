@@ -6,7 +6,9 @@ import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
 import com.jiakao.ydt.chat.model.ChatConstants;
 import com.jiakao.ydt.chat.model.ChatWsFrame;
 import com.jiakao.ydt.chat.model.ParticipantType;
-import lombok.RequiredArgsConstructor;
+import com.jiakao.ydt.realtime.RealtimeFanout;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -16,17 +18,49 @@ import java.util.List;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 public class ChatRealtimeBroadcaster {
 
     private final ChatWsSessionRegistry sessionRegistry;
     private final BizChatParticipantMapper participantMapper;
+    private final RealtimeFanout realtimeFanout;
+
+    @Autowired
+    public ChatRealtimeBroadcaster(
+            ChatWsSessionRegistry sessionRegistry,
+            BizChatParticipantMapper participantMapper,
+            ObjectProvider<RealtimeFanout> realtimeFanoutProvider) {
+        this(
+                sessionRegistry,
+                participantMapper,
+                realtimeFanoutProvider == null ? null : realtimeFanoutProvider.getIfAvailable());
+    }
+
+    public ChatRealtimeBroadcaster(
+            ChatWsSessionRegistry sessionRegistry,
+            BizChatParticipantMapper participantMapper) {
+        this(sessionRegistry, participantMapper, (RealtimeFanout) null);
+    }
+
+    public ChatRealtimeBroadcaster(
+            ChatWsSessionRegistry sessionRegistry,
+            BizChatParticipantMapper participantMapper,
+            RealtimeFanout realtimeFanout) {
+        this.sessionRegistry = sessionRegistry;
+        this.participantMapper = participantMapper;
+        this.realtimeFanout = realtimeFanout;
+    }
 
     public void sendToIdentity(String identityKey, ChatWsFrame frame) {
         if (identityKey == null || frame == null) {
             return;
         }
-        runAfterCommit(() -> sessionRegistry.sendToIdentity(identityKey, frame));
+        runAfterCommit(() -> {
+            if (realtimeFanout != null) {
+                realtimeFanout.publishChatFrame(Set.of(identityKey), frame);
+            } else {
+                sessionRegistry.sendToIdentity(identityKey, frame);
+            }
+        });
     }
 
     public void broadcastToIdentities(Set<String> identityKeys, ChatWsFrame frame) {
@@ -35,6 +69,10 @@ public class ChatRealtimeBroadcaster {
         }
         Set<String> snapshot = new LinkedHashSet<>(identityKeys);
         runAfterCommit(() -> {
+            if (realtimeFanout != null) {
+                realtimeFanout.publishChatFrame(snapshot, frame);
+                return;
+            }
             for (String key : snapshot) {
                 sessionRegistry.sendToIdentity(key, frame);
             }

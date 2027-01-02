@@ -38,6 +38,7 @@ import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.security.SecurityUser;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -237,7 +238,7 @@ public class FeedbackAiTriageService {
             return;
         }
         try {
-            asyncExecutor.execute(() -> {
+            asyncExecutor.execute(TraceMdcSupport.wrap(() -> {
                 try {
                     Optional<TriageResult> refinedOpt = refineTriageWithLlm(fb, rule);
                     if (refinedOpt.isPresent()) {
@@ -249,7 +250,7 @@ public class FeedbackAiTriageService {
                 } finally {
                     inFlightFeedbackIds.remove(feedbackId);
                 }
-            });
+            }));
         } catch (Throwable ex) {
             inFlightFeedbackIds.remove(feedbackId);
             log.warn("feedback_ai_async_triage_rejected feedbackId={} errorType={}",

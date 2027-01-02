@@ -23,7 +23,6 @@ const message = vi.hoisted(() => ({
 
 // 学生页的两个 Agent 入口共用同一份 ai 模块：与 Task 17 的 composable 契约逐字一致。
 const agentApi = vi.hoisted(() => ({
-  drivingAgentAdvice: vi.fn(),
   drivingAgentAdviceAsync: vi.fn(),
   aiAgentRuns: vi.fn(),
   aiAgentRun: vi.fn(),
@@ -285,7 +284,6 @@ describe('StudentDriving graph entrances', () => {
       'goal',
       'topK',
     ])
-    expect(agentApi.drivingAgentAdvice).not.toHaveBeenCalled()
     // 异步提交成功即开始轮询：第一次详情读取用的就是响应里的新 runId。
     expect(agentApi.aiAgentRun).toHaveBeenCalledWith(777)
   })
@@ -311,7 +309,6 @@ describe('StudentDriving graph entrances', () => {
     await advancePoll()
 
     expect(wrapper.get('[data-testid="driving-agent-async"]').attributes('disabled')).toBeUndefined()
-    expect(agentApi.drivingAgentAdvice).not.toHaveBeenCalled()
     // 轮询结果的 delivery 真的接到了 AgentDelivery 的 prop 上（stub 渲染它的值）。
     expect(wrapper.get('[data-delivery]').text()).toContain('练习计划')
   })
@@ -332,7 +329,6 @@ describe('StudentDriving graph entrances', () => {
       pageSize: 1,
     })
     expect(agentApi.aiAgentRun).toHaveBeenCalledWith(640)
-    expect(agentApi.drivingAgentAdvice).not.toHaveBeenCalled()
     expect(agentApi.drivingAgentAdviceAsync).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="driving-agent-async"]').attributes('disabled')).toBeDefined()
 

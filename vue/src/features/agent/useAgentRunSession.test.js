@@ -29,9 +29,7 @@ vi.mock('@/stores/user', () => ({ useUserStore: () => ({ token: '', clearAuth: v
 vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
 
 vi.mock('@/api/ai', () => ({
-  drivingAgentAdvice: vi.fn(),
   drivingAgentAdviceAsync: vi.fn(),
-  runRoleAgentAnalysis: vi.fn(),
   roleAgentAnalysisAsync: vi.fn(),
   aiAgentRuns: vi.fn(),
   aiAgentRun: vi.fn(),
@@ -67,7 +65,7 @@ describe('useAgentRunSession', () => {
     vi.useRealTimers()
   })
 
-  it('locks sync and async while one page run is active', async () => {
+  it('locks duplicate async submissions while one page run is active', async () => {
     api.roleAgentAnalysisAsync.mockResolvedValue({
       runId: 7,
       status: 'RUNNING',
@@ -79,28 +77,25 @@ describe('useAgentRunSession', () => {
     await session.submitAsync(payload)
 
     expect(session.isActive.value).toBe(true)
-    await expect(session.submitSync(payload)).rejects.toThrow('已有任务执行中')
-    expect(api.runRoleAgentAnalysis).not.toHaveBeenCalled()
+    await expect(session.submitAsync(payload)).rejects.toThrow('已有任务执行中')
+    expect(api.roleAgentAnalysisAsync).toHaveBeenCalledTimes(1)
     expect(RUN_ACTIVE_MESSAGE).toContain('已有任务执行中')
   })
 
-  it('rejects an async submission while a sync run occupies the same active state', async () => {
-    let releaseSync
-    api.runRoleAgentAnalysis.mockReturnValue(
-      new Promise((resolve) => {
-        releaseSync = resolve
-      }),
-    )
+  it('rejects a second async submission while an earlier async submit is still awaiting runId', async () => {
+    const pendingSubmit = deferred()
+    api.roleAgentAnalysisAsync.mockReturnValueOnce(pendingSubmit.promise)
+    api.aiAgentRun.mockResolvedValue({ id: 21, status: 'SUCCEEDED', result: { summary: '异步结果' } })
 
     const session = useAgentRunSession({ agentType: 'COACH_TEACHING' })
-    const pending = session.submitSync(payload)
+    const pending = session.submitAsync(payload)
 
-    expect(session.mode.value).toBe('SYNC')
+    expect(session.mode.value).toBe('ASYNC')
     expect(session.isActive.value).toBe(true)
     await expect(session.submitAsync(payload)).rejects.toThrow(RUN_ACTIVE_MESSAGE)
-    expect(api.roleAgentAnalysisAsync).not.toHaveBeenCalled()
+    expect(api.roleAgentAnalysisAsync).toHaveBeenCalledTimes(1)
 
-    releaseSync({ runId: 21, degraded: false, summary: '同步结果' })
+    pendingSubmit.resolve({ runId: 21, status: 'RUNNING' })
     await expect(pending).resolves.toMatchObject({ runId: 21 })
     expect(session.status.value).toBe('SUCCEEDED')
     expect(session.activeRunId.value).toBe(21)
@@ -372,11 +367,11 @@ describe('useAgentRunSession', () => {
     expect(api.aiAgentRun).not.toHaveBeenCalled()
   })
 
-  it('rejects an empty sync response instead of faking a SUCCEEDED run', async () => {
-    api.drivingAgentAdvice.mockResolvedValue(undefined)
+  it('rejects an empty async response instead of faking a SUCCEEDED run', async () => {
+    api.drivingAgentAdviceAsync.mockResolvedValue(undefined)
 
     const session = useAgentRunSession({ agentType: 'STUDENT_DRIVING' })
-    await expect(session.submitSync({ subject: 1 })).rejects.toThrow('同步提交未返回结果')
+    await expect(session.submitAsync({ subject: 1 })).rejects.toThrow('异步提交响应缺少可用的 runId')
 
     expect(session.status.value).toBe('IDLE')
     expect(session.isActive.value).toBe(false)
@@ -497,7 +492,6 @@ describe('useAgentRunSession', () => {
     expect(session.error.value).toContain('执行超时')
 
     await vi.advanceTimersByTimeAsync(5000)
-    expect(api.drivingAgentAdvice).not.toHaveBeenCalled()
     expect(api.drivingAgentAdviceAsync).not.toHaveBeenCalled()
     expect(api.aiAgentRun).toHaveBeenCalledTimes(1)
   })
@@ -542,14 +536,19 @@ describe('useAgentRunSession', () => {
     expect(session.isActive.value).toBe(true)
   })
 
-  it('does not wipe a sync result that completed during the recovery query', async () => {
+  it('does not wipe an async submission result that completed during the recovery query', async () => {
     const inFlight = deferred()
     api.aiRecentAgentRun.mockReturnValue(inFlight.promise)
-    api.runRoleAgentAnalysis.mockResolvedValue({ runId: 91, degraded: false, summary: '同步完成' })
+    api.roleAgentAnalysisAsync.mockResolvedValue({ runId: 91, status: 'RUNNING' })
+    api.aiAgentRun.mockResolvedValueOnce({
+      id: 91,
+      status: 'SUCCEEDED',
+      result: { summary: '异步完成' },
+    })
 
     const session = useAgentRunSession({ agentType: 'COACH_TEACHING' })
     const restoring = session.restore()
-    await session.submitSync(payload)
+    await session.submitAsync(payload)
 
     expect(session.status.value).toBe('SUCCEEDED')
 
@@ -558,9 +557,9 @@ describe('useAgentRunSession', () => {
 
     expect(session.status.value).toBe('SUCCEEDED')
     expect(session.activeRunId.value).toBe(91)
-    expect(session.result.value).toMatchObject({ summary: '同步完成' })
+    expect(session.result.value).toMatchObject({ summary: '异步完成' })
     expect(session.recovering.value).toBe(false)
-    expect(api.aiAgentRun).not.toHaveBeenCalled()
+    expect(api.aiAgentRun).toHaveBeenCalledTimes(1)
   })
 
   it('does not lock another page session', async () => {
@@ -626,15 +625,19 @@ describe('useAgentRunSession', () => {
     await session.retry(payload)
 
     expect(api.roleAgentAnalysisAsync).toHaveBeenCalledTimes(1)
-    expect(api.runRoleAgentAnalysis).not.toHaveBeenCalled()
     expect(session.activeRunId.value).toBe(101)
   })
 
-  it('marks a degraded sync result as DEGRADED and still unlocks', async () => {
-    api.drivingAgentAdvice.mockResolvedValue({ runId: 61, advice: '降级建议', degraded: true })
+  it('marks a degraded async result as DEGRADED and still unlocks', async () => {
+    api.drivingAgentAdviceAsync.mockResolvedValue({ runId: 61, status: 'RUNNING' })
+    api.aiAgentRun.mockResolvedValueOnce({
+      id: 61,
+      status: 'DEGRADED',
+      result: { advice: '降级建议', degraded: true },
+    })
 
     const session = useAgentRunSession({ agentType: 'STUDENT_DRIVING' })
-    await session.submitSync({ subject: 2 })
+    await session.submitAsync({ subject: 2 })
 
     expect(session.status.value).toBe('DEGRADED')
     expect(session.isActive.value).toBe(false)
@@ -715,12 +718,13 @@ describe('useAgentRunSession', () => {
 
   it('drops a superseded attempt that resolves after a newer submission took over', async () => {
     const older = deferred()
-    api.runRoleAgentAnalysis.mockReturnValueOnce(older.promise)
-    api.roleAgentAnalysisAsync.mockResolvedValue({ runId: 88, status: 'RUNNING' })
+    api.roleAgentAnalysisAsync
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ runId: 88, status: 'RUNNING' })
     api.aiAgentRun.mockResolvedValue({ id: 88, status: 'RUNNING' })
 
     const session = useAgentRunSession({ agentType: 'COACH_TEACHING' })
-    const pending = session.submitSync(payload)
+    const pending = session.submitAsync(payload)
     // 换身份：页面 stop() 掉本会话，新身份立刻发起自己的运行。
     session.stop()
     await session.submitAsync(payload)
@@ -729,8 +733,8 @@ describe('useAgentRunSession', () => {
     expect(session.status.value).toBe('RUNNING')
 
     // 旧尝试在新运行开始之后才落地：它绝不能改写新运行的状态或结果。
-    older.resolve({ summary: '旧身份结果' })
-    await expect(pending).resolves.toMatchObject({ summary: '旧身份结果' })
+    older.resolve({ runId: 77, status: 'RUNNING' })
+    await expect(pending).resolves.toMatchObject({ runId: 77 })
 
     expect(session.activeRunId.value).toBe(88)
     expect(session.status.value).toBe('RUNNING')
@@ -740,12 +744,13 @@ describe('useAgentRunSession', () => {
 
   it('drops a superseded attempt that rejects after a newer submission took over', async () => {
     const older = deferred()
-    api.runRoleAgentAnalysis.mockReturnValueOnce(older.promise)
-    api.roleAgentAnalysisAsync.mockResolvedValue({ runId: 89, status: 'RUNNING' })
+    api.roleAgentAnalysisAsync
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ runId: 89, status: 'RUNNING' })
     api.aiAgentRun.mockResolvedValue({ id: 89, status: 'RUNNING' })
 
     const session = useAgentRunSession({ agentType: 'COACH_TEACHING' })
-    const pending = session.submitSync(payload)
+    const pending = session.submitAsync(payload)
     session.stop()
     await session.submitAsync(payload)
 
@@ -827,8 +832,11 @@ describe('graph run API wrappers', () => {
     vi.resetAllMocks()
   })
 
-  it('posts to the async entrances and reuses the bounded role agent body', async () => {
+  it('posts to the async entrances with bounded role agent body and retires deprecated sync wrappers', async () => {
     const actual = await vi.importActual('@/api/ai')
+    expect(actual.drivingAgentAdvice).toBeUndefined()
+    expect(actual.runRoleAgentAnalysis).toBeUndefined()
+
     request.post.mockResolvedValue({ runId: 1, status: 'RUNNING', graphId: 'graph' })
 
     await actual.drivingAgentAdviceAsync({ subject: 1 })
@@ -845,13 +853,6 @@ describe('graph run API wrappers', () => {
     expect(request.post).toHaveBeenLastCalledWith('/ai/role-agent/analyses/async', asyncBody)
     expect(Object.keys(asyncBody)).toEqual(['analysisType', 'periodDays', 'focus'])
     expect(Array.from(asyncBody.focus)).toHaveLength(200)
-
-    await actual.runRoleAgentAnalysis({ analysisType: 'STUDENT_RISK_REVIEW', periodDays: 30 })
-    expect(request.post).toHaveBeenLastCalledWith(
-      '/ai/role-agent/analyses',
-      { analysisType: 'STUDENT_RISK_REVIEW', periodDays: 30 },
-      { timeout: 45000 },
-    )
   })
 
   it('reads the recent run through the run list with agentType, RUNNING and pageSize', async () => {

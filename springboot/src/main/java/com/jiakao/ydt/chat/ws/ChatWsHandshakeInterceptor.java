@@ -1,8 +1,10 @@
 package com.jiakao.ydt.chat.ws;
 
 import com.jiakao.ydt.chat.model.ChatIdentity;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -21,6 +23,7 @@ import java.util.Optional;
 public class ChatWsHandshakeInterceptor implements HandshakeInterceptor {
 
     public static final String ATTR_IDENTITY = "chat.identity";
+    public static final String ATTR_TRACE_ID = "chat.traceId";
 
     private final ChatWsTicketService ticketService;
 
@@ -42,6 +45,13 @@ public class ChatWsHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
         attributes.put(ATTR_IDENTITY, identityOpt.get());
+        String traceId = TraceMdcSupport.currentTraceId();
+        if (traceId == null) {
+            HttpHeaders headers = request.getHeaders();
+            String headerTraceId = headers == null ? null : headers.getFirst(TraceMdcSupport.TRACE_ID_HEADER);
+            traceId = TraceMdcSupport.resolveOrCreateTraceId(headerTraceId);
+        }
+        attributes.put(ATTR_TRACE_ID, traceId);
         return true;
     }
 

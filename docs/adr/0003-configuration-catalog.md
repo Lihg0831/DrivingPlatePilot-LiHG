@@ -1,8 +1,9 @@
 # ADR-0003：配置分层优先级与权威变量清单（Configuration Catalog）
 
-- **状态**：已采纳（Accepted）
-- **日期**：2026-12-07
-- **关联规格**：`SPEC-02B`（FR-2B-03 / §7 / AC-2B-04 / AC-2B-09）
+- **状态**：已采纳（Accepted，2027-01-01 补充商用 SaaS 包 6 变量）
+- **原定日期**：2026-12-07
+- **最近刷新**：2027-01-01
+- **关联规格**：`SPEC-02B`（FR-2B-03 / §7 / AC-2B-04 / AC-2B-09）、`SPEC-S6`（§5 / AC-S6-07~12）
 
 ## 背景
 
@@ -165,6 +166,35 @@
 | `YDT_INTEGRATION_AMAP_KEY` | `ydt.integration.amap-key` | `com.jiakao.ydt.config.IntegrationProperties` | 空 | 空 | `${YDT_INTEGRATION_AMAP_KEY:-}` | 全部（不写值） |
 | `YDT_INTEGRATION_AMAP_SECRET` | `ydt.integration.amap-secret` | `IntegrationProperties` | 空 | 空 | `${YDT_INTEGRATION_AMAP_SECRET:-}` | 全部（不写值） |
 | `TZ` | Compose `mysql` / `backend` 硬编码 `Asia/Shanghai` | 容器操作系统时区 | — | 宿主机时区（JVM Jackson / JDBC 已固定 `Asia/Shanghai`） | 固定 `Asia/Shanghai`（已从 `deploy/.env.deploy.example` 移除，避免无效配置） | 不在 env 示例暴露 |
+
+### 2.10 全链路可观测性、OpenAPI、多实例协同与表生命周期（商用 SaaS 包 6，2027-01-01 新增）
+
+均绑定至 `ObservabilityProperties`（`app.observability`）、`ScalingProperties`（`app.scaling`）、`TableLifecycleProperties`（`app.lifecycle`）以及 Spring Boot Actuator / SpringDoc 标准属性：
+
+| 环境变量 | `application.yml` / Compose 键 | 实际消费者 | Java 默认值 | 本地默认（`application.yml`） | Compose / 生产默认 | 示例文件 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `MANAGEMENT_ENDPOINTS_INCLUDE` | `management.endpoints.web.exposure.include` | Spring Boot Actuator | `health` | `health,info,prometheus` | `${MANAGEMENT_ENDPOINTS_INCLUDE:-health,info,prometheus}` | 全部 |
+| `APP_OBSERVABILITY_PROMETHEUS_PUBLIC` | `app.observability.prometheus-public` | `ObservabilityProperties` / `SecurityConfig`（`false` 时需 `ADMIN` 角色） | `false` | `false` | `${APP_OBSERVABILITY_PROMETHEUS_PUBLIC:-false}` | 全部 |
+| `LOG_JSON_ENABLED` | `app.observability.json-logging-enabled` | `ObservabilityProperties` / `StructuredJsonLoggingCustomizer` | `false` | `false` | `${LOG_JSON_ENABLED:-false}` | 全部 |
+| `APP_OPENAPI_ENABLED` | `springdoc.api-docs.enabled`、`springdoc.swagger-ui.enabled` | SpringDoc OpenAPI / `OpenApiConfig` | `true` | `true` | `${APP_OPENAPI_ENABLED:-false}`（生产默认关闭） | 全部 |
+| `APP_OPENAPI_PUBLIC` | `app.observability.openapi-public` | `ObservabilityProperties` / `SecurityConfig`（`false` 时需 `ADMIN` 角色） | `false` | `false` | `${APP_OPENAPI_PUBLIC:-false}` | 全部 |
+| `APP_SCALING_REDIS_ENABLED` | `app.scaling.redis-enabled` | `ScalingProperties`（控制 `RedisPubSubRealtimeFanout`、`RedisLuaRateLimitCounterStore`、`RedisAgentAsyncQueueCoordinator`、`AgentModelCacheInvalidator` 与归档分布式锁） | `false` | `false`（匹配 `SPRING_CACHE_TYPE=simple`） | `${APP_SCALING_REDIS_ENABLED:-true}` | 全部 |
+| `APP_SCALING_AGENT_GLOBAL_MAX_CONCURRENCY` | `app.scaling.agent-global-max-concurrency` | `ScalingProperties` / `RedisAgentAsyncQueueCoordinator`（`<=0` 时默认取 `workers + queueCapacity` 即 `12`） | `0` | `0` | `${APP_SCALING_AGENT_GLOBAL_MAX_CONCURRENCY:-0}` | 全部 |
+| `APP_SCALING_LEASE_TTL_SECONDS` | `app.scaling.lease-ttl-seconds` | `ScalingProperties` / `AgentGraphAsyncExecutor` / `AgentLeaseRecoveryScheduler` | `45` | `45` | `${APP_SCALING_LEASE_TTL_SECONDS:-45}` | 全部 |
+| `APP_SCALING_HEARTBEAT_INTERVAL_SECONDS` | `app.scaling.heartbeat-interval-seconds` | `ScalingProperties` / `AgentGraphAsyncExecutor` 守护续约线程 | `10` | `10` | `${APP_SCALING_HEARTBEAT_INTERVAL_SECONDS:-10}` | 全部 |
+| `APP_LIFECYCLE_ENABLED` | `app.lifecycle.enabled` | `TableLifecycleProperties` / `TableLifecycleScheduler` | `true` | `true` | `${APP_LIFECYCLE_ENABLED:-true}` | 全部 |
+| `APP_LIFECYCLE_ARCHIVE_ENABLED` | `app.lifecycle.archive-enabled` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（归档至 `*_archive` 后再删除原表） | `true` | `true` | `${APP_LIFECYCLE_ARCHIVE_ENABLED:-true}` | 全部 |
+| `APP_LIFECYCLE_CRON` | `app.lifecycle.cron` | `TableLifecycleProperties` / `TableLifecycleScheduler`（`Asia/Shanghai`） | `0 30 3 * * ?` | `0 30 3 * * ?` | `${APP_LIFECYCLE_CRON:-0 30 3 * * ?}` | 全部 |
+| `APP_LIFECYCLE_BATCH_SIZE` | `app.lifecycle.batch-size` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（单批上限，防锁表） | `500` | `500` | `${APP_LIFECYCLE_BATCH_SIZE:-500}` | 全部 |
+| `APP_LIFECYCLE_MAX_BATCHES_PER_TABLE` | `app.lifecycle.max-batches-per-table` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（每表每轮最多批数） | `20` | `20` | `20`（可用环境变量覆盖） | `application.yml` |
+| `APP_LIFECYCLE_BATCH_PAUSE_MILLIS` | `app.lifecycle.batch-pause-millis` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（批间休眠毫秒） | `50` | `50` | `50`（可用环境变量覆盖） | `application.yml` |
+| `APP_LIFECYCLE_AGENT_RUN_DAYS` | `app.lifecycle.agent-run-retention-days` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（`biz_ai_agent_run` 终态保留天数） | `90` | `90` | `${APP_LIFECYCLE_AGENT_RUN_DAYS:-90}` | 全部 |
+| `APP_LIFECYCLE_MOCK_EXAM_SESSION_DAYS` | `app.lifecycle.mock-exam-session-retention-days` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（`biz_mock_exam_session` 过期会话保留天数） | `7` | `7` | `7`（可用环境变量覆盖） | `application.yml` |
+| `APP_LIFECYCLE_ALERT_READ_DAYS` | `app.lifecycle.alert-read-retention-days` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（`biz_alert_notification` 已读/已处理保留天数） | `30` | `30` | `30`（可用环境变量覆盖） | `application.yml` |
+| `APP_LIFECYCLE_REFRESH_TOKEN_DAYS` | `app.lifecycle.refresh-token-retention-days` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（`sys_refresh_token` 已吊销/过期保留天数） | `7` | `7` | `7`（可用环境变量覆盖） | `application.yml` |
+| `APP_LIFECYCLE_CHAT_MSG_DAYS` | `app.lifecycle.chat-message-retention-days` | `TableLifecycleProperties` / `TableLifecycleArchiverService`（`biz_chat_message` 冷数据归档阈值天数，保留群精华） | `180` | `180` | `${APP_LIFECYCLE_CHAT_MSG_DAYS:-180}` | 全部 |
+
+> **可观测性硬编码/自动装配项**：`application.yml` 同时声明 `logging.pattern.level: "%5p [%X{traceId:-}]"`、`management.metrics.distribution.percentiles-histogram.ydt.llm.ttft: true`、`management.metrics.distribution.percentiles-histogram.ydt.agent.run.duration: true` 与 `management.metrics.tags.application: ${spring.application.name}`，以确保全链路 `traceId` 与 Prometheus 延迟直方图桶开箱可用。
 
 ## 3. 同名多消费者与无消费者键审计
 

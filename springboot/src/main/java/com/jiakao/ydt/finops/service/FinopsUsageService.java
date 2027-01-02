@@ -18,6 +18,7 @@ import com.jiakao.ydt.finops.mapper.SysAiFinopsConfigMapper;
 import com.jiakao.ydt.finops.mapper.SysAiModelPricingMapper;
 import com.jiakao.ydt.finops.model.FinopsFeatureCode;
 import com.jiakao.ydt.finops.model.FinopsTierLevel;
+import com.jiakao.ydt.observability.AiObservabilityMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
@@ -90,6 +91,8 @@ public class FinopsUsageService {
     private final SysAiModelPricingMapper pricingMapper;
     private final BizAiUsageLedgerMapper ledgerMapper;
     private final Clock clock;
+    @Autowired(required = false)
+    private AiObservabilityMetrics observabilityMetrics;
 
     private volatile CachedConfig cachedConfig;
     private volatile CachedPricings cachedPricings;
@@ -185,6 +188,11 @@ public class FinopsUsageService {
         row.setBudgetBlocked(0);
         row.setDurationMs(durationMs == null ? null : Math.max(0L, durationMs));
         row.setCreateTime(nowShanghai());
+
+        if (observabilityMetrics != null) {
+            observabilityMetrics.recordLlmTokens(
+                    row.getFeatureCode(), normModel, row.getUsageSource(), safeInput, safeOutput, safeCached);
+        }
 
         try {
             ledgerMapper.insert(row);

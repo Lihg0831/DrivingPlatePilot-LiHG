@@ -15,6 +15,7 @@ import com.jiakao.ydt.entity.SysCoach;
 import com.jiakao.ydt.entity.SysStudent;
 import com.jiakao.ydt.mapper.SysCoachMapper;
 import com.jiakao.ydt.mapper.SysStudentMapper;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -228,13 +229,13 @@ public class AlertEventListener {
 
     private void submitSafe(String tag, Runnable task) {
         try {
-            executor.execute(() -> {
+            executor.execute(TraceMdcSupport.wrap(() -> {
                 try {
                     task.run();
                 } catch (Throwable ex) {
                     log.warn("alert_monitor_event_failed tag={} errorType={}", tag, ex.getClass().getSimpleName());
                 }
-            });
+            }));
         } catch (Throwable ex) {
             log.warn("alert_monitor_submit_failed tag={} errorType={}", tag, ex.getClass().getSimpleName());
         }

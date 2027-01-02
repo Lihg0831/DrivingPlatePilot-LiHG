@@ -8,7 +8,9 @@ import com.jiakao.ydt.chat.mapper.BizChatParticipantMapper;
 import com.jiakao.ydt.chat.model.ChatConstants;
 import com.jiakao.ydt.chat.model.ChatIdentity;
 import com.jiakao.ydt.chat.model.ChatWsFrame;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -63,15 +65,20 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (identity == null) {
             return;
         }
-        boolean becameOnline = sessionRegistry.register(identity, session);
-        sessionRegistry.sendToSession(session, ChatWsFrame.of("CONNECTED", null, Map.of(
-                "identityKey", identity.identityKey(),
-                "displayName", identity.displayName(),
-                "roleCode", identity.roleCode(),
-                "serverTime", LocalDateTime.now().toString()
-        )));
-        if (becameOnline) {
-            broadcastPresence(identity, true);
+        String prevTrace = bindSessionTrace(session);
+        try {
+            boolean becameOnline = sessionRegistry.register(identity, session);
+            sessionRegistry.sendToSession(session, ChatWsFrame.of("CONNECTED", null, Map.of(
+                    "identityKey", identity.identityKey(),
+                    "displayName", identity.displayName(),
+                    "roleCode", identity.roleCode(),
+                    "serverTime", LocalDateTime.now().toString()
+            )));
+            if (becameOnline) {
+                broadcastPresence(identity, true);
+            }
+        } finally {
+            restoreTrace(prevTrace);
         }
     }
 
@@ -81,6 +88,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (identity == null || message == null || message.getPayload().isBlank()) {
             return;
         }
+        String prevTrace = bindSessionTrace(session);
         try {
             JsonNode root = objectMapper.readTree(message.getPayload());
             String type = root.path("type").asText("");
@@ -104,6 +112,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             }
         } catch (Exception ex) {
             log.debug("chat_ws_handle_message_error identity={} err={}", identity.identityKey(), ex.getMessage());
+        } finally {
+            restoreTrace(prevTrace);
         }
     }
 
@@ -113,7 +123,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (identity == null) {
             return;
         }
-        sessionRegistry.unregister(identity, session, offlineKey -> broadcastPresence(identity, false));
+        String prevTrace = bindSessionTrace(session);
+        try {
+            sessionRegistry.unregister(identity, session, offlineKey -> broadcastPresence(identity, false));
+        } finally {
+            restoreTrace(prevTrace);
+        }
     }
 
     private void relayTyping(ChatIdentity sender, Long convId, boolean active) {
@@ -184,5 +199,24 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         Object attr = session.getAttributes().get(ChatWsHandshakeInterceptor.ATTR_IDENTITY);
         return attr instanceof ChatIdentity ci ? ci : null;
+    }
+
+    private static String bindSessionTrace(WebSocketSession session) {
+        String previous = MDC.get(TraceMdcSupport.TRACE_ID_KEY);
+        if (session != null && session.getAttributes() != null) {
+            Object attr = session.getAttributes().get(ChatWsHandshakeInterceptor.ATTR_TRACE_ID);
+            if (attr instanceof String traceId && !traceId.isBlank()) {
+                MDC.put(TraceMdcSupport.TRACE_ID_KEY, traceId);
+            }
+        }
+        return previous;
+    }
+
+    private static void restoreTrace(String previous) {
+        if (previous == null) {
+            MDC.remove(TraceMdcSupport.TRACE_ID_KEY);
+        } else {
+            MDC.put(TraceMdcSupport.TRACE_ID_KEY, previous);
+        }
     }
 }

@@ -6,7 +6,7 @@ vi.mock('@/api/request', () => ({
   default: { post: requestPost },
 }))
 
-import { runRoleAgentAnalysis } from '@/api/ai'
+import * as aiApi from '@/api/ai'
 import {
   ANALYSES,
   ALLOWED_PERIOD_DAYS,
@@ -163,11 +163,12 @@ describe('role-agent catalog', () => {
   })
 })
 
-describe('runRoleAgentAnalysis', () => {
-  it('sends exactly the bounded role-agent request body to the fixed endpoint', async () => {
-    requestPost.mockResolvedValue({ runId: 42 })
+describe('roleAgentAnalysisAsync', () => {
+  it('retires deprecated sync runRoleAgentAnalysis and sends bounded role-agent request body to the async endpoint', async () => {
+    expect(aiApi.runRoleAgentAnalysis).toBeUndefined()
+    requestPost.mockResolvedValue({ runId: 42, status: 'RUNNING' })
 
-    await runRoleAgentAnalysis({
+    await aiApi.roleAgentAnalysisAsync({
       analysisType: 'STUDENT_RISK_REVIEW',
       periodDays: 30,
       focus: `  跟进${'学'.repeat(210)}  `,
@@ -177,13 +178,12 @@ describe('runRoleAgentAnalysis', () => {
     })
 
     expect(requestPost).toHaveBeenCalledWith(
-      '/ai/role-agent/analyses',
+      '/ai/role-agent/analyses/async',
       {
         analysisType: 'STUDENT_RISK_REVIEW',
         periodDays: 30,
         focus: expect.any(String),
       },
-      { timeout: 45000 },
     )
     const [, payload] = requestPost.mock.calls[0]
     expect(Object.keys(payload)).toEqual(['analysisType', 'periodDays', 'focus'])
@@ -191,7 +191,7 @@ describe('runRoleAgentAnalysis', () => {
   })
 
   it('does not serialize optional focus unless it is a non-empty primitive string', async () => {
-    await runRoleAgentAnalysis({
+    await aiApi.roleAgentAnalysisAsync({
       analysisType: 'OPERATIONS_PULSE',
       periodDays: 90,
       focus: ['spoofed'],
@@ -199,9 +199,8 @@ describe('runRoleAgentAnalysis', () => {
     })
 
     expect(requestPost).toHaveBeenLastCalledWith(
-      '/ai/role-agent/analyses',
+      '/ai/role-agent/analyses/async',
       { analysisType: 'OPERATIONS_PULSE', periodDays: 90 },
-      { timeout: 45000 },
     )
   })
 })

@@ -24,7 +24,7 @@ async function resolveSseBearerToken(store) {
 export const DRIVING_AGENT_TIMEOUT_MS = 45_000
 
 export function aiChat(payload) {
-  return request.post('/ai/chat', payload)
+  return request.post('/ai/chat', payload, { timeout: DRIVING_AGENT_TIMEOUT_MS })
 }
 
 export function aiInitialSuggestions() {
@@ -160,27 +160,15 @@ export function ragDocumentDelete(id) {
   return request.delete(`/ai/rag/documents/${id}`)
 }
 
-export function drivingAgentAdvice(payload) {
-  return request.post('/ai/driving-agent/advice', payload, { timeout: DRIVING_AGENT_TIMEOUT_MS })
-}
-
 /**
  * 学生异步入口：只返回已受理的运行句柄（{@code runId}/{@code status}/{@code graphId}），
- * 结果统一从运行详情读取，因此不需要同步入口的 45 秒预算。
+ * 结果统一从运行详情读取。
  */
 export function drivingAgentAdviceAsync(payload) {
   return request.post('/ai/driving-agent/advice/async', payload)
 }
 
-export function runRoleAgentAnalysis(payload) {
-  return request.post(
-    '/ai/role-agent/analyses',
-    roleAgentAnalysisBody(payload),
-    { timeout: DRIVING_AGENT_TIMEOUT_MS },
-  )
-}
-
-/** 角色异步入口：请求体与同步入口逐字相同（同一份边界规范化），响应只有运行句柄。 */
+/** 角色异步入口：字段集固定为三项，响应只有运行句柄。 */
 export function roleAgentAnalysisAsync(payload) {
   return request.post('/ai/role-agent/analyses/async', roleAgentAnalysisBody(payload))
 }

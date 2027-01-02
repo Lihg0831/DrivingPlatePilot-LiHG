@@ -231,8 +231,21 @@ describe('AuditAndModeration governance console (AC-S1-09 / AC-S1-10)', () => {
           clientIp: '127.0.0.1',
           createTime: '2027-01-01 10:03:00',
         },
+        {
+          id: 205,
+          operatorUsername: 'admin',
+          operatorRole: 'ADMIN',
+          module: 'LIFECYCLE',
+          action: 'TABLE_LIFECYCLE_RUN',
+          resourceType: 'SYSTEM',
+          resourceId: 'ALL',
+          summary: '管理员手动触发高频表归档清理',
+          result: 'SUCCESS',
+          clientIp: '127.0.0.1',
+          createTime: '2027-01-01 10:04:00',
+        },
       ],
-      total: 4,
+      total: 5,
     })
 
     const wrapper = mountPage()
@@ -241,9 +254,11 @@ describe('AuditAndModeration governance console (AC-S1-09 / AC-S1-10)', () => {
     const text = wrapper.text()
     expect(text).toContain('AI 成本路由')
     expect(text).toContain('黄金评测竞技场')
+    expect(text).toContain('数据生命周期')
     expect(text).toContain('更新 AI 成本路由策略')
     expect(text).toContain('保存模型 Token 单价')
     expect(text).toContain('删除模型自定义单价')
     expect(text).toContain('发起黄金评测竞技场任务')
+    expect(text).toContain('执行高频表归档清理')
   })
 })

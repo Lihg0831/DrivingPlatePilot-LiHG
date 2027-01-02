@@ -3,6 +3,7 @@ package com.jiakao.ydt.agent.role;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.jiakao.ydt.agent.graph.GraphExecutionFixtures;
+import com.jiakao.ydt.agent.graph.async.AgentGraphAsyncExecutor;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.runtime.AgentGraphExecutionService;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
@@ -41,8 +42,8 @@ class RoleAgentEndpointSecurityTest {
         RequestMapping mapping = RoleAgentController.class.getAnnotation(RequestMapping.class);
         assertThat(mapping.value()).containsExactly("/ai/role-agent");
 
-        Method method = RoleAgentController.class.getMethod("analyze", com.fasterxml.jackson.databind.JsonNode.class);
-        assertThat(method.getAnnotation(PostMapping.class).value()).containsExactly("/analyses");
+        Method method = RoleAgentController.class.getMethod("analyzeAsync", com.fasterxml.jackson.databind.JsonNode.class);
+        assertThat(method.getAnnotation(PostMapping.class).value()).containsExactly("/analyses/async");
         assertThat(method.getAnnotation(PreAuthorize.class).value())
                 .isEqualTo("hasAnyRole('COACH','SCHOOL','ADMIN')");
         assertThat(method.getParameters()[0].getAnnotation(RequestBody.class).required()).isFalse();
@@ -57,14 +58,16 @@ class RoleAgentEndpointSecurityTest {
                     new UsernamePasswordAuthenticationToken(student, null, student.getAuthorities()));
             RoleAgentController controller = context.getBean(RoleAgentController.class);
             RoleAgentRuntime runtime = context.getBean(RoleAgentRuntime.class);
+            AgentGraphAsyncExecutor executor = context.getBean(AgentGraphAsyncExecutor.class);
             JsonNode payload = JsonNodeFactory.instance.objectNode()
                     .put("analysisType", "STUDENT_RISK_REVIEW")
                     .put("periodDays", 30);
 
-            assertThatThrownBy(() -> controller.analyze(payload))
+            assertThatThrownBy(() -> controller.analyzeAsync(payload))
                     .isInstanceOf(AccessDeniedException.class);
 
-            verify(runtime, never()).analyze(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+            verify(runtime, never()).graphRequestFor(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+            verify(executor, never()).submit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         } finally {
             SecurityContextHolder.clearContext();
         }
@@ -105,9 +108,14 @@ class RoleAgentEndpointSecurityTest {
         }
 
         @Bean
+        AgentGraphAsyncExecutor agentGraphAsyncExecutor() {
+            return mock(AgentGraphAsyncExecutor.class);
+        }
+
+        @Bean
         RoleAgentController roleAgentController(
-                AiRequestGuard requestGuard, RoleAgentRuntime runtime) {
-            return new RoleAgentController(requestGuard, runtime);
+                AiRequestGuard requestGuard, RoleAgentRuntime runtime, AgentGraphAsyncExecutor executor) {
+            return new RoleAgentController(requestGuard, runtime, executor);
         }
     }
 }

@@ -40,10 +40,6 @@ export default defineConfig(({ mode }) => {
         'clsx',
         'tailwind-merge',
         '@vueuse/core',
-        'echarts/core',
-        'echarts/charts',
-        'echarts/components',
-        'echarts/renderers',
       ],
     },
     css: {
@@ -59,9 +55,6 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             const normalized = id.replace(/\\/g, '/')
             if (!normalized.includes('node_modules')) return
-            if (normalized.includes('/echarts/') || normalized.includes('/zrender/')) {
-              return 'vendor-charts'
-            }
             if (normalized.includes('/element-plus/') || normalized.includes('/@element-plus/')) {
               return 'vendor-element'
             }

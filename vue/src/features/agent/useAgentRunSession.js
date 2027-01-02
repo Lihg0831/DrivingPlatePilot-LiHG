@@ -3,10 +3,8 @@ import { computed, getCurrentScope, onScopeDispose, readonly, ref, watch } from 
 import {
   aiAgentRun,
   aiRecentAgentRun,
-  drivingAgentAdvice,
   drivingAgentAdviceAsync,
   roleAgentAnalysisAsync,
-  runRoleAgentAnalysis,
 } from '@/api/ai'
 import { DETAIL_RUN_KEYS } from '@/features/agent/runDetailKeys'
 import { AGENT_PROGRESS_STAGE, useAgentRunEvents } from '@/features/agent/useAgentRunEvents'
@@ -39,8 +37,8 @@ export const RUN_STATUS = Object.freeze({
   FAILED: 'FAILED',
 })
 
-/** 入口模式：决定本次运行由同步入口还是异步入口发起。 */
-export const RUN_MODE = Object.freeze({ SYNC: 'SYNC', ASYNC: 'ASYNC' })
+/** 入口模式：统一采用异步提交 + SSE / 轮询读取详情。 */
+export const RUN_MODE = Object.freeze({ ASYNC: 'ASYNC' })
 
 /** 终态只有三个；进入终态才解锁并停止轮询。 */
 export const TERMINAL_RUN_STATUSES = Object.freeze([
@@ -124,19 +122,9 @@ function unwrapEnvelope(payload, fallbackMessage) {
 
 function entrancesFor(agentType) {
   if (agentType === STUDENT_DRIVING_AGENT_TYPE) {
-    return { sync: drivingAgentAdvice, async: drivingAgentAdviceAsync }
+    return { async: drivingAgentAdviceAsync }
   }
-  return { sync: runRoleAgentAnalysis, async: roleAgentAnalysisAsync }
-}
-
-/** 同步入口没有 status 字段：显式状态优先，其次 degraded 标记，再次旧 resultState。 */
-function syncTerminalStatus(payload) {
-  const declared = normalizeRunStatus(payload?.status)
-  if (TERMINAL_RUN_STATUSES.includes(declared)) return declared
-  if (payload?.degraded === true) return RUN_STATUS.DEGRADED
-  const resultState = normalizeRunStatus(payload?.resultState)
-  if (resultState === RUN_STATUS.DEGRADED || resultState === 'PARTIAL') return RUN_STATUS.DEGRADED
-  return RUN_STATUS.SUCCEEDED
+  return { async: roleAgentAnalysisAsync }
 }
 
 /**
@@ -437,43 +425,34 @@ export function useAgentRunSession(options = {}) {
     runEvents.reset()
     try {
       const response = unwrapEnvelope(await call(), '任务提交失败')
-      if (runMode === RUN_MODE.ASYNC) {
-        const runId = toRunId(response?.runId)
-        // 少了可用 runId 就是响应形状不对：明确失败并描述实际收到的值，绝不伪造一个运行继续轮询。
-        if (runId === null) {
-          throw new Error(`异步提交响应缺少可用的 runId：${describeValue(response?.runId)}`)
-        }
-        if (!isCurrentAttempt(token)) return response
-        activeRunId.value = runId
-        if (trackGlobal && globalTracker) {
-          lastRefreshedGlobalRunId = null
-          await globalTracker.trackRun({
-            runId,
-            agentType: resolvedAgentType(),
-            roleCode: resolvedRoleCode(),
-            title: resolvedTitle(),
-            originPath: resolvedOriginPath(),
-            identityKey: resolvedIdentityKey(),
-            pollMs,
-            streamEvents: options.streamEvents,
-          })
-          if (isCurrentAttempt(token)) {
-            const synced = globalTracker.syncSessionState(resolvedAgentType(), resolvedIdentityKey())
-            if (synced) mirrorGlobalRun(synced, true)
-          }
-        } else {
-          await pollOnce()
-          if (isCurrentAttempt(token) && isActive.value) {
-            void runEvents.connect(runId)
-          }
+      const runId = toRunId(response?.runId)
+      // 少了可用 runId 就是响应形状不对：明确失败并描述实际收到的值，绝不伪造一个运行继续轮询。
+      if (runId === null) {
+        throw new Error(`异步提交响应缺少可用的 runId：${describeValue(response?.runId)}`)
+      }
+      if (!isCurrentAttempt(token)) return response
+      activeRunId.value = runId
+      if (trackGlobal && globalTracker) {
+        lastRefreshedGlobalRunId = null
+        await globalTracker.trackRun({
+          runId,
+          agentType: resolvedAgentType(),
+          roleCode: resolvedRoleCode(),
+          title: resolvedTitle(),
+          originPath: resolvedOriginPath(),
+          identityKey: resolvedIdentityKey(),
+          pollMs,
+          streamEvents: options.streamEvents,
+        })
+        if (isCurrentAttempt(token)) {
+          const synced = globalTracker.syncSessionState(resolvedAgentType(), resolvedIdentityKey())
+          if (synced) mirrorGlobalRun(synced, true)
         }
       } else {
-        // 同步响应的 data 一定是结果对象：空响应是契约偏差，不能伪装成一次成功。
-        if (!response || typeof response !== 'object') throw new Error('同步提交未返回结果')
-        if (!isCurrentAttempt(token)) return response
-        const runId = toRunId(response?.runId)
-        if (runId !== null) activeRunId.value = runId
-        finish(syncTerminalStatus(response), { result: response })
+        await pollOnce()
+        if (isCurrentAttempt(token) && isActive.value) {
+          void runEvents.connect(runId)
+        }
       }
       return response
     } catch (submitError) {
@@ -484,12 +463,7 @@ export function useAgentRunSession(options = {}) {
     }
   }
 
-  /** 页面主按钮：同步入口；占用的活动状态与异步完全一致。 */
-  function submitSync(payload) {
-    return submitWith(RUN_MODE.SYNC, () => entrances.sync(payload))
-  }
-
-  /** 页面额外入口：异步提交成功后立即轮询，之后每 pollMs 一次。 */
+  /** 异步提交成功后立即轮询，之后每 pollMs 一次。 */
   function submitAsync(payload) {
     return submitWith(RUN_MODE.ASYNC, () => entrances.async(payload))
   }
@@ -575,12 +549,10 @@ export function useAgentRunSession(options = {}) {
   }
 
   /**
-   * 手动重试：始终是一次新的 submit（新 runId）。入口的选择是显式的：上次入口是 SYNC 就走同步，
-   * 否则（ASYNC，或从未提交过）走 {@link DEFAULT_RETRY_MODE}。
+   * 手动重试：始终是一次新的异步 submit（新 runId）。
    */
   function retry(payload) {
-    const entrance = mode.value === RUN_MODE.SYNC ? RUN_MODE.SYNC : DEFAULT_RETRY_MODE
-    return entrance === RUN_MODE.SYNC ? submitSync(payload) : submitAsync(payload)
+    return submitAsync(payload)
   }
 
   /**
@@ -654,7 +626,6 @@ export function useAgentRunSession(options = {}) {
     dashboardPreview: exposedDashboardPreview,
     sseConnected: exposedSseConnected,
     sseFallback: exposedSseFallback,
-    submitSync,
     submitAsync,
     restore,
     retry,

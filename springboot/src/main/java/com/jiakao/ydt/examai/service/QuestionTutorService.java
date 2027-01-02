@@ -22,6 +22,8 @@ import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.AiObservabilityMetrics;
+import com.jiakao.ydt.observability.TraceMdcSupport;
 import com.jiakao.ydt.rag.model.RagSearchHit;
 import com.jiakao.ydt.rag.service.DocumentVectorStore;
 import com.jiakao.ydt.rag.service.EmbeddingClient;
@@ -117,6 +119,8 @@ public class QuestionTutorService {
     private FinopsModelTierRouter finopsModelTierRouter;
     @Autowired(required = false)
     private AgentModelClientCache finopsClientCache;
+    @Autowired(required = false)
+    private AiObservabilityMetrics observabilityMetrics;
 
     @Autowired
     public QuestionTutorService(
@@ -390,9 +394,11 @@ public class QuestionTutorService {
                 + TimeUnit.MILLISECONDS.toNanos(examAiProperties.boundedStreamTimeoutMs());
         ChatOptions primaryOptions = buildStreamOptions(effectiveConfig, false);
         Prompt activePrompt = new Prompt(messages, primaryOptions);
+        AtomicBoolean ttftRecorded = new AtomicBoolean(false);
 
         StreamAttemptResult attempt = consumeStreamOnce(
-                effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled);
+                effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled,
+                streamStartNanos, effectiveConfig.modelName(), ttftRecorded);
 
         // Retry once with plain options if provider returned HTTP 400 before emitting any delta
         if (!isCancelled(cancelled)
@@ -405,7 +411,8 @@ public class QuestionTutorService {
             ChatOptions plainOptions = buildStreamOptions(effectiveConfig, true);
             activePrompt = new Prompt(messages, plainOptions);
             attempt = consumeStreamOnce(
-                    effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled);
+                    effectiveChatModel, activePrompt, deadlineNanos, sink, cancelled,
+                    streamStartNanos, effectiveConfig.modelName(), ttftRecorded);
         }
 
         if (isCancelled(cancelled)) {
@@ -459,7 +466,10 @@ public class QuestionTutorService {
             Prompt prompt,
             long deadlineNanos,
             Consumer<SseFrame> sink,
-            AtomicBoolean cancelled) {
+            AtomicBoolean cancelled,
+            long streamStartNanos,
+            String modelName,
+            AtomicBoolean ttftRecorded) {
         StreamingThinkTagFilter thinkFilter = new StreamingThinkTagFilter();
         StringBuilder emitted = new StringBuilder();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
@@ -511,6 +521,11 @@ public class QuestionTutorService {
                         if (!filtered.isEmpty()) {
                             String safe = sanitizeChunk(filtered);
                             if (!safe.isEmpty()) {
+                                if (observabilityMetrics != null && ttftRecorded.compareAndSet(false, true)) {
+                                    long ttftMs = TimeUnit.NANOSECONDS.toMillis(
+                                            Math.max(0L, System.nanoTime() - streamStartNanos));
+                                    observabilityMetrics.recordLlmTtft("EXAM_TUTOR", modelName, ttftMs);
+                                }
                                 emitted.append(safe);
                                 sink.accept(new SseFrame("delta", Map.of("content", safe)));
                             }
@@ -564,7 +579,8 @@ public class QuestionTutorService {
             long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
             Future<MetaLookupResult> future = null;
             try {
-                future = metaExecutor.submit(() -> executeSharedVectorMetaLookup(question, deadlineNanos));
+                future = metaExecutor.submit(TraceMdcSupport.wrapCallable(
+                        () -> executeSharedVectorMetaLookup(question, deadlineNanos)));
                 return future.get(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (Throwable ex) {
                 if (future != null) {
@@ -598,8 +614,8 @@ public class QuestionTutorService {
         try {
             if (documentVectorStore != null) {
                 try {
-                    docFuture = metaDocExecutor.submit(
-                            () -> searchDocumentEvidence(queryVector, question.getSubject()));
+                    docFuture = metaDocExecutor.submit(TraceMdcSupport.wrapCallable(
+                            () -> searchDocumentEvidence(queryVector, question.getSubject())));
                 } catch (RuntimeException rejected) {
                     log.debug("exam_tutor_doc_evidence_rejected errorType={}", rejected.getClass().getSimpleName());
                 }

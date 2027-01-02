@@ -18,6 +18,7 @@ import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsBudgetGuard;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.AiObservabilityMetrics;
 import com.jiakao.ydt.rag.service.RagContextAssembler;
 import com.jiakao.ydt.security.SecurityUser;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +66,8 @@ public class OpenAiChatService {
     private FinopsUsageService finopsUsageService;
     @Autowired(required = false)
     private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AiObservabilityMetrics observabilityMetrics;
 
     /** Preserves ordinary-chat construction used before RAG dependencies were added. */
     public OpenAiChatService(OpenAiProperties properties, ObjectMapper objectMapper) {
@@ -222,7 +225,7 @@ public class OpenAiChatService {
             StreamingReply streamingReply;
             InputStream bodyStream = response.body();
             try {
-                streamingReply = readStreamingReply(bodyStream, onDelta);
+                streamingReply = readStreamingReply(bodyStream, onDelta, started, effectiveModel);
             } catch (BusinessException e) {
                 throw e;
             } catch (IOException e) {
@@ -555,6 +558,14 @@ public class OpenAiChatService {
     }
 
     private StreamingReply readStreamingReply(InputStream input, Consumer<String> onDelta) throws IOException {
+        return readStreamingReply(input, onDelta, System.nanoTime(), properties.getChatModel());
+    }
+
+    private StreamingReply readStreamingReply(
+            InputStream input,
+            Consumer<String> onDelta,
+            long startedNanos,
+            String effectiveModel) throws IOException {
         if (input == null) {
             throw new BusinessException("AI 流式响应为空");
         }
@@ -562,13 +573,15 @@ public class OpenAiChatService {
         StreamingState state = StreamingState.CONTINUE;
         StringBuilder eventData = new StringBuilder();
         JsonNode[] capturedUsage = new JsonNode[1];
+        boolean[] ttftRecorded = new boolean[1];
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8));
         try {
             String line;
             while (state == StreamingState.CONTINUE && (line = reader.readLine()) != null) {
                 if (line.isEmpty()) {
-                    state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
+                    state = processStreamingEvent(eventData, reply, onDelta, capturedUsage,
+                            ttftRecorded, startedNanos, effectiveModel);
                     eventData.setLength(0);
                     continue;
                 }
@@ -585,7 +598,8 @@ public class OpenAiChatService {
             }
         } catch (IOException e) {
             if (eventData.length() > 0) {
-                state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
+                state = processStreamingEvent(eventData, reply, onDelta, capturedUsage,
+                        ttftRecorded, startedNanos, effectiveModel);
                 eventData.setLength(0);
             }
             if (state == StreamingState.CONTINUE) {
@@ -597,7 +611,8 @@ public class OpenAiChatService {
         }
 
         if (state == StreamingState.CONTINUE && eventData.length() > 0) {
-            state = processStreamingEvent(eventData, reply, onDelta, capturedUsage);
+            state = processStreamingEvent(eventData, reply, onDelta, capturedUsage,
+                    ttftRecorded, startedNanos, effectiveModel);
         }
         if (state == StreamingState.CONTINUE) {
             if (reply.isEmpty()) {
@@ -615,7 +630,10 @@ public class OpenAiChatService {
             StringBuilder eventData,
             StringBuilder reply,
             Consumer<String> onDelta,
-            JsonNode[] capturedUsage) {
+            JsonNode[] capturedUsage,
+            boolean[] ttftRecorded,
+            long startedNanos,
+            String effectiveModel) {
         if (eventData.isEmpty()) {
             return StreamingState.CONTINUE;
         }
@@ -635,6 +653,12 @@ public class OpenAiChatService {
         JsonNode choice = root.path("choices").path(0);
         JsonNode content = choice.path("delta").path("content");
         if (content.isTextual() && !content.asText().isEmpty()) {
+            if (!ttftRecorded[0]) {
+                ttftRecorded[0] = true;
+                if (observabilityMetrics != null) {
+                    observabilityMetrics.recordLlmTtft("HOME_CHAT", effectiveModel, elapsedMillis(startedNanos));
+                }
+            }
             String fragment = content.asText();
             reply.append(fragment);
             onDelta.accept(fragment);

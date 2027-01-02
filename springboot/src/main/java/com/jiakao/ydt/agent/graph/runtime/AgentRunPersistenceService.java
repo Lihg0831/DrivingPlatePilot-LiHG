@@ -13,6 +13,7 @@ import com.jiakao.ydt.finops.model.FinopsFeatureCode;
 import com.jiakao.ydt.finops.model.FinopsTierLevel;
 import com.jiakao.ydt.finops.service.FinopsModelTierRouter;
 import com.jiakao.ydt.finops.service.FinopsUsageService;
+import com.jiakao.ydt.observability.AiObservabilityMetrics;
 import com.jiakao.ydt.security.SecurityUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,6 +42,8 @@ public class AgentRunPersistenceService {
     private FinopsUsageService finopsUsageService;
     @Autowired(required = false)
     private FinopsModelTierRouter finopsModelTierRouter;
+    @Autowired(required = false)
+    private AiObservabilityMetrics observabilityMetrics;
 
     @Autowired
     public AgentRunPersistenceService(
@@ -101,10 +104,29 @@ public class AgentRunPersistenceService {
         AgentRunMetrics metrics = collectMetricsSafely(runId, recorder, degraded, degradedReasonCode);
         List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
         completeRunSafely(user, runId, result, traces, degraded, summary, graphId, orchestration, persistedEvents, metrics);
-        recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, elapsedMillisSince(runStartNanos));
+        long durationMs = elapsedMillisSince(runStartNanos);
+        recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, durationMs);
+        String finalStatus = degraded ? "DEGRADED" : "SUCCEEDED";
+        if (observabilityMetrics != null) {
+            String orchestrationTag = orchestration != null && !orchestration.graphId().isBlank()
+                    ? orchestration.graphId()
+                    : (graphId == null || graphId.isBlank() ? "UNKNOWN" : graphId);
+            observabilityMetrics.recordAgentRun(
+                    roleCode,
+                    orchestrationTag,
+                    finalStatus,
+                    degraded,
+                    durationMs);
+            if (metrics != null && metrics.firstFeedbackMs() != null) {
+                observabilityMetrics.recordLlmTtft(
+                        "ROLE_AGENT_" + (roleCode == null || roleCode.isBlank() ? "UNKNOWN" : roleCode),
+                        recorder == null ? "UNKNOWN" : recorder.graphModel(),
+                        metrics.firstFeedbackMs());
+            }
+        }
         publishCompleted(runId, roleCode, graphId,
-                degraded ? "DEGRADED" : "SUCCEEDED",
-                degraded, elapsedMillisSince(runStartNanos));
+                finalStatus,
+                degraded, durationMs);
     }
 
     public void persistFailure(
@@ -123,9 +145,15 @@ public class AgentRunPersistenceService {
                 ? "Agent 执行失败" : classified.userMessage();
         AgentRunMetrics metrics = collectMetricsSafely(runId, recorder, true, errorCode);
         List<AgentTrajectoryEvent> persistedEvents = persistedEventsSafely(runId, recorder);
+        long origin = recorder == null ? 0L : recorder.timelineOriginNanos();
+        long durationMs = origin == 0L ? 0L : elapsedMillisSince(origin);
         try {
             failRunSafely(user, runId, errorCode, safeMessage, traces, graphId, persistedEvents, metrics);
-            recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, 0L);
+            recordFinopsUsageSafely(user, runId, roleCode, recorder, metrics, durationMs);
+            if (observabilityMetrics != null) {
+                String orchestrationTag = (graphId == null || graphId.isBlank()) ? "UNKNOWN" : graphId;
+                observabilityMetrics.recordAgentRun(roleCode, orchestrationTag, "FAILED", false, durationMs);
+            }
         } finally {
             publishFailed(runId, roleCode, graphId, safeMessage);
         }
@@ -138,8 +166,15 @@ public class AgentRunPersistenceService {
                     AiAgentRunService.FAILURE_INTERRUPTED, AiAgentRunService.MESSAGE_INTERRUPTED,
                     List.of(), prepared.graphId(), null);
         } finally {
+            String roleCode = prepared.user() == null ? null : prepared.user().getRoleCode();
+            if (observabilityMetrics != null) {
+                long durationMs = prepared.enqueuedNanos() != null && prepared.enqueuedNanos() > 0L
+                        ? elapsedMillisSince(prepared.enqueuedNanos())
+                        : (prepared.queueWaitMs() != null ? Math.max(0L, prepared.queueWaitMs()) : 0L);
+                observabilityMetrics.recordAgentRun(roleCode, prepared.graphId(), "INTERRUPTED", false, durationMs);
+            }
             publishFailed(prepared.runId(),
-                    prepared.user() == null ? null : prepared.user().getRoleCode(),
+                    roleCode,
                     prepared.graphId(), AiAgentRunService.MESSAGE_INTERRUPTED);
         }
     }

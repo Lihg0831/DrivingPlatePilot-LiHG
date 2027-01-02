@@ -8,20 +8,13 @@ import com.jiakao.ydt.agent.graph.model.AgentAsyncSubmission;
 import com.jiakao.ydt.agent.graph.model.AgentGraphRequest;
 import com.jiakao.ydt.agent.graph.model.AgentOrchestration;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisRequest;
-import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisResponse;
 import com.jiakao.ydt.agent.role.model.RoleAgentAnalysisType;
-import com.jiakao.ydt.agent.role.model.RoleAgentCoverage;
-import com.jiakao.ydt.agent.role.model.RoleAgentPriority;
-import com.jiakao.ydt.agent.role.model.RoleAgentPublicFacts;
-import com.jiakao.ydt.agent.role.model.RoleAgentRecommendation;
 import com.jiakao.ydt.agent.role.security.RoleAgentRequestParser;
 import com.jiakao.ydt.agent.role.service.RoleAgentRuntime;
 import com.jiakao.ydt.ai.AiRequestGuard;
 import com.jiakao.ydt.common.R;
 import com.jiakao.ydt.common.exception.BusinessException;
 import com.jiakao.ydt.common.exception.GlobalExceptionHandler;
-import com.jiakao.ydt.dto.AiSource;
-import com.jiakao.ydt.dto.aihistory.AiAgentToolTrace;
 import com.jiakao.ydt.security.SecurityUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +26,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.lang.reflect.Method;
@@ -42,7 +36,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
@@ -54,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class RoleAgentControllerTest {
 
-    private static final String SYNC_URI = "/ai/role-agent/analyses";
+    private static final String RETIRED_SYNC_URI = "/ai/role-agent/analyses";
     private static final String ASYNC_URI = "/ai/role-agent/analyses/async";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -65,114 +58,100 @@ class RoleAgentControllerTest {
     }
 
     @Test
-    void parsesGuardsAndRunsTheServerOwnedRuntimeInOrder() throws Exception {
+    void parsesGuardsAndSubmitsAsyncInOrder() throws Exception {
         AiRequestGuard guard = mock(AiRequestGuard.class);
         RoleAgentRuntime runtime = mock(RoleAgentRuntime.class);
         RoleAgentRequestParser parser = mock(RoleAgentRequestParser.class);
+        AgentGraphAsyncExecutor executor = mock(AgentGraphAsyncExecutor.class);
         RoleAgentController controller = new RoleAgentController(
-                parser, guard, runtime);
+                parser, guard, runtime, executor);
         SecurityUser coach = authenticated("COACH");
         JsonNode requestPayload = payload(
                 "{\"analysisType\":\"STUDENT_RISK_REVIEW\",\"periodDays\":30,\"focus\":\"优先关注\"}");
         RoleAgentAnalysisRequest request = new RoleAgentAnalysisRequest(
                 "STUDENT_RISK_REVIEW", 30, "优先关注");
+        AgentGraphRequest graphRequest = new AgentGraphRequest(
+                "coach_teaching_graph", "COACH_TEACHING", "STUDENT_RISK_REVIEW",
+                "STUDENT_RISK_REVIEW", null, 30, null, "优先关注");
+        AgentAsyncSubmission submission = new AgentAsyncSubmission(
+                17L, AgentAsyncSubmission.STATUS_RUNNING, "coach_teaching_graph");
         when(parser.parse(requestPayload)).thenReturn(request);
-        RoleAgentAnalysisResponse response = new RoleAgentAnalysisResponse(
-                17L, "COACH_TEACHING", "STUDENT_RISK_REVIEW", "ANALYZED", false,
-                "本人名下且同校的报名学员", null, "摘要", List.of(), List.of(), List.of(),
-                List.of(), List.of(new AiAgentToolTrace("COACH_FACTS", "SUCCEEDED", null)));
-        when(runtime.analyze(eq(coach), eq(request))).thenReturn(response);
+        when(runtime.graphRequestFor(eq(coach), eq(request))).thenReturn(graphRequest);
+        when(executor.submit(eq(coach), eq(graphRequest))).thenReturn(submission);
 
-        R<RoleAgentAnalysisResponse> result = controller.analyze(requestPayload);
+        R<AgentAsyncSubmission> result = controller.analyzeAsync(requestPayload);
 
-        assertThat(result.getData()).isSameAs(response);
-        org.mockito.InOrder order = inOrder(parser, guard, runtime);
+        assertThat(result.getData()).isSameAs(submission);
+        InOrder order = inOrder(parser, guard, runtime, executor);
         order.verify(parser).parse(requestPayload);
         order.verify(guard).checkRoleAgent(coach, request);
-        order.verify(runtime).analyze(coach, request);
+        order.verify(runtime).graphRequestFor(coach, request);
+        order.verify(executor).submit(coach, graphRequest);
     }
 
     @Test
     void rejectsIdentityActionToolAndAgentTypeOverridesBeforeRuntime() throws Exception {
         AiRequestGuard guard = mock(AiRequestGuard.class);
         RoleAgentRuntime runtime = mock(RoleAgentRuntime.class);
+        AgentGraphAsyncExecutor executor = mock(AgentGraphAsyncExecutor.class);
         RoleAgentController controller = new RoleAgentController(
-                new RoleAgentRequestParser(), guard, runtime);
+                new RoleAgentRequestParser(), guard, runtime, executor);
         authenticated("COACH");
 
         for (String field : List.of("agentType", "studentId", "action", "tool")) {
             JsonNode payload = payload("{\"analysisType\":\"STUDENT_RISK_REVIEW\","
                     + "\"periodDays\":30,\"" + field + "\":\"x\"}");
 
-            assertThatThrownBy(() -> controller.analyze(payload))
+            assertThatThrownBy(() -> controller.analyzeAsync(payload))
                     .isInstanceOf(BusinessException.class);
         }
 
         verify(guard, never()).checkRoleAgent(any(), any());
-        verify(runtime, never()).analyze(any(), any());
+        verify(runtime, never()).graphRequestFor(any(), any());
+        verify(executor, never()).submit(any(), any());
     }
 
     @Test
     void requiresAnAuthenticatedUserBeforeParsingOrRunning() throws Exception {
         AiRequestGuard guard = mock(AiRequestGuard.class);
         RoleAgentRuntime runtime = mock(RoleAgentRuntime.class);
+        AgentGraphAsyncExecutor executor = mock(AgentGraphAsyncExecutor.class);
         RoleAgentController controller = new RoleAgentController(
-                new RoleAgentRequestParser(), guard, runtime);
+                new RoleAgentRequestParser(), guard, runtime, executor);
 
-        assertThatThrownBy(() -> controller.analyze(payload(
+        assertThatThrownBy(() -> controller.analyzeAsync(payload(
                 "{\"analysisType\":\"STUDENT_RISK_REVIEW\",\"periodDays\":30}")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("未登录");
 
         verify(guard, never()).checkRoleAgent(any(), any());
-        verify(runtime, never()).analyze(any(), any());
+        verify(runtime, never()).graphRequestFor(any(), any());
+        verify(executor, never()).submit(any(), any());
     }
 
-    // ------------------------------------------------------------------
-    // Task 16: the async role entrance mirrors the sync boundary exactly and
-    // only adds "return an accepted run handle instead of the result".
-    // ------------------------------------------------------------------
-
     @Test
-    void syncUriIsUnchangedAndDegradedStillAnswersOk() throws Exception {
+    void retiredSyncAnalysesEndpointIsRemovedAndNoLongerMapped() throws Exception {
+        assertThatThrownBy(() -> RoleAgentController.class.getMethod("analyze", JsonNode.class))
+                .isInstanceOf(NoSuchMethodException.class);
+
         AiRequestGuard guard = mock(AiRequestGuard.class);
         RoleAgentRuntime runtime = mock(RoleAgentRuntime.class);
-        List<RoleAgentPriority> noPriorities = List.of();
-        List<RoleAgentRecommendation> noRecommendations = List.of();
-        List<String> noCaveats = List.of();
-        List<AiSource> noSources = List.of();
-        List<AiAgentToolTrace> oneStep =
-                List.of(new AiAgentToolTrace("COACH_FACTS", "SUCCEEDED", null));
-        RoleAgentAnalysisResponse degraded = new RoleAgentAnalysisResponse(
-                88L, "COACH_TEACHING", "STUDENT_RISK_REVIEW", "DEGRADED", true,
-                "本人名下且同校的报名学员", null, "降级摘要", noPriorities, noRecommendations,
-                List.of(), noCaveats, noSources, oneStep, null,
-                RoleAgentPublicFacts.empty(), RoleAgentCoverage.empty(), List.of(), "降级交付物",
-                orchestration());
-        when(runtime.analyze(any(), any())).thenReturn(degraded);
         MockMvc mvc = MockMvcBuilders
                 .standaloneSetup(new RoleAgentController(guard, runtime))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         SecurityUser coach = authenticated("COACH");
 
-        mvc.perform(post(SYNC_URI)
+        MvcResult result = mvc.perform(post(RETIRED_SYNC_URI)
                         .principal(principal(coach))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"analysisType\":\"STUDENT_RISK_REVIEW\",\"periodDays\":30}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.runId").value(88))
-                .andExpect(jsonPath("$.data.degraded").value(true))
-                .andExpect(jsonPath("$.data.delivery").value("降级交付物"))
-                // 设计 §8.3：角色同步响应也带图编排摘要。
-                .andExpect(jsonPath("$.data.orchestration.graphId").value("coach_teaching_graph"))
-                .andExpect(jsonPath("$.data.orchestration.roleCode").value("COACH"))
-                .andExpect(jsonPath("$.data.orchestration.turns").value(4))
-                .andExpect(jsonPath("$.data.orchestration.finalAuthor").value("teaching_plan_author"))
-                .andExpect(jsonPath("$.data.orchestration.guardrailTripped").value("maxRounds"));
+                .andReturn();
 
-        verify(runtime).analyze(same(coach), any());
+        int status = result.getResponse().getStatus();
+        String body = result.getResponse().getContentAsString();
+        assertThat(status != 200 || !body.contains("\"code\":0")).isTrue();
+        verify(runtime, never()).analyze(any(), any());
     }
 
     @Test

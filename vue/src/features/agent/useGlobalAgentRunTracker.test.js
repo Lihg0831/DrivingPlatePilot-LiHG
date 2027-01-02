@@ -2,9 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const aiApiMock = vi.hoisted(() => ({
-  drivingAgentAdvice: vi.fn(),
   drivingAgentAdviceAsync: vi.fn(),
-  runRoleAgentAnalysis: vi.fn(),
   roleAgentAnalysisAsync: vi.fn(),
   aiAgentRuns: vi.fn(),
   aiAgentRun: vi.fn(),

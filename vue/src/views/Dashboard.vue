@@ -188,11 +188,12 @@
           </div>
 
           <div v-else class="relative">
-            <div
-              ref="chartRef"
+            <DashboardStatusBarChart
               data-testid="dashboard-chart"
-              class="h-[360px] w-full"
-              aria-label="招生、预约与报考状态分布柱状图"
+              :categories="chartCategories"
+              :series="chartSeries"
+              :is-dark="isDark"
+              :empty="statusPills.length === 0"
             />
             <WsEmptyState
               v-if="statusPills.length === 0"
@@ -580,19 +581,13 @@
 <script setup>
 import {
   computed,
-  nextTick,
   onActivated,
   onBeforeUnmount,
   onDeactivated,
   onMounted,
   reactive,
   ref,
-  watch,
 } from 'vue'
-import { init, use } from 'echarts/core'
-import { BarChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
 import {
   BarChart3,
   CalendarClock,
@@ -655,6 +650,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { WsEmptyState, WsErrorBanner, WsPageHeader, WsStatCard } from '@/components/workspace'
+import DashboardStatusBarChart from '@/components/workspace/DashboardStatusBarChart.vue'
 import { useWorkspaceTheme } from '@/features/workspace/useWorkspaceTheme'
 import { useUserStore } from '@/stores/user'
 import { downloadBlob } from '@/utils/download'
@@ -703,7 +699,6 @@ const QUICK_EXPORTS = [
 const store = useUserStore()
 const { isDark } = useWorkspaceTheme()
 
-const chartRef = ref(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
@@ -740,10 +735,6 @@ const data = reactive({
   reviewTrend: null,
 })
 
-let chart
-let chartHostElement = null
-let resizeObserver
-let windowResizeAttached = false
 let isMounted = false
 let isActive = false
 let hasLoadedOnce = false
@@ -899,175 +890,31 @@ const statusPills = computed(() =>
   })),
 )
 
-function buildChartOption(dark) {
+const chartCategories = computed(() => statusKeys.value.map((key) => formatStatus(key)))
+
+const chartSeries = computed(() => {
   const keys = statusKeys.value
-  const categories = keys.map((key) => formatStatus(key))
-  const textColor = dark ? '#a1a1aa' : '#52525b'
-  const axisLabelColor = dark ? '#d4d4d8' : '#3f3f46'
-  const axisLineColor = dark ? '#27272a' : '#e4e4e7'
-  const splitLineColor = dark ? 'rgba(39, 39, 42, 0.72)' : 'rgba(228, 228, 231, 0.85)'
-  const tooltipBg = dark ? '#18181f' : '#ffffff'
-  const tooltipBorder = dark ? '#27272a' : '#e4e4e7'
-  const tooltipText = dark ? '#fafafa' : '#09090b'
-  const palette = dark ? ['#3b82f6', '#10b981', '#f59e0b'] : ['#2563eb', '#059669', '#d97706']
-
-  return {
-    color: palette,
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: {
-        type: 'shadow',
-        shadowStyle: {
-          color: dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(9, 9, 11, 0.04)',
-        },
-      },
-      backgroundColor: tooltipBg,
-      borderColor: tooltipBorder,
-      borderWidth: 1,
-      padding: [10, 14],
-      textStyle: {
-        color: tooltipText,
-        fontSize: 12,
-      },
+  return [
+    {
+      name: '招生',
+      color: '#2563eb',
+      darkColor: '#3b82f6',
+      data: keys.map((key) => Number(data.enrollmentByStatus?.[key] || 0)),
     },
-    legend: {
-      top: 4,
-      left: 'center',
-      icon: 'roundRect',
-      itemWidth: 10,
-      itemHeight: 10,
-      itemGap: 20,
-      textStyle: {
-        color: textColor,
-        fontSize: 12,
-        fontWeight: 500,
-      },
-      data: ['招生', '预约', '报考'],
+    {
+      name: '预约',
+      color: '#059669',
+      darkColor: '#10b981',
+      data: keys.map((key) => Number(data.appointmentByStatus?.[key] || 0)),
     },
-    grid: {
-      top: 44,
-      left: 40,
-      right: 20,
-      bottom: categories.length > 6 ? 44 : 28,
-      containLabel: true,
+    {
+      name: '报考',
+      color: '#d97706',
+      darkColor: '#f59e0b',
+      data: keys.map((key) => Number(data.examRegByStatus?.[key] || 0)),
     },
-    xAxis: {
-      type: 'category',
-      data: categories,
-      axisTick: { show: false },
-      axisLine: {
-        lineStyle: { color: axisLineColor },
-      },
-      axisLabel: {
-        color: axisLabelColor,
-        fontSize: categories.length > 6 ? 11.5 : 12,
-        margin: 10,
-        interval: 0,
-        rotate: categories.length > 6 ? 24 : 0,
-      },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: {
-        color: textColor,
-        fontSize: 12,
-      },
-      splitLine: {
-        lineStyle: {
-          color: splitLineColor,
-          type: 'dashed',
-        },
-      },
-    },
-    series: [
-      {
-        name: '招生',
-        type: 'bar',
-        barMaxWidth: 28,
-        barGap: '24%',
-        itemStyle: {
-          color: palette[0],
-          borderRadius: [6, 6, 0, 0],
-        },
-        data: keys.map((key) => Number(data.enrollmentByStatus?.[key] || 0)),
-      },
-      {
-        name: '预约',
-        type: 'bar',
-        barMaxWidth: 28,
-        itemStyle: {
-          color: palette[1],
-          borderRadius: [6, 6, 0, 0],
-        },
-        data: keys.map((key) => Number(data.appointmentByStatus?.[key] || 0)),
-      },
-      {
-        name: '报考',
-        type: 'bar',
-        barMaxWidth: 28,
-        itemStyle: {
-          color: palette[2],
-          borderRadius: [6, 6, 0, 0],
-        },
-        data: keys.map((key) => Number(data.examRegByStatus?.[key] || 0)),
-      },
-    ],
-  }
-}
-
-function handleResize() {
-  chart?.resize()
-}
-
-function detachResizeObserver() {
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = undefined
-  }
-  if (windowResizeAttached && typeof window !== 'undefined') {
-    window.removeEventListener('resize', handleResize)
-    windowResizeAttached = false
-  }
-}
-
-function attachResizeObserver() {
-  detachResizeObserver()
-  if (typeof ResizeObserver === 'function' && chartRef.value) {
-    resizeObserver = new ResizeObserver(() => {
-      handleResize()
-    })
-    resizeObserver.observe(chartRef.value)
-    return
-  }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('resize', handleResize)
-    windowResizeAttached = true
-  }
-}
-
-function disposeChart() {
-  detachResizeObserver()
-  if (chart) {
-    chart.dispose()
-    chart = undefined
-  }
-  chartHostElement = null
-}
-
-function renderChart() {
-  if (!chartRef.value) return
-  if (!chart || chartHostElement !== chartRef.value) {
-    disposeChart()
-    use([BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
-    chart = init(chartRef.value)
-    chartHostElement = chartRef.value
-    attachResizeObserver()
-  }
-  chart.setOption(buildChartOption(isDark.value))
-}
+  ]
+})
 
 function toSafeNumber(value) {
   const num = Number(value ?? 0)
@@ -1103,7 +950,6 @@ async function loadDashboard({ background = false, notifyOnError = false } = {})
   } else {
     error.value = ''
     loading.value = true
-    disposeChart()
   }
 
   try {
@@ -1114,10 +960,6 @@ async function loadDashboard({ background = false, notifyOnError = false } = {})
     error.value = ''
     loading.value = false
     refreshing.value = false
-
-    await nextTick()
-    if (!isMounted || !isActive || epoch !== loadEpoch) return
-    renderChart()
   } catch (e) {
     if (!isMounted || epoch !== loadEpoch) return
     refreshing.value = false
@@ -1128,7 +970,6 @@ async function loadDashboard({ background = false, notifyOnError = false } = {})
       return
     }
     loading.value = false
-    disposeChart()
     error.value = e?.message || '加载看板失败'
   }
 }
@@ -1163,12 +1004,6 @@ async function runQuickExport(item) {
   }
 }
 
-watch(isDark, (dark) => {
-  if (chart && isMounted && isActive && !error.value && !loading.value) {
-    chart.setOption(buildChartOption(dark))
-  }
-})
-
 onMounted(() => {
   isMounted = true
   isActive = true
@@ -1179,12 +1014,6 @@ onMounted(() => {
 onActivated(() => {
   isActive = true
   if (hasLoadedOnce && !error.value) {
-    void nextTick().then(() => {
-      if (isMounted && isActive && !error.value && !loading.value && hasLoadedOnce) {
-        renderChart()
-        chart?.resize()
-      }
-    })
     void loadDashboard({ background: true, notifyOnError: false })
     void loadReviewInsight({ background: true })
   }
@@ -1342,7 +1171,6 @@ onBeforeUnmount(() => {
   loadEpoch += 1
   insightLoadEpoch += 1
   stopInsightCooldownTimer()
-  disposeChart()
 })
 
 defineExpose({
