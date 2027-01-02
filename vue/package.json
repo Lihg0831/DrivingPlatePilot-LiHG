@@ -23,7 +23,7 @@
     "sass": "^1.77.0",
     "tailwind-merge": "^3.7.3",
     "unplugin-element-plus": "^0.8.0",
-    "vue": "^3.5.22",
+    "vue": "^3.5.48",
     "vue-router": "^4.3.0"
   },
   "devDependencies": {
