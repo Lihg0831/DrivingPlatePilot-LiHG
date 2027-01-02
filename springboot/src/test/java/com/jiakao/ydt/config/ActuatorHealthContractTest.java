@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         classes = YdtApplication.class,
         properties = {
                 "spring.flyway.enabled=false",
-                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789"
+                "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789",
+                "spring.ai.dashscope.api-key=test-only-dashscope-key"
         }
 )
 @AutoConfigureMockMvc

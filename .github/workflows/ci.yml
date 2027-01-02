@@ -37,6 +37,8 @@ jobs:
 
       - name: Run Maven tests
         working-directory: springboot
+        env:
+          DASHSCOPE_API_KEY: test-only-ci-dummy-key
         run: mvn -B test
 
       - name: Package executable JAR
@@ -286,8 +288,6 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_unicode_ci
           --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -351,6 +351,8 @@ jobs:
       - name: Run MyBatis-Plus MySQL IT
         working-directory: springboot
         env:
+          RUN_MYSQL_FLYWAY_TESTS: "true"
+          DASHSCOPE_API_KEY: test-only-ci-dummy-key
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/ydt_flyway_ci?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
           SPRING_DATASOURCE_USERNAME: root
           SPRING_DATASOURCE_PASSWORD: root
@@ -371,8 +373,6 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_unicode_ci
           --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -412,6 +412,7 @@ jobs:
           SPRING_PROFILES_ACTIVE: demo
           APP_SANDBOX_ENABLED: "true"
           APP_SECURITY_PII_REQUIRE_MASTER_KEY: "false"
+          DASHSCOPE_API_KEY: test-only-ci-dummy-key
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/jiakao_yidiantong?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
           SPRING_DATASOURCE_USERNAME: root
           SPRING_DATASOURCE_PASSWORD: root
@@ -438,6 +439,7 @@ jobs:
           done
 
           curl -sf http://127.0.0.1:8080/api/actuator/health | grep -q '"UP"'
+          curl -sf -X POST http://127.0.0.1:8080/api/sandbox/reset > /dev/null
           cd vue
           npx playwright test e2e/smoke-core.spec.js
 
@@ -450,7 +452,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Trivy filesystem scan (HIGH warning)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -460,7 +462,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Trivy filesystem scan (CRITICAL blocking gate)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .

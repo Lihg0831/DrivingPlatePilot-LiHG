@@ -223,6 +223,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "spring.flyway.enabled=false",
                 "spring.cache.type=simple",
                 "jwt.secret=test-only-jwt-secret-key-minimum-32-bytes-0123456789",
+                "spring.ai.dashscope.api-key=test-only-dashscope-key",
                 "app.questions.builtin-seed-enabled=false",
                 "app.alerts.scheduled-scan-enabled=false",
                 "app.payment.reconcile-enabled=false",
