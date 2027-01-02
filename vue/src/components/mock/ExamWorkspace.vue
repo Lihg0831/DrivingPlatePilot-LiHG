@@ -6,7 +6,8 @@
         <span class="mode-label">{{ modeLabel }}</span>
       </div>
       <div class="workspace-meta">
-        <span>进度 {{ state.currentIndex + 1 }} / {{ state.questions.length }}</span>
+        <span>第 {{ state.currentIndex + 1 }} 题</span>
+        <span data-testid="workspace-progress-count">进度 {{ completedCount }} / {{ state.questions.length }}</span>
         <span v-if="state.startedMode === 'SIMULATION'" :class="{ urgent: state.remainingSec <= 300 }">剩余 {{ remainText }}</span>
       </div>
       <span v-if="state.startedMode === 'SIMULATION'" class="sr-only" data-countdown-live aria-live="assertive" aria-atomic="true">{{ countdownAnnouncement }}</span>
@@ -107,8 +108,19 @@ const currentFeedback = computed(() => lookup(props.state.feedbackByQuestion) ||
 const currentFavorite = computed(() => Boolean(lookup(props.state.favoriteByQuestion)))
 const currentMarked = computed(() => Boolean(lookup(props.state.markedByQuestion)))
 const isLastQuestion = computed(() => props.state.currentIndex >= props.state.questions.length - 1)
+const completedCount = computed(() => {
+  const questions = props.state.questions || []
+  if (!questions.length) return 0
+  if (props.state.startedMode === 'SIMULATION') {
+    return questions.filter((q) => {
+      const ans = props.state.answers?.[q.id] ?? props.state.answers?.[String(q.id)]
+      return Array.isArray(ans) ? ans.length > 0 : String(ans || '').trim().length > 0
+    }).length
+  }
+  return questions.filter((q) => Boolean(props.state.confirmed?.[q.id] ?? props.state.confirmed?.[String(q.id)])).length
+})
 const nextDisabled = computed(() => props.state.startedMode !== 'SIMULATION' && !currentConfirmed.value)
-const progress = computed(() => props.state.questions.length ? Math.round(((props.state.currentIndex + 1) / props.state.questions.length) * 100) : 0)
+const progress = computed(() => props.state.questions.length ? Math.round((completedCount.value / props.state.questions.length) * 100) : 0)
 const modeLabel = computed(() => {
   const base = {
     RANDOM: '随机做题',

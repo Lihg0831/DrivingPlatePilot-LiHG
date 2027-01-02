@@ -232,8 +232,8 @@
             </label>
           </div>
 
-          <div class="grid grid-cols-3 gap-2">
-            <label class="space-y-1 text-xs">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label class="space-y-1 text-xs min-w-0">
               <span class="text-muted-foreground">日预算(元)</span>
               <Input
                 v-model.number="configForm.dailyBudgetYuan"
@@ -241,10 +241,10 @@
                 step="0.5"
                 min="0"
                 data-testid="finops-daily-budget-input"
-                class="h-8 text-xs tabular-nums"
+                class="h-8 w-full min-w-0 text-xs tabular-nums"
               />
             </label>
-            <label class="space-y-1 text-xs">
+            <label class="space-y-1 text-xs min-w-0">
               <span class="text-muted-foreground">月预算(元)</span>
               <Input
                 v-model.number="configForm.monthlyBudgetYuan"
@@ -252,10 +252,10 @@
                 step="10"
                 min="0"
                 data-testid="finops-monthly-budget-input"
-                class="h-8 text-xs tabular-nums"
+                class="h-8 w-full min-w-0 text-xs tabular-nums"
               />
             </label>
-            <label class="space-y-1 text-xs">
+            <label class="space-y-1 text-xs min-w-0 sm:col-span-2">
               <span class="text-muted-foreground">软预警比例</span>
               <Input
                 v-model.number="configForm.softWarnRatio"
@@ -264,7 +264,7 @@
                 min="0.1"
                 max="0.99"
                 data-testid="finops-warn-ratio-input"
-                class="h-8 text-xs tabular-nums"
+                class="h-8 w-full min-w-0 text-xs tabular-nums"
               />
             </label>
           </div>

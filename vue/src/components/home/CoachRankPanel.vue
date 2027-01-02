@@ -17,7 +17,7 @@
           <span :class="['rank-number', rankMedalClass(offset + index + 1)]">{{ offset + index + 1 }}</span>
           <div class="rank-meta">
             <strong>{{ coach.coachName || coach.name || '未命名教练' }}</strong>
-            <small>{{ coach.schoolName || '驾校待补充' }} · <span class="rating-stars" :style="starStyle(coach.ratingAvg ?? coach.rating ?? coach.score)" :aria-label="`${formatRating(coach.ratingAvg ?? coach.rating ?? coach.score)} 分`">★★★★★</span> {{ formatRating(coach.ratingAvg ?? coach.rating ?? coach.score) }} 分 · {{ coach.ratingCount ?? coach.reviewCount ?? 0 }} 条评价</small>
+            <small>{{ coach.schoolName || '驾校待补充' }} · <span class="rating-stars" :style="starStyle(coach.ratingAvg ?? coach.rating ?? coach.score)" :aria-label="`${formatRating(coach.ratingAvg ?? coach.rating ?? coach.score)} 分`">★★★★★</span> <span class="rank-stat-nowrap">{{ formatRating(coach.ratingAvg ?? coach.rating ?? coach.score) }} 分</span> · <span class="rank-stat-nowrap">{{ coach.ratingCount ?? coach.reviewCount ?? 0 }} 条评价</span></small>
           </div>
           <button
             v-if="coach.coachId || coach.id"
@@ -171,6 +171,10 @@ function starStyle(value) {
 .text-button:focus-visible {
   outline: 2px solid var(--hp-primary, #2563eb);
   outline-offset: 2px;
+}
+
+.rank-stat-nowrap {
+  white-space: nowrap;
 }
 
 .rank-panel ol {

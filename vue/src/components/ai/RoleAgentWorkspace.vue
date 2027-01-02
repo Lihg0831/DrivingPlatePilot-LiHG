@@ -35,11 +35,10 @@
           <span>关注点</span>
           <el-input
             :model-value="focus"
-            type="textarea"
-            :rows="1"
-            resize="none"
+            type="text"
+            clearable
             @update:model-value="updateFocus"
-            placeholder="可选，补充本次需要优先关注的业务问题"
+            placeholder="可选，补充本次关注点"
           />
         </label>
         <div class="actions">

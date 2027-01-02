@@ -2,7 +2,7 @@
   <aside
     v-if="open"
     data-testid="chat-right-drawer"
-    class="absolute inset-y-0 right-0 z-20 w-[320px] max-w-[88vw] shadow-xl 2xl:static 2xl:z-auto 2xl:w-[310px] 2xl:shadow-none shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] flex flex-col h-full min-h-0"
+    class="absolute inset-y-0 right-0 z-20 w-[290px] max-w-[86vw] shadow-xl 2xl:static 2xl:z-auto 2xl:w-[300px] 2xl:shadow-none shrink-0 border-l border-[var(--ws-border,#e2e8f0)] bg-[var(--ws-surface,#ffffff)] text-[var(--ws-ink,#0f172a)] flex flex-col h-full min-h-0"
     aria-label="会话搜索与群信息"
   >
     <div class="px-3 py-2.5 border-b border-[var(--ws-border,#e2e8f0)] flex items-center justify-between gap-1.5 shrink-0">

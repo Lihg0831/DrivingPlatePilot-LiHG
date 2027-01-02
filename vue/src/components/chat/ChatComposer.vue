@@ -31,9 +31,9 @@
       <div
         v-if="suggestions?.suggestions?.length && !aiDraftOpen"
         data-testid="chat-suggestions-bar"
-        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-center justify-between gap-2"
+        class="px-3 py-1.5 border-b border-[var(--ws-border,#e2e8f0)]/60 flex items-start justify-between gap-2"
       >
-        <div class="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1 overflow-x-auto chat-scroller pb-0.5">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
           <span class="shrink-0 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
             {{ suggestionPrefix }}
           </span>

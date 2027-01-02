@@ -1131,6 +1131,113 @@ public class MockExamService {
         return parseDetails(detailJson);
     }
 
+    /**
+     * 批量补全历史/种子模考记录 detailJson 中缺失的题干、正确答案与解析（零 N+1，仅内存回填响应）。
+     */
+    public void hydrateRecordDetails(List<BizMockExam> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        Set<Long> missingIds = new HashSet<>();
+        List<com.fasterxml.jackson.databind.node.ArrayNode> parsedArrays = new ArrayList<>(records.size());
+        for (BizMockExam record : records) {
+            if (record == null || record.getDetailJson() == null || record.getDetailJson().isBlank()) {
+                parsedArrays.add(null);
+                continue;
+            }
+            try {
+                JsonNode root = objectMapper.readTree(record.getDetailJson());
+                if (root == null || !root.isArray()) {
+                    parsedArrays.add(null);
+                    continue;
+                }
+                com.fasterxml.jackson.databind.node.ArrayNode arr =
+                        (com.fasterxml.jackson.databind.node.ArrayNode) root;
+                boolean needsHydration = false;
+                for (JsonNode node : arr) {
+                    if (node == null || !node.isObject()) {
+                        continue;
+                    }
+                    String title = textOrNull(node, "title");
+                    String correctAnswer = textOrNull(node, "correctAnswer", "correct_answer");
+                    if (title == null || correctAnswer == null) {
+                        Long qid = longOrNull(node, "questionId", "question_id", "qid");
+                        if (qid != null && qid > 0) {
+                            missingIds.add(qid);
+                            needsHydration = true;
+                        }
+                    }
+                }
+                parsedArrays.add(needsHydration ? arr : null);
+            } catch (Exception ignored) {
+                parsedArrays.add(null);
+            }
+        }
+        if (missingIds.isEmpty()) {
+            return;
+        }
+        Map<Long, BizQuestion> questionMap;
+        try {
+            questionMap = questionQueryService.mapByIds(missingIds);
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        for (int i = 0; i < records.size(); i++) {
+            com.fasterxml.jackson.databind.node.ArrayNode arr = parsedArrays.get(i);
+            if (arr == null) {
+                continue;
+            }
+            boolean changed = false;
+            for (JsonNode node : arr) {
+                if (!(node instanceof com.fasterxml.jackson.databind.node.ObjectNode obj)) {
+                    continue;
+                }
+                Long qid = longOrNull(obj, "questionId", "question_id", "qid");
+                if (qid != null && obj.get("questionId") == null) {
+                    obj.put("questionId", qid);
+                    changed = true;
+                }
+                if (obj.get("userAnswer") == null) {
+                    String altUser = textOrNull(obj, "user_answer", "answer");
+                    if (altUser != null) {
+                        obj.put("userAnswer", altUser);
+                        changed = true;
+                    }
+                }
+                if (obj.get("correct") == null) {
+                    JsonNode rightNode = firstNonNullField(obj, "right", "isCorrect", "is_correct");
+                    if (rightNode != null && rightNode.isBoolean()) {
+                        obj.put("correct", rightNode.booleanValue());
+                        changed = true;
+                    }
+                }
+                BizQuestion q = qid == null ? null : QuestionQueryService.questionById(questionMap, qid);
+                if (q == null) {
+                    continue;
+                }
+                if (textOrNull(obj, "title") == null && q.getTitle() != null) {
+                    obj.put("title", q.getTitle());
+                    changed = true;
+                }
+                if (textOrNull(obj, "correctAnswer", "correct_answer") == null && q.getAnswer() != null) {
+                    obj.put("correctAnswer", q.getAnswer());
+                    changed = true;
+                }
+                if (textOrNull(obj, "analysis") == null && q.getAnalysis() != null) {
+                    obj.put("analysis", q.getAnalysis());
+                    changed = true;
+                }
+                if (textOrNull(obj, "chapter") == null && q.getChapter() != null) {
+                    obj.put("chapter", q.getChapter());
+                    changed = true;
+                }
+            }
+            if (changed) {
+                records.get(i).setDetailJson(arr.toString());
+            }
+        }
+    }
+
     private void assertNoActiveSimulationContains(Long userId, Long questionId, LocalDateTime now) {
         List<BizMockExamSession> activeSimulations = sessionMapper.selectList(
                 new LambdaQueryWrapper<BizMockExamSession>()

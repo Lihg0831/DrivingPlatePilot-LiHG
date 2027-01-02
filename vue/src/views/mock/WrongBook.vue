@@ -186,9 +186,16 @@
           </TableCell>
           <TableCell class="max-w-xs">
             <div class="space-y-1">
-              <p class="font-medium text-foreground leading-snug line-clamp-2 break-words">
-                {{ row.question?.title || '题目信息缺失' }}
-              </p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  v-if="needsMissingImageNotice(row.question)"
+                  class="inline-flex shrink-0 items-center rounded border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
+                  data-testid="wrong-book-list-missing-image"
+                >配图暂缺</span>
+                <p class="font-medium text-foreground leading-snug line-clamp-2 break-words">
+                  {{ row.question?.title || '题目信息缺失' }}
+                </p>
+              </div>
               <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span v-if="row.question?.chapter" class="rounded bg-muted px-1.5 py-0.5">
                   {{ row.question.chapter }}
@@ -420,7 +427,7 @@ const SUBJECT_FILTERS = [
   { value: 4, label: '科目四', testId: 'wrong-book-subject-4' },
 ]
 
-const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线)|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警手势|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
+const IMAGE_DEPENDENT_STEM_RE = /如图|图中|下图|上图|图中所示|图示|这种(?:情况|情形|路段|路口|现象|标志|标线|山区)|遇到这样|这条|这辆|这个(?:标志|标线|仪表|指示灯|图标|手势)|(?:上方|下方|前方|右侧|左侧|路侧|路边|路口|隧道|地面|路面)的?(?:标志|标线|标记)|哪种(?:标志|标线|灯光|手势)|交警(?:手势|发出)|交通警察.*发出|仪表板.*(?:亮|指示灯)|指示灯(?:亮|表示)/
 
 function needsMissingImageNotice(question) {
   if (!question || question.imageUrl) return false

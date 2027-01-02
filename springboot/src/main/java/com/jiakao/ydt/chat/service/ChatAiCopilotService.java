@@ -787,28 +787,24 @@ public class ChatAiCopilotService {
         }
 
         // COACH_STUDENT
+        boolean isGraduated = bundle.referencedFacts().stream()
+                .anyMatch(f -> f.contains("已结业") || f.contains("拿证"));
         StringBuilder sb = new StringBuilder();
         if ("CONCISE".equals(tone)) {
             sb.append("收到。");
         } else if ("WARM".equals(tone)) {
-            sb.append("同学别着急，一步步来稳着练就很好。");
+            sb.append(isGraduated ? "祝你开车平安顺心！" : "同学别着急，一步步来稳着练就很好。");
         } else {
             sb.append("同学你好，收到你的消息！");
         }
-        if (lower.contains("约车") || lower.contains("练车") || lower.contains("时间") || lower.contains("预约")) {
+        if (isGraduated) {
+            sb.append("恭喜你已顺利结业，后续日常上路注意安全、保持车距，有问题随时给我发消息。");
+        } else if (lower.contains("约车") || lower.contains("练车") || lower.contains("时间") || lower.contains("预约")) {
             sb.append("你可以在「练车预约」页挑选合适时段提交，我会及时确认；上车前建议提前 10 分钟到场地热身。");
         } else if (lower.contains("错题") || lower.contains("科一") || lower.contains("科四") || lower.contains("考试")) {
             sb.append("理论备考建议先把高频错题清零，连续 3 次模拟考稳定 92 分以上再约正式考试更稳妥。");
         } else {
             sb.append("实操练习重点保持半联动慢速、看清点位且转向灯打满 3 秒，下次上车我带你针对性巩固。");
-        }
-        if (!bundle.referencedFacts().isEmpty()) {
-            String firstFact = bundle.referencedFacts().stream()
-                    .filter(f -> f.startsWith("待练预约：") || f.startsWith("学员阶段："))
-                    .findFirst().orElse("");
-            if (!firstFact.isEmpty()) {
-                sb.append("（参考：").append(firstFact).append("）");
-            }
         }
         return TrainingCommentExpandService.clampCodePoints(sb.toString(), MAX_DRAFT_CODE_POINTS);
     }

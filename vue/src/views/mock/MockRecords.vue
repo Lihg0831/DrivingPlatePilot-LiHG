@@ -344,13 +344,30 @@ const reviewOnlyWrong = ref(false)
 const parsedReviewDetails = computed(() => {
   const raw = reviewRow.value?.detailJson
   if (!raw) return []
-  if (Array.isArray(raw)) return raw
-  try {
-    const parsed = JSON.parse(String(raw))
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
+  let arr = []
+  if (Array.isArray(raw)) {
+    arr = raw
+  } else {
+    try {
+      const parsed = JSON.parse(String(raw))
+      arr = Array.isArray(parsed) ? parsed : []
+    } catch {
+      arr = []
+    }
   }
+  return arr.map((item) => {
+    if (!item || typeof item !== 'object') return item
+    const correctVal = typeof item.correct === 'boolean'
+      ? item.correct
+      : (typeof item.right === 'boolean' ? item.right : (typeof item.isCorrect === 'boolean' ? item.isCorrect : null))
+    return {
+      ...item,
+      questionId: item.questionId ?? item.question_id ?? item.qid ?? null,
+      userAnswer: item.userAnswer ?? item.user_answer ?? item.answer ?? '',
+      correctAnswer: item.correctAnswer ?? item.correct_answer ?? '',
+      correct: correctVal,
+    }
+  })
 })
 const wrongReviewDetails = computed(() => parsedReviewDetails.value.filter((item) => item?.correct === false))
 const displayedReviewDetails = computed(() => (reviewOnlyWrong.value ? wrongReviewDetails.value : parsedReviewDetails.value))

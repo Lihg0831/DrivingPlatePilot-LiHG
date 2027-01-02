@@ -160,6 +160,7 @@ public class MockExamController {
             @RequestParam(defaultValue = "100") long size,
             @RequestParam(required = false) Integer subject) {
         var page = mockExamService.pageRecords(SecurityUtils.requireUser(), current, size, subject);
+        mockExamService.hydrateRecordDetails(page.getRecords());
         userDisplayService.fillMockExamStudents(page.getRecords());
         return R.ok(page);
     }
